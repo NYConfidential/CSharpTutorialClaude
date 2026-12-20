@@ -28,7 +28,20 @@ export function CodePanel({ example, label }: Props) {
             {example.expectedOutput && (
                 <div className="code-output">
                     <span>Output</span>
-                    <pre className="code-island">{example.expectedOutput}</pre>
+                    {/* Numbered so each line matches the "// Output N:" comment in the code above. */}
+                    <pre className="code-island output-lines">
+                        <code>
+                            {example.expectedOutput.split("\n").map((line, i) => (
+                                // Output lines never reorder, so the index is a stable key.
+                                <span key={i} className="output-line">
+                                    <span className="output-number" aria-hidden="true">
+                                        {i + 1}
+                                    </span>
+                                    {line || " "}
+                                </span>
+                            ))}
+                        </code>
+                    </pre>
                 </div>
             )}
         </figure>
