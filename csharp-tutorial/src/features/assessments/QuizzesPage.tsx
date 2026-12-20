@@ -16,11 +16,19 @@ export function QuizzesPage({ module, data }: Props) {
     const best = useAppSelector((state) => state.progress.quizBest);
     const navigationCount = useAppSelector((state) => state.curriculum.navigationCount);
     const [openQuizId, setOpenQuizId] = useState<string | null>(null);
-    const [openedAt, setOpenedAt] = useState(navigationCount);
+    // The navigation the reader last opened or left a quiz in; until they do, a deep link decides what shows.
+    const [openedAt, setOpenedAt] = useState(-1);
     const listRef = useRef<HTMLDivElement>(null);
     const lastOpened = useRef<string | null>(null);
+
+    // A deep link to a question opens the quiz that holds it.
+    const linkedQuiz = useAppSelector((state) => {
+        const anchorId = state.curriculum.selectedNodeId;
+        return data.quizzes.find((quiz) => quiz.questions.some((q) => q.id === anchorId));
+    });
+
     // A new pick of "Quizzes" in the menu goes back to the list.
-    const openQuiz = openedAt === navigationCount ? data.quizzes.find((q) => q.id === openQuizId) : undefined;
+    const openQuiz = openedAt === navigationCount ? data.quizzes.find((q) => q.id === openQuizId) : linkedQuiz;
 
     // Back on the list, put focus on the quiz the reader just left, so keyboard users keep their place.
     useEffect(() => {

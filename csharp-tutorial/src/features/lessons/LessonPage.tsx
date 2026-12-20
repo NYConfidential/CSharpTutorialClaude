@@ -4,6 +4,7 @@ import type { ContentNode } from "../../types/lesson";
 import { selectSelectedLesson } from "../curriculum/curriculumSlice";
 import { LevelLabel } from "../curriculum/LevelLabel";
 import { levelPath } from "../curriculum/levelLabels";
+import { showDeepLinkTarget } from "../discuss/deepLinks";
 import { collectSubsectionIds, fetchModuleContent, findNode, selectModuleEntry } from "./lessonsSlice";
 import { SubsectionView } from "./SubsectionView";
 import { useKeepPlace } from "./useKeepPlace";
@@ -59,17 +60,12 @@ export function LessonPage() {
         const target = selectedNodeId.split(".").length > 2 ? document.getElementById(selectedNodeId) : null;
 
         if (target) {
-            target.scrollIntoView({ block: "start" });
-
             // A deep link points at an example or question inside a subsection: ring it briefly so the eye finds it.
             if (!target.matches(".node, .subsection")) {
-                target.classList.add("deep-link-target");
-                const timer = window.setTimeout(() => target.classList.remove("deep-link-target"), 3000);
-                return () => {
-                    window.clearTimeout(timer);
-                    target.classList.remove("deep-link-target");
-                };
+                return showDeepLinkTarget(target);
             }
+
+            target.scrollIntoView({ block: "start" });
         } else {
             const main = page.closest("main");
             // On phones the whole page scrolls rather than the lesson pane.

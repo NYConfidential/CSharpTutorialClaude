@@ -6,6 +6,7 @@ import { assessmentNodeId } from "../../types/assessment";
 import { selectSelectedAssessmentModule } from "../curriculum/curriculumSlice";
 import { LevelLabel } from "../curriculum/LevelLabel";
 import { ASSESSMENT_NAMES } from "../curriculum/levelLabels";
+import { showDeepLinkTarget } from "../discuss/deepLinks";
 import { fetchModuleContent } from "../lessons/lessonsSlice";
 import { fetchAssessmentFile } from "./assessmentsSlice";
 import { InterviewPage } from "./InterviewPage";
@@ -19,7 +20,9 @@ export function AssessmentPage() {
     const navigationCount = useAppSelector((state) => state.curriculum.navigationCount);
     const file = selected ? (selected.kind === "quizzes" ? selected.module.quizFile : selected.module.interviewFile) : null;
     const entry = useAppSelector((state) => (file ? state.assessments.byFile[file] : undefined));
+    const selectedNodeId = useAppSelector((state) => state.curriculum.selectedNodeId);
     const pageRef = useRef<HTMLDivElement>(null);
+    const loaded = entry?.status === "succeeded";
 
     useEffect(() => {
         if (file) {
@@ -34,10 +37,29 @@ export function AssessmentPage() {
         }
     }, [dispatch, selected]);
 
-    // Each pick in the menu shows the page from its top.
+    // Each pick in the menu shows the page from its top; a deep link to a question scrolls to it and rings it once the
+    // file has loaded and the question is on the page.
     useEffect(() => {
-        pageRef.current?.closest("main")?.scrollTo({ top: 0 });
-    }, [navigationCount]);
+        const page = pageRef.current;
+
+        if (!page) {
+            return;
+        }
+
+        const target = selectedNodeId ? page.querySelector<HTMLElement>(`[id="${CSS.escape(selectedNodeId)}"]`) : null;
+
+        if (target) {
+            return showDeepLinkTarget(target);
+        }
+
+        const main = page.closest("main");
+        // On phones the whole page scrolls rather than the content pane.
+        if (main && getComputedStyle(main).overflowY === "visible") {
+            window.scrollTo({ top: 0 });
+        } else {
+            main?.scrollTo({ top: 0 });
+        }
+    }, [navigationCount, selectedNodeId, loaded]);
 
     if (!selected) {
         return null;

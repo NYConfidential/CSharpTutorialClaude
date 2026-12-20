@@ -1,5 +1,5 @@
 import "./discuss.css";
-import { type BuiltPrompt, DISCUSS_MODES, type DiscussMode } from "./prompts";
+import { type BuiltPrompt, DISCUSS_MODES, type DiscussMode, type DiscussModeOption } from "./prompts";
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 
 const NOTE_KEY = "csharp-tutorial:discuss-note-seen:v1";
@@ -27,6 +27,8 @@ interface Props {
     kind: "example" | "question";
     /** What is being discussed, for screen readers, e.g. "Example 2" or "Question 1". */
     subject: string;
+    /** The menu's items; the code-example and lesson-quiz set by default. */
+    modes?: DiscussModeOption[];
 }
 
 /**
@@ -34,7 +36,7 @@ interface Props {
  * in a new tab with the prompt already in the message box, and copies the full prompt to the clipboard as a fallback.
  * The app's own tab stays where it was.
  */
-export function DiscussWithClaude({ build, kind, subject }: Props) {
+export function DiscussWithClaude({ build, kind, subject, modes = DISCUSS_MODES }: Props) {
     const [open, setOpen] = useState(false);
     const [status, setStatus] = useState("");
     const [showNote, setShowNote] = useState(() => !noteSeen());
@@ -98,7 +100,9 @@ export function DiscussWithClaude({ build, kind, subject }: Props) {
                 () =>
                     setStatus(
                         prompt.shortened
-                            ? `${opened} The code was shortened to fit the link: copied full prompt, paste it there instead.`
+                            ? kind === "example"
+                                ? `${opened} The code was shortened to fit the link: copied full prompt, paste it there instead.`
+                                : `${opened} The question was too long for the link: copied full prompt, paste it there instead.`
                             : `${opened} Copied full prompt.`,
                     ),
                 () => setStatus(opened),
@@ -139,7 +143,7 @@ export function DiscussWithClaude({ build, kind, subject }: Props) {
                         </p>
                     )}
                     <ul>
-                        {DISCUSS_MODES.map(({ mode, label, hint }) => {
+                        {modes.map(({ mode, label, hint }) => {
                             const prompt = build(mode);
                             return (
                                 <li key={mode}>

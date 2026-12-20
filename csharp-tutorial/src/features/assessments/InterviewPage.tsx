@@ -1,8 +1,12 @@
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import type { InterviewFile, InterviewQuestion } from "../../types/assessment";
 import type { CurriculumModule } from "../../types/curriculum";
+import { assessmentAnchorPath, deepLinkUrl } from "../discuss/deepLinks";
+import { DiscussWithClaude } from "../discuss/DiscussWithClaude";
+import { buildInterviewPrompt, type DiscussMode, INTERVIEW_MODES } from "../discuss/prompts";
 import { CodePanel } from "../lessons/CodePanel";
 import { interviewRated, type InterviewRating } from "../progress/progressSlice";
+import { assessmentPromptContext } from "./promptContext";
 import { RelatedLinks } from "./RelatedLinks";
 import { Sources } from "./Sources";
 import { useState } from "react";
@@ -33,7 +37,12 @@ const RATING_NAMES: Record<InterviewRating, string> = {
 export function InterviewPage({ module, data }: Props) {
     const ratings = useAppSelector((state) => state.progress.interviewRatings);
     const [revealed, setRevealed] = useState<Record<string, boolean>>({});
-    const [filter, setFilter] = useState<Filter>("all");
+    const [picked, setPicked] = useState<{ filter: Filter; at: number }>({ filter: "all", at: -1 });
+    const navigationCount = useAppSelector((state) => state.curriculum.navigationCount);
+    const linked = useAppSelector((state) => data.questions.some((q) => q.id === state.curriculum.selectedNodeId));
+    // A deep link to a question shows every question, so a filter can't hide the one it points to.
+    const filter = linked && picked.at !== navigationCount ? "all" : picked.filter;
+    const setFilter = (value: Filter) => setPicked({ filter: value, at: navigationCount });
 
     const ratingOf = (q: InterviewQuestion) => ratings[q.id];
 
@@ -112,25 +121,37 @@ function InterviewCard({ module, question, number, open, onToggle }: CardProps) 
     const dispatch = useAppDispatch();
     const rating = useAppSelector((state) => state.progress.interviewRatings[question.id]);
     const [openFollowUps, setOpenFollowUps] = useState<Record<number, boolean>>({});
+    const content = useAppSelector((state) => state.lessons.byModuleId[module.id]?.content ?? null);
     const answerId = `${question.id}-answer`;
 
+    function buildPrompt(mode: DiscussMode) {
+        const context = assessmentPromptContext(module, "interview", content, "", question.relatedIds);
+        return buildInterviewPrompt(mode, question, `question Q${number}`, {
+            ...context,
+            returnUrl: deepLinkUrl(assessmentAnchorPath(module.id, "interview", question.id)),
+        });
+    }
+
     return (
-        <li className={`interview-card${rating ? ` rated-${rating}` : ""}`}>
+        <li className={`interview-card${rating ? ` rated-${rating}` : ""}`} id={question.id}>
             <div className="interview-card-head">
                 <h3>
                     <span className="quiz-number">Q{number}</span> {question.question}
                 </h3>
                 {rating && <span className={`rating-badge rating-${rating}`}>{RATING_NAMES[rating]}</span>}
             </div>
-            <button
-                type="button"
-                className="button reveal-button"
-                aria-expanded={open}
-                aria-controls={answerId}
-                onClick={onToggle}
-            >
-                {open ? "Hide answer" : "Show answer"}
-            </button>
+            <div className="interview-actions">
+                <button
+                    type="button"
+                    className="button reveal-button"
+                    aria-expanded={open}
+                    aria-controls={answerId}
+                    onClick={onToggle}
+                >
+                    {open ? "Hide answer" : "Show answer"}
+                </button>
+                <DiscussWithClaude kind="question" subject={`Question ${number}`} modes={INTERVIEW_MODES} build={buildPrompt} />
+            </div>
             <div id={answerId} className="interview-answer" hidden={!open}>
                 {open && (
                     <>

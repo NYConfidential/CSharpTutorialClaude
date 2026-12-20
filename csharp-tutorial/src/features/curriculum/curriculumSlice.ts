@@ -73,6 +73,18 @@ const curriculumSlice = createSlice({
             state.activeNodeId = id;
             state.navigationCount += 1;
         },
+        /**
+         * Opens a deep link to one question on a module's Quizzes or Interview Questions page, such as "13-quiz-2-q4"
+         * or "13-iq-4". The page opens the quiz that holds it and scrolls to it.
+         */
+        assessmentAnchorSelected(state, action: PayloadAction<{ moduleId: string; kind: AssessmentKind; anchorId: string }>) {
+            const { moduleId, kind, anchorId } = action.payload;
+            const id = assessmentNodeId(moduleId, kind);
+            state.selectedAssessment = { moduleId, kind };
+            state.selectedNodeId = anchorId;
+            state.activeNodeId = id;
+            state.navigationCount += 1;
+        },
         /** The reader scrolled the lesson to this node. Unlike a pick, it doesn't scroll the lesson. */
         nodeInView(state, action: PayloadAction<string>) {
             state.activeNodeId = action.payload;
@@ -95,7 +107,8 @@ const curriculumSlice = createSlice({
     },
 });
 
-export const { lessonSelected, nodeSelected, anchorSelected, nodeInView, assessmentSelected } = curriculumSlice.actions;
+export const { lessonSelected, nodeSelected, anchorSelected, assessmentAnchorSelected, nodeInView, assessmentSelected } =
+    curriculumSlice.actions;
 export default curriculumSlice.reducer;
 
 export interface SelectedLesson {

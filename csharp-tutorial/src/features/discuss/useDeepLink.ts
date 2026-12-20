@@ -1,5 +1,5 @@
 import { useAppDispatch } from "../../app/hooks";
-import { anchorSelected } from "../curriculum/curriculumSlice";
+import { anchorSelected, assessmentAnchorSelected } from "../curriculum/curriculumSlice";
 import { parseDeepLink } from "./deepLinks";
 import { useEffect } from "react";
 
@@ -15,7 +15,14 @@ export function useDeepLink() {
             const target = parseDeepLink(window.location.hash);
 
             if (target) {
-                dispatch(anchorSelected(target));
+                if (target.page === "lesson") {
+                    dispatch(anchorSelected({ anchorId: target.anchorId, nodeId: target.nodeId }));
+                } else {
+                    dispatch(
+                        assessmentAnchorSelected({ moduleId: target.moduleId, kind: target.kind, anchorId: target.anchorId }),
+                    );
+                }
+
                 const { pathname, search } = window.location;
                 window.history.replaceState(window.history.state, "", `${pathname}${search}`);
             }

@@ -1,8 +1,12 @@
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import type { AssessmentQuestion, Quiz } from "../../types/assessment";
 import type { CurriculumModule } from "../../types/curriculum";
+import { assessmentAnchorPath, deepLinkUrl } from "../discuss/deepLinks";
+import { DiscussWithClaude } from "../discuss/DiscussWithClaude";
+import { buildAssessmentQuestionPrompt, DISCUSS_MODES, type DiscussMode, UNSCORED_QUESTION_MODES } from "../discuss/prompts";
 import { CodePanel } from "../lessons/CodePanel";
 import { quizAttempted, type QuizScore } from "../progress/progressSlice";
+import { assessmentPromptContext } from "./promptContext";
 import { RelatedLinks } from "./RelatedLinks";
 import { formatScore, isAnsweredCorrectly, percent } from "./scoring";
 import { useEffect, useRef, useState } from "react";
@@ -117,6 +121,8 @@ export function QuizRunner({ module, quiz, number, onBack }: Props) {
                     <QuestionView
                         key={question.id}
                         module={module}
+                        quiz={quiz}
+                        quizNumber={number}
                         question={question}
                         number={qi + 1}
                         chosen={answers[question.id] ?? []}
@@ -154,6 +160,8 @@ export function QuizRunner({ module, quiz, number, onBack }: Props) {
 
 interface QuestionProps {
     module: CurriculumModule;
+    quiz: Quiz;
+    quizNumber: number;
     question: AssessmentQuestion;
     number: number;
     chosen: number[];
@@ -161,12 +169,31 @@ interface QuestionProps {
     onChoose: (index: number) => void;
 }
 
-function QuestionView({ module, question, number, chosen, submitted, onChoose }: QuestionProps) {
+function QuestionView({ module, quiz, quizNumber, question, number, chosen, submitted, onChoose }: QuestionProps) {
+    const content = useAppSelector((state) => state.lessons.byModuleId[module.id]?.content ?? null);
     const right = isAnsweredCorrectly(question, chosen);
     const inputType = question.kind === "multiple" ? "checkbox" : "radio";
 
+    function buildPrompt(mode: DiscussMode) {
+        const context = assessmentPromptContext(
+            module,
+            "quizzes",
+            content,
+            `Quiz ${quizNumber}: ${quiz.title}`,
+            question.relatedIds,
+        );
+
+        return buildAssessmentQuestionPrompt(
+            mode,
+            question,
+            `quiz ${quizNumber}, question ${number}`,
+            { ...context, returnUrl: deepLinkUrl(assessmentAnchorPath(module.id, "quizzes", question.id)) },
+            submitted,
+        );
+    }
+
     return (
-        <li className="quiz-question">
+        <li className="quiz-question" id={question.id}>
             <fieldset className="quiz">
                 <legend>
                     <span className="quiz-question-number">{number}.</span> {question.prompt}
@@ -209,6 +236,14 @@ function QuestionView({ module, question, number, chosen, submitted, onChoose }:
                             </label>
                         );
                     })}
+                </div>
+                <div className="quiz-discuss">
+                    <DiscussWithClaude
+                        kind="question"
+                        subject={`Question ${number}`}
+                        modes={submitted ? DISCUSS_MODES : UNSCORED_QUESTION_MODES}
+                        build={buildPrompt}
+                    />
                 </div>
                 {submitted && (
                     <div className={`quiz-feedback ${right ? "correct" : "incorrect"}`}>
