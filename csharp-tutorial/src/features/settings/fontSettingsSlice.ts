@@ -1,7 +1,7 @@
 import { CODE_FONTS, type FontOption, nearestWeight, TEXT_FONTS } from "./fonts";
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 
-export const FONT_SCALE_MIN = 80;
+export const FONT_SCALE_MIN = 50;
 export const FONT_SCALE_MAX = 160;
 export const FONT_SCALE_STEP = 10;
 
@@ -38,18 +38,17 @@ export interface FontLayers {
     content: FontOverrides;
 }
 
-/** What "Reset to defaults" returns to, for each tab on its own. Null means that tab's factory values. */
-export interface SavedFontDefaults {
-    app: FontGroupSettings | null;
-    menu: FontOverrides | null;
-    code: FontOverrides | null;
-    content: FontOverrides | null;
-}
-
+/**
+ * Every change shows at once, as a preview. Apply keeps the preview for this visit and Cancel goes back to what was
+ * last applied. Set as default also keeps it for every visit, and is what the app opens with.
+ */
 export interface FontSettingsState {
-    /** The settings in use now. */
+    /** The settings on screen now, applied or not. */
     current: FontLayers;
-    savedDefaults: SavedFontDefaults;
+    /** The settings last applied; Cancel returns to these. */
+    applied: FontLayers;
+    /** The settings the app opens with. */
+    defaults: FontLayers;
 }
 
 /** The menu, the content and the Application can use any text font; the code boxes only monospace ones. */
@@ -69,11 +68,10 @@ export const factoryAppSettings: FontGroupSettings = { font: "system", scale: 10
 /** Out of the box every part follows the Application settings. */
 export const factoryFontLayers: FontLayers = { app: factoryAppSettings, menu: {}, code: {}, content: {} };
 
-export const noSavedDefaults: SavedFontDefaults = { app: null, menu: null, code: null, content: null };
-
 export const initialFontSettings: FontSettingsState = {
     current: factoryFontLayers,
-    savedDefaults: noSavedDefaults,
+    applied: factoryFontLayers,
+    defaults: factoryFontLayers,
 };
 
 function clampScale(scale: number): number {
@@ -144,17 +142,13 @@ export function hasOverrides(overrides: FontOverrides): boolean {
     return FONT_FIELDS.some((field) => overrides[field] !== undefined);
 }
 
-/** A tab's defaults: the ones the user saved, or the factory values if they never did. */
-export function scopeDefaults(state: FontSettingsState, scope: FontScopeId): FontOverrides {
-    return state.savedDefaults[scope] ?? factoryFontLayers[scope];
+export function sameLayers(a: FontLayers, b: FontLayers): boolean {
+    return FONT_SCOPE_IDS.every((scope) => sameSettings(a[scope], b[scope]));
 }
 
-export function atScopeDefaults(state: FontSettingsState, scope: FontScopeId): boolean {
-    return sameSettings(state.current[scope], scopeDefaults(state, scope));
-}
-
-export function atScopeFactory(state: FontSettingsState, scope: FontScopeId): boolean {
-    return state.savedDefaults[scope] === null && sameSettings(state.current[scope], factoryFontLayers[scope]);
+/** A copy that shares nothing with the state it came from. */
+function copyLayers(layers: FontLayers): FontLayers {
+    return { app: { ...layers.app }, menu: { ...layers.menu }, code: { ...layers.code }, content: { ...layers.content } };
 }
 
 interface ScopePayload<T> {
@@ -173,12 +167,6 @@ function setField<F extends FontField>(state: FontSettingsState, scope: FontScop
         // Choosing a value in a part makes that field the part's own, even if it matches the Application.
         (state.current[scope] as FontOverrides)[field] = value;
     }
-}
-
-/** The tab's current settings as its saved defaults, or null when they are its factory values anyway. */
-function savedCopy(state: FontSettingsState, scope: FontScopeId): FontOverrides | null {
-    const current = state.current[scope];
-    return sameSettings(current, factoryFontLayers[scope]) ? null : { ...current };
 }
 
 const fontSettingsSlice = createSlice({
@@ -208,31 +196,22 @@ const fontSettingsSlice = createSlice({
         groupInherited(state, action: PayloadAction<FontGroupId>) {
             state.current[action.payload] = {};
         },
-        /** Saves the current settings of one tab as that tab's own defaults. */
-        defaultsSaved(state, action: PayloadAction<FontScopeId>) {
-            const scope = action.payload;
-            (state.savedDefaults as Record<FontScopeId, FontOverrides | null>)[scope] = savedCopy(state, scope);
+        /** Keeps the settings on screen; Cancel comes back to them from now on. */
+        changesApplied(state) {
+            state.applied = copyLayers(state.current);
         },
-        /** Returns one tab to its saved defaults, or to its factory values if none were saved. */
-        scopeReset(state, action: PayloadAction<FontScopeId>) {
-            const scope = action.payload;
-            (state.current as Record<FontScopeId, FontOverrides>)[scope] = { ...scopeDefaults(state, scope) };
+        /** Goes back to the settings last applied. */
+        changesCancelled(state) {
+            state.current = copyLayers(state.applied);
         },
-        /** Returns one tab to its factory values and forgets that tab's saved defaults. */
-        scopeFactoryRestored(state, action: PayloadAction<FontScopeId>) {
-            const scope = action.payload;
-            (state.current as Record<FontScopeId, FontOverrides>)[scope] = { ...factoryFontLayers[scope] };
-            state.savedDefaults[scope] = null;
+        /** Applies the settings on screen and makes them the ones the app opens with. */
+        defaultsSaved(state) {
+            state.applied = copyLayers(state.current);
+            state.defaults = copyLayers(state.current);
         },
-        /** Returns every tab, the Application included, to its own saved defaults. */
-        everythingReset(state) {
-            for (const scope of FONT_SCOPE_IDS) {
-                (state.current as Record<FontScopeId, FontOverrides>)[scope] = { ...scopeDefaults(state, scope) };
-            }
-        },
-        /** Returns every tab to the original values and forgets all saved defaults. */
-        everythingFactoryRestored() {
-            return initialFontSettings;
+        /** Shows the original fonts on every tab. Like any change, it waits for Apply or Set as default. */
+        factoryRestored(state) {
+            state.current = copyLayers(factoryFontLayers);
         },
     },
 });
@@ -244,10 +223,9 @@ export const {
     fieldInherited,
     fieldCustomised,
     groupInherited,
+    changesApplied,
+    changesCancelled,
     defaultsSaved,
-    scopeReset,
-    scopeFactoryRestored,
-    everythingReset,
-    everythingFactoryRestored,
+    factoryRestored,
 } = fontSettingsSlice.actions;
 export default fontSettingsSlice.reducer;

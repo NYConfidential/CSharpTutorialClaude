@@ -2,13 +2,13 @@ import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import { LevelLabel } from "../curriculum/LevelLabel";
 import { findFont, resolveWeight, strongWeight, WEIGHT_NAMES, WEIGHT_STEPS } from "../settings/fonts";
 import {
-    atScopeDefaults,
-    atScopeFactory,
+    changesApplied,
+    changesCancelled,
     CODE_FALLBACK_FONT,
     codeFontFromApp,
     defaultsSaved,
-    everythingFactoryRestored,
-    everythingReset,
+    factoryFontLayers,
+    factoryRestored,
     fieldCustomised,
     fieldInherited,
     FONT_FIELDS,
@@ -27,12 +27,11 @@ import {
     groupInherited,
     hasOverrides,
     resolveGroup,
+    sameLayers,
     scaleChanged,
-    scopeFactoryRestored,
-    scopeReset,
     weightChanged,
 } from "../settings/fontSettingsSlice";
-import { type CSSProperties, type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { type CSSProperties, type KeyboardEvent, useId, useRef } from "react";
 
 const SCOPE_LABELS: Record<FontScopeId, { tab: string; heading: string; hint: string }> = {
     app: {
@@ -119,22 +118,21 @@ export function FontSettingsPanel({ active, onActiveChange }: FontSettingsPanelP
                 </div>
             ))}
 
-            <ScopeNote scope={active} />
+            <ScopeNote />
         </section>
     );
 }
 
-/** Says what the bottom buttons will act on, and whether the tab has saved defaults. */
-function ScopeNote({ scope }: { scope: FontScopeId }) {
-    const saved = useAppSelector((state) => state.fontSettings.savedDefaults[scope]) !== null;
-    const tab = SCOPE_LABELS[scope].tab;
+/** Says what the bottom buttons do, and whether there are changes still to apply. */
+function ScopeNote() {
+    const { current, applied } = useAppSelector((state) => state.fontSettings);
+    const pending = !sameLayers(current, applied);
 
     return (
-        <p className="font-defaults-note">
-            {saved ? `Your own ${tab} defaults are saved.` : `${tab} defaults are the factory settings.`}{" "}
-            {scope === "app"
-                ? "Set as default saves the Application settings. The other two buttons act on all four tabs."
-                : `The buttons below act on the ${tab} tab only.`}
+        <p className={`font-defaults-note${pending ? " pending" : ""}`} role="status">
+            {pending ? "You have changes that aren\u2019t applied yet. " : ""}
+            Every change shows right away. Apply keeps it for this visit and Cancel goes back to the last applied settings. Set as
+            default also keeps it every time you open the app.
         </p>
     );
 }
@@ -203,18 +201,8 @@ function GroupFields({ group }: { group: FontGroupId }) {
                 <span>
                     {custom.length === 0
                         ? "Follows the Application settings."
-                        : custom.length === FONT_FIELDS.length
-                          ? "Uses its own font, size and weight."
-                          : `Own ${listFields(custom)}; the rest follows Application.`}
+                        : `${custom.length === FONT_FIELDS.length ? "Uses its own font, size and weight." : `Own ${listFields(custom)}; the rest follows Application.`} Reset to defaults makes it follow Application again.`}
                 </span>
-                <button
-                    type="button"
-                    className="reset-button"
-                    disabled={!hasOverrides(own)}
-                    onClick={() => dispatch(groupInherited(group))}
-                >
-                    Follow Application for all
-                </button>
             </div>
             <FontFields
                 scope={group}
@@ -242,122 +230,67 @@ function ScopeHeading({ scope }: { scope: FontScopeId }) {
     );
 }
 
-const CONFIRM_TEXT = {
-    reset: {
-        question: "Reset all four tabs to your saved defaults? Tabs without saved defaults go back to the factory settings.",
-        action: "Reset everything",
-    },
-    factory: {
-        question: "Restore the factory settings on all four tabs and forget every saved default?",
-        action: "Restore everything",
-    },
-} as const;
-
 /**
- * "Set as default", "Reset to defaults" and "Restore factory settings", for the bottom row of the Options window.
- * On Menu, Code and Content they act on that tab only. On Application the last two act on every tab, so they ask
- * first.
+ * The bottom row of the Options window. Apply keeps the settings on screen, Cancel goes back to the ones last applied
+ * and Set as default also opens the app with them every time. Last comes a button for the open tab only: on
+ * Application it restores the original fonts on every tab, on the other tabs it makes that tab follow Application
+ * again.
  */
 export function FontDefaultsButtons({ scope }: { scope: FontScopeId }) {
     const dispatch = useAppDispatch();
-    const settings = useAppSelector((state) => state.fontSettings);
-    const [confirming, setConfirming] = useState<keyof typeof CONFIRM_TEXT | null>(null);
-    const confirmRef = useRef<HTMLButtonElement>(null);
-    const textId = useId();
-
-    useEffect(() => {
-        if (confirming) {
-            confirmRef.current?.focus();
-        }
-    }, [confirming]);
-
-    const atDefaults = atScopeDefaults(settings, scope);
-    const tab = SCOPE_LABELS[scope].tab;
-
-    if (confirming) {
-        const text = CONFIRM_TEXT[confirming];
-        return (
-            <div className="footer-confirm" role="alertdialog" aria-label={text.action} aria-describedby={textId}>
-                <p id={textId}>{text.question}</p>
-                <button
-                    ref={confirmRef}
-                    type="button"
-                    className="reset-button primary danger"
-                    onClick={() => {
-                        dispatch(confirming === "reset" ? everythingReset() : everythingFactoryRestored());
-                        setConfirming(null);
-                    }}
-                >
-                    {text.action}
-                </button>
-                <button type="button" className="reset-button" onClick={() => setConfirming(null)}>
-                    Cancel
-                </button>
-            </div>
-        );
-    }
-
-    const saveButton = (
-        <button
-            type="button"
-            className="reset-button primary"
-            disabled={atDefaults}
-            title={`Saves the current ${tab} settings as the ${tab} defaults`}
-            onClick={() => dispatch(defaultsSaved(scope))}
-        >
-            Set as default
-        </button>
-    );
-
-    if (scope === "app") {
-        const allAtDefaults = FONT_SCOPE_IDS.every((each) => atScopeDefaults(settings, each));
-        const allAtFactory = FONT_SCOPE_IDS.every((each) => atScopeFactory(settings, each));
-        return (
-            <>
-                {saveButton}
-                <button
-                    type="button"
-                    className="reset-button"
-                    disabled={allAtDefaults}
-                    title="Every tab goes back to its own saved defaults"
-                    onClick={() => setConfirming("reset")}
-                >
-                    Reset all to my defaults
-                </button>
-                <button
-                    type="button"
-                    className="reset-button"
-                    disabled={allAtFactory}
-                    title="Every tab goes back to the original settings and all saved defaults are forgotten"
-                    onClick={() => setConfirming("factory")}
-                >
-                    Restore all factory settings
-                </button>
-            </>
-        );
-    }
+    const { current, applied, defaults } = useAppSelector((state) => state.fontSettings);
+    const pending = !sameLayers(current, applied);
 
     return (
         <>
-            {saveButton}
             <button
                 type="button"
-                className="reset-button"
-                disabled={atDefaults}
-                title={`Returns the ${tab} tab to its saved defaults`}
-                onClick={() => dispatch(scopeReset(scope))}
+                className="reset-button primary"
+                disabled={!pending}
+                title="Keeps these settings"
+                onClick={() => dispatch(changesApplied())}
             >
-                Reset to defaults
+                Apply
             </button>
             <button
                 type="button"
                 className="reset-button"
-                disabled={atScopeFactory(settings, scope)}
-                title={`Makes the ${tab} tab follow Application again and forgets its saved defaults`}
-                onClick={() => dispatch(scopeFactoryRestored(scope))}
+                disabled={!pending}
+                title="Goes back to the settings last applied"
+                onClick={() => dispatch(changesCancelled())}
             >
-                Restore factory settings
+                Cancel
             </button>
+            <button
+                type="button"
+                className="reset-button"
+                disabled={!pending && sameLayers(current, defaults)}
+                title="Applies these settings and opens the app with them every time"
+                onClick={() => dispatch(defaultsSaved())}
+            >
+                Set as default
+            </button>
+            {scope === "app" ? (
+                <button
+                    type="button"
+                    className="reset-button footer-push"
+                    disabled={sameLayers(current, factoryFontLayers)}
+                    title="Shows the original fonts on every tab. Apply or Set as default keeps them; Cancel goes back."
+                    onClick={() => dispatch(factoryRestored())}
+                >
+                    Restore factory settings
+                </button>
+            ) : (
+                <button
+                    type="button"
+                    className="reset-button footer-push"
+                    disabled={!hasOverrides(current[scope])}
+                    title={`The ${SCOPE_LABELS[scope].tab} tab follows the Application settings again`}
+                    onClick={() => dispatch(groupInherited(scope))}
+                >
+                    Reset to defaults
+                </button>
+            )}
         </>
     );
 }

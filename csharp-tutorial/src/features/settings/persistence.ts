@@ -1,30 +1,30 @@
 import {
+    factoryFontLayers,
     FONT_FIELDS,
-    FONT_GROUP_IDS,
     type FontGroupId,
     type FontGroupSettings,
     type FontLayers,
     type FontOverrides,
-    type FontScopeId,
     type FontSettingsState,
-    hasOverrides,
-    initialFontSettings,
     normaliseAppSettings,
     normaliseOverrides,
-    type SavedFontDefaults,
 } from "./fontSettingsSlice";
 
-const STORAGE_KEY = "csharp-tutorial:font-settings:v3";
+/** The defaults, which the app opens with on every visit. */
+const STORAGE_KEY = "csharp-tutorial:font-settings:v4";
+/** The settings last applied, which last for this visit only. */
+const SESSION_KEY = "csharp-tutorial:font-settings:applied:v4";
+/** The third version saved the settings in use with every change, and each tab's defaults on their own. */
+const V3_STORAGE_KEY = "csharp-tutorial:font-settings:v3";
 /** The second version gave the menu, code and content their own settings, with no Application settings above them. */
 const V2_STORAGE_KEY = "csharp-tutorial:font-settings:v2";
 /** The first version kept one set of settings for the whole page. */
 const V1_STORAGE_KEY = "csharp-tutorial:font-settings:v1";
 
-type StoredLayers = Partial<Record<FontScopeId, Partial<FontGroupSettings>>>;
+type StoredLayers = Partial<Record<"app" | FontGroupId, Partial<FontGroupSettings>>>;
 
-interface StoredFontSettings {
+interface V3FontSettings {
     current?: StoredLayers;
-    savedDefaults?: Partial<Record<keyof SavedFontDefaults, Partial<FontGroupSettings> | null>>;
 }
 
 interface V2FontSettings {
@@ -45,21 +45,6 @@ function parseLayers(raw: StoredLayers | undefined): FontLayers {
         menu: normaliseOverrides("menu", raw?.menu),
         code: normaliseOverrides("code", raw?.code),
         content: normaliseOverrides("content", raw?.content),
-    };
-}
-
-function parse(raw: StoredFontSettings): FontSettingsState {
-    const saved = raw.savedDefaults;
-    const savedOverrides = (group: FontGroupId) => (saved?.[group] ? normaliseOverrides(group, saved[group]) : null);
-
-    return {
-        current: parseLayers(raw.current),
-        savedDefaults: {
-            app: saved?.app ? normaliseAppSettings(saved.app) : null,
-            menu: savedOverrides("menu"),
-            code: savedOverrides("code"),
-            content: savedOverrides("content"),
-        },
     };
 }
 
@@ -87,65 +72,76 @@ function v2Overrides(group: FontGroupId, raw: Partial<FontGroupSettings> | undef
     return own;
 }
 
-export function migrateV2FontSettings(v2: V2FontSettings): FontSettingsState {
-    const saved = v2.savedDefaults;
-
-    const groups = (source: V2FontSettings["current"]) =>
-        Object.fromEntries(FONT_GROUP_IDS.map((group) => [group, v2Overrides(group, source?.[group])])) as Record<
-            FontGroupId,
-            FontOverrides
-        >;
-
-    const current = groups(v2.current);
-    const savedGroups = saved ? groups(saved) : null;
-    // Saved defaults that are all factory values are the same as none.
-    const savedFor = (group: FontGroupId) => (savedGroups && hasOverrides(savedGroups[group]) ? savedGroups[group] : null);
-
-    return {
-        current: { ...initialFontSettings.current, ...current },
-        savedDefaults: {
-            app: null,
-            menu: savedFor("menu"),
-            code: savedFor("code"),
-            content: savedFor("content"),
-        },
-    };
+/** The settings version 2 had in use become the defaults; the saved defaults it had are dropped, as nothing returns to them now. */
+export function migrateV2FontSettings(v2: V2FontSettings): FontLayers {
+    const own = (group: FontGroupId) => v2Overrides(group, v2.current?.[group]);
+    return { app: factoryFontLayers.app, menu: own("menu"), code: own("code"), content: own("content") };
 }
 
 /** The one old setting was for the whole page, which is what the Application settings are now. */
-export function migrateV1FontSettings(v1: V1FontSettings): FontSettingsState {
+export function migrateV1FontSettings(v1: V1FontSettings): FontLayers {
     const app = normaliseAppSettings({ font: v1.textFont, scale: v1.scale, weight: v1.weight });
     const code = normaliseOverrides("code", { font: v1.codeFont });
 
-    return parse({ current: { app, code: code.font && code.font !== "system-mono" ? code : {} } });
+    return parseLayers({ app, code: code.font && code.font !== "system-mono" ? code : {} });
 }
 
+function readJson<T>(storage: Storage, key: string): T | null {
+    const raw = storage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : null;
+}
+
+/** The saved defaults, or what an older version had in use, so the page looks as it did before. */
+function loadDefaults(): FontLayers {
+    const v4 = readJson<StoredLayers>(localStorage, STORAGE_KEY);
+    if (v4) {
+        return parseLayers(v4);
+    }
+    const v3 = readJson<V3FontSettings>(localStorage, V3_STORAGE_KEY);
+    if (v3) {
+        return parseLayers(v3.current);
+    }
+    const v2 = readJson<V2FontSettings>(localStorage, V2_STORAGE_KEY);
+    if (v2) {
+        return migrateV2FontSettings(v2);
+    }
+    const v1 = readJson<V1FontSettings>(localStorage, V1_STORAGE_KEY);
+    return v1 ? migrateV1FontSettings(v1) : factoryFontLayers;
+}
+
+/** The app opens with what was applied earlier in this visit, or else with the defaults. */
 export function loadFontSettings(): FontSettingsState {
+    let defaults = factoryFontLayers;
     try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (raw) {
-            return parse(JSON.parse(raw) as StoredFontSettings);
-        }
-        const v2 = localStorage.getItem(V2_STORAGE_KEY);
-        if (v2) {
-            return migrateV2FontSettings(JSON.parse(v2) as V2FontSettings);
-        }
-        const v1 = localStorage.getItem(V1_STORAGE_KEY);
-        if (v1) {
-            return migrateV1FontSettings(JSON.parse(v1) as V1FontSettings);
-        }
+        defaults = loadDefaults();
     } catch {
         // A broken entry falls back to the factory values.
     }
-    return initialFontSettings;
+    let applied = defaults;
+    try {
+        const session = readJson<StoredLayers>(sessionStorage, SESSION_KEY);
+        if (session) {
+            applied = parseLayers(session);
+        }
+    } catch {
+        // Ignored the same way.
+    }
+    return { current: applied, applied, defaults };
 }
 
+/** Writes the defaults for every visit and the applied settings for this one. Unapplied changes are not kept. */
 export function saveFontSettings(settings: FontSettingsState): void {
     try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(settings.defaults));
+        localStorage.removeItem(V3_STORAGE_KEY);
         localStorage.removeItem(V2_STORAGE_KEY);
         localStorage.removeItem(V1_STORAGE_KEY);
     } catch {
-        // Storage can be full or disabled (private mode); the settings then last only for this visit.
+        // Storage can be full or disabled (private mode); the defaults then last only for this visit.
+    }
+    try {
+        sessionStorage.setItem(SESSION_KEY, JSON.stringify(settings.applied));
+    } catch {
+        // Ignored the same way.
     }
 }

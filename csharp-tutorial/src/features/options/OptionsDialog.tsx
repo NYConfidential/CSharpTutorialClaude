@@ -12,20 +12,7 @@ export function OptionsDialog({ open, onClose }: OptionsDialogProps) {
     const [active, setActive] = useState<FontScopeId>("app");
 
     return (
-        <Dialog
-            open={open}
-            title="Options"
-            onClose={onClose}
-            footer={
-                <>
-                    {/* A new key drops a pending confirmation when the tab changes or the window closes. */}
-                    <FontDefaultsButtons key={`${active}-${open}`} scope={active} />
-                    <button type="button" className="reset-button close-button" onClick={onClose}>
-                        Close
-                    </button>
-                </>
-            }
-        >
+        <Dialog open={open} title="Options" onClose={onClose} floating footer={<FontDefaultsButtons scope={active} />}>
             <FontSettingsPanel active={active} onActiveChange={setActive} />
         </Dialog>
     );
