@@ -1,0 +1,262 @@
+{
+    "moduleId": "8",
+    "questions": [
+        {
+            "id": "8-iq-1",
+            "question": "What exactly does the compiler generate for a record class, and what are the pitfalls of its value equality?",
+            "answer": "For record Person(string Name, int Age) you get public init-only properties and a primary constructor, Deconstruct, a protected copy constructor and a hidden clone method used by with, ToString built on a virtual PrintMembers, and value equality: Equals(object), a strongly typed Equals, IEquatable<T>, GetHashCode, == and !=, plus a virtual EqualityContract that returns the run-time type.\n\nThe pitfalls come from equality being shallow and member-wise with EqualityComparer<T>.Default. Collection members compare by reference, so two records with equal lists aren't equal, and with copies references, so mutations show up in both copies. Floating-point members follow Equals semantics, so NaN equals NaN. Because the hash covers every member, a record with mutable state used as a dictionary key can get lost. In hierarchies EqualityContract keeps equality symmetric, but it also means a base and derived record with the same data are never equal.\n\nSo I keep records immutable all the way down, using immutable or read-only collections, or I override Equals for collection members, which I document.",
+            "keyPoints": [
+                "Init properties, Deconstruct, copy constructor, ToString/PrintMembers",
+                "Equals, IEquatable<T>, GetHashCode, ==, !=",
+                "EqualityContract for hierarchies",
+                "Shallow: collections compare by reference",
+                "with copies references",
+                "Immutability all the way down"
+            ],
+            "followUps": [
+                {
+                    "question": "How would you give a record value equality over a list member?",
+                    "answer": "Declare your own Equals(T? other) and GetHashCode, which the compiler then uses instead of generating them, and compare the lists with SequenceEqual and hash their elements. Or store an ImmutableArray and wrap it in a small value type that implements sequence equality."
+                }
+            ],
+            "relatedIds": ["8.1.1.2.1", "8.1.1.2.2", "8.1.2.2.1"]
+        },
+        {
+            "id": "8-iq-2",
+            "question": "When do you choose a record class, a record struct, a readonly record struct or a plain class?",
+            "answer": "A plain class is right for anything with identity or behaviour-heavy lifecycle: entities, services, aggregates. A record class is my default for immutable data with value semantics that may be passed around and shared: DTOs, messages, events, query results; it's a reference type, so copies are cheap and it can form hierarchies.\n\nA readonly record struct is for small value objects, roughly 16 bytes or less, that are created in large numbers or used as dictionary keys, such as an ID wrapper, a coordinate or a money amount: no allocation, generated strongly typed equality, no defensive copies. A plain record struct is mutable, which I rarely want; it exists mainly for symmetry with tuples and for performance-tuned code that updates in place.\n\nThe struct variants come with struct caveats: default produces an all-zero value that skips the constructor, large ones copy expensively, and conversion to interfaces boxes.",
+            "keyPoints": [
+                "Classes for identity and behaviour",
+                "Record classes for immutable shared data",
+                "readonly record struct for small hot values and keys",
+                "record struct is mutable",
+                "Struct caveats: default, copies, boxing"
+            ],
+            "followUps": [
+                {
+                    "question": "Would you use a record struct for strongly typed IDs like OrderId?",
+                    "answer": "Yes, readonly record struct OrderId(Guid Value) is a common pattern: zero-cost, value equality, and it stops mixing up IDs. Watch default(OrderId), which is an empty Guid, and add converters for serializers and EF Core."
+                }
+            ],
+            "relatedIds": ["8.1.2.1.1", "8.1.2.2.2"]
+        },
+        {
+            "id": "8-iq-3",
+            "question": "A positional record normalizes its value in a property initializer. Why can a with expression bypass that, and how do you enforce invariants in records?",
+            "answer": "A positional parameter with a property initializer, such as Name = Name.Trim(), runs only during construction. A with expression doesn't call the primary constructor: it clones the object with the copy constructor and then calls the init accessors of the properties you list, so values set through with skip the initializer.\n\nTo enforce an invariant on every path, put it where both paths meet: the init accessor. With C# 14 that's concise, init => field = Normalize(value), and the constructor should assign through the property rather than using an initializer, which writes the backing field directly. For invariants spanning several properties, validate in each accessor against the others, or don't expose init at all and offer methods that return new validated instances.\n\nIn review I treat positional records with property initializers that validate as a red flag, because the type looks safe but isn't.",
+            "keyPoints": [
+                "with uses the copy constructor plus init accessors",
+                "Initializers run only on construction",
+                "Validate in init accessors (field keyword)",
+                "Assign through the property in constructors",
+                "Methods returning validated copies for cross-property rules"
+            ],
+            "code": {
+                "title": "Normalizing through the init accessor",
+                "language": "csharp",
+                "code": "var email = new Email(\"  Ann@Example.COM \");\nConsole.WriteLine(email.Value);\n// Output 1: ann@example.com\n\nvar changed = email with { Value = \" BOB@example.com\" };\nConsole.WriteLine(changed.Value);\n// Output 2: bob@example.com\n\nrecord Email\n{\n    public Email(string value) => Value = value; // goes through init\n\n    public string Value\n    {\n        get;\n        init\n        {\n            ArgumentException.ThrowIfNullOrWhiteSpace(value);\n            field = value.Trim().ToLowerInvariant();\n        }\n    }\n}",
+                "expectedOutput": "ann@example.com\nbob@example.com",
+                "runnable": true
+            },
+            "followUps": [],
+            "relatedIds": ["8.1.1.1.2", "8.1.1.2.2"]
+        },
+        {
+            "id": "8-iq-4",
+            "question": "Where do records fit in a typical web service: API DTOs, domain value objects, EF Core entities? Where would you avoid them?",
+            "answer": "API request and response DTOs are a great fit: immutable, concise, useful ToString for logs, and System.Text.Json binds positional records through their constructor. Messages and events on a bus are similar, because they're facts that shouldn't change. Domain value objects like Money or DateRange fit well too, usually as readonly record structs or sealed record classes with validated init accessors.\n\nI avoid records for EF Core entities: EF tracks entities by reference identity, and value-based Equals and GetHashCode that change when properties change confuse change tracking and collections; Microsoft's documentation says as much. I also avoid them for types holding sensitive data unless I override PrintMembers, since the generated ToString prints everything, and for anything with mutable collections, where equality is misleading.\n\nFor DTOs I sometimes prefer non-positional records with required init properties, so adding a property doesn't change a constructor signature that clients may use.",
+            "keyPoints": [
+                "DTOs, messages, events",
+                "Value objects as records with validation",
+                "Not for EF Core entities: identity versus value equality",
+                "Generated ToString can leak sensitive data",
+                "required init properties version better than positional"
+            ],
+            "followUps": [],
+            "relatedIds": ["8.1.2.2.2", "8.1.1.1.1"]
+        },
+        {
+            "id": "8-iq-5",
+            "question": "Compare value tuples, anonymous types and records. Where does each belong, and what breaks when tuples cross boundaries?",
+            "answer": "Value tuples are mutable structs with compile-time names: ideal for returning two or three values from a private helper, for local grouping keys, or for switching on several values at once. Anonymous types are immutable reference types with value equality, mainly useful inside LINQ projections within one method, because you can't name them in a signature. Records are named, documented types for anything that leaves the method or the assembly.\n\nTuples break at boundaries because the names don't exist at run time. System.Text.Json ignores fields by default, so a tuple serializes to {}, and with IncludeFields you get Item1 and Item2. Reflection-based tools, logging and model binding see Item1 too. Positional meaning is also fragile: (int Min, int Max) silently assigns into (int Max, int Min) by position.\n\nRule of thumb: tuples inside an implementation, records at every boundary.",
+            "keyPoints": [
+                "Tuples: private helpers and local grouping",
+                "Anonymous types: LINQ projections within a method",
+                "Records for boundaries",
+                "Names erased: JSON {} or Item1",
+                "Positional assignment pitfalls"
+            ],
+            "code": {
+                "title": "A tuple and a record through System.Text.Json",
+                "language": "csharp",
+                "code": "using System.Text.Json;\n\nvar tuple = (Name: \"Ann\", Age: 30);\nvar record = new PersonDto(\"Ann\", 30);\n\nConsole.WriteLine(JsonSerializer.Serialize(tuple));\n// Output 1: {}\nConsole.WriteLine(JsonSerializer.Serialize(record));\n// Output 2: {\"Name\":\"Ann\",\"Age\":30}\n\nrecord PersonDto(string Name, int Age);",
+                "expectedOutput": "{}\n{\"Name\":\"Ann\",\"Age\":30}",
+                "runnable": true
+            },
+            "followUps": [
+                {
+                    "question": "When are anonymous types still the better choice?",
+                    "answer": "Inside a LINQ query where you need a composite key or a temporary projection with value equality and readable names, for example GroupBy(o => new { o.Region, o.Year }), and the shape never leaves the method."
+                }
+            ],
+            "relatedIds": ["8.2.2.2.2", "8.2.1.1.1"]
+        },
+        {
+            "id": "8-iq-6",
+            "question": "When should a type have a Deconstruct method, and what are the costs of adding one?",
+            "answer": "Deconstruct is worth adding when a type is naturally a small fixed group of values that callers often unpack together: points, ranges, key-value pairs, results like (success, value). Positional records get it automatically, KeyValuePair has one, and you can add extension Deconstruct methods to types you don't own. It enables var (x, y) = point, foreach (var (key, value) in dictionary) and positional patterns.\n\nThe cost is that it creates a positional contract. Callers and patterns depend on the order and number of the out parameters, so reordering them silently swaps values in all callers if the types match, and adding a member doesn't extend existing deconstructions. You can overload Deconstruct by arity, but it's easy to make code ambiguous.\n\nSo I add Deconstruct only to small, stable shapes, and for richer or evolving types I prefer property patterns and named access.",
+            "keyPoints": [
+                "Small, fixed groups of values",
+                "Records, KeyValuePair, extension Deconstruct",
+                "Enables deconstruction, foreach and positional patterns",
+                "Positional contract: order matters",
+                "Prefer property patterns for evolving types"
+            ],
+            "followUps": [],
+            "relatedIds": ["8.2.2.1.2", "8.3.3.1.2"]
+        },
+        {
+            "id": "8-iq-7",
+            "question": "Pattern matching over types versus virtual methods: how do you decide? Bring in exhaustiveness.",
+            "answer": "It's the expression problem. Virtual or interface members make it easy to add new types, since each new class brings its own behaviour, but adding an operation touches every class. A switch over types makes adding operations easy, since one new function handles every case, but each new type means finding every switch.\n\nIn C# the deciding factor is often exhaustiveness. The compiler checks switch expressions over enums, bools and patterns it can reason about, but it has no notion of a closed class hierarchy (discriminated unions are still a language proposal), so a type switch with a discard arm won't warn when someone adds a new subtype. That makes type switches safest when the set of types is closed in practice, internal, and the switches are few, for example interpreting an AST or mapping messages at a boundary.\n\nFor open, frequently extended sets I use polymorphism; for closed data-shaped hierarchies with many operations, records plus switch expressions, ideally with a throwing default arm rather than a silent fallback.",
+            "keyPoints": [
+                "Expression problem trade-off",
+                "Polymorphism: easy new types",
+                "Type switches: easy new operations",
+                "No closed hierarchies; no warnings for new subtypes",
+                "Throwing default arm over silent fallback"
+            ],
+            "followUps": [
+                {
+                    "question": "How can you get some exhaustiveness checking for a hierarchy today?",
+                    "answer": "Make the hierarchy closed in practice with private constructors and nested derived types, keep an enum discriminator the compiler can check, or add a unit test that reflects over all subtypes and asserts each is handled."
+                }
+            ],
+            "relatedIds": ["8.3.2.1.1", "8.3.3.1.1"]
+        },
+        {
+            "id": "8-iq-8",
+            "question": "What subtle pattern-matching bugs have you seen or would you look for in code review?",
+            "answer": "The top one is precedence: not binds tighter than and, which binds tighter than or, so x is not null or \"\" means (not null) or \"\" and accepts empty strings; it should be not (null or \"\"). Second, nulls: type and relational patterns never match null, so a not > 0 branch quietly includes missing values, and a switch on an int? needs an explicit null arm. Third, enum switches that list every member still aren't exhaustive, and a missing discard throws SwitchExpressionException for unknown values from a database or a newer client.\n\nOthers: arms in the wrong order, which the compiler catches only when one fully subsumes another; when clauses that do real work or have side effects; == null on types with overloaded operators where is null was intended; and positional patterns on public types, which break silently if Deconstruct's parameter order changes. I lean on compiler warnings, treat CS8509 and CS8524 as errors in libraries, and parenthesize mixed logical patterns.",
+            "keyPoints": [
+                "not/and/or precedence",
+                "Type and relational patterns skip null",
+                "Enum switches and SwitchExpressionException",
+                "Arm order and guards",
+                "is null versus == null",
+                "Treat exhaustiveness warnings as errors"
+            ],
+            "code": {
+                "title": "The not ... or precedence bug",
+                "language": "csharp",
+                "code": "string?[] inputs = [null, \"\", \"x\"];\n\nforeach (string? input in inputs)\n{\n    bool buggy = input is not null or \"\";\n    bool fixedCheck = input is not (null or \"\");\n    Console.WriteLine($\"{input ?? \"null\",-4} {buggy} {fixedCheck}\");\n}\n// Output 1: null False False\n// Output 2:      True False\n// Output 3: x    True True",
+                "expectedOutput": "null False False\n     True False\nx    True True",
+                "runnable": true
+            },
+            "followUps": [],
+            "relatedIds": ["8.3.3.2.1", "8.3.1.1.2", "8.3.2.1.1"]
+        },
+        {
+            "id": "8-iq-9",
+            "question": "Where are list patterns genuinely useful, and what do they cost?",
+            "answer": "They're great when the shape of a sequence carries meaning: parsing command-line arguments or chat commands ([\"add\", var name, .. var tags]), protocol frames with a header and footer, tokens in a small parser, or checking that a file starts with a magic number ([0x89, (byte)'P', (byte)'N', (byte)'G', ..]). They read like the specification and the compiler checks exhaustiveness and subsumption across lengths.\n\nThey work on any countable, indexable type: arrays, List<T>, spans and strings. The generated code tests Length or Count once and then indexes, so element checks are cheap. Capturing a slice with .. var rest uses the type's range support, which allocates a copy for arrays and strings but not for spans, so in hot paths I match on a ReadOnlySpan<T>. They don't work on IEnumerable<T>, which would need materializing first.",
+            "keyPoints": [
+                "Shape-driven parsing: args, frames, magic numbers",
+                "Countable and indexable types only",
+                "Length checked once, then indexing",
+                "Slice capture allocates for arrays and strings",
+                "Spans for hot paths; not for IEnumerable<T>"
+            ],
+            "code": {
+                "title": "Parsing commands with list patterns",
+                "language": "csharp",
+                "code": "Console.WriteLine(Run([\"add\", \"milk\", \"dairy\", \"fresh\"]));\n// Output 1: add milk with 2 tags\nConsole.WriteLine(Run([\"remove\", \"milk\"]));\n// Output 2: remove milk\nConsole.WriteLine(Run([\"help\"]));\n// Output 3: usage: add|remove <item>\n\nstatic string Run(string[] args) => args switch\n{\n    [\"add\", var item, .. var tags] => $\"add {item} with {tags.Length} tags\",\n    [\"remove\", var item] => $\"remove {item}\",\n    _ => \"usage: add|remove <item>\",\n};",
+                "expectedOutput": "add milk with 2 tags\nremove milk\nusage: add|remove <item>",
+                "runnable": true
+            },
+            "followUps": [],
+            "relatedIds": ["8.3.3.2.2"]
+        },
+        {
+            "id": "8-iq-10",
+            "question": "Explain is null versus == null, and the null semantics of each pattern kind.",
+            "answer": "x == null calls a user-defined == operator if the static type has one, so its result depends on that operator. x is null always compiles to a real reference or HasValue check and can't be overloaded, which makes it the safe choice in generic code and libraries. Likewise is not null, or the empty property pattern is { }, is a true non-null test.\n\nFor other patterns: a constant null pattern matches only null; type patterns (is string s) and relational patterns (is > 0) never match null; property and positional patterns include an implicit null check, so nested property patterns are null safe; var patterns always match, including null; and not inverts, so not > 0 does match null. Nullable value types are unwrapped by patterns, so is int n on an int? binds the value when it has one.\n\nKnowing these rules is what keeps switch expressions over nullable inputs correct.",
+            "keyPoints": [
+                "== null can be overloaded; is null can't",
+                "is { } equals is not null",
+                "Type and relational patterns skip null",
+                "Property patterns include a null check",
+                "var always matches; not can include null"
+            ],
+            "followUps": [],
+            "relatedIds": ["8.3.1.1.2", "8.3.1.1.1", "8.3.3.1.1"]
+        }
+    ],
+    "sources": [
+        {
+            "name": "Records (C# reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/builtin-types/record",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Create record types (tutorial)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/tutorials/records",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "with expression (C# reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/with-expression",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Tuple types (C# reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/builtin-types/value-tuples",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Deconstructing tuples and other types",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/fundamentals/functional/deconstruct",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Include fields in System.Text.Json serialization",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/serialization/system-text-json/fields",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Pattern matching overview",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/fundamentals/functional/pattern-matching",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Patterns (C# reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/patterns",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "switch expression (C# reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/switch-expression",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "is operator (C# reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/is",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "SwitchExpressionException (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.runtime.compilerservices.switchexpressionexception",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "List patterns (C# 11 feature specification)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/proposals/csharp-11.0/list-patterns",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Discriminated unions proposal (dotnet/csharplang)",
+            "url": "https://github.com/dotnet/csharplang/blob/main/proposals/unions.md",
+            "license": "MIT"
+        }
+    ]
+}

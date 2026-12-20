@@ -1,0 +1,324 @@
+{
+    "moduleId": "6",
+    "questions": [
+        {
+            "id": "6-iq-1",
+            "question": "Compare const, static readonly and readonly instance fields. How do you choose, and what's the versioning trap?",
+            "answer": "const is a compile-time constant, limited to primitives, strings, enums and null. Every use is replaced by its value in the consuming assembly, so changing a public const doesn't reach consumers until they recompile. static readonly is a run-time value stored once per type, initialized in the type initializer, and can be any type, including computed ones such as a FrozenDictionary or a TimeSpan. A readonly instance field is per object, assigned only in initializers, constructors or init accessors.\n\nI use const for values that are definitional and private or internal, such as array sizes or magic numbers inside the assembly. For anything public that might ever change, I use static readonly or a property. readonly instance fields are my default for injected dependencies and immutable state.\n\nTwo nuances: readonly protects the variable, not the object: a readonly List<T> is still mutable. And the JIT treats static readonly primitives as constants once the type is initialized, so the run-time flexibility costs little in tiered code.",
+            "keyPoints": [
+                "const is inlined into consumers",
+                "static readonly is read at run time, any type",
+                "readonly guards the variable, not the object",
+                "Public const only for values that can never change",
+                "JIT folds static readonly after initialization"
+            ],
+            "followUps": [
+                {
+                    "question": "Why can an enum member value change be a breaking change too?",
+                    "answer": "Enum members are constants, so their numeric values are compiled into callers, switch statements and persisted data. Renumbering silently changes meaning for old binaries and stored values; only add new members with new values."
+                }
+            ],
+            "relatedIds": ["6.1.1.1.2"]
+        },
+        {
+            "id": "6-iq-2",
+            "question": "Why do public APIs expose properties rather than fields, and how does the C# 14 field keyword change how you write them?",
+            "answer": "A property is a pair of methods, so you can add validation, lazy loading, change notification or a different storage strategy later without changing the public surface. Turning a public field into a property later is binary breaking (callers compiled against a field access fail) and also source breaking in places such as passing the field by ref. Properties also work with data binding, interfaces and serializers that look for properties.\n\nBefore C# 14, adding logic to one accessor forced you to give up the auto-property and write a backing field by hand. With field you keep the compiler-generated backing field and add logic only where needed, for example set => field = value.Trim(), or a lazy get => field ??= Load(). That keeps the property's declaration in one place and avoids the backing field being touched directly by other members.\n\nTwo caveats: a property initializer writes the backing field directly, skipping the setter, and a type that already has a member named field now needs @field or this.field inside accessors.",
+            "keyPoints": [
+                "Properties let implementation evolve",
+                "Field to property is a binary break",
+                "field keyword: one-sided logic with an auto backing field",
+                "Initializers bypass the setter",
+                "Name clash with existing members called field"
+            ],
+            "code": {
+                "title": "One-sided logic with the field keyword",
+                "language": "csharp",
+                "code": "var customer = new Customer { Email = \"  Ann@Example.com \" };\nConsole.WriteLine(customer.Email);\n// Output 1: ann@example.com\n\nConsole.WriteLine(customer.DisplayName);\n// Output 2: ann\nConsole.WriteLine(customer.Loads);\n// Output 3: 1\n\n_ = customer.DisplayName;\nConsole.WriteLine(customer.Loads);\n// Output 4: 1\n\nclass Customer\n{\n    public int Loads { get; private set; }\n\n    public string Email\n    {\n        get;\n        set => field = value.Trim().ToLowerInvariant();\n    } = \"\";\n\n    public string DisplayName => field ??= LoadDisplayName();\n\n    private string LoadDisplayName()\n    {\n        Loads++;\n        return Email.Split('@')[0];\n    }\n}",
+                "expectedOutput": "ann@example.com\nann\n1\n1",
+                "runnable": true
+            },
+            "followUps": [
+                {
+                    "question": "Is a lazy field ??= getter thread-safe?",
+                    "answer": "No. Two threads can both see null and both call LoadDisplayName; usually harmless for idempotent work, but if it must run once use Lazy<T> or LazyInitializer.EnsureInitialized."
+                }
+            ],
+            "relatedIds": ["6.1.2.3.1", "6.1.2.1.1"]
+        },
+        {
+            "id": "6-iq-3",
+            "question": "How do you model data that must be provided when an object is created: constructor parameters, required properties, or init-only properties? Discuss trade-offs.",
+            "answer": "Constructor parameters are the strongest guarantee: you can't create the object without them and the constructor can validate them together, which is what I use for invariants (an Order must have a currency and at least one line). The downside is long parameter lists and painful changes when you add a field.\n\nrequired properties (C# 11) make the compiler insist that callers set them in an object initializer, which reads well and scales to many members, especially for DTOs and options types. But the check is compile-time only, it doesn't validate values, and it can be bypassed with null!, reflection or a constructor marked [SetsRequiredMembers]. System.Text.Json honours required members, so missing JSON properties fail deserialization.\n\ninit-only properties without required just give immutability after construction, not presence. My rule of thumb: constructors for domain objects with invariants, required init properties for data carriers, and validation at the boundary either way.",
+            "keyPoints": [
+                "Constructors enforce and validate invariants",
+                "required: compile-time presence only",
+                "SetsRequiredMembers is an unchecked promise",
+                "System.Text.Json honours required",
+                "init without required means immutable, not mandatory"
+            ],
+            "followUps": [
+                {
+                    "question": "How does required interact with inheritance?",
+                    "answer": "Derived types inherit the requirement, and a derived constructor marked [SetsRequiredMembers] claims to set the base's required members as well. A derived type can't remove required from an overridden member."
+                }
+            ],
+            "relatedIds": ["6.1.2.2.1", "6.1.2.2.2", "6.2.1.2.1"]
+        },
+        {
+            "id": "6-iq-4",
+            "question": "Walk me through the order in which things run when you construct an instance of a derived class, and why calling a virtual method from a constructor is risky in C#.",
+            "answer": "For new Derived(): first Derived's instance field initializers run, then the base constructor is called, which itself runs Base's field initializers and then Base's constructor body, and finally Derived's constructor body runs. Static initialization happens before any of that, the first time each type is used. C# differs from Java here: derived field initializers run before the base constructor.\n\nVirtual dispatch is active from the start, so a virtual call in Base's constructor runs Derived's override before Derived's constructor body has run. The override sees fields set by initializers, but anything assigned in the derived constructor body is still default, and an override that relies on injected dependencies can throw NullReferenceException.\n\nSo I keep constructors to assignments and validation, avoid virtual calls in them (CA2214 catches this), and if the base needs derived-specific behaviour I pass it in as a constructor argument or use a factory or an explicit Initialize step.",
+            "keyPoints": [
+                "Derived initializers, then base ctor, then derived body",
+                "Statics first, once per type",
+                "Virtual calls dispatch to the override early",
+                "Override sees an incompletely constructed object",
+                "CA2214; pass data into the base constructor instead"
+            ],
+            "code": {
+                "title": "An override running before its constructor",
+                "language": "csharp",
+                "code": "var report = new SalesReport(\"Q3\");\nConsole.WriteLine(report.Header);\n// Output 1: Report: (null)\n\nabstract class Report\n{\n    protected Report() => Header = $\"Report: {Title() ?? \"(null)\"}\";\n\n    public string Header { get; }\n\n    protected abstract string? Title();\n}\n\nsealed class SalesReport : Report\n{\n    private readonly string? _quarter;\n\n    public SalesReport(string quarter) => _quarter = quarter; // runs after Report()\n\n    protected override string? Title() => _quarter;\n}",
+                "expectedOutput": "Report: (null)",
+                "runnable": true
+            },
+            "followUps": [
+                {
+                    "question": "How would you fix SalesReport without changing the call site?",
+                    "answer": "Pass the title up: protected Report(string title) and SalesReport(string quarter) : base(quarter). The base then has everything it needs when its constructor runs, and Title() can go away."
+                }
+            ],
+            "relatedIds": ["6.2.3.1.1", "6.2.1.1.2"]
+        },
+        {
+            "id": "6-iq-5",
+            "question": "When do you use primary constructors on classes, and what pitfalls do you watch for in code review?",
+            "answer": "They're great for classes whose constructor only takes dependencies or a few values, which is most DI-registered services: the parameter list becomes the type header and you skip the field-and-assignment boilerplate. The parameters are in scope for the whole class body.\n\nThe pitfalls are that captured parameters are mutable hidden fields, and they're not readonly, so a stray assignment changes state for every later call. If a parameter is used both to initialize a property and inside a member, you get two copies that can diverge, which the compiler flags with CS9124. They also aren't properties, unlike in records, so people sometimes expect public members that don't exist. And any additional constructor must chain to the primary one.\n\nIn review I accept captured parameters for simple services, ask for explicit readonly fields where immutability matters or the class is large, and treat CS9124 as an error.",
+            "keyPoints": [
+                "Concise DI constructors",
+                "Captured parameters are mutable, not readonly",
+                "Double storage warning CS9124",
+                "Not properties, unlike records",
+                "Other constructors chain with this(...)"
+            ],
+            "followUps": [
+                {
+                    "question": "Do primary constructors on structs behave the same?",
+                    "answer": "Mostly. Captured parameters become fields of the struct, so they're copied with the value, and in a readonly struct capturing them into mutable state isn't allowed, which keeps readonly structs honest."
+                }
+            ],
+            "relatedIds": ["6.2.2.1.1", "6.2.2.1.2"]
+        },
+        {
+            "id": "6-iq-6",
+            "question": "What guarantees does the runtime give for static constructors, and how can they fail in production?",
+            "answer": "The runtime runs a type's initializer exactly once per type (once per closed generic type) and makes other threads wait until it has finished, so a static constructor is a thread-safe place for one-time setup. Without an explicit static constructor the type is beforefieldinit, which lets the runtime run initializers earlier or later as long as it's before the first static field access; with one, timing is precise.\n\nFailure modes: if the initializer throws, every use of the type throws TypeInitializationException for the rest of the process, with no retry, so a transient failure like a missing file or a network blip permanently breaks that type until restart. And because initialization holds a lock, a static constructor that starts a thread and waits for it, where that thread touches the same type, deadlocks; circular static initialization between two types can also observe default values.\n\nSo I keep static constructors trivial and deterministic, and move fallible or slow work into Lazy<T>, an explicit initialization step at startup, or a DI singleton.",
+            "keyPoints": [
+                "Runs once per type, thread-safe",
+                "beforefieldinit and timing",
+                "Exception poisons the type: TypeInitializationException",
+                "Deadlocks if the initializer waits on another thread using the type",
+                "Use Lazy<T> or DI for fallible setup"
+            ],
+            "followUps": [
+                {
+                    "question": "How do you debug a TypeInitializationException in a log?",
+                    "answer": "Look at InnerException, which holds the original failure; the outer one only names the type. Then find the first occurrence in the log, because later ones are rethrows of the same exception."
+                }
+            ],
+            "relatedIds": ["6.3.1.2.1"]
+        },
+        {
+            "id": "6-iq-7",
+            "question": "What changed with extension members in C# 14, and how do extension members interact with instance members during lookup?",
+            "answer": "C# 14 adds extension blocks: inside a static class you write extension(Receiver r) { ... } and declare members for that receiver. Besides methods you can now declare extension properties, static extension members that read as if declared on the type (string.Join-style calls on a type you don't own), and user-defined operators. Classic this-parameter methods still work, and instance members in a block compile to the same static methods, so moving to the new syntax is binary compatible.\n\nLookup hasn't changed: the compiler first looks for an applicable instance member, and only if there is none does it consider extensions in scope. So an instance method with a looser parameter type still beats a better-matching extension, and a library that later adds a same-named instance member silently takes over your calls.\n\nExtensions can't add state or override behaviour, so I use them for convenience and discoverability on types I don't own, keep them in a namespace callers opt into, and avoid names likely to collide with future instance members.",
+            "keyPoints": [
+                "Extension blocks: properties, static members, operators",
+                "Same emitted static methods; binary compatible",
+                "Instance members always win",
+                "No state, no overriding",
+                "Namespaces and naming to avoid collisions"
+            ],
+            "code": {
+                "title": "An extension property and a static extension member",
+                "language": "csharp",
+                "code": "Console.WriteLine(\"   \".IsBlank);\n// Output 1: True\nConsole.WriteLine(string.Repeat(\"ab\", 3));\n// Output 2: ababab\n\nstatic class StringExtensions\n{\n    extension(string value)\n    {\n        public bool IsBlank => string.IsNullOrWhiteSpace(value);\n    }\n\n    extension(string)\n    {\n        public static string Repeat(string text, int count) => string.Concat(Enumerable.Repeat(text, count));\n    }\n}",
+                "expectedOutput": "True\nababab",
+                "runnable": true
+            },
+            "followUps": [],
+            "relatedIds": ["6.3.2.1.1", "6.3.2.1.2"]
+        },
+        {
+            "id": "6-iq-8",
+            "question": "How do you decide between a struct and a class? Talk about performance and correctness.",
+            "answer": "I default to classes. A struct is worth it when the type is a small, immutable value with no identity, like a coordinate, a money amount or an ID wrapper, especially when there are many of them in arrays or as dictionary keys, because they're stored inline with no object header and no separate GC allocation.\n\nThe costs are copies and boxing. Every assignment, argument and return copies the whole value, so a large struct gets expensive, and a mutable one loses updates silently: a List<T> indexer or a property hands back a copy. Converting to object or a non-generic interface boxes, which allocates and also creates a copy. Default equality is field-wise but may use reflection, so a struct used as a key should implement IEquatable<T>, which a readonly record struct gives you for free.\n\nMy checklist: around 16 bytes or less, readonly, logically one value, all-zero default is valid, and rarely boxed. If I'm not sure, I benchmark both with BenchmarkDotNet's memory diagnoser in the actual usage pattern.",
+            "keyPoints": [
+                "Small, immutable, identity-less values",
+                "Inline storage, no header, fewer allocations",
+                "Copies and lost updates with mutable structs",
+                "Boxing allocates and copies",
+                "IEquatable<T> or readonly record struct",
+                "Valid default; measure"
+            ],
+            "followUps": [
+                {
+                    "question": "Why is default(T) a design concern for structs specifically?",
+                    "answer": "Every struct can be default, through arrays, fields and default(T), and no constructor runs, so invariants like \"currency is never null\" can't be enforced. Make all-zero meaningful or check for it, as ImmutableArray<T>.IsDefault does."
+                }
+            ],
+            "relatedIds": ["6.4.3.1.1", "6.4.1.1.2", "6.4.3.1.2"]
+        },
+        {
+            "id": "6-iq-9",
+            "question": "What is a ref struct, why does Span<T> need to be one, and what did C# 13 relax?",
+            "answer": "A ref struct is a value type that can only live on the stack: it can't be boxed, stored in a class field, captured by a lambda, or kept across an await or yield. That restriction is what makes Span<T> safe and fast: it can hold a managed reference into the middle of an array, a string or stack memory, and the GC and compiler only allow that kind of interior reference where its lifetime can be tracked, which is the stack. The compiler's ref-safety rules then stop you returning a span over a local stackalloc buffer.\n\nC# 13 removed several pain points: ref structs can implement interfaces (usable through generic constraints, never converted to the interface), generic type parameters can opt in with allows ref struct so generic code can accept spans, and ref struct locals can appear in async methods and iterators as long as they aren't used across a suspension point.\n\nIn practice I use spans for parsing and formatting hot paths, with Memory<T> when the buffer must be stored or flow through async code.",
+            "keyPoints": [
+                "Stack-only: no boxing, class fields, captures or await",
+                "Interior references need tracked lifetimes",
+                "Compiler ref-safety rules",
+                "C# 13: interfaces, allows ref struct, async and iterators",
+                "Memory<T> for storage and async"
+            ],
+            "followUps": [
+                {
+                    "question": "Why can't a ref struct be converted to the interface it implements?",
+                    "answer": "Converting to an interface means boxing onto the heap, which would let the stack-only value outlive its frame. Generic code with allows ref struct calls the interface members on the value directly, so no box is created."
+                }
+            ],
+            "relatedIds": ["6.4.2.2.1"]
+        },
+        {
+            "id": "6-iq-10",
+            "question": "Explain boxing: when it happens, why it matters, and how you find and eliminate it.",
+            "answer": "Boxing happens when a value type is converted to object, to an interface it implements, or to System.ValueType or Enum: the runtime allocates a heap object and copies the value into it. Unboxing copies it back out. The common hidden sources are non-generic collections and APIs (ArrayList, string.Format with object params, older logging overloads), calling interface members on a struct through an interface variable, Equals(object) on structs without IEquatable<T>, and enums used with non-generic APIs.\n\nIt matters for two reasons: each box is an allocation that adds GC pressure in hot loops, and each box is a copy, so mutations through the interface don't affect the original variable.\n\nTo find it, I use a profiler's allocation view or BenchmarkDotNet's memory diagnoser, and look for box instructions in IL when in doubt. Fixes are generic code with constraints (where T : IComparable<T> calls the method without boxing), IEquatable<T> implementations, generic collections, and interpolated strings, which since C# 10 format values through handlers without boxing.",
+            "keyPoints": [
+                "Conversion to object or an interface allocates and copies",
+                "Hidden sources: non-generic APIs, Equals(object), interface variables",
+                "GC pressure and lost mutations",
+                "Profiler, memory diagnoser, IL box",
+                "Generic constraints, IEquatable<T>, interpolation handlers"
+            ],
+            "followUps": [],
+            "relatedIds": ["6.4.1.1.2"]
+        }
+    ],
+    "sources": [
+        {
+            "name": "Fields (C# programming guide)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/programming-guide/classes-and-structs/fields",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Constants (C# programming guide)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/programming-guide/classes-and-structs/constants",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "readonly keyword (C# reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/keywords/readonly",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Properties (C# programming guide)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/programming-guide/classes-and-structs/properties",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "field keyword (C# reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/keywords/field",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "required modifier (C# reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/keywords/required",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Required properties in System.Text.Json",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/serialization/system-text-json/required-properties",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Indices and ranges",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/tutorials/ranges-indexes",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Instance constructors (C# programming guide)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/programming-guide/classes-and-structs/instance-constructors",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Object and collection initializers",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/programming-guide/classes-and-structs/object-and-collection-initializers",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Tutorial: Explore primary constructors",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/whats-new/tutorials/primary-constructors",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "CA2214: Do not call overridable methods in constructors",
+            "url": "https://learn.microsoft.com/en-us/dotnet/fundamentals/code-analysis/quality-rules/ca2214",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Static constructors (C# programming guide)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/programming-guide/classes-and-structs/static-constructors",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Static classes and static class members",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/programming-guide/classes-and-structs/static-classes-and-static-class-members",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Extension members (C# programming guide)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/programming-guide/classes-and-structs/extension-methods",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "What's new in C# 14",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/whats-new/csharp-14",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "TimeProvider class (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.timeprovider",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Structure types (C# reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/builtin-types/struct",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "ref struct types (C# reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/builtin-types/ref-struct",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Boxing and unboxing (C# programming guide)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/programming-guide/types/boxing-and-unboxing",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Choosing between class and struct (framework design guidelines)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/design-guidelines/choosing-between-class-and-struct",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "CA1815: Override equals and operator equals on value types",
+            "url": "https://learn.microsoft.com/en-us/dotnet/fundamentals/code-analysis/quality-rules/ca1815",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Breaking changes in Roslyn after .NET 9 (C# 14)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/whats-new/breaking-changes/compiler%20breaking%20changes%20-%20dotnet%2010",
+            "license": "CC BY 4.0"
+        }
+    ]
+}

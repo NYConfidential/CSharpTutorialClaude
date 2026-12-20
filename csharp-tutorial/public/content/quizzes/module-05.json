@@ -1,0 +1,668 @@
+{
+    "moduleId": "5",
+    "quizzes": [
+        {
+            "id": "5-quiz-1",
+            "title": "Method anatomy, passing and returning",
+            "description": "Pass-by-value semantics, null receivers, methods in top-level programs, code-path rules and returning several values.",
+            "questions": [
+                {
+                    "id": "5-quiz-1-q1",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "var point = new PointStruct { X = 1 };\nvar box = new PointClass { X = 1 };\n\nMutateStruct(point);\nMutateClass(box);\n\nConsole.WriteLine($\"{point.X} {box.X}\");\n\nstatic void MutateStruct(PointStruct p) => p.X = 99;\n\nstatic void MutateClass(PointClass b)\n{\n    b.X = 99;\n    b = new PointClass { X = -1 };\n}\n\nstruct PointStruct { public int X; }\nclass PointClass { public int X; }",
+                    "options": ["99 99", "1 99", "1 -1", "99 -1"],
+                    "correct": [1],
+                    "explanation": "Every argument is passed by value unless you write ref, out or in. For the struct, the value itself is copied, so the method changes its own copy and point.X stays 1. For the class, the reference is copied: b.X = 99 goes through the copy to the shared object, but b = new PointClass() only repoints the method's copy, which the caller never sees. So '1 -1' is the mistake of thinking objects are passed by reference; they are references passed by value.",
+                    "relatedIds": ["5.1.1.2.1"]
+                },
+                {
+                    "id": "5-quiz-1-q2",
+                    "kind": "single",
+                    "prompt": "Program.cs uses top-level statements and declares these two helpers below the statements. What happens when you build?",
+                    "code": "Console.WriteLine(Add(1, 2));\n\nstatic int Add(int a, int b) => a + b;\nstatic double Add(double a, double b) => a + b;",
+                    "options": [
+                        "It builds, and Add(1, 2) binds to the int overload.",
+                        "It builds, but Add(1, 2) is ambiguous at run time and the first declaration wins.",
+                        "It fails with CS0128: methods declared in top-level statements are local functions of the generated entry point, and local functions can't be overloaded.",
+                        "It fails because static methods aren't allowed in top-level programs."
+                    ],
+                    "correct": [2],
+                    "explanation": "Methods written among top-level statements are local functions inside the compiler-generated Main, not members of a class, so they follow local function rules: no overloading, no access modifiers, invisible to other types. static is allowed and stops them capturing the top-level locals. When you need overloads or want other files to call the helper, put it in a static class instead.",
+                    "relatedIds": ["5.1.1.2.2", "5.4.1.1.1"]
+                },
+                {
+                    "id": "5-quiz-1-q3",
+                    "kind": "single",
+                    "prompt": "Every enum member has a case that returns, and there is no default. What does the compiler say?",
+                    "code": "enum Level { Low, High }\n\nstatic class Rules\n{\n    public static int Weight(Level level)\n    {\n        switch (level)\n        {\n            case Level.Low: return 1;\n            case Level.High: return 10;\n        }\n    }\n}",
+                    "options": [
+                        "Nothing: every enum value is handled, so every path returns.",
+                        "Only a warning that the switch isn't exhaustive.",
+                        "Error CS0161 (not all code paths return a value), because an enum variable can hold any value of its underlying type, such as (Level)42.",
+                        "Error CS8509, because switch statements must be exhaustive over enums."
+                    ],
+                    "correct": [2],
+                    "explanation": "The compiler's flow analysis doesn't treat a switch statement over named enum members as exhaustive, because (Level)42 is a legal value. The end of the method is reachable, so it reports CS0161. Add a default that throws (for example an ArgumentOutOfRangeException or UnreachableException) so the failure is loud. A switch expression would compile with only a warning and throw SwitchExpressionException for unnamed values.",
+                    "relatedIds": ["5.1.2.1.1"]
+                },
+                {
+                    "id": "5-quiz-1-q4",
+                    "kind": "output",
+                    "prompt": "Tuple element names differ between the two declarations. What does the program print?",
+                    "code": "(int Min, int Max) range = MinMax([3, 9, 1]);\n(int Max, int Min) swapped = range;\n\nConsole.WriteLine(swapped.Max);\n\nstatic (int Min, int Max) MinMax(int[] values) => (values.Min(), values.Max());",
+                    "options": ["9", "1", "It doesn't compile: the tuple names don't match.", "(1, 9)"],
+                    "correct": [1],
+                    "explanation": "Tuple element names exist only at compile time; at run time both are ValueTuple<int, int> with Item1 and Item2. Assignment between tuple types is positional, so swapped.Max is the first element, which holds the minimum, 1. The compiler doesn't warn here. In code review, treat reordered tuple names as a bug magnet, and prefer a small record when a result travels across APIs.",
+                    "relatedIds": ["5.1.2.2.1"]
+                },
+                {
+                    "id": "5-quiz-1-q5",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "try\n{\n    Take(-1);\n}\ncatch (ArgumentOutOfRangeException ex)\n{\n    Console.WriteLine(ex.ParamName);\n}\n\nstatic void Take(int count)\n{\n    ArgumentOutOfRangeException.ThrowIfNegative(count);\n}",
+                    "options": ["value", "count", "(an empty line)", "Take"],
+                    "correct": [1],
+                    "explanation": "The throw helpers (ArgumentNullException.ThrowIfNull, ArgumentOutOfRangeException.ThrowIfNegative and friends, .NET 6 to 8) have a paramName parameter marked with [CallerArgumentExpression(\"value\")], so the compiler passes the text of the argument expression, \"count\". You get the right parameter name without nameof, and the throw lives in a separate method, which keeps the guarded method small enough to inline.",
+                    "relatedIds": ["5.1.2.2.2"]
+                },
+                {
+                    "id": "5-quiz-1-q6",
+                    "kind": "multiple",
+                    "prompt": "Which statements about static and instance methods are true?",
+                    "options": [
+                        "A static method has no this, so it reaches instance state only through an instance it is given or creates.",
+                        "Analyzer CA1822 suggests marking a member static when it doesn't access instance data.",
+                        "A static method of a class can be marked virtual and overridden in a derived class.",
+                        "Calling a non-virtual instance method through a null reference throws NullReferenceException, even if the method never touches a field."
+                    ],
+                    "correct": [0, 1, 3],
+                    "explanation": "Static methods have no receiver, and only interfaces allow static virtual or static abstract members (C# 11); a class's static method can't be virtual. The C# compiler emits callvirt even for non-virtual instance calls, which null-checks the receiver, so the call throws at the call site rather than later inside the method. CA1822 flags members that could be static, which documents intent and removes the hidden this argument.",
+                    "relatedIds": ["5.1.1.1.2"]
+                },
+                {
+                    "id": "5-quiz-1-q7",
+                    "kind": "trueFalse",
+                    "prompt": "Returning (int Count, double Average) from a hot method allocates an object on the heap on every call.",
+                    "options": ["True", "False"],
+                    "correct": [1],
+                    "explanation": "C# tuple syntax maps to System.ValueTuple, which is a struct, so the result is returned by value with no allocation. The heap-allocated System.Tuple class is the older, pre-C# 7 type with Item1 and Item2 properties. Tuples are a fine return type for private and internal helpers; for public APIs a named record or struct documents the shape better.",
+                    "relatedIds": ["5.1.2.2.1"]
+                },
+                {
+                    "id": "5-quiz-1-q8",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "int i = 0;\nConsole.WriteLine(Combine(i++, i++, i));\n\nstatic string Combine(int a, int b, int c) => $\"{a}{b}{c}\";",
+                    "options": ["002", "012", "122", "The result is unspecified, as in C++"],
+                    "correct": [1],
+                    "explanation": "C# guarantees left-to-right evaluation of arguments, unlike C and C++ where the order is unspecified. The first i++ yields 0, the second yields 1, and then i is 2. Even so, side effects inside argument lists are hard to review, so keep them out of real code.",
+                    "relatedIds": ["5.1.1.2.1"]
+                },
+                {
+                    "id": "5-quiz-1-q9",
+                    "kind": "single",
+                    "prompt": "A method validates three arguments and then runs 40 lines of logic inside nested if blocks. In review you suggest guard clauses. What is the strongest argument for them?",
+                    "options": [
+                        "They make the method faster, because the JIT optimizes early returns better than nested blocks.",
+                        "They handle the invalid cases first and exit, so the main logic runs unindented with all preconditions already established, which makes it easier to read and harder to break.",
+                        "They are required for nullable reference types to work.",
+                        "They let the method avoid declaring a return type."
+                    ],
+                    "correct": [1],
+                    "explanation": "Guard clauses are a readability and correctness tool: each precondition is checked once, near the signature, and the happy path reads top to bottom. Any performance difference is noise. Nullable analysis does benefit from ThrowIfNull because of its [NotNull] annotation, but that works with or without early returns.",
+                    "relatedIds": ["5.1.2.2.2"]
+                }
+            ]
+        },
+        {
+            "id": "5-quiz-2",
+            "title": "Optional and named arguments",
+            "description": "How defaults are compiled into callers, versioning hazards, legal default values, virtual overrides and named-argument rules.",
+            "questions": [
+                {
+                    "id": "5-quiz-2-q1",
+                    "kind": "single",
+                    "prompt": "Library v1 ships public static void Send(string message, int retries = 3). In v2 you change the default to 5 and deploy only the new library DLL; the app that calls Send(\"hi\") isn't recompiled. How many retries does the app use?",
+                    "options": [
+                        "5, because the default is read from the library at run time.",
+                        "3, because the compiler copied the default into the app's call site when the app was built.",
+                        "It throws MissingMethodException, because the signature changed.",
+                        "0, because the default no longer matches."
+                    ],
+                    "correct": [1],
+                    "explanation": "Optional parameter defaults are metadata on the parameter, but the compiler reads them when compiling the caller and emits the constant into the call. Changing the default changes nothing for callers until they recompile. The signature is unchanged, so there is no MissingMethodException. If the value may evolve, use an overload that supplies it inside the library, or a named constant or options object the library reads at run time.",
+                    "relatedIds": ["5.1.3.1.2"]
+                },
+                {
+                    "id": "5-quiz-2-q2",
+                    "kind": "single",
+                    "prompt": "A public method is Send(string message). You add a parameter so it becomes Send(string message, bool urgent = false), and publish a minor version. What breaks?",
+                    "options": [
+                        "Nothing: every caller still compiles and runs.",
+                        "Callers that recompile are fine, but already-compiled callers that bind to Send(string) fail with MissingMethodException at run time.",
+                        "Callers fail to compile, because the call is now ambiguous.",
+                        "Only callers using named arguments break."
+                    ],
+                    "correct": [1],
+                    "explanation": "Adding an optional parameter is source compatible but binary breaking: the method's signature in metadata changes, and a previously compiled call refers to the old one. The .NET library design guidance is to keep the old overload and add a new one (or a new method) instead. That's why BCL APIs grow overloads rather than optional parameters.",
+                    "relatedIds": ["5.1.3.1.2", "5.3.1.1.2"]
+                },
+                {
+                    "id": "5-quiz-2-q3",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "int i = 0;\nConsole.WriteLine(Combine(c: i++, a: i++, b: i));\n\nstatic string Combine(int a, int b, int c) => $\"{a}{b}{c}\";",
+                    "options": ["012", "120", "201", "102"],
+                    "correct": [1],
+                    "explanation": "Named arguments are evaluated in the order they appear at the call site, not in parameter order. So c gets 0, a gets 1, and b gets 2, and Combine formats a, b, c as 120. The compiler stores the values in temporaries to keep that guarantee, which matters when arguments have side effects.",
+                    "relatedIds": ["5.1.3.2.2"]
+                },
+                {
+                    "id": "5-quiz-2-q4",
+                    "kind": "multiple",
+                    "prompt": "Which of these optional-parameter declarations compile?",
+                    "options": [
+                        "TimeSpan timeout = default",
+                        "CancellationToken cancellationToken = new()",
+                        "TimeSpan timeout = TimeSpan.Zero",
+                        "string? name = null",
+                        "int[] ids = []"
+                    ],
+                    "correct": [0, 1, 3],
+                    "explanation": "A default must be a constant expression, default or default(T), or new S() for a value type S. TimeSpan.Zero is a static readonly field, not a constant, so it is error CS1736, and collection expressions aren't constants either. The usual workaround for a non-constant default is a nullable parameter (TimeSpan? timeout = null) resolved inside the method, which also keeps the real default out of callers.",
+                    "relatedIds": ["5.1.3.1.1"]
+                },
+                {
+                    "id": "5-quiz-2-q5",
+                    "kind": "output",
+                    "prompt": "The override declares a different default. What does the program print?",
+                    "code": "Base item = new Derived();\nitem.Greet();\n((Derived)item).Greet();\n\nclass Base\n{\n    public virtual void Greet(string name = \"base\") => Console.WriteLine($\"Base {name}\");\n}\n\nclass Derived : Base\n{\n    public override void Greet(string name = \"derived\") => Console.WriteLine($\"Derived {name}\");\n}",
+                    "options": [
+                        "Derived derived\nDerived derived",
+                        "Base base\nDerived derived",
+                        "Derived base\nDerived derived",
+                        "Derived base\nDerived base"
+                    ],
+                    "correct": [2],
+                    "explanation": "The default is chosen at compile time from the static type of the expression, while the method body is chosen at run time by virtual dispatch. Through a Base reference the compiler inserts \"base\", then the Derived override runs. Through a Derived reference it inserts \"derived\". Never give an override a different default; analyzers and code review should flag it.",
+                    "relatedIds": ["5.1.3.1.2"]
+                },
+                {
+                    "id": "5-quiz-2-q6",
+                    "kind": "single",
+                    "prompt": "Given void M(int a, int b, int c = 0), which call compiles?",
+                    "options": ["M(b: 2, 1)", "M(a: 1, 2)", "M(1, c: 3, 2)", "M(c: 3)"],
+                    "correct": [1],
+                    "explanation": "Since C# 7.2 a named argument may be followed by positional ones only if it is in its own position. a: 1 is in position 0, so M(a: 1, 2) is fine. b: 2 in position 0 and c: 3 in position 1 are out of place, so the positional arguments after them are errors (CS8323), and M(c: 3) is missing the required a and b.",
+                    "relatedIds": ["5.1.3.2.2"]
+                },
+                {
+                    "id": "5-quiz-2-q7",
+                    "kind": "single",
+                    "prompt": "You rename a parameter of a public method from userId to accountId in a minor release. What is the compatibility impact?",
+                    "options": [
+                        "None: parameter names aren't part of the signature.",
+                        "Binary breaking: compiled callers fail to find the method.",
+                        "Source breaking for callers that pass it as a named argument (userId: x), but binary compatible for compiled callers.",
+                        "Breaking only for callers using reflection."
+                    ],
+                    "correct": [2],
+                    "explanation": "Binding at run time uses the signature, which has types but no parameter names, so compiled code keeps working. But named arguments make parameter names part of your source contract: callers writing userId: x stop compiling when they upgrade. The .NET breaking-change rules list parameter renames as source breaking; treat names in public APIs as public.",
+                    "relatedIds": ["5.1.3.2.1"]
+                },
+                {
+                    "id": "5-quiz-2-q8",
+                    "kind": "single",
+                    "prompt": "A logging method is declared void Log(string message, [CallerMemberName] string member = \"\"). Your library calls Log from inside ProcessOrder. What does member hold, and when is it decided?",
+                    "options": [
+                        "\"Log\", decided at run time from the stack.",
+                        "\"ProcessOrder\", inserted by the compiler at the call site when the library is compiled.",
+                        "\"\", because the default always wins unless the caller passes a value.",
+                        "\"ProcessOrder\", decided at run time with StackTrace, which is why it is slow."
+                    ],
+                    "correct": [1],
+                    "explanation": "Caller info attributes use the same mechanism as optional parameters: the compiler substitutes a constant at each call site, here the calling member's name. There is no stack walk, so it costs nothing at run time. The same idea powers [CallerArgumentExpression] in the throw helpers.",
+                    "relatedIds": ["5.1.3.1.2"]
+                }
+            ]
+        },
+        {
+            "id": "5-quiz-3",
+            "title": "ref, out, in and ref readonly",
+            "description": "Reference parameters on value and reference types, the Try pattern, defensive copies, ref readonly and ref returns.",
+            "questions": [
+                {
+                    "id": "5-quiz-3-q1",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "var list = new List<int> { 1 };\n\nReplace(list);\nConsole.Write(list.Count);\n\nReplaceRef(ref list);\nConsole.WriteLine(list.Count);\n\nstatic void Replace(List<int> items)\n{\n    items.Add(2);\n    items = new List<int>();\n}\n\nstatic void ReplaceRef(ref List<int> items)\n{\n    items = new List<int> { 7, 8, 9 };\n}",
+                    "options": ["03", "23", "13", "20"],
+                    "correct": [1],
+                    "explanation": "Replace mutates the shared list (Count becomes 2) and then rebinds only its own copy of the reference. ReplaceRef receives an alias to the caller's variable, so assigning to items repoints list itself to the three-element list. ref on a reference type is about the variable, not the object.",
+                    "relatedIds": ["5.2.1.1.2"]
+                },
+                {
+                    "id": "5-quiz-3-q2",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "var cache = new Dictionary<string, string>();\n\nbool parsed = int.TryParse(\"12x\", out int number);\nbool found = cache.TryGetValue(\"key\", out string? value);\n\nConsole.WriteLine($\"{parsed} {number} {found} [{value}] {value is null}\");",
+                    "options": [
+                        "False 0 False [] True",
+                        "False 12 False [] True",
+                        "False 0 False [] False",
+                        "It throws FormatException"
+                    ],
+                    "correct": [0],
+                    "explanation": "An out parameter must be definitely assigned before the method returns, so on failure the Try methods set it to default: 0 for int and null for string. Callers can rely on that, but shouldn't use the value when the method returned false. The [MaybeNullWhen(false)] annotation on TryGetValue is what lets nullable analysis treat value as non-null only inside if (found).",
+                    "relatedIds": ["5.2.1.2.1"]
+                },
+                {
+                    "id": "5-quiz-3-q3",
+                    "kind": "output",
+                    "prompt": "Counter is a mutable struct passed with in. What does the program print?",
+                    "code": "var counter = new Counter();\nBump(in counter);\nConsole.WriteLine(counter.Value);\n\nstatic void Bump(in Counter c)\n{\n    c.Increment();\n    Console.Write($\"{c.Value} \");\n}\n\nstruct Counter\n{\n    public int Value;\n    public void Increment() => Value++;\n}",
+                    "options": ["1 1", "0 0", "1 0", "It doesn't compile: c is read-only."],
+                    "correct": [1],
+                    "explanation": "An in parameter is a read-only reference. Calling a method that isn't marked readonly on it could mutate it, so the compiler silently calls Increment on a hidden defensive copy. The copy is incremented and thrown away, so both reads see 0, and for a large struct you also paid for a copy you were trying to avoid. Mark the struct or its members readonly so in can call them directly.",
+                    "relatedIds": ["5.2.2.1.1"]
+                },
+                {
+                    "id": "5-quiz-3-q4",
+                    "kind": "multiple",
+                    "prompt": "About ref readonly parameters (C# 12), which statements are true?",
+                    "options": [
+                        "Callers can pass the argument with ref or in.",
+                        "Passing an argument with no modifier compiles but produces a warning.",
+                        "Changing an existing ref parameter to ref readonly keeps callers that pass ref compiling without new warnings.",
+                        "The method can assign a new value to the parameter.",
+                        "Passing a literal such as 42 is an error, because it has no storage location."
+                    ],
+                    "correct": [0, 1, 2],
+                    "explanation": "ref readonly was added for APIs that take a reference they don't modify, typically ones that were declared ref to avoid copies or to capture an address. Existing ref callers keep compiling, in is accepted, and passing a variable with no modifier or an rvalue such as 42 gives a warning, not an error (the compiler then passes a temporary). Inside the method the parameter is read-only, like in. Use in when passing a temporary is normal, and ref readonly when the API needs a real location.",
+                    "relatedIds": ["5.2.2.1.2"]
+                },
+                {
+                    "id": "5-quiz-3-q5",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "int[] scores = [1, 2, 3];\n\nref int top = ref Largest(scores);\ntop = 0;\n\nint copy = Largest(scores);\ncopy = 100;\n\nConsole.WriteLine(string.Join(\",\", scores));\n\nstatic ref int Largest(int[] values)\n{\n    int index = 0;\n    for (int i = 1; i < values.Length; i++)\n    {\n        if (values[i] > values[index]) index = i;\n    }\n    return ref values[index];\n}",
+                    "options": ["1,2,0", "1,100,0", "1,2,100", "0,2,3"],
+                    "correct": [0],
+                    "explanation": "ref int top = ref Largest(...) binds a ref local to the array element, so top = 0 writes into scores[2]. The second call returns a reference to scores[1], but int copy = Largest(...) without ref copies the value, so copy = 100 changes only the local. A ref-returning method only gives you an alias if the caller also says ref.",
+                    "relatedIds": ["5.2.2.2.1"]
+                },
+                {
+                    "id": "5-quiz-3-q6",
+                    "kind": "output",
+                    "prompt": "A local variable happens to be named _. What does the program print?",
+                    "code": "int _ = 5;\nint.TryParse(\"7\", out _);\nConsole.WriteLine(_);",
+                    "options": ["5", "7", "0", "It doesn't compile: _ is reserved for discards."],
+                    "correct": [1],
+                    "explanation": "_ is only a discard when no variable named _ is in scope. Here it is a real local, so out _ passes that variable and TryParse writes 7 into it. This is a backward-compatibility rule from before discards existed. Avoid naming anything _, or use out var _ / out int _, which always declares a discard.",
+                    "relatedIds": ["5.2.1.2.2"]
+                },
+                {
+                    "id": "5-quiz-3-q7",
+                    "kind": "single",
+                    "prompt": "You're converting bool TryReadMessage(out Message message) to an async method. What is the idiomatic shape?",
+                    "options": [
+                        "async Task<bool> TryReadMessageAsync(out Message message)",
+                        "async Task<bool> TryReadMessageAsync(ref Message message)",
+                        "async ValueTask<Message?> TryReadMessageAsync() or a result tuple, because async methods can't have ref, out or in parameters.",
+                        "Keep it synchronous and call it with Task.Run."
+                    ],
+                    "correct": [2],
+                    "explanation": "An async method's parameters are hoisted into a state machine that can outlive the caller's stack frame, so ref, out and in parameters are not allowed (CS1988). Return the result instead: a nullable Message, a (bool Found, Message? Value) tuple, or a small result type. Channel readers show the pattern: WaitToReadAsync for the asynchronous part, then a synchronous TryRead(out ...).",
+                    "relatedIds": ["5.2.1.2.1"]
+                },
+                {
+                    "id": "5-quiz-3-q8",
+                    "kind": "trueFalse",
+                    "prompt": "Passing a struct with in is always at least as fast as passing it by value.",
+                    "options": ["True", "False"],
+                    "correct": [1],
+                    "explanation": "in passes an address, so every field read goes through an indirection, and calls to non-readonly members on a non-readonly struct create defensive copies. For small structs (up to about two pointers in size) passing by value is usually as cheap or cheaper. Use in for large readonly structs on hot paths, and measure with BenchmarkDotNet rather than assuming.",
+                    "relatedIds": ["5.2.2.1.1"]
+                },
+                {
+                    "id": "5-quiz-3-q9",
+                    "kind": "single",
+                    "prompt": "Which of these is a sound reason to take a reference-type parameter by ref?",
+                    "options": [
+                        "To avoid copying the object when calling the method.",
+                        "To let the method replace the caller's reference, as in LazyInitializer.EnsureInitialized(ref _cache) or Interlocked.Exchange(ref _current, next).",
+                        "To make the method thread-safe.",
+                        "To let the method change the object's fields, which it can't do otherwise."
+                    ],
+                    "correct": [1],
+                    "explanation": "Passing a reference type by value already avoids copying the object and already lets the method mutate it. ref is only needed when the method must read or replace the variable itself, which is exactly what lazy initialization and atomic swaps do on a field. ref adds no thread safety by itself.",
+                    "relatedIds": ["5.2.1.1.2"]
+                }
+            ]
+        },
+        {
+            "id": "5-quiz-4",
+            "title": "params and overload resolution",
+            "description": "params arrays and collections, better conversions, generic versus non-generic candidates, ambiguity and OverloadResolutionPriority.",
+            "questions": [
+                {
+                    "id": "5-quiz-4-q1",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "Show(null);\nShow((object?)null);\nShow(new string[] { \"a\", \"b\" });\nShow(new int[] { 1, 2 });\n\nstatic void Show(params object?[]? items) =>\n    Console.WriteLine(items is null ? \"null\" : items.Length.ToString());",
+                    "options": ["1\n1\n2\n2", "null\n1\n2\n1", "null\n1\n1\n1", "null\nnull\n2\n2"],
+                    "correct": [1],
+                    "explanation": "A params method is first tried in normal form, where the argument must convert to object[] itself. null converts to object[], so items is null. (object?)null is an object, not an array, so the expanded form wraps it in a one-element array. string[] converts to object[] by array covariance, so it is passed as the array, Length 2. int[] doesn't convert to object[] (no covariance for value types), so it becomes a single element. These cases bite in logging and formatting APIs.",
+                    "relatedIds": ["5.2.3.1.1"]
+                },
+                {
+                    "id": "5-quiz-4-q2",
+                    "kind": "single",
+                    "prompt": "In C# 13 you add an overload Sum(params ReadOnlySpan<int> values) next to the existing Sum(params int[] values). What happens to a call Sum(1, 2, 3) when callers recompile?",
+                    "options": [
+                        "It's ambiguous (CS0121) until you remove one overload.",
+                        "It still binds to the array overload, because arrays were there first.",
+                        "It binds to the span overload, and the compiler can pass the three values in stack storage instead of allocating an array.",
+                        "It binds to the span overload, but the compiler still allocates an array and wraps it."
+                    ],
+                    "correct": [2],
+                    "explanation": "C# 13 params collections allow params on spans and other collection types. Overload resolution prefers ReadOnlySpan<T> over T[] for these calls, and the compiler can build the arguments in an inline buffer on the stack, so there is no heap allocation. That's how .NET 9 added span overloads to methods such as string.Join and Task.WhenAll and made existing call sites cheaper just by recompiling.",
+                    "relatedIds": ["5.2.3.1.2"]
+                },
+                {
+                    "id": "5-quiz-4-q3",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "Overloads.M(5);\nOverloads.M(5f);\nOverloads.M('a');\nOverloads.M(5m);\n\nstatic class Overloads\n{\n    public static void M(long x) => Console.WriteLine(\"long\");\n    public static void M(double x) => Console.WriteLine(\"double\");\n    public static void M(object x) => Console.WriteLine(\"object\");\n}",
+                    "options": [
+                        "long\ndouble\nlong\nobject",
+                        "long\ndouble\nobject\nobject",
+                        "object\ndouble\nlong\ndouble",
+                        "long\ndouble\nlong\ndouble"
+                    ],
+                    "correct": [0],
+                    "explanation": "int converts implicitly to long, double and object; long is better than double because long converts implicitly to double, and both beat boxing. float only converts to double and object. char converts implicitly to the numeric types, so 'a' picks long by the same rule. decimal has no implicit conversion to long or double, so only object is applicable. The char case is a classic surprise in APIs with numeric overloads.",
+                    "relatedIds": ["5.3.2.1.1"]
+                },
+                {
+                    "id": "5-quiz-4-q4",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "Printer.Print(42);\nPrinter.Print((object)42);\n\nstatic class Printer\n{\n    public static void Print(object value) => Console.WriteLine(\"object\");\n    public static void Print<T>(T value) => Console.WriteLine(\"T\");\n}",
+                    "options": ["object\nobject", "T\nT", "T\nobject", "It doesn't compile: the call is ambiguous."],
+                    "correct": [2],
+                    "explanation": "For Print(42) the generic method is inferred as Print<int>, an identity conversion, which beats the boxing conversion to object. For Print((object)42) both candidates take object, and the tie-breaker prefers the non-generic method. That's why a generic overload can silently capture calls you expected to go to an object overload.",
+                    "relatedIds": ["5.3.2.1.1"]
+                },
+                {
+                    "id": "5-quiz-4-q5",
+                    "kind": "single",
+                    "prompt": "A logging class has Log(string message). You add Log(Exception error). What can happen to existing callers when they upgrade?",
+                    "options": [
+                        "Nothing: adding an overload is always safe.",
+                        "Calls like Log(null) stop compiling with CS0121, because null converts equally well to string and Exception.",
+                        "Calls like Log(null) now pick the Exception overload.",
+                        "Every existing call becomes ambiguous."
+                    ],
+                    "correct": [1],
+                    "explanation": "Neither string nor Exception is more specific than the other, so a null literal has no better candidate and the call is ambiguous. Adding overloads can be source breaking for null, default and lambda arguments, and can change which method is chosen. Check this when you evolve public APIs; the .NET breaking-change rules call it out.",
+                    "relatedIds": ["5.3.2.1.2"]
+                },
+                {
+                    "id": "5-quiz-4-q6",
+                    "kind": "single",
+                    "prompt": "What does [OverloadResolutionPriority] (C# 13, .NET 9) let a library author do?",
+                    "options": [
+                        "Mark one overload as preferred among candidates declared in the same type, so a new, better overload can win existing calls that would otherwise be ambiguous or pick the old one.",
+                        "Force the JIT to inline the overload with the highest priority.",
+                        "Hide an overload from IntelliSense without deprecating it.",
+                        "Make extension methods take priority over instance methods."
+                    ],
+                    "correct": [0],
+                    "explanation": "The attribute takes an integer (default 0, higher wins). Overload resolution groups candidates by declaring type and discards lower-priority ones before the usual betterness rules, so it never lets an extension beat an instance member. The BCL uses it to steer calls to new span-based overloads without breaking anyone, and you can lower priority to retire an overload without removing it.",
+                    "relatedIds": ["5.3.2.2.2"]
+                },
+                {
+                    "id": "5-quiz-4-q7",
+                    "kind": "multiple",
+                    "prompt": "Which pairs of methods can be declared together in the same class?",
+                    "options": [
+                        "void M(int x) and void M(ref int x)",
+                        "void M(ref int x) and void M(out int x)",
+                        "void M(in int x) and void M(ref int x)",
+                        "void M(int x) and void M(in int x)",
+                        "int M(int x) and long M(int x)"
+                    ],
+                    "correct": [0, 3],
+                    "explanation": "In metadata, ref, out and in parameters are all managed references, so overloads that differ only by which of them they use are rejected (CS0663). Differing by value versus by reference is allowed, but M(x) then picks the by-value overload and you must write M(in x) to reach the other, which is confusing. The return type is never part of the overloading signature.",
+                    "relatedIds": ["5.3.2.2.1", "5.3.1.1.1"]
+                },
+                {
+                    "id": "5-quiz-4-q8",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "Api.M(1);\n\nstatic class Api\n{\n    public static void M(int x) => Console.WriteLine(\"one\");\n    public static void M(int x, int y = 0) => Console.WriteLine(\"two\");\n}",
+                    "options": [
+                        "one",
+                        "two",
+                        "It doesn't compile: the call is ambiguous.",
+                        "It compiles with a warning and prints two."
+                    ],
+                    "correct": [0],
+                    "explanation": "Both are applicable, but a tie-breaker prefers the candidate that didn't need default arguments filled in. Mixing an overload with an optional parameter like this works, but readers have to know that rule; in API design choose one approach for a parameter, typically overloads for public libraries and optional parameters for application code.",
+                    "relatedIds": ["5.3.1.1.2"]
+                },
+                {
+                    "id": "5-quiz-4-q9",
+                    "kind": "single",
+                    "prompt": "When should a public library prefer overloads over optional parameters?",
+                    "options": [
+                        "Never: optional parameters are the modern replacement for overloads.",
+                        "When the defaults may change or parameters may be added later, because overloads keep the defaults inside the library and new overloads don't break compiled callers.",
+                        "Only when the parameters have different types.",
+                        "Only for constructors."
+                    ],
+                    "correct": [1],
+                    "explanation": "Overloads evaluate defaults inside your assembly, so you can change them in a patch release, and adding an overload keeps old binaries working. Optional parameters copy defaults into callers and break binaries when you add another. Optional parameters remain great inside an application, where everything is compiled together; CancellationToken cancellationToken = default is the common exception even in libraries.",
+                    "relatedIds": ["5.3.1.1.2"]
+                }
+            ]
+        },
+        {
+            "id": "5-quiz-5",
+            "title": "Local functions",
+            "description": "Scope and capture rules, static local functions, closures and allocations, eager validation and choosing between local functions and lambdas.",
+            "questions": [
+                {
+                    "id": "5-quiz-5-q1",
+                    "kind": "single",
+                    "prompt": "A local function reads two locals of its enclosing method and is only ever called directly, never converted to a delegate. What does the compiler generate for the captured state?",
+                    "options": [
+                        "A heap-allocated closure class, the same as for a capturing lambda.",
+                        "A struct holding the captured variables, passed to the local function by reference, so nothing is allocated.",
+                        "Nothing: local functions can't capture variables.",
+                        "Static fields, which is why local functions aren't thread-safe."
+                    ],
+                    "correct": [1],
+                    "explanation": "Because a directly called local function can't outlive its frame, the compiler puts the captured variables in a struct on the stack and passes it by ref. A lambda (or a local function converted to a delegate) needs a heap closure object plus a delegate. That makes local functions the cheaper choice for helpers in hot paths.",
+                    "relatedIds": ["5.4.1.1.2", "5.4.2.2.1"]
+                },
+                {
+                    "id": "5-quiz-5-q2",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "IEnumerable<int> evens = Evens(-1);\nConsole.WriteLine(\"created\");\n\ntry\n{\n    foreach (int n in evens) { }\n}\ncatch (ArgumentOutOfRangeException)\n{\n    Console.WriteLine(\"thrown\");\n}\n\nstatic IEnumerable<int> Evens(int max)\n{\n    ArgumentOutOfRangeException.ThrowIfNegative(max);\n    for (int i = 0; i <= max; i += 2)\n    {\n        yield return i;\n    }\n}",
+                    "options": ["thrown", "created\nthrown", "created", "thrown\ncreated"],
+                    "correct": [1],
+                    "explanation": "An iterator's body, including its argument check, doesn't run until the first MoveNext, so the call returns an enumerable without complaint and the exception surfaces far from the bad call, during enumeration. The fix is a non-iterator method that validates eagerly and then returns a local iterator function, the pattern LINQ's own operators use.",
+                    "relatedIds": ["5.4.2.1.2"]
+                },
+                {
+                    "id": "5-quiz-5-q3",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "Task task = LoadAsync(null!);\nConsole.WriteLine(task.Status);\n\nstatic async Task LoadAsync(string path)\n{\n    ArgumentNullException.ThrowIfNull(path);\n    await Task.Delay(10);\n}",
+                    "options": [
+                        "It throws ArgumentNullException before printing",
+                        "Faulted",
+                        "WaitingForActivation",
+                        "RanToCompletion"
+                    ],
+                    "correct": [1],
+                    "explanation": "In an async method, every exception, even one thrown before the first await, is captured into the returned task. The call succeeds, the task is already Faulted, and the exception surfaces only when someone awaits it, or never if it's fire-and-forget. To fail fast, validate in a non-async wrapper and then call a local async function for the real work.",
+                    "relatedIds": ["5.4.2.1.2"]
+                },
+                {
+                    "id": "5-quiz-5-q4",
+                    "kind": "single",
+                    "prompt": "Which statement about static local functions (C# 8) is correct?",
+                    "options": [
+                        "They can't be called from instance methods.",
+                        "They can't capture locals, parameters or this, so any accidental capture is a compile error; they can still use constants and static members.",
+                        "They are hoisted to static methods of the enclosing class and can be called from other members.",
+                        "They are faster because the JIT always inlines them."
+                    ],
+                    "correct": [1],
+                    "explanation": "static makes the no-capture rule explicit and enforced: referencing an enclosing local or this is error CS8421. That guarantees no closure state is created and documents that the helper is pure with respect to its caller. It's still scoped to the enclosing method, and inlining is up to the JIT like any small method.",
+                    "relatedIds": ["5.4.1.2.1"]
+                },
+                {
+                    "id": "5-quiz-5-q5",
+                    "kind": "single",
+                    "prompt": "Inside a method, which ordering compiles?",
+                    "code": "// A\nint y = 4;\nConsole.WriteLine(Twice());\nint Twice() => y * 2;\n\n// B\nint y;\nConsole.WriteLine(Twice());\ny = 4;\nint Twice() => y * 2;",
+                    "options": [
+                        "Both: a local function only reads y when it runs, so the compiler doesn't check y at the call.",
+                        "Only A: calling a local function before its declaration is fine, but every variable it captures must be definitely assigned at the call, so B is error CS0165.",
+                        "Only B: a local function must be declared before it is called.",
+                        "Neither: a local function can't be called before its declaration."
+                    ],
+                    "correct": [1],
+                    "explanation": "A local function's name is in scope throughout its block, so you can call it above its declaration and keep helpers at the bottom of a method. The compiler still does definite-assignment analysis through the call: at each call site, every captured variable the function reads must already be assigned, so B fails with CS0165. Separately, the function's body can't name a variable declared textually after it (CS0841).",
+                    "relatedIds": ["5.4.1.1.1"]
+                },
+                {
+                    "id": "5-quiz-5-q6",
+                    "kind": "multiple",
+                    "prompt": "In C# 14, which of these can a local function do that a lambda can't?",
+                    "options": [
+                        "Be generic, with its own type parameters",
+                        "Be an iterator, using yield return",
+                        "Call itself recursively without first declaring a delegate variable",
+                        "Declare default parameter values",
+                        "Carry attributes on itself and its parameters"
+                    ],
+                    "correct": [0, 1, 2],
+                    "explanation": "Lambdas can't declare type parameters or contain yield, and a recursive lambda must be assigned to a delegate variable that it captures. Lambdas gained attributes in C# 10 and default parameter values in C# 12, so those are no longer differences. Choose a lambda when you need a delegate to pass somewhere, and a local function for a named helper.",
+                    "relatedIds": ["5.4.2.2.1"]
+                },
+                {
+                    "id": "5-quiz-5-q7",
+                    "kind": "single",
+                    "prompt": "A recursive local function walks a parent chain that is occasionally a million levels deep in production. What happens on a deep input, and what's the fix?",
+                    "options": [
+                        "The runtime turns the recursion into a loop, so nothing happens.",
+                        "A StackOverflowException, which can be caught in a catch block around the call.",
+                        "The process is terminated by a stack overflow that can't be caught; rewrite it as a loop with an explicit Stack<T> or Queue<T>.",
+                        "An OutOfMemoryException after the GC fails to free frames."
+                    ],
+                    "correct": [2],
+                    "explanation": "C# doesn't guarantee tail calls, and since .NET 2.0 a stack overflow tears the process down without running catch or finally blocks. Recursion is fine when depth is bounded by design (a balanced tree, parsing a small document); for input-controlled depth, use an explicit stack, or a depth limit that throws a normal exception.",
+                    "relatedIds": ["5.4.2.1.1"]
+                },
+                {
+                    "id": "5-quiz-5-q8",
+                    "kind": "trueFalse",
+                    "prompt": "A capturing local function that you pass as a delegate, for example list.ForEach(Add), is still allocation-free because it's a local function.",
+                    "options": ["True", "False"],
+                    "correct": [1],
+                    "explanation": "Converting a local function to a delegate means it may outlive the frame, so the compiler falls back to a heap closure class and allocates a delegate, just like a lambda. The allocation-free struct closure applies only when every use is a direct call. If allocations matter, make the function static or avoid the delegate conversion.",
+                    "relatedIds": ["5.4.1.1.2", "5.4.2.2.1"]
+                }
+            ]
+        }
+    ],
+    "sources": [
+        {
+            "name": "Methods (C# programming guide)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/programming-guide/classes-and-structs/methods",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Method parameters and modifiers (C# reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/keywords/method-parameters",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Named and optional arguments",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/programming-guide/classes-and-structs/named-and-optional-arguments",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Tuple types (C# reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/builtin-types/value-tuples",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Discards",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/fundamentals/functional/discards",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "ref keyword and ref returns (C# reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/keywords/ref",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Avoid allocations with ref safety",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/advanced-topics/performance/",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "params collections (C# 13 feature specification)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/proposals/csharp-13.0/params-collections",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "OverloadResolutionPriorityAttribute (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.runtime.compilerservices.overloadresolutionpriorityattribute",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Member overloading (framework design guidelines)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/design-guidelines/member-overloading",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Breaking change rules (dotnet/runtime)",
+            "url": "https://github.com/dotnet/runtime/blob/main/docs/coding-guidelines/breaking-change-rules.md",
+            "license": "MIT"
+        },
+        {
+            "name": "Local functions (C# programming guide)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/programming-guide/classes-and-structs/local-functions",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Lambda expressions (C# reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/lambda-expressions",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Top-level statements",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/fundamentals/program-structure/top-level-statements",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "ArgumentOutOfRangeException.ThrowIfNegative (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.argumentoutofrangeexception.throwifnegative",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "CA1822: Mark members as static",
+            "url": "https://learn.microsoft.com/en-us/dotnet/fundamentals/code-analysis/quality-rules/ca1822",
+            "license": "CC BY 4.0"
+        }
+    ]
+}

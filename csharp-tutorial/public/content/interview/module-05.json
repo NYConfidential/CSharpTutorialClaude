@@ -1,0 +1,312 @@
+{
+    "moduleId": "5",
+    "questions": [
+        {
+            "id": "5-iq-1",
+            "question": "A colleague says \"in C#, objects are passed by reference.\" How would you correct that precisely, and when would you put ref on a reference-type parameter?",
+            "answer": "By default every argument is passed by value. For a reference type the value is the reference, so the method gets a copy of the pointer: it can mutate the shared object, but assigning a new object to the parameter only changes its own copy. With ref, out or in the parameter is an alias for the caller's variable, so assignment is visible to the caller.\n\nFor reference types I only use ref when the method must replace the caller's variable: lazy initialization (LazyInitializer.EnsureInitialized(ref _field)), atomic swaps (Interlocked.Exchange(ref _current, next)), or a helper that grows or reallocates a buffer the caller holds. It never saves a copy of the object, because the object was never copied.\n\nFor structs the distinction matters for performance: by value copies the whole struct, so large structs on hot paths are candidates for in or ref readonly, but small ones are cheaper by value.",
+            "keyPoints": [
+                "Everything is by value unless ref, out or in",
+                "Reference types: the reference is copied, the object is shared",
+                "ref aliases the caller's variable",
+                "Valid uses: replacing the caller's reference, Interlocked, lazy init",
+                "Struct size drives by-value versus in"
+            ],
+            "code": {
+                "title": "Rebinding a parameter versus rebinding the caller's variable",
+                "language": "csharp",
+                "code": "var names = new List<string> { \"a\" };\n\nRebind(names);\nConsole.WriteLine(names.Count);\n// Output 1: 2\n\nRebindByRef(ref names);\nConsole.WriteLine(names.Count);\n// Output 2: 0\n\nstatic void Rebind(List<string> list)\n{\n    list.Add(\"b\");             // mutates the shared object\n    list = new List<string>(); // changes only this method's copy\n}\n\nstatic void RebindByRef(ref List<string> list)\n{\n    list = new List<string>(); // changes the caller's variable\n}",
+                "expectedOutput": "2\n0",
+                "runnable": true
+            },
+            "followUps": [
+                {
+                    "question": "Is string an exception, since methods can't change a string argument?",
+                    "answer": "No. string is a reference type passed by value like any other; it just has no mutating members, so the only way to \"change\" it is to assign a new string, which the caller doesn't see without ref."
+                }
+            ],
+            "relatedIds": ["5.1.1.2.1", "5.2.1.1.2"]
+        },
+        {
+            "id": "5-iq-2",
+            "question": "You maintain a NuGet library. What are the versioning risks of optional parameters in public APIs, and how do you evolve a method's parameter list without breaking consumers?",
+            "answer": "The compiler copies an optional parameter's default into each call site when the caller is compiled. So changing a default doesn't affect consumers until they recompile, and different consumers can run with different defaults against the same DLL. Adding a new optional parameter changes the method's metadata signature, so binaries compiled against the old version fail with MissingMethodException, even though source still compiles.\n\nTo evolve safely I keep the old signature and add an overload with the new parameter, with the shorter overload forwarding to the longer one, so defaults live inside my assembly. If the parameter list keeps growing I switch to an options type, which can gain properties without breaking anyone. I treat parameter names as public too, since renames break named-argument callers.\n\nI'd verify with the .NET SDK's package validation (EnablePackageValidation plus PackageValidationBaselineVersion set to the last release), which fails the pack when the public surface has a binary breaking change.",
+            "keyPoints": [
+                "Defaults are baked into callers",
+                "Adding an optional parameter is binary breaking",
+                "Add overloads that forward; keep defaults inside the library",
+                "Options object for growing parameter lists",
+                "Parameter renames are source breaking",
+                "Package validation or API compat tooling to catch breaks"
+            ],
+            "followUps": [
+                {
+                    "question": "Why is CancellationToken cancellationToken = default acceptable even in libraries?",
+                    "answer": "Its default can never meaningfully change (it's always \"no cancellation\"), and the convention is that the token is the last parameter, added when the method is first written. The risk is adding it later to an existing method, which is the same binary break as any other new parameter."
+                }
+            ],
+            "relatedIds": ["5.1.3.1.2", "5.3.1.1.2"]
+        },
+        {
+            "id": "5-iq-3",
+            "question": "Compare passing a struct by value, by in, and by ref readonly. What is a defensive copy, and how do you avoid it?",
+            "answer": "By value copies the struct, which is cheap and JIT-friendly for small types but costly for large ones. in passes a read-only reference: no copy at the call, but every access is an indirection, and the caller may pass a temporary such as a literal or a property result. ref readonly (C# 12) is also a read-only reference, but it signals that the method wants a real variable: passing an rvalue or omitting the modifier gives a warning. It exists mainly so APIs that used ref only to avoid copies can say they don't write.\n\nA defensive copy happens when you call a member that isn't readonly on a read-only reference: the compiler can't prove the call won't mutate, so it copies the struct and calls the member on the copy. That silently loses mutations and reintroduces the cost in was meant to remove. The fix is to declare the struct readonly struct, or mark individual members readonly, so the compiler can call them in place.\n\nMy default is by value for structs up to about 16 bytes, readonly struct plus in for large ones on measured hot paths, and I'd confirm with BenchmarkDotNet and a look at the JIT output rather than guess.",
+            "keyPoints": [
+                "in and ref readonly avoid the copy but add indirection",
+                "ref readonly expects a variable; warnings for rvalues",
+                "Defensive copy on non-readonly members",
+                "readonly struct or readonly members prevent it",
+                "Small structs by value; measure"
+            ],
+            "code": {
+                "title": "A defensive copy hiding a mutation",
+                "language": "csharp",
+                "code": "var mutable = new MutableCounter();\nIncrement(in mutable);\nConsole.WriteLine(mutable.Value);\n// Output 1: 0\n\nvar total = new Total(5);\nConsole.WriteLine(Double(in total));\n// Output 2: 10\n\nstatic void Increment(in MutableCounter c) => c.Increment(); // runs on a hidden copy\n\nstatic int Double(in Total t) => t.Twice(); // readonly struct: called in place, no copy\n\nstruct MutableCounter\n{\n    public int Value;\n    public void Increment() => Value++;\n}\n\nreadonly struct Total(int value)\n{\n    public int Value { get; } = value;\n    public int Twice() => Value * 2;\n}",
+                "expectedOutput": "0\n10",
+                "runnable": true
+            },
+            "followUps": [
+                {
+                    "question": "Does a readonly field of a mutable struct type have the same problem?",
+                    "answer": "Yes. Calling a non-readonly method on a readonly struct field also runs on a copy, so a readonly SpinLock or enumerator field silently never changes state. Either drop readonly from the field or make the struct's members readonly."
+                }
+            ],
+            "relatedIds": ["5.2.2.1.1", "5.2.2.1.2"]
+        },
+        {
+            "id": "5-iq-4",
+            "question": "Walk me through how the compiler picks an overload. What did params collections and OverloadResolutionPriority in C# 13 change for library authors?",
+            "answer": "The compiler gathers the candidate methods by name, keeps the applicable ones (each argument converts to its parameter, in normal or expanded params form), then picks the one whose conversions are better for every argument: identity beats implicit, a more specific type beats a less specific one, and a numeric conversion to a type that converts to the other wins (int goes to long before double). If nothing is better for all arguments, tie-breakers apply: non-generic over generic, non-expanded over expanded params, and no defaulted parameters over defaulted ones. If still tied, it's CS0121.\n\nParams collections let params take Span<T>, ReadOnlySpan<T>, IEnumerable<T> and other collection types. Spans are preferred over arrays, so adding a params ReadOnlySpan<T> overload lets existing calls rebind on recompile and stop allocating an array. OverloadResolutionPriority lets the author state which overload should win among those in the same type, which is how you introduce a better overload that would otherwise be ambiguous with an existing one, or demote one you want to retire without deleting it.\n\nThe pitfalls I watch for when adding overloads are null and default arguments becoming ambiguous, lambdas binding to a different delegate type, and generic overloads capturing calls meant for object.",
+            "keyPoints": [
+                "Applicable candidates, then better conversion per argument",
+                "Tie-breakers: non-generic, non-expanded, no defaults",
+                "Spans preferred for params; no array allocation",
+                "Priority attribute works within one type",
+                "Adding overloads can be source breaking"
+            ],
+            "followUps": [
+                {
+                    "question": "Can OverloadResolutionPriority make an extension method beat an instance method?",
+                    "answer": "No. Instance methods are considered before extension methods, and priority only compares candidates declared in the same type, so it can't reorder those groups."
+                }
+            ],
+            "relatedIds": ["5.3.2.1", "5.3.2.2.2", "5.2.3.1.2"]
+        },
+        {
+            "id": "5-iq-5",
+            "question": "When do you choose a local function over a lambda or a private method? Include the performance angle.",
+            "answer": "A local function is my default for a helper used by only one method: it keeps the helper next to its only caller, keeps it out of the type's surface and IntelliSense, and can capture the enclosing method's locals instead of taking six parameters. It can be generic, recursive and an iterator, which lambdas can't.\n\nPerformance-wise, a local function that captures state and is only called directly gets its captures in a struct passed by ref, so there's no allocation, whereas a capturing lambda allocates a closure object and a delegate. Once you convert a local function to a delegate, it allocates like a lambda. Marking it static forbids captures altogether, which I do when the helper is pure, so a later edit can't add a capture by accident.\n\nI use a lambda when I need a delegate to hand to an API, such as LINQ or an event, and a private method when more than one member needs the logic or it deserves its own tests.",
+            "keyPoints": [
+                "Scope: helper used by one method",
+                "Generic, recursive, iterator: lambdas can't",
+                "Direct calls use a struct closure, no allocation",
+                "Delegate conversion allocates",
+                "static local functions prevent captures"
+            ],
+            "followUps": [
+                {
+                    "question": "How would you confirm the allocation difference?",
+                    "answer": "BenchmarkDotNet with [MemoryDiagnoser] on both versions, or look at the lowered code in a decompiler such as ILSpy or SharpLab to see a struct display class versus a class."
+                }
+            ],
+            "relatedIds": ["5.4.1.1.2", "5.4.1.2.1", "5.4.2.2.1"]
+        },
+        {
+            "id": "5-iq-6",
+            "question": "Argument validation in an iterator or an async method often doesn't behave the way people expect. Explain why, and show the fix.",
+            "answer": "Both kinds of method are rewritten into state machines. For an iterator, the call only creates the enumerable; nothing in the body runs, including the guard clause, until the first MoveNext. For an async method the body runs synchronously up to the first await, but any exception is caught and stored in the returned task, so the caller sees a Faulted task instead of an exception at the call site. Either way, the error surfaces later and somewhere else, or not at all for a fire-and-forget task.\n\nThe fix is to split the method: a public, non-iterator, non-async method that validates arguments and then returns the result of a local iterator or async function that does the real work. That's how LINQ operators throw ArgumentNullException immediately even though they're lazy.",
+            "keyPoints": [
+                "State machine rewrite",
+                "Iterator body starts at first MoveNext",
+                "Async exceptions are stored in the task",
+                "Wrapper validates, local function does the work",
+                "Same pattern as LINQ's operators"
+            ],
+            "code": {
+                "title": "Eager validation with a local iterator",
+                "language": "csharp",
+                "code": "try\n{\n    IEnumerable<int> chunks = Chunks(-1);\n    Console.WriteLine(\"not reached\");\n}\ncatch (ArgumentOutOfRangeException ex)\n{\n    Console.WriteLine($\"thrown at the call: {ex.ParamName}\");\n    // Output 1: thrown at the call: size\n}\n\nConsole.WriteLine(string.Join(\",\", Chunks(3)));\n// Output 2: 0,3,6,9\n\nstatic IEnumerable<int> Chunks(int size)\n{\n    ArgumentOutOfRangeException.ThrowIfNegativeOrZero(size); // runs at the call\n\n    return Iterate();\n\n    IEnumerable<int> Iterate()\n    {\n        for (int start = 0; start < 10; start += size)\n        {\n            yield return start;\n        }\n    }\n}",
+                "expectedOutput": "thrown at the call: size\n0,3,6,9",
+                "runnable": true
+            },
+            "followUps": [
+                {
+                    "question": "Would you apply the same split to every async method?",
+                    "answer": "No. For most application code a faulted task is fine because the caller awaits right away. I use the split in libraries and in methods whose tasks are stored or started early, where failing at the call site saves real debugging time."
+                }
+            ],
+            "relatedIds": ["5.4.2.1.2"]
+        },
+        {
+            "id": "5-iq-7",
+            "question": "A method needs to return several values. Compare out parameters, tuples, and a custom record or struct. Which do you pick and when?",
+            "answer": "out parameters fit the Try pattern, where the bool return drives control flow and the out value is only meaningful on success; they also work well with nullable annotations like [NotNullWhen(true)]. They don't work in async methods, iterators or lambdas, and they compose poorly in expressions.\n\nValue tuples are great for private and internal helpers: no allocation, deconstruction at the call site, no extra type. But the element names are compile-time only, assignment is positional, and in a public API (int, int) says little about meaning.\n\nFor anything public, long-lived or with more than two or three values, I define a named type: a record class for convenience and value equality, or a readonly record struct when it's small and on a hot path. It documents the meaning, can grow members without breaking deconstruction callers, and works with async.",
+            "keyPoints": [
+                "out for Try patterns; not in async or iterators",
+                "Tuples: cheap, local, names are compile-time only",
+                "Records for public or growing shapes",
+                "readonly record struct for small hot-path results",
+                "Nullable attributes such as NotNullWhen"
+            ],
+            "followUps": [
+                {
+                    "question": "Why does Dictionary.TryGetValue use out instead of returning a tuple?",
+                    "answer": "It predates tuples, and the Try pattern is still the idiom for \"maybe a value\" in synchronous code: it reads naturally in an if, avoids constructing a pair, and the attributes make nullability flow correctly into the if branch."
+                }
+            ],
+            "relatedIds": ["5.1.2.2.1", "5.2.1.2.1"]
+        },
+        {
+            "id": "5-iq-8",
+            "question": "What are ref returns and ref locals good for in real code, and what stops them from being unsafe?",
+            "answer": "They let a method hand out an alias to storage instead of a copy, so the caller can read or write a large struct element in place. Real uses are indexers on Span<T> and custom buffers, finding an element in an array of structs and updating it, and CollectionsMarshal.GetValueRefOrAddDefault, which gives you a ref into a dictionary's value slot so an update is one hash lookup instead of two.\n\nSafety comes from the compiler's ref-safety rules: you can only return a ref to something that outlives the method, such as an array element, a field of a reference-type object, or something passed in by ref, never to a local (CS8168). For collection internals the remaining risk is mutation: a ref into a dictionary or a List<T> via CollectionsMarshal becomes stale if the collection resizes, so you must not add or remove entries while holding it.",
+            "keyPoints": [
+                "Alias to storage, avoiding struct copies",
+                "Span indexers and array-of-struct updates",
+                "GetValueRefOrAddDefault: one lookup",
+                "Compiler ref-safety rules prevent returning locals",
+                "Refs into collections go stale on resize"
+            ],
+            "code": {
+                "title": "Counting words with one lookup per word",
+                "language": "csharp",
+                "code": "using System.Runtime.InteropServices;\n\nvar counts = new Dictionary<string, int>();\n\nforeach (string word in \"to be or not to be\".Split(' '))\n{\n    ref int count = ref CollectionsMarshal.GetValueRefOrAddDefault(counts, word, out _);\n    count++; // writes straight into the dictionary's slot\n}\n\nConsole.WriteLine(string.Join(\", \", counts.Select(p => $\"{p.Key}={p.Value}\")));\n// Output 1: to=2, be=2, or=1, not=1",
+                "expectedOutput": "to=2, be=2, or=1, not=1",
+                "runnable": true
+            },
+            "followUps": [
+                {
+                    "question": "How do you return a read-only alias?",
+                    "answer": "Declare the return as ref readonly T. Callers can bind it with ref readonly var and read without copying, but can't write through it, which is how ImmutableArray and readonly spans expose elements."
+                }
+            ],
+            "relatedIds": ["5.2.2.2.1"]
+        },
+        {
+            "id": "5-iq-9",
+            "question": "You're reviewing a public method with nine parameters, three of them bools. How do you refactor it, and what do named arguments solve or not solve?",
+            "answer": "Call sites like Export(path, true, false, true) are unreadable and easy to get wrong, and the method is likely doing several jobs. Named arguments improve readability at the call site immediately and cost nothing, so I'd start there, but they don't fix the API: the compiler still accepts swapped bools if names are omitted, and every new option is another parameter.\n\nThe refactor depends on what the flags mean. Mutually exclusive modes become an enum. Independent switches become a [Flags] enum or an options record with init-only properties and sensible defaults. If some flags pick entirely different behaviour, the method should split into separate methods. An options type also versions well: adding a property doesn't break existing callers.\n\nI'd keep the old signature as an obsolete forwarding overload for a release if the method is public, so consumers can migrate.",
+            "keyPoints": [
+                "Boolean parameters hurt call-site readability",
+                "Named arguments help, but are not enforced",
+                "Enums or a [Flags] enum for modes",
+                "Options record with defaults; versions well",
+                "Split methods that do several jobs",
+                "Obsolete forwarding overload for migration"
+            ],
+            "followUps": [],
+            "relatedIds": ["5.1.3.2.1", "5.1.1.1.1"]
+        },
+        {
+            "id": "5-iq-10",
+            "question": "Explain the difference between C# methods declared in top-level statements and methods declared in a class. When has this bitten teams?",
+            "answer": "With top-level statements the compiler generates an entry point, and any method you write among the statements becomes a local function inside it. So those helpers can't be overloaded, can't have access modifiers, can't be called from other files or tests, and, unless they're static, they can capture the top-level locals.\n\nIt bites when a prototype grows: someone adds a second Format overload and gets a duplicate-name error, or tries to unit-test a helper that isn't a member of any type, or a helper silently reads a top-level variable instead of a parameter. Once a program has real logic I move it into classes and keep Program.cs as composition only. Marking the helpers static is a cheap guard in the meantime.",
+            "keyPoints": [
+                "Generated entry point; helpers are local functions",
+                "No overloading or access modifiers",
+                "Not visible to other files or tests",
+                "Non-static helpers can capture top-level locals",
+                "Move logic into types as the program grows"
+            ],
+            "followUps": [],
+            "relatedIds": ["5.1.1.2.2", "5.4.1.1.1"]
+        }
+    ],
+    "sources": [
+        {
+            "name": "Methods (C# programming guide)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/programming-guide/classes-and-structs/methods",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Method parameters and modifiers (C# reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/keywords/method-parameters",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Named and optional arguments",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/programming-guide/classes-and-structs/named-and-optional-arguments",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Tuple types (C# reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/builtin-types/value-tuples",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Discards",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/fundamentals/functional/discards",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "ref keyword and ref returns (C# reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/keywords/ref",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Avoid allocations with ref safety",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/advanced-topics/performance/",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "params collections (C# 13 feature specification)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/proposals/csharp-13.0/params-collections",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "OverloadResolutionPriorityAttribute (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.runtime.compilerservices.overloadresolutionpriorityattribute",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Member overloading (framework design guidelines)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/design-guidelines/member-overloading",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Breaking change rules (dotnet/runtime)",
+            "url": "https://github.com/dotnet/runtime/blob/main/docs/coding-guidelines/breaking-change-rules.md",
+            "license": "MIT"
+        },
+        {
+            "name": "Local functions (C# programming guide)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/programming-guide/classes-and-structs/local-functions",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Lambda expressions (C# reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/lambda-expressions",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Top-level statements",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/fundamentals/program-structure/top-level-statements",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "ArgumentOutOfRangeException.ThrowIfNegative (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.argumentoutofrangeexception.throwifnegative",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "CA1822: Mark members as static",
+            "url": "https://learn.microsoft.com/en-us/dotnet/fundamentals/code-analysis/quality-rules/ca1822",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "CollectionsMarshal.GetValueRefOrAddDefault (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.runtime.interopservices.collectionsmarshal.getvaluereforadddefault",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Package validation overview",
+            "url": "https://learn.microsoft.com/en-us/dotnet/fundamentals/apicompat/package-validation/overview",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Asynchronous programming with async and await",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/asynchronous-programming/",
+            "license": "CC BY 4.0"
+        }
+    ]
+}

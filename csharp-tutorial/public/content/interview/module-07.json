@@ -1,0 +1,311 @@
+{
+    "moduleId": "7",
+    "questions": [
+        {
+            "id": "7-iq-1",
+            "question": "Explain the difference between override and new on a method, and describe a situation where hiding happens without anyone intending it.",
+            "answer": "override takes over the base's virtual slot, so calls dispatch on the object's run-time type wherever they come from, including from inside the base class. new declares a separate member that only shadows the inherited one: which one runs depends on the static type of the reference, so the same object behaves differently when seen as Base or as Derived.\n\nThe unintended case is versioning. You have a method Validate on your subclass, and a later version of the base library adds a virtual Validate and starts calling it from its own Save. Your method now hides it, the base never calls your logic, and the only signal is warning CS0114. C# deliberately refuses to override implicitly, so the base's behaviour doesn't change under it, but you have to resolve it: override if your method should participate, or rename.\n\nI treat CS0108 and CS0114 as errors, and use new only for rare compatibility reasons, such as narrowing a return type before covariant returns existed.",
+            "keyPoints": [
+                "override: virtual dispatch on run-time type",
+                "new: static binding, same object behaves differently",
+                "Base class versioning creates accidental hiding",
+                "CS0114 / CS0108 as errors",
+                "Covariant returns replace most legitimate uses of new"
+            ],
+            "followUps": [
+                {
+                    "question": "How do covariant return types change this?",
+                    "answer": "Since C# 9 an override can return a more derived type, so you get a typed Clone() or Create() without hiding, and calls through the base reference still dispatch to it."
+                }
+            ],
+            "relatedIds": ["7.1.2.2.1", "7.1.2.1.1"]
+        },
+        {
+            "id": "7-iq-2",
+            "question": "\"Favour composition over inheritance\": give me a concrete example where inheritance went wrong and how you'd restructure it, and say when inheritance is still the right tool.",
+            "answer": "A typical case: CachedOrderRepository derives from SqlOrderRepository and overrides a few methods to add caching. Then a second store appears, or someone adds a method to the base that bypasses the cached ones internally, and the cache is silently skipped or has to be duplicated. The subclass depends on the base's implementation details, such as which methods call which, and is welded to one concrete store.\n\nRestructured, there's an IOrderRepository interface, the SQL implementation, and a CachingOrderRepository decorator that wraps any IOrderRepository. Caching is now independent, testable with a fake inner repository, works with every store, and composes with other decorators like logging or retry; DI wires the layers.\n\nInheritance is still right for a true is-a relationship with a designed extension contract: framework base classes like Stream or BackgroundService, or a closed hierarchy of domain types used polymorphically. Even then I keep hierarchies shallow and seal leaves.",
+            "keyPoints": [
+                "Subclass depends on base's self-use",
+                "Concrete coupling, duplicated behaviour",
+                "Decorator over an interface",
+                "Testability and stacking of concerns",
+                "Inheritance for designed is-a hierarchies; shallow, sealed leaves"
+            ],
+            "code": {
+                "title": "A caching decorator around any repository",
+                "language": "csharp",
+                "code": "IProductRepository repository = new CachingRepository(new SlowRepository());\n\nConsole.WriteLine(repository.GetName(1));\n// Output 1: loading 1\n// Output 2: Product 1\nConsole.WriteLine(repository.GetName(1));\n// Output 3: Product 1\n\ninterface IProductRepository\n{\n    string GetName(int id);\n}\n\nsealed class SlowRepository : IProductRepository\n{\n    public string GetName(int id)\n    {\n        Console.WriteLine($\"loading {id}\");\n        return $\"Product {id}\";\n    }\n}\n\nsealed class CachingRepository(IProductRepository inner) : IProductRepository\n{\n    private readonly Dictionary<int, string> _cache = [];\n\n    public string GetName(int id)\n    {\n        if (!_cache.TryGetValue(id, out string? name))\n        {\n            name = inner.GetName(id);\n            _cache[id] = name;\n        }\n        return name;\n    }\n}",
+                "expectedOutput": "loading 1\nProduct 1\nProduct 1",
+                "runnable": true
+            },
+            "followUps": [],
+            "relatedIds": ["7.2.3.1.1", "7.2.2.1.2"]
+        },
+        {
+            "id": "7-iq-3",
+            "question": "Should classes be sealed by default? Argue from both API design and performance.",
+            "answer": "For application code and internal types, yes. Design-wise, an unsealed class is an implicit promise that subclasses can rely on its virtual members, their calls to each other and its protected members, and very few classes are designed with that in mind. Sealing states the intent, and unsealing later is non-breaking, while sealing later breaks every subclass.\n\nPerformance-wise, the JIT can devirtualize calls on sealed types, including overrides of ToString, Equals and GetHashCode, which enables inlining, and type checks and casts to a sealed type become a single method-table comparison. CA1852 flags internal types that could be sealed, and the .NET runtime team sealed many internal classes for these gains.\n\nFor public library types I seal unless extension through inheritance is an intended scenario, and then I design for it: document self-use, keep constructors from calling virtuals, and provide interfaces as an alternative extension point. Mocking frameworks that need subclassing are better served by interfaces.",
+            "keyPoints": [
+                "Unsealed means an inheritance contract",
+                "Unsealing is non-breaking; sealing is breaking",
+                "Devirtualization and cheaper type checks",
+                "CA1852 for internal types",
+                "Interfaces for mocking and extension"
+            ],
+            "followUps": [
+                {
+                    "question": "Does sealing help records?",
+                    "answer": "Yes. A sealed record doesn't need to support derived types in its generated equality and printing, and calls to its members can be devirtualized; for most data records sealed is the right default."
+                }
+            ],
+            "relatedIds": ["7.2.2.1.1", "7.2.2.1.2"]
+        },
+        {
+            "id": "7-iq-4",
+            "question": "With default interface methods and static abstract members, how do you choose between an interface and an abstract class in modern C#?",
+            "answer": "An interface is a contract that any class or struct can take on, alongside other interfaces and its own base class. An abstract class is a partial implementation that can hold instance state, constructors and protected members, at the price of using the single base-class slot.\n\nDefault interface methods narrowed the gap but didn't close it: they let an interface gain members without breaking implementers, and they can carry behaviour, but they can't hold instance state, aren't visible on the implementing class, and box structs when called. Static abstract members add something abstract classes can't do at all: polymorphism over types rather than instances, as in INumber<T> or IParsable<T>.\n\nMy default is an interface as the public contract, plus an optional abstract base class for implementers who want shared plumbing. I reach for an abstract class alone when the abstraction is mostly shared state and lifecycle, like BackgroundService.",
+            "keyPoints": [
+                "Interface: contract, multiple, works for structs",
+                "Abstract class: state, constructors, protected members",
+                "DIMs evolve contracts; no state",
+                "Static abstract: type-level polymorphism",
+                "Interface plus optional base class"
+            ],
+            "followUps": [
+                {
+                    "question": "What's the risk when you add a default method to a widely implemented interface?",
+                    "answer": "A diamond: if another interface in some implementer's hierarchy provides a default for the same member, there's no most specific implementation and calls fail with AmbiguousImplementationException until the class implements it."
+                }
+            ],
+            "relatedIds": ["7.3.3.2.1", "7.3.3.1.1", "7.3.3.1.2"]
+        },
+        {
+            "id": "7-iq-5",
+            "question": "Walk me through implementing IDisposable correctly today. When do you need a finalizer, and how does IAsyncDisposable fit in?",
+            "answer": "For a sealed class that holds managed disposables, Dispose just disposes its fields, makes repeat calls harmless, and optionally throws ObjectDisposedException from other members (ObjectDisposedException.ThrowIf). For an unsealed class I use the pattern: a public non-virtual Dispose() that calls protected virtual Dispose(bool disposing) and GC.SuppressFinalize(this), and subclasses override Dispose(bool) and call the base.\n\nI only need a finalizer if the class itself owns a raw unmanaged handle, and I avoid even that by wrapping the handle in a SafeHandle subclass, which provides critical finalization and protects against handle recycling. Finalizers are costly: the object survives an extra GC and runs on the finalizer thread in no particular order.\n\nIf cleanup involves I/O, such as flushing a buffer to a network stream, I implement IAsyncDisposable so callers can await using, and keep Dispose for synchronous callers. using declarations dispose in reverse order at the end of the scope, which I keep in mind for connections in long methods.",
+            "keyPoints": [
+                "Sealed: simple Dispose; idempotent",
+                "Unsealed: Dispose(bool) pattern and SuppressFinalize",
+                "Finalizer only for raw handles; prefer SafeHandle",
+                "IAsyncDisposable for I/O on cleanup",
+                "using declarations dispose in reverse order at scope end"
+            ],
+            "code": {
+                "title": "The Dispose(bool) pattern across a hierarchy",
+                "language": "csharp",
+                "code": "using (var store = new CachedStore())\n{\n    Console.WriteLine(\"working\");\n    // Output 1: working\n}\n// Output 2: CachedStore releases cache\n// Output 3: Store closes connection\n\nclass Store : IDisposable\n{\n    private bool _disposed;\n\n    public void Dispose()\n    {\n        Dispose(disposing: true);\n        GC.SuppressFinalize(this);\n    }\n\n    protected virtual void Dispose(bool disposing)\n    {\n        if (_disposed) return;\n        if (disposing) Console.WriteLine(\"Store closes connection\");\n        _disposed = true;\n    }\n}\n\nsealed class CachedStore : Store\n{\n    protected override void Dispose(bool disposing)\n    {\n        try\n        {\n            if (disposing) Console.WriteLine(\"CachedStore releases cache\");\n        }\n        finally\n        {\n            base.Dispose(disposing);\n        }\n    }\n}",
+                "expectedOutput": "working\nCachedStore releases cache\nStore closes connection",
+                "runnable": true
+            },
+            "followUps": [
+                {
+                    "question": "Should Dispose ever throw?",
+                    "answer": "Avoid it: Dispose runs from finally blocks, and an exception there replaces the original one. Swallow or log failures that don't affect correctness, and make a second call a no-op."
+                }
+            ],
+            "relatedIds": ["7.3.2.1.2", "7.1.2.1.2"]
+        },
+        {
+            "id": "7-iq-6",
+            "question": "How do you implement equality for a class correctly, and what bugs do you look for in review?",
+            "answer": "Decide first whether the type has value semantics at all; entities with identity usually shouldn't override equality. If it does, implement IEquatable<T>.Equals with the real comparison, override Equals(object) to call it, override GetHashCode over exactly the same fields (HashCode.Combine), and add == and != if callers will use them. Handle null and, for unsealed classes, compare the exact type or an equality contract so a base and derived instance don't compare equal one way and unequal the other. Records generate all of this.\n\nIn review I look for Equals without GetHashCode (CS0659), hash codes over mutable fields of objects used as keys, which makes them unfindable after a change, Equals that isn't symmetric across a hierarchy, == on interfaces or object silently meaning reference equality, and string comparisons that should specify StringComparison.",
+            "keyPoints": [
+                "Decide value semantics versus identity",
+                "IEquatable<T>, Equals(object), GetHashCode together",
+                "Same fields for equality and hash",
+                "Symmetry across inheritance",
+                "Mutable keys break hash collections",
+                "Records generate it"
+            ],
+            "code": {
+                "title": "A key that becomes unfindable",
+                "language": "csharp",
+                "code": "var key = new Sku { Code = \"A1\" };\nvar stock = new Dictionary<Sku, int> { [key] = 5 };\n\nkey.Code = \"B2\";\nConsole.WriteLine(stock.ContainsKey(key));\n// Output 1: False\nConsole.WriteLine(stock.Count);\n// Output 2: 1\n\nsealed class Sku : IEquatable<Sku>\n{\n    public string Code { get; set; } = \"\";\n\n    public bool Equals(Sku? other) => other is not null && Code == other.Code;\n    public override bool Equals(object? obj) => Equals(obj as Sku);\n    public override int GetHashCode() => Code.GetHashCode();\n}",
+                "expectedOutput": "False\n1",
+                "runnable": true
+            },
+            "followUps": [],
+            "relatedIds": ["7.3.2.1.3", "7.1.1.2.2"]
+        },
+        {
+            "id": "7-iq-7",
+            "question": "When do you use explicit interface implementation? Give real examples.",
+            "answer": "Three main reasons. First, to resolve a clash: two interfaces declare the same signature with different meanings, or an interface member's name doesn't make sense on the class. Second, to keep a type's public surface clean: List<T> implements the non-generic IList explicitly, so you see Add(T) rather than Add(object), and ImmutableArray<T> implements mutating ICollection<T> members explicitly because they only throw. Third, to give a strongly typed public member and a weakly typed interface one, as IEnumerator<T>.Current versus IEnumerator.Current.\n\nThe trade-offs: the member is only reachable through the interface, which can confuse callers, and calling it on a struct through the interface boxes. Static abstract interface members can also be implemented explicitly, which is common for operator-like members of generic math interfaces.",
+            "keyPoints": [
+                "Clashing members across interfaces",
+                "Hide awkward or legacy members (List<T>, IList)",
+                "Strongly typed public, weakly typed explicit",
+                "Only reachable through the interface",
+                "Boxing for structs through the interface"
+            ],
+            "followUps": [],
+            "relatedIds": ["7.3.1.2.1", "7.3.1.1.2"]
+        },
+        {
+            "id": "7-iq-8",
+            "question": "What problem do static abstract interface members solve, and how does generic math use them?",
+            "answer": "Before C# 11, interfaces could only abstract over instances, so generic code couldn't call static members, constructors with arguments or operators on T. You wrote one Sum per numeric type, or used dynamic or delegates at a cost. Static abstract members let an interface require a static member, operator or conversion, and generic code constrained to it can call T.Zero, T.Parse(...) or a + b, resolved per type argument at JIT time for value types, with no boxing or virtual dispatch.\n\n.NET 7 built generic math on this: INumber<T>, IAdditionOperators<TSelf, TOther, TResult>, IParsable<T> and friends, implemented by all built-in numeric types. You can write algorithms once, and your own types can opt in by implementing the interfaces.\n\nThe constraints: those interfaces can't be used as ordinary types or type arguments, the self-referencing generic pattern (where TSelf : INumber<TSelf>) is verbose, and for application code the abstraction is only worth it when you genuinely need several numeric types.",
+            "keyPoints": [
+                "Abstraction over types, not instances",
+                "Operators, Zero, Parse on T",
+                "Specialized per value type: no boxing",
+                "INumber<T>, IParsable<T>",
+                "Not usable as variable types (CS8920)"
+            ],
+            "code": {
+                "title": "One parsing helper for any IParsable<T>",
+                "language": "csharp",
+                "code": "Console.WriteLine(ParseAll<int>(\"1,2,3\").Sum());\n// Output 1: 6\nConsole.WriteLine(ParseAll<decimal>(\"0.1,0.2\").Sum());\n// Output 2: 0.3\n\nstatic List<T> ParseAll<T>(string csv) where T : IParsable<T> =>\n    csv.Split(',').Select(part => T.Parse(part, System.Globalization.CultureInfo.InvariantCulture)).ToList();",
+                "expectedOutput": "6\n0.3",
+                "runnable": true
+            },
+            "followUps": [],
+            "relatedIds": ["7.3.3.1.2"]
+        },
+        {
+            "id": "7-iq-9",
+            "question": "Give an example of a Liskov substitution violation in .NET code and explain how you'd spot and fix it.",
+            "answer": "The classic BCL example is arrays implementing ICollection<T>: an array claims to be a collection, but Add throws NotSupportedException, so code written against ICollection<T> fails on some implementations. In application code it's often a ReadOnlyRepository : Repository that overrides Save to throw, or a Square deriving from a mutable Rectangle where setting Width also changes Height, breaking any caller that sets both.\n\nIn review I look for overrides that throw NotSupportedException or NotImplementedException, overrides that strengthen preconditions (reject inputs the base accepts) or weaken guarantees, and type checks on the derived type in code that receives the base, which suggests the abstraction leaks.\n\nThe fix is usually to split the abstraction: IReadOnlyCollection<T> versus ICollection<T>, a read interface separate from the write interface, or making the types immutable, so a square and a rectangle are just values with no setters whose rules can conflict.",
+            "keyPoints": [
+                "Subtypes must honour the base contract",
+                "NotSupportedException overrides as a smell",
+                "Strengthened preconditions, weakened postconditions",
+                "Split read and write interfaces",
+                "Immutability removes many conflicts"
+            ],
+            "followUps": [],
+            "relatedIds": ["7.1.2.1.1", "7.3.3.2.1"]
+        },
+        {
+            "id": "7-iq-10",
+            "question": "What does C# guarantee about casting and type tests in a hierarchy, and which conversions surprise experienced developers?",
+            "answer": "Upcasts are implicit and always succeed. Explicit downcasts check the run-time type and throw InvalidCastException; is and as do the same check without throwing, and patterns combine the check with a typed variable. A null reference passes any reference cast and fails every type test.\n\nThe surprises: unboxing requires the exact type (a boxed int doesn't unbox to long), is and as never call user-defined conversion operators, so values that travel through object lose them, array covariance lets object[] arr = new string[1] compile and then throw ArrayTypeMismatchException on a bad store, and generic classes are invariant while interfaces declared with out or in are variant. Also, GetType() == typeof(X) is an exact-type check that rejects subclasses, which is rarely what you want.\n\nIn code, I prefer patterns over as plus null checks, and polymorphism over type switches when the set of types is open.",
+            "keyPoints": [
+                "Upcast implicit; downcast checked",
+                "Patterns over as plus null checks",
+                "Unboxing needs the exact type",
+                "is/as ignore user-defined conversions",
+                "Array covariance versus generic variance"
+            ],
+            "followUps": [],
+            "relatedIds": ["7.1.3.1.1", "7.1.3.1.2"]
+        }
+    ],
+    "sources": [
+        {
+            "name": "Inheritance (C# fundamentals)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/fundamentals/object-oriented/inheritance",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "protected (C# reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/keywords/protected",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Object class (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.object",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Object.GetHashCode (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.object.gethashcode",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Knowing when to use override and new keywords",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/programming-guide/classes-and-structs/knowing-when-to-use-override-and-new-keywords",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Versioning with the override and new keywords",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/programming-guide/classes-and-structs/versioning-with-the-override-and-new-keywords",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Covariant return types (C# 9 feature specification)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/proposals/csharp-9.0/covariant-returns",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Type-testing operators and cast expressions",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/type-testing-and-cast",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Covariance and contravariance in generics",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/generics/covariance-and-contravariance",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Abstract and sealed classes and class members",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/programming-guide/classes-and-structs/abstract-and-sealed-classes-and-class-members",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "CA1852: Seal internal types",
+            "url": "https://learn.microsoft.com/en-us/dotnet/fundamentals/code-analysis/quality-rules/ca1852",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Designing for extensibility (framework design guidelines)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/design-guidelines/designing-for-extensibility",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Interfaces (C# fundamentals)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/fundamentals/types/interfaces",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Explicit interface implementation",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/programming-guide/interfaces/explicit-interface-implementation",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "IComparable<T> (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.icomparable-1",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Implement a Dispose method",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/garbage-collection/implementing-dispose",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Implement a DisposeAsync method",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/garbage-collection/implementing-disposeasync",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "using statement (C# reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/statements/using",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "IEquatable<T> (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.iequatable-1",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Default interface methods (tutorial)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/advanced-topics/interface-implementation/default-interface-methods-versions",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Static abstract interface members (tutorial)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/whats-new/tutorials/static-virtual-interface-members",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Generic math",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/generics/math",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "SafeHandle class (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.runtime.interopservices.safehandle",
+            "license": "CC BY 4.0"
+        }
+    ]
+}
