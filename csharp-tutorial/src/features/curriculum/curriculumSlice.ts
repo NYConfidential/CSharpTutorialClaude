@@ -8,6 +8,10 @@ interface CurriculumState {
     status: LoadStatus;
     error: string | null;
     selectedLessonId: string | null;
+    /** The lesson, topic or section picked in the contents menu; the lesson page scrolls to it. */
+    selectedNodeId: string | null;
+    /** Goes up on every pick, so picking the same item again scrolls to it again. */
+    navigationCount: number;
 }
 
 const initialState: CurriculumState = {
@@ -15,6 +19,8 @@ const initialState: CurriculumState = {
     status: "idle",
     error: null,
     selectedLessonId: null,
+    selectedNodeId: null,
+    navigationCount: 0,
 };
 
 export const fetchCurriculum = createAsyncThunk("curriculum/fetch", () => fetchJson<Curriculum>("curriculum.json"), {
@@ -27,6 +33,14 @@ const curriculumSlice = createSlice({
     reducers: {
         lessonSelected(state, action: PayloadAction<string>) {
             state.selectedLessonId = action.payload;
+            state.selectedNodeId = action.payload;
+            state.navigationCount += 1;
+        },
+        /** Picks a lesson, topic or section by its dotted ID, e.g. "13.5.2.1", and opens its lesson. */
+        nodeSelected(state, action: PayloadAction<string>) {
+            state.selectedLessonId = action.payload.split(".").slice(0, 2).join(".");
+            state.selectedNodeId = action.payload;
+            state.navigationCount += 1;
         },
     },
     extraReducers: (builder) => {
@@ -46,7 +60,7 @@ const curriculumSlice = createSlice({
     },
 });
 
-export const { lessonSelected } = curriculumSlice.actions;
+export const { lessonSelected, nodeSelected } = curriculumSlice.actions;
 export default curriculumSlice.reducer;
 
 export interface SelectedLesson {

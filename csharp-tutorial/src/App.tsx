@@ -9,12 +9,11 @@ import { LessonPage } from "./features/lessons/LessonPage";
 import { OptionsDialog } from "./features/options/OptionsDialog";
 import { useApplyFontSettings } from "./features/settings/useApplyFontSettings";
 import type { CSSProperties } from "react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 function App() {
     const dispatch = useAppDispatch();
-    const { data, status, error, selectedLessonId } = useAppSelector((state) => state.curriculum);
-    const mainRef = useRef<HTMLElement>(null);
+    const { data, status, error } = useAppSelector((state) => state.curriculum);
     const [sidebarWidth, setSidebarWidth] = useSidebarWidth();
     const [optionsOpen, setOptionsOpen] = useState(false);
 
@@ -23,11 +22,6 @@ function App() {
     useEffect(() => {
         dispatch(fetchCurriculum());
     }, [dispatch]);
-
-    // The lesson pane keeps its own scroll position, so start each new lesson at the top.
-    useEffect(() => {
-        mainRef.current?.scrollTo({ top: 0 });
-    }, [selectedLessonId]);
 
     return (
         <div className="app">
@@ -47,7 +41,7 @@ function App() {
                     {data && <CurriculumTree modules={data.modules} />}
                 </aside>
                 <Splitter width={sidebarWidth} onResize={setSidebarWidth} controls="app-sidebar" />
-                <main className="app-main" ref={mainRef}>
+                <main className="app-main">
                     <LessonPage />
                 </main>
             </div>

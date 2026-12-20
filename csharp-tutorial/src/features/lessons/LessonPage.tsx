@@ -6,7 +6,7 @@ import { LevelLabel } from "../curriculum/LevelLabel";
 import { levelPath } from "../curriculum/levelLabels";
 import { collectSubsectionIds, fetchModuleContent, findNode, selectModuleEntry } from "./lessonsSlice";
 import { SubsectionView } from "./SubsectionView";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 function NodeView({ node }: { node: ContentNode }) {
     if (node.level === "subsection") {
@@ -16,7 +16,7 @@ function NodeView({ node }: { node: ContentNode }) {
     const Heading = node.level === "section" ? "h4" : "h3";
 
     return (
-        <section className={`node node-${node.level}`}>
+        <section className={`node node-${node.level}`} id={node.id}>
             <Heading>
                 <LevelLabel id={node.id} /> {node.title}
             </Heading>
@@ -32,12 +32,33 @@ export function LessonPage() {
     const selected = useAppSelector(selectSelectedLesson);
     const entry = useAppSelector((state) => (selected ? selectModuleEntry(state, selected.module.id) : undefined));
     const completed = useAppSelector((state) => state.progress.completed);
+    const selectedNodeId = useAppSelector((state) => state.curriculum.selectedNodeId);
+    const navigationCount = useAppSelector((state) => state.curriculum.navigationCount);
+    const pageRef = useRef<HTMLDivElement>(null);
+    const ready = selected?.module.contentFile === null || entry?.status === "succeeded";
 
     useEffect(() => {
         if (selected) {
             dispatch(fetchModuleContent(selected.module));
         }
     }, [dispatch, selected]);
+
+    // After each pick in the contents menu, show the picked item: a lesson from its top, a topic or section at its heading.
+    useEffect(() => {
+        const page = pageRef.current;
+
+        if (!ready || !page || !selectedNodeId) {
+            return;
+        }
+
+        const target = selectedNodeId.split(".").length > 2 ? document.getElementById(selectedNodeId) : null;
+
+        if (target) {
+            target.scrollIntoView({ block: "start" });
+        } else {
+            page.closest("main")?.scrollTo({ top: 0 });
+        }
+    }, [ready, selectedNodeId, navigationCount]);
 
     if (!selected) {
         return <StatusMessage>Pick a lesson from the list to start.</StatusMessage>;
@@ -58,7 +79,7 @@ export function LessonPage() {
 
     if (module.contentFile === null) {
         return (
-            <div className="lesson-page">
+            <div className="lesson-page" ref={pageRef}>
                 {title}
                 <StatusMessage>This module's content hasn't been written yet.</StatusMessage>
             </div>
@@ -87,7 +108,7 @@ export function LessonPage() {
     const doneCount = subsectionIds.filter((id) => completed[id]).length;
 
     return (
-        <div className="lesson-page">
+        <div className="lesson-page" ref={pageRef}>
             {title}
             <p className="muted">
                 {doneCount} of {subsectionIds.length} subsections done
