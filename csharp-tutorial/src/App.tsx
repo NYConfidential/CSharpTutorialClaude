@@ -3,6 +3,7 @@ import { useAppDispatch, useAppSelector } from "./app/hooks";
 import { StatusMessage } from "./components/StatusMessage";
 import { fetchCurriculum } from "./features/curriculum/curriculumSlice";
 import { CurriculumTree } from "./features/curriculum/CurriculumTree";
+import { useDeepLink } from "./features/discuss/useDeepLink";
 import { Splitter } from "./features/layout/Splitter";
 import { useSidebarWidth } from "./features/layout/useSidebarWidth";
 import { LessonPage } from "./features/lessons/LessonPage";
@@ -18,6 +19,7 @@ function App() {
     const [optionsOpen, setOptionsOpen] = useState(false);
 
     useApplyFontSettings();
+    useDeepLink();
 
     useEffect(() => {
         dispatch(fetchCurriculum());

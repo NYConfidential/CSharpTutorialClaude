@@ -47,6 +47,17 @@ const curriculumSlice = createSlice({
             state.activeNodeId = action.payload;
             state.navigationCount += 1;
         },
+        /**
+         * Opens a deep link to one element of a lesson page, such as a code example ("13.5.2.1.1-example-2"), and
+         * scrolls to it. The contents menu highlights the node that holds it.
+         */
+        anchorSelected(state, action: PayloadAction<{ anchorId: string; nodeId: string }>) {
+            const { anchorId, nodeId } = action.payload;
+            state.selectedLessonId = nodeId.split(".").slice(0, 2).join(".");
+            state.selectedNodeId = anchorId;
+            state.activeNodeId = nodeId;
+            state.navigationCount += 1;
+        },
         /** The reader scrolled the lesson to this node. Unlike a pick, it doesn't scroll the lesson. */
         nodeInView(state, action: PayloadAction<string>) {
             state.activeNodeId = action.payload;
@@ -69,7 +80,7 @@ const curriculumSlice = createSlice({
     },
 });
 
-export const { lessonSelected, nodeSelected, nodeInView } = curriculumSlice.actions;
+export const { lessonSelected, nodeSelected, anchorSelected, nodeInView } = curriculumSlice.actions;
 export default curriculumSlice.reducer;
 
 export interface SelectedLesson {

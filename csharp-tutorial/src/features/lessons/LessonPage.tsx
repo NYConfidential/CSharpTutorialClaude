@@ -58,6 +58,16 @@ export function LessonPage() {
 
         if (target) {
             target.scrollIntoView({ block: "start" });
+
+            // A deep link points at an example or question inside a subsection: ring it briefly so the eye finds it.
+            if (!target.matches(".node, .subsection")) {
+                target.classList.add("deep-link-target");
+                const timer = window.setTimeout(() => target.classList.remove("deep-link-target"), 3000);
+                return () => {
+                    window.clearTimeout(timer);
+                    target.classList.remove("deep-link-target");
+                };
+            }
         } else {
             page.closest("main")?.scrollTo({ top: 0 });
         }

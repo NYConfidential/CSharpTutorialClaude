@@ -1,4 +1,6 @@
 import type { CodeExample } from "../../types/lesson";
+import { DiscussWithClaude } from "../discuss/DiscussWithClaude";
+import type { BuiltPrompt, DiscussMode } from "../discuss/prompts";
 import { highlightCode } from "./highlight";
 import { useMemo } from "react";
 
@@ -6,16 +8,21 @@ interface Props {
     example: CodeExample;
     /** The label above the box, such as "Example 1" or "Exercise starter". */
     label: string;
+    /** Page element id, so a deep link can scroll to this box. */
+    anchorId?: string;
+    /** Builds the "Discuss with Claude" prompt; without it the box has no such button. */
+    discuss?: (mode: DiscussMode) => BuiltPrompt;
 }
 
-export function CodePanel({ example, label }: Props) {
+export function CodePanel({ example, label, anchorId, discuss }: Props) {
     const html = useMemo(() => highlightCode(example.code, example.language), [example.code, example.language]);
 
     return (
-        <figure className="code-panel">
+        <figure className="code-panel" id={anchorId}>
             <figcaption>
                 <span className="code-label">{label}</span>
                 {example.title && <span className="code-title">{example.title}</span>}
+                {discuss && <DiscussWithClaude build={discuss} kind="example" subject={label} />}
             </figcaption>
             <pre className="code-island">
                 {html === null ? (

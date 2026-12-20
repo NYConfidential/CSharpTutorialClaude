@@ -1,25 +1,30 @@
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import type { QuizQuestion } from "../../types/lesson";
+import { deepLinkUrl, quizAnchorId } from "../discuss/deepLinks";
+import { DiscussWithClaude } from "../discuss/DiscussWithClaude";
+import { buildQuestionPrompt } from "../discuss/prompts";
 import { answerCleared, answerSelected } from "./quizSlice";
 
 interface Props {
     questions: QuizQuestion[];
+    /** Level path and titles of the subsection, for "Discuss with Claude". */
+    promptContext: { path: string; trail: string[] };
 }
 
-export function Quiz({ questions }: Props) {
+export function Quiz({ questions, promptContext }: Props) {
     const dispatch = useAppDispatch();
     const answers = useAppSelector((state) => state.quiz.answers);
 
     return (
         <section className="quiz">
             <h6>Quiz</h6>
-            {questions.map((q) => {
+            {questions.map((q, number) => {
                 const chosen = answers[q.id];
                 const answered = chosen !== undefined;
                 const correct = chosen === q.answerIndex;
 
                 return (
-                    <fieldset key={q.id}>
+                    <fieldset key={q.id} id={quizAnchorId(q.id)}>
                         <legend>{q.question}</legend>
                         <div className="quiz-options">
                             {q.options.map((option, i) => {
@@ -37,6 +42,18 @@ export function Quiz({ questions }: Props) {
                                     </label>
                                 );
                             })}
+                        </div>
+                        <div className="quiz-discuss">
+                            <DiscussWithClaude
+                                kind="question"
+                                subject={`Question ${number + 1}`}
+                                build={(mode) =>
+                                    buildQuestionPrompt(mode, q, `Question ${number + 1}`, {
+                                        ...promptContext,
+                                        returnUrl: deepLinkUrl(quizAnchorId(q.id)),
+                                    })
+                                }
+                            />
                         </div>
                         {answered && (
                             <div className={`quiz-feedback ${correct ? "correct" : "incorrect"}`} role="status">

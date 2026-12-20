@@ -1,6 +1,9 @@
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import type { SubsectionNode } from "../../types/lesson";
 import { LevelLabel } from "../curriculum/LevelLabel";
+import { deepLinkUrl, exampleAnchorId } from "../discuss/deepLinks";
+import { buildExamplePrompt } from "../discuss/prompts";
+import { usePromptContext } from "../discuss/usePromptContext";
 import { completionToggled } from "../progress/progressSlice";
 import { Quiz } from "../quiz/Quiz";
 import { CodePanel } from "./CodePanel";
@@ -13,6 +16,7 @@ export function SubsectionView({ node }: Props) {
     const dispatch = useAppDispatch();
     const done = useAppSelector((state) => Boolean(state.progress.completed[node.id]));
     const hasContent = node.explanation.trim().length > 0;
+    const promptContext = usePromptContext(node.id);
 
     return (
         <article className="subsection" id={node.id}>
@@ -28,9 +32,24 @@ export function SubsectionView({ node }: Props) {
 
             {hasContent ? <p className="explanation">{node.explanation}</p> : <p className="muted">Content coming soon.</p>}
 
-            {node.codeExamples.map((example, i) => (
-                <CodePanel key={example.title} example={example} label={`Example ${i + 1}`} />
-            ))}
+            {node.codeExamples.map((example, i) => {
+                const label = `Example ${i + 1}`;
+                const anchorId = exampleAnchorId(node.id, i + 1);
+                return (
+                    <CodePanel
+                        key={example.title}
+                        example={example}
+                        label={label}
+                        anchorId={anchorId}
+                        discuss={(mode) =>
+                            buildExamplePrompt(mode, example, label, {
+                                ...promptContext,
+                                returnUrl: deepLinkUrl(anchorId),
+                            })
+                        }
+                    />
+                );
+            })}
 
             {node.pitfalls.length > 0 && (
                 <section>
@@ -60,7 +79,7 @@ export function SubsectionView({ node }: Props) {
                 </section>
             )}
 
-            {node.quiz.length > 0 && <Quiz questions={node.quiz} />}
+            {node.quiz.length > 0 && <Quiz questions={node.quiz} promptContext={promptContext} />}
 
             {node.sources.length > 0 && (
                 <footer className="sources">
