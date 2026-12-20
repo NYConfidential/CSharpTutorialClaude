@@ -1,4 +1,5 @@
 import "./index.css";
+import "./forms.css";
 import App from "./App.tsx";
 import { store } from "./app/store";
 import { StrictMode } from "react";

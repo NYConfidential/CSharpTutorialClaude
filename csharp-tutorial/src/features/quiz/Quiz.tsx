@@ -16,29 +16,37 @@ export function Quiz({ questions }: Props) {
             {questions.map((q) => {
                 const chosen = answers[q.id];
                 const answered = chosen !== undefined;
+                const correct = chosen === q.answerIndex;
 
                 return (
                     <fieldset key={q.id}>
                         <legend>{q.question}</legend>
-                        {q.options.map((option, i) => (
-                            <label key={option}>
-                                <input
-                                    type="radio"
-                                    name={q.id}
-                                    checked={chosen === i}
-                                    disabled={answered}
-                                    onChange={() => dispatch(answerSelected({ questionId: q.id, optionIndex: i }))}
-                                />
-                                {option}
-                            </label>
-                        ))}
+                        <div className="quiz-options">
+                            {q.options.map((option, i) => {
+                                const result = chosen === i ? (correct ? "is-correct" : "is-incorrect") : "";
+                                return (
+                                    <label key={option} className={`choice quiz-option ${result}`.trim()}>
+                                        <input
+                                            type="radio"
+                                            name={q.id}
+                                            checked={chosen === i}
+                                            disabled={answered}
+                                            onChange={() => dispatch(answerSelected({ questionId: q.id, optionIndex: i }))}
+                                        />
+                                        <span>{option}</span>
+                                    </label>
+                                );
+                            })}
+                        </div>
                         {answered && (
-                            <p className={chosen === q.answerIndex ? "correct" : "incorrect"}>
-                                {chosen === q.answerIndex ? "Correct." : "Not quite."} {q.explanation}{" "}
-                                <button type="button" onClick={() => dispatch(answerCleared(q.id))}>
+                            <div className={`quiz-feedback ${correct ? "correct" : "incorrect"}`} role="status">
+                                <p className="quiz-feedback-text">
+                                    <strong>{correct ? "Correct." : "Not quite."}</strong> {q.explanation}
+                                </p>
+                                <button type="button" className="button" onClick={() => dispatch(answerCleared(q.id))}>
                                     Try again
                                 </button>
-                            </p>
+                            </div>
                         )}
                     </fieldset>
                 );
