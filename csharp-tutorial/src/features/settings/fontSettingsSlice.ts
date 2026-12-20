@@ -5,6 +5,12 @@ export const FONT_SCALE_MIN = 50;
 export const FONT_SCALE_MAX = 160;
 export const FONT_SCALE_STEP = 10;
 
+/** The lesson column's width as a percentage of its normal width, which keeps text to about 80 characters a line. */
+export const CONTENT_WIDTH_MIN = 50;
+export const CONTENT_WIDTH_MAX = 200;
+export const CONTENT_WIDTH_STEP = 10;
+export const FACTORY_CONTENT_WIDTH = 100;
+
 /** The three parts of the page that each have their own font settings. */
 export type FontGroupId = "menu" | "code" | "content";
 
@@ -36,6 +42,11 @@ export interface FontLayers {
     menu: FontOverrides;
     code: FontOverrides;
     content: FontOverrides;
+    /**
+     * The width of the lesson column, text and code boxes alike, as a percentage. It belongs to the Content tab alone:
+     * the Application settings have no width, so there is nothing for it to follow.
+     */
+    contentWidth: number;
 }
 
 /**
@@ -66,7 +77,13 @@ export function codeFontFromApp(appFont: string): string {
 export const factoryAppSettings: FontGroupSettings = { font: "system", scale: 100, weight: 400 };
 
 /** Out of the box every part follows the Application settings. */
-export const factoryFontLayers: FontLayers = { app: factoryAppSettings, menu: {}, code: {}, content: {} };
+export const factoryFontLayers: FontLayers = {
+    app: factoryAppSettings,
+    menu: {},
+    code: {},
+    content: {},
+    contentWidth: FACTORY_CONTENT_WIDTH,
+};
 
 export const initialFontSettings: FontSettingsState = {
     current: factoryFontLayers,
@@ -77,6 +94,16 @@ export const initialFontSettings: FontSettingsState = {
 function clampScale(scale: number): number {
     const stepped = Math.round(scale / FONT_SCALE_STEP) * FONT_SCALE_STEP;
     return Math.min(FONT_SCALE_MAX, Math.max(FONT_SCALE_MIN, stepped));
+}
+
+/** A stored width made valid; a missing or unusable one is the factory width, as the page had before. */
+export function normaliseContentWidth(raw: unknown): number {
+    const value = Number(raw);
+    if (raw === undefined || raw === null || !Number.isFinite(value)) {
+        return FACTORY_CONTENT_WIDTH;
+    }
+    const stepped = Math.round(value / CONTENT_WIDTH_STEP) * CONTENT_WIDTH_STEP;
+    return Math.min(CONTENT_WIDTH_MAX, Math.max(CONTENT_WIDTH_MIN, stepped));
 }
 
 /** One field made valid, or undefined when the stored value is missing or unusable. */
@@ -143,12 +170,18 @@ export function hasOverrides(overrides: FontOverrides): boolean {
 }
 
 export function sameLayers(a: FontLayers, b: FontLayers): boolean {
-    return FONT_SCOPE_IDS.every((scope) => sameSettings(a[scope], b[scope]));
+    return a.contentWidth === b.contentWidth && FONT_SCOPE_IDS.every((scope) => sameSettings(a[scope], b[scope]));
 }
 
 /** A copy that shares nothing with the state it came from. */
 function copyLayers(layers: FontLayers): FontLayers {
-    return { app: { ...layers.app }, menu: { ...layers.menu }, code: { ...layers.code }, content: { ...layers.content } };
+    return {
+        app: { ...layers.app },
+        menu: { ...layers.menu },
+        code: { ...layers.code },
+        content: { ...layers.content },
+        contentWidth: layers.contentWidth,
+    };
 }
 
 interface ScopePayload<T> {
@@ -183,6 +216,9 @@ const fontSettingsSlice = createSlice({
         weightChanged(state, action: PayloadAction<ScopePayload<number>>) {
             setField(state, action.payload.scope, "weight", action.payload.value);
         },
+        contentWidthChanged(state, action: PayloadAction<number>) {
+            state.current.contentWidth = normaliseContentWidth(action.payload);
+        },
         /** Makes one field of a part follow the Application again. */
         fieldInherited(state, action: PayloadAction<FieldPayload>) {
             delete state.current[action.payload.group][action.payload.field];
@@ -192,9 +228,12 @@ const fontSettingsSlice = createSlice({
             const { group, field } = action.payload;
             setField(state, group, field, resolveGroup(state.current, group)[field]);
         },
-        /** Makes every field of a part follow the Application again. Its saved defaults are kept. */
+        /** Makes every field of a part follow the Application again, and the Content width the factory one. Its saved defaults are kept. */
         groupInherited(state, action: PayloadAction<FontGroupId>) {
             state.current[action.payload] = {};
+            if (action.payload === "content") {
+                state.current.contentWidth = FACTORY_CONTENT_WIDTH;
+            }
         },
         /** Keeps the settings on screen; Cancel comes back to them from now on. */
         changesApplied(state) {
@@ -220,6 +259,7 @@ export const {
     fontChanged,
     scaleChanged,
     weightChanged,
+    contentWidthChanged,
     fieldInherited,
     fieldCustomised,
     groupInherited,

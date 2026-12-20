@@ -7,6 +7,7 @@ import {
     type FontOverrides,
     type FontSettingsState,
     normaliseAppSettings,
+    normaliseContentWidth,
     normaliseOverrides,
 } from "./fontSettingsSlice";
 
@@ -21,7 +22,8 @@ const V2_STORAGE_KEY = "csharp-tutorial:font-settings:v2";
 /** The first version kept one set of settings for the whole page. */
 const V1_STORAGE_KEY = "csharp-tutorial:font-settings:v1";
 
-type StoredLayers = Partial<Record<"app" | FontGroupId, Partial<FontGroupSettings>>>;
+/** Settings saved before the Content width existed have no contentWidth; they open at the factory width. */
+type StoredLayers = Partial<Record<"app" | FontGroupId, Partial<FontGroupSettings>>> & { contentWidth?: unknown };
 
 interface V3FontSettings {
     current?: StoredLayers;
@@ -45,6 +47,7 @@ function parseLayers(raw: StoredLayers | undefined): FontLayers {
         menu: normaliseOverrides("menu", raw?.menu),
         code: normaliseOverrides("code", raw?.code),
         content: normaliseOverrides("content", raw?.content),
+        contentWidth: normaliseContentWidth(raw?.contentWidth),
     };
 }
 
@@ -75,7 +78,7 @@ function v2Overrides(group: FontGroupId, raw: Partial<FontGroupSettings> | undef
 /** The settings version 2 had in use become the defaults; the saved defaults it had are dropped, as nothing returns to them now. */
 export function migrateV2FontSettings(v2: V2FontSettings): FontLayers {
     const own = (group: FontGroupId) => v2Overrides(group, v2.current?.[group]);
-    return { app: factoryFontLayers.app, menu: own("menu"), code: own("code"), content: own("content") };
+    return { ...factoryFontLayers, menu: own("menu"), code: own("code"), content: own("content") };
 }
 
 /** The one old setting was for the whole page, which is what the Application settings are now. */

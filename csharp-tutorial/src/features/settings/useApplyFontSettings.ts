@@ -28,6 +28,7 @@ export function useApplyFontSettings() {
     const layers = useAppSelector((state) => state.fontSettings.current);
     const { menu, code, content } = useMemo(() => resolveGroups(layers), [layers]);
     const app = layers.app;
+    const contentWidth = layers.contentWidth;
 
     useEffect(() => {
         const style = document.documentElement.style;
@@ -45,6 +46,7 @@ export function useApplyFontSettings() {
         setWeight(style, "code", codeFont, code.weight);
 
         apply(style, "menu", findFont(fontsFor("menu"), menu.font), menu);
+        style.setProperty("--content-width", String(contentWidth / 100));
         apply(style, "app", findFont(fontsFor("app"), app.font), app);
-    }, [menu, code, content, app]);
+    }, [menu, code, content, app, contentWidth]);
 }

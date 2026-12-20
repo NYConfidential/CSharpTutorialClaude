@@ -6,7 +6,12 @@ import {
     changesCancelled,
     CODE_FALLBACK_FONT,
     codeFontFromApp,
+    CONTENT_WIDTH_MAX,
+    CONTENT_WIDTH_MIN,
+    CONTENT_WIDTH_STEP,
+    contentWidthChanged,
     defaultsSaved,
+    FACTORY_CONTENT_WIDTH,
     factoryFontLayers,
     factoryRestored,
     fieldCustomised,
@@ -41,7 +46,11 @@ const SCOPE_LABELS: Record<FontScopeId, { tab: string; heading: string; hint: st
     },
     menu: { tab: "Menu", heading: "Contents menu", hint: "The tree of modules and lessons on the left." },
     code: { tab: "Code", heading: "Code boxes", hint: "Code examples and their output. Only monospace fonts." },
-    content: { tab: "Content", heading: "Lesson content", hint: "Lesson text and headings." },
+    content: {
+        tab: "Content",
+        heading: "Lesson content",
+        hint: "Lesson text and headings, and the width of the lesson column with everything in it.",
+    },
 };
 
 const FIELD_NAMES: Record<FontField, string> = { font: "font", scale: "size", weight: "weight" };
@@ -216,7 +225,61 @@ function GroupFields({ group }: { group: FontGroupId }) {
                     dispatch(inherit ? fieldInherited({ group, field }) : fieldCustomised({ group, field }))
                 }
             />
+            {group === "content" && <ContentWidthField />}
         </>
+    );
+}
+
+/**
+ * The width of the lesson column: text, headings, code boxes, quizzes and the Quizzes and Interview Questions pages.
+ * Only the Content tab has it, so it has no "Same as Application" switch; Reset to defaults sets it back to 100%.
+ */
+function ContentWidthField() {
+    const dispatch = useAppDispatch();
+    const width = useAppSelector((state) => state.fontSettings.current.contentWidth);
+    const id = useId();
+    const set = (value: number) => dispatch(contentWidthChanged(value));
+
+    return (
+        <div className="field content-width-field">
+            <div className="field-label-row">
+                <label htmlFor={`${id}-width`}>Width</label>
+                {width !== FACTORY_CONTENT_WIDTH && <span className="field-source custom">Custom</span>}
+            </div>
+            <div className="size-control">
+                <button
+                    type="button"
+                    aria-label="Narrower lesson column"
+                    disabled={width <= CONTENT_WIDTH_MIN}
+                    onClick={() => set(width - CONTENT_WIDTH_STEP)}
+                >
+                    <span aria-hidden="true">{"\u2192\u2190"}</span>
+                </button>
+                <input
+                    id={`${id}-width`}
+                    type="range"
+                    min={CONTENT_WIDTH_MIN}
+                    max={CONTENT_WIDTH_MAX}
+                    step={CONTENT_WIDTH_STEP}
+                    value={width}
+                    aria-valuetext={`${width}%`}
+                    onChange={(e) => set(Number(e.target.value))}
+                />
+                <button
+                    type="button"
+                    aria-label="Wider lesson column"
+                    disabled={width >= CONTENT_WIDTH_MAX}
+                    onClick={() => set(width + CONTENT_WIDTH_STEP)}
+                >
+                    <span aria-hidden="true">{"\u2190\u2192"}</span>
+                </button>
+                <output htmlFor={`${id}-width`}>{width}%</output>
+            </div>
+            <p className="field-note">
+                The lesson column with its text, code boxes and quizzes. 100% keeps text to about 80 characters a line. The column
+                never gets wider than the pane, so on a narrow screen only the narrower settings change it.
+            </p>
+        </div>
     );
 }
 
@@ -284,7 +347,9 @@ export function FontDefaultsButtons({ scope }: { scope: FontScopeId }) {
                 <button
                     type="button"
                     className="reset-button footer-push"
-                    disabled={!hasOverrides(current[scope])}
+                    disabled={
+                        !hasOverrides(current[scope]) && (scope !== "content" || current.contentWidth === FACTORY_CONTENT_WIDTH)
+                    }
                     title={`The ${SCOPE_LABELS[scope].tab} tab follows the Application settings again`}
                     onClick={() => dispatch(groupInherited(scope))}
                 >
