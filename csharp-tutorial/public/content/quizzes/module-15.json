@@ -1,0 +1,741 @@
+{
+    "moduleId": "15",
+    "quizzes": [
+        {
+            "id": "15-quiz-1",
+            "title": "Paths, directories and files",
+            "description": "Path pitfalls and traversal, enumeration, races, atomic writes and FileSystemWatcher.",
+            "questions": [
+                {
+                    "id": "15-quiz-1-q1",
+                    "kind": "output",
+                    "prompt": "The program runs on Linux. What does it print?",
+                    "code": "Console.WriteLine(Path.Combine(\"/srv/uploads\", \"/etc/passwd\"));\nConsole.WriteLine(Path.Join(\"/srv/uploads\", \"/etc/passwd\"));\nConsole.WriteLine(Path.Combine(\"/srv/uploads\", \"../secrets/key.pem\"));",
+                    "options": [
+                        "/srv/uploads/etc/passwd\n/srv/uploads/etc/passwd\n/srv/secrets/key.pem",
+                        "/etc/passwd\n/srv/uploads/etc/passwd\n/srv/uploads/../secrets/key.pem",
+                        "/etc/passwd\n/srv/uploads//etc/passwd\n/srv/secrets/key.pem",
+                        "/srv/uploads/etc/passwd\n/etc/passwd\n/srv/uploads/../secrets/key.pem"
+                    ],
+                    "correct": [1],
+                    "explanation": "Path.Combine treats a rooted later argument as a fresh start and discards everything before it, so user input such as \"/etc/passwd\" escapes your base directory entirely. Path.Join simply concatenates with a single separator and never drops segments. Neither method normalizes \"..\", so both are unsafe on their own for untrusted names: combine, call Path.GetFullPath, and check that the result still starts with the base directory.",
+                    "relatedIds": ["15.1.1.1.1"]
+                },
+                {
+                    "id": "15-quiz-1-q2",
+                    "kind": "single",
+                    "prompt": "A download endpoint serves files from a root folder, using a file name from the query string. Which check is sound?",
+                    "options": [
+                        "Reject the name if it contains \"..\".",
+                        "Use Path.Combine(root, name) and check File.Exists.",
+                        "Compute Path.GetFullPath(Path.Join(root, name)) and require that it starts with Path.GetFullPath(root) plus a trailing directory separator (or, simpler, accept only Path.GetFileName(name) and look it up in an allow-list).",
+                        "URL-decode the name twice and then use Path.Combine."
+                    ],
+                    "correct": [2],
+                    "explanation": "Blacklisting \"..\" misses rooted paths, alternative separators and encodings. Canonicalizing with GetFullPath and then checking containment is the standard defense; the trailing separator matters, otherwise /srv/uploads-old would pass a check for /srv/uploads. Even better is not using user input as a path at all: map an ID to a stored file name. Also choose the right string comparison for the platform's case sensitivity.",
+                    "relatedIds": ["15.1.1.1.1", "15.1.1.2.1"]
+                },
+                {
+                    "id": "15-quiz-1-q3",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "Console.WriteLine($\"[{Path.GetExtension(\"backup.tar.gz\")}]\");\nConsole.WriteLine($\"[{Path.GetFileNameWithoutExtension(\"backup.tar.gz\")}]\");\nConsole.WriteLine($\"[{Path.GetExtension(\".gitignore\")}]\");\nConsole.WriteLine($\"[{Path.GetFileName(\"/var/log/\")}]\");",
+                    "options": [
+                        "[.tar.gz]\n[backup]\n[]\n[log]",
+                        "[.gz]\n[backup.tar]\n[.gitignore]\n[]",
+                        "[.gz]\n[backup.tar]\n[]\n[log]",
+                        "[.gz]\n[backup]\n[.gitignore]\n[]"
+                    ],
+                    "correct": [1],
+                    "explanation": "GetExtension returns the part from the last dot, so double extensions come back as just \".gz\", and a dot file like .gitignore is treated as all extension (its GetFileNameWithoutExtension is empty). GetFileName returns whatever follows the last separator, which is empty for a path ending in a separator. These methods are string operations: they never touch the file system, so check for double extensions and trailing separators yourself.",
+                    "relatedIds": ["15.1.1.1.2"]
+                },
+                {
+                    "id": "15-quiz-1-q4",
+                    "kind": "single",
+                    "prompt": "A test suite and a batch job both use Path.GetTempFileName() for scratch files. What's the better modern choice, and why?",
+                    "options": [
+                        "Keep GetTempFileName; it's the only way to get a unique name.",
+                        "Use Directory.CreateTempSubdirectory() (or Path.Join(Path.GetTempPath(), Path.GetRandomFileName())) and clean up explicitly; GetTempFileName creates a zero-byte file every call, can fail when too many temp files accumulate on Windows, and uses less random names.",
+                        "Hard-code a name under /tmp so tests are reproducible.",
+                        "Use Environment.CurrentDirectory, because temp folders are slow."
+                    ],
+                    "correct": [1],
+                    "explanation": "GetTempFileName creates the file for you, so forgotten files pile up, and on Windows it throws IOException once 65,535 such files exist in the folder. GetRandomFileName only returns a cryptographically random name without creating anything, and Directory.CreateTempSubdirectory (.NET 7) creates a uniquely named folder you can delete in one go. Hard-coded names break parallel tests and are a security risk in shared temp folders.",
+                    "relatedIds": ["15.1.1.2.2"]
+                },
+                {
+                    "id": "15-quiz-1-q5",
+                    "kind": "multiple",
+                    "prompt": "You scan a large directory tree that may contain folders you can't read. Which statements are true?",
+                    "options": [
+                        "Directory.EnumerateFiles returns entries lazily, so processing can start before the whole tree has been read.",
+                        "Directory.GetFiles(path, \"*\", SearchOption.AllDirectories) stops with UnauthorizedAccessException at the first unreadable folder.",
+                        "new EnumerationOptions { RecurseSubdirectories = true } skips inaccessible folders by default, because IgnoreInaccessible defaults to true.",
+                        "EnumerateFiles takes a snapshot, so files created during enumeration are guaranteed not to appear."
+                    ],
+                    "correct": [0, 1, 2],
+                    "explanation": "Enumerate* methods stream results, which saves memory and time to first result on big trees, while Get* build the whole array first. The SearchOption overloads throw on the first access-denied folder; the EnumerationOptions overloads default to IgnoreInaccessible = true and also let you set MatchCasing and attributes to skip. There's no snapshot: changes during enumeration may or may not be seen, so code must tolerate files vanishing between listing and opening.",
+                    "relatedIds": ["15.1.2.1.2"]
+                },
+                {
+                    "id": "15-quiz-1-q6",
+                    "kind": "single",
+                    "prompt": "Code checks if (!File.Exists(path)) and then writes a new file with File.WriteAllText(path, data). Two instances sometimes overwrite each other's file. What's the robust fix?",
+                    "options": [
+                        "Add a short Thread.Sleep between the check and the write.",
+                        "Open with new FileStream(path, FileMode.CreateNew), which atomically fails with IOException if the file already exists, and handle that exception.",
+                        "Call File.Exists twice to be sure.",
+                        "Use File.AppendAllText instead."
+                    ],
+                    "correct": [1],
+                    "explanation": "Checking and then acting is a time-of-check/time-of-use race: another process can create the file between the two calls. FileMode.CreateNew asks the operating system to create the file only if it doesn't exist, as one atomic operation. The general rule for file code: don't ask permission first, just attempt the operation and handle the IOException, because the file system can change at any moment.",
+                    "relatedIds": ["15.1.4.1.1", "15.2.1.2.1"]
+                },
+                {
+                    "id": "15-quiz-1-q7",
+                    "kind": "single",
+                    "prompt": "A service rewrites settings.json on every change. After a crash mid-write, the file is sometimes truncated. Which approach prevents readers from ever seeing a partial file?",
+                    "options": [
+                        "Write with File.WriteAllText, which is atomic.",
+                        "Write to a temporary file in the same directory, flush it (Flush(flushToDisk: true) if it must survive power loss), then File.Move(temp, target, overwrite: true) to replace the original in one rename.",
+                        "Delete the target first, then write the new one.",
+                        "Write the file twice in a row."
+                    ],
+                    "correct": [1],
+                    "explanation": "WriteAllText truncates and writes in place, so a crash leaves a partial file. A rename within the same volume replaces the target atomically: readers see either the old or the new file. The temporary file must be in the same directory (same volume), or Move becomes a copy plus delete. File.Replace on Windows additionally keeps a backup. Deleting first creates a window with no file at all.",
+                    "relatedIds": ["15.1.3.1.2", "15.1.4.1.1"]
+                },
+                {
+                    "id": "15-quiz-1-q8",
+                    "kind": "single",
+                    "prompt": "A FileSystemWatcher triggers an import whenever a CSV lands in a folder. Occasionally files are imported twice, some are missed during bursts, and opening the file throws IOException. Which set of changes addresses all three?",
+                    "options": [
+                        "Increase NotifyFilter to All and handle only Created.",
+                        "Debounce and de-duplicate events per path, handle the Error event (buffer overflow) by rescanning the folder, raise InternalBufferSize if needed, and retry opening with FileShare.Read until the writer has finished.",
+                        "Run the watcher on a dedicated thread so it never misses events.",
+                        "Replace it with File.Exists polling every millisecond."
+                    ],
+                    "correct": [1],
+                    "explanation": "FileSystemWatcher reports raw OS notifications: one save can raise several Changed events, a burst can overflow the internal buffer (you get an Error event with an InternalBufferOverflowException, and lost events), and Created fires while the producer is still writing, so the file is locked. Treat events as hints: de-duplicate, rescan on errors, and retry with backoff. A periodic full scan as a safety net is common in production.",
+                    "relatedIds": ["15.1.4.1.2"]
+                },
+                {
+                    "id": "15-quiz-1-q9",
+                    "kind": "trueFalse",
+                    "prompt": "On .NET, File.Move(source, destination) overwrites destination if it already exists.",
+                    "options": ["True", "False"],
+                    "correct": [1],
+                    "explanation": "The two-argument overload throws IOException if the destination exists. Since .NET Core 3.0 there's an overload File.Move(source, destination, overwrite: true), which also gives you the atomic replace used for safe file updates. File.Copy behaves the same way, with its own overwrite parameter.",
+                    "relatedIds": ["15.1.3.1.2"]
+                }
+            ]
+        },
+        {
+            "id": "15-quiz-2",
+            "title": "Streams, FileStream and text",
+            "description": "Reading correctly, positions, sharing and buffering, encodings and BOMs, readers and writers.",
+            "questions": [
+                {
+                    "id": "15-quiz-2-q1",
+                    "kind": "single",
+                    "prompt": "A protocol parser does int n = stream.Read(header, 0, 16); and then parses all 16 bytes. It works with files but corrupts data over a network stream. Why, and what's the fix on .NET 7 or later?",
+                    "options": [
+                        "Network streams return data in reverse order; reverse the buffer.",
+                        "Read may return fewer bytes than requested (it returns as soon as some data is available); use stream.ReadExactly(header) or loop until all 16 bytes have arrived.",
+                        "Read needs a larger buffer for network streams.",
+                        "The parser must call Flush before Read."
+                    ],
+                    "correct": [1],
+                    "explanation": "Stream.Read only guarantees at least one byte unless the stream has ended (0). File streams often fill the buffer, which hides the bug; sockets, pipes and decompression streams frequently don't. ReadExactly (and ReadAtLeast) were added in .NET 7 to do the loop for you, throwing EndOfStreamException if the stream ends early. Always use the return value of Read.",
+                    "relatedIds": ["15.2.1.1.1"]
+                },
+                {
+                    "id": "15-quiz-2-q2",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "using var stream = new MemoryStream();\nstream.Write([1, 2, 3]);\n\nConsole.WriteLine(stream.Position);\nConsole.WriteLine(stream.Read(new byte[3]));\n\nstream.Position = 0;\nConsole.WriteLine(stream.Read(new byte[3]));",
+                    "options": ["0\n3\n3", "3\n3\n3", "3\n0\n3", "3\n0\n0"],
+                    "correct": [2],
+                    "explanation": "A stream has one position shared by reading and writing. After writing three bytes the position is at the end, so the next Read returns 0 (end of stream) rather than the data. Rewinding with Position = 0 or Seek(0, SeekOrigin.Begin) makes the bytes readable. This is the classic bug when a method writes to a MemoryStream and hands it to another method, such as an upload or a deserializer, without rewinding.",
+                    "relatedIds": ["15.2.1.1.2", "15.2.3.1.2"]
+                },
+                {
+                    "id": "15-quiz-2-q3",
+                    "kind": "single",
+                    "prompt": "A log viewer opens a file with File.OpenRead(path) while the application that writes the log still has it open for writing. On Windows this fails with IOException (sharing violation). Why?",
+                    "options": [
+                        "File.OpenRead requests exclusive access.",
+                        "File.OpenRead opens with FileShare.Read, which says other handles may only read; the writer already has write access, so the request conflicts. Open with new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite) instead.",
+                        "Log files can't be read until the writer calls Flush.",
+                        "The viewer needs FileAccess.ReadWrite."
+                    ],
+                    "correct": [1],
+                    "explanation": "FileShare describes what you allow other handles to do, and it must be compatible with handles that are already open, in both directions. OpenRead passes FileShare.Read, which rules out an existing writer. FileShare.ReadWrite (and FileShare.Delete if the writer rotates files) lets the viewer coexist. On Linux, .NET emulates these rules with advisory locks between .NET processes, so the behavior is less strict than on Windows.",
+                    "relatedIds": ["15.2.1.2.1"]
+                },
+                {
+                    "id": "15-quiz-2-q4",
+                    "kind": "multiple",
+                    "prompt": "Which statements about FileStream on .NET 6 and later are true?",
+                    "options": [
+                        "FileStream was rewritten in .NET 6, and its position is no longer synchronized with the operating system's file offset on every operation.",
+                        "Setting BufferSize to 0 or 1 in FileStreamOptions disables FileStream's own buffering, which can help when you already read in large chunks.",
+                        "PreallocationSize asks the file system to reserve space up front, which can reduce fragmentation for large writes.",
+                        "Passing FileOptions.Asynchronous is required, or ReadAsync throws NotSupportedException."
+                    ],
+                    "correct": [0, 1, 2],
+                    "explanation": "The .NET 6 rewrite made FileStream much faster by tracking the offset in memory, which is why code that mixes FileStream with other handles to the same file must not rely on a shared position. FileStreamOptions groups mode, access, share, buffer size, options and preallocation. ReadAsync works without FileOptions.Asynchronous; it then runs the synchronous read on the thread pool. With the flag, Windows uses truly asynchronous (overlapped) I/O, so pass it when you mostly use async calls.",
+                    "relatedIds": ["15.2.1.2.2"]
+                },
+                {
+                    "id": "15-quiz-2-q5",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "using System.Text;\n\nstring path = Path.Join(Path.GetTempPath(), Path.GetRandomFileName());\n\nFile.WriteAllText(path, \"é\");\nConsole.WriteLine(new FileInfo(path).Length);\n\nFile.WriteAllText(path, \"é\", Encoding.UTF8);\nConsole.WriteLine(new FileInfo(path).Length);\n\nFile.WriteAllText(path, \"é\", new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));\nConsole.WriteLine(new FileInfo(path).Length);\n\nFile.Delete(path);",
+                    "options": ["2\n2\n2", "1\n2\n1", "2\n5\n2", "5\n5\n2"],
+                    "correct": [2],
+                    "explanation": "\"é\" is two bytes in UTF-8. File.WriteAllText without an encoding writes UTF-8 without a byte-order mark, but Encoding.UTF8 has a preamble, so passing it explicitly adds the three BOM bytes EF BB BF. Some consumers (shell scripts, CSV importers, JSON parsers in other languages) choke on that BOM. If you need to name UTF-8 explicitly, use new UTF8Encoding(false) to get the default behavior.",
+                    "relatedIds": ["15.2.2.1.2"]
+                },
+                {
+                    "id": "15-quiz-2-q6",
+                    "kind": "single",
+                    "prompt": "A job writes a report with var writer = new StreamWriter(path); writer.WriteLine(...) in a loop, and the process ends normally without disposing the writer. The last few kilobytes of the report are missing. Why?",
+                    "options": [
+                        "StreamWriter writes asynchronously and the process didn't wait.",
+                        "StreamWriter (and the FileStream under it) buffer data; without Flush or Dispose the buffered tail is never written, and .NET doesn't flush them in a finalizer at process exit.",
+                        "The file system truncates files that weren't closed.",
+                        "StreamWriter drops lines longer than its buffer."
+                    ],
+                    "correct": [1],
+                    "explanation": "StreamWriter keeps characters in its own buffer and the FileStream keeps bytes in another. Dispose flushes both and closes the handle. .NET doesn't run finalizers at process exit, and StreamWriter deliberately has no finalizer because it can't safely flush to a stream that may already be finalized. Use using (or await using). AutoFlush = true is rarely the answer: it flushes on every write and kills throughput.",
+                    "relatedIds": ["15.2.2.1.1", "15.2.4.2.2"]
+                },
+                {
+                    "id": "15-quiz-2-q7",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "var reader = new StringReader(\"first\\r\\nsecond\\n\\nlast\\n\");\nint count = 0;\n\nwhile (reader.ReadLine() is not null)\n{\n    count++;\n}\n\nConsole.WriteLine(count);",
+                    "options": ["3", "4", "5", "6"],
+                    "correct": [1],
+                    "explanation": "ReadLine accepts \\n, \\r and \\r\\n as line terminators and returns null only at the end of the data. The lines are \"first\", \"second\", an empty line and \"last\"; the final \\n ends the last line rather than starting a fifth one. TextReader treats a StringReader and a StreamReader the same way, so this is also how File.ReadLines counts lines in a file with mixed line endings.",
+                    "relatedIds": ["15.2.2.2.1", "15.2.2.1.1"]
+                },
+                {
+                    "id": "15-quiz-2-q8",
+                    "kind": "multiple",
+                    "prompt": "Which statements about non-seekable streams, such as a NetworkStream, a GZipStream or an HTTP response body, are true?",
+                    "options": [
+                        "CanSeek is false, and accessing Length or Position throws NotSupportedException.",
+                        "To parse such a stream twice you must buffer it, for example by copying it to a MemoryStream or a temporary file.",
+                        "Calling Seek(0, SeekOrigin.Begin) on them rewinds to the start of the data received so far.",
+                        "Well-designed parsers read such streams forward-only, without needing Length."
+                    ],
+                    "correct": [0, 1, 3],
+                    "explanation": "Seeking needs random access to the underlying data, which a socket or a decompressor doesn't have, so Length, Position and Seek throw NotSupportedException. Check CanSeek before relying on them. APIs that accept a Stream should work forward-only where possible; if they can't, buffer explicitly and bound the buffer size, since an untrusted stream can be arbitrarily large.",
+                    "relatedIds": ["15.2.1.1.2", "15.2.1.1.1"]
+                }
+            ]
+        },
+        {
+            "id": "15-quiz-3",
+            "title": "Binary data, compression and async I/O",
+            "description": "BinaryWriter, MemoryStream, compression and ZIP, async stream APIs, ownership and flushing.",
+            "questions": [
+                {
+                    "id": "15-quiz-3-q1",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "using System.Text;\n\nusing var stream = new MemoryStream();\nusing (var writer = new BinaryWriter(stream, Encoding.UTF8, leaveOpen: true))\n{\n    writer.Write(1);      // int\n    writer.Write(\"hé\");   // string\n    writer.Write(1.5);    // double\n}\n\nConsole.WriteLine(stream.Length);",
+                    "options": ["15", "16", "17", "14"],
+                    "correct": [1],
+                    "explanation": "BinaryWriter writes an int as 4 little-endian bytes and a double as 8. A string is written as its UTF-8 byte count in a 7-bit variable-length prefix (1 byte here) followed by the bytes: \"hé\" is 3 bytes. Total: 4 + 1 + 3 + 8 = 16. BinaryReader reads exactly this format back, but it isn't a standard format for other platforms; for interchange, define the layout explicitly, for example with BinaryPrimitives.",
+                    "relatedIds": ["15.2.3.1.1"]
+                },
+                {
+                    "id": "15-quiz-3-q2",
+                    "kind": "single",
+                    "prompt": "A helper writes a file header: static void WriteHeader(Stream s) { using var w = new BinaryWriter(s); w.Write(Magic); }. Afterwards the caller writes the body to the same stream and gets ObjectDisposedException. What's wrong?",
+                    "options": [
+                        "BinaryWriter can only be used once per stream.",
+                        "Disposing the BinaryWriter also disposes the stream it wraps; pass leaveOpen: true (and an encoding) when the wrapper doesn't own the stream.",
+                        "The helper must call Flush before Dispose.",
+                        "The stream must be a MemoryStream."
+                    ],
+                    "correct": [1],
+                    "explanation": "Stream wrappers (BinaryWriter, StreamReader, StreamWriter, GZipStream, CryptoStream) take ownership of the inner stream by default and dispose it with themselves. Code that receives a stream it didn't create should not close it, so use the leaveOpen overloads. A clear ownership rule, \"whoever opens it disposes it\", prevents both this bug and the opposite leak.",
+                    "relatedIds": ["15.2.4.2.2", "15.2.3.1.1"]
+                },
+                {
+                    "id": "15-quiz-3-q3",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "var stream = new MemoryStream();\nstream.Write(new byte[5]);\n\nConsole.WriteLine(stream.ToArray().Length);\nConsole.WriteLine(stream.GetBuffer().Length);",
+                    "options": ["5\n5", "5\n256", "256\n256", "5\n8"],
+                    "correct": [1],
+                    "explanation": "ToArray copies exactly the Length bytes written. GetBuffer returns the internal array without copying, and that array is usually larger than the data: a MemoryStream grows its capacity to at least 256 bytes, then doubles. Code that sends GetBuffer() as-is transmits trailing garbage. Use TryGetBuffer to get an ArraySegment limited to the valid data, or ToArray when a copy is fine.",
+                    "relatedIds": ["15.2.3.1.2"]
+                },
+                {
+                    "id": "15-quiz-3-q4",
+                    "kind": "single",
+                    "prompt": "Code compresses into a MemoryStream: var gzip = new GZipStream(output, CompressionLevel.Optimal, leaveOpen: true); gzip.Write(data); return output.ToArray();. Decompressing the result fails with an \"unexpected end of stream\" error. Why?",
+                    "options": [
+                        "GZipStream can't write to a MemoryStream.",
+                        "The compressor buffers data and writes the final block and the gzip footer only when it's disposed (or flushed at the end); dispose the GZipStream before calling ToArray.",
+                        "Optimal compression requires a FileStream.",
+                        "The output must be rewound before ToArray."
+                    ],
+                    "correct": [1],
+                    "explanation": "Deflate-based streams hold pending data internally and finish the format (last block, CRC, length) in Dispose. Reading the output before that gives a truncated stream. Scope the compressor in its own using block, leaveOpen: true so the MemoryStream survives, and read the buffer afterwards. The same rule applies to CryptoStream, which needs FlushFinalBlock or Dispose.",
+                    "relatedIds": ["15.2.4.1.1", "15.2.4.2.2"]
+                },
+                {
+                    "id": "15-quiz-3-q5",
+                    "kind": "single",
+                    "prompt": "Your service extracts user-uploaded ZIP files. Which implementation is vulnerable to \"zip slip\"?",
+                    "options": [
+                        "ZipFile.ExtractToDirectory(upload, destination)",
+                        "foreach (var e in archive.Entries) e.ExtractToFile(Path.Combine(destination, e.FullName))",
+                        "Extracting only after checking that Path.GetFullPath(Path.Join(destination, e.FullName)) starts with the full destination path plus a separator",
+                        "None; ZIP entry names can't contain \"..\""
+                    ],
+                    "correct": [1],
+                    "explanation": "Entry names come from the archive author and can contain \"../\" segments or absolute paths, so combining them with the destination naïvely writes files anywhere the process can. ZipFile.ExtractToDirectory and ZipArchive.ExtractToDirectory validate that every entry stays inside the destination and throw IOException otherwise; a manual loop that calls entry.ExtractToFile with its own path must repeat that check. Also limit the number of entries and total uncompressed size to defend against zip bombs.",
+                    "relatedIds": ["15.2.4.1.2", "15.1.1.1.1"]
+                },
+                {
+                    "id": "15-quiz-3-q6",
+                    "kind": "single",
+                    "prompt": "Why prefer stream.ReadAsync(Memory<byte> buffer, CancellationToken ct) over ReadAsync(byte[] buffer, int offset, int count) in new code?",
+                    "options": [
+                        "Only the Memory<byte> overload supports cancellation.",
+                        "It returns ValueTask<int>, so reads that complete synchronously (for example from a buffered stream) don't allocate a Task, and it accepts slices of pooled or native memory.",
+                        "The array overload is obsolete and throws on .NET 10.",
+                        "It reads more bytes per call."
+                    ],
+                    "correct": [1],
+                    "explanation": "The Memory<T>-based overloads, added in .NET Core 2.1, return ValueTask<int> and are what derived streams override for performance; the array overload wraps the same work in a Task<int>. Both accept a CancellationToken. When you implement a custom Stream, override the Memory overloads (and ReadAsync/WriteAsync) so callers get the efficient path.",
+                    "relatedIds": ["15.2.4.2.1"]
+                },
+                {
+                    "id": "15-quiz-3-q7",
+                    "kind": "single",
+                    "prompt": "In an ASP.NET Core endpoint, code wraps the response body in using var writer = new StreamWriter(Response.Body); and calls await writer.WriteAsync(...). At the end of the request it throws InvalidOperationException: \"Synchronous operations are disallowed\". Why?",
+                    "options": [
+                        "WriteAsync is not allowed on the response body.",
+                        "The using declaration calls the synchronous Dispose, which flushes synchronously to a stream that only allows async I/O; use await using (and await writer.FlushAsync()) instead.",
+                        "StreamWriter can't be used with HTTP.",
+                        "Response.Body must be disposed by the endpoint first."
+                    ],
+                    "correct": [1],
+                    "explanation": "Kestrel disables synchronous I/O by default (AllowSynchronousIO = false) to protect the thread pool. Every write was async, but the synchronous Dispose at the end flushes the remaining buffer with a blocking write. await using calls DisposeAsync, which flushes asynchronously. Watch for this with any buffering wrapper over a network stream.",
+                    "relatedIds": ["15.2.4.2.2", "15.2.4.2.1"]
+                },
+                {
+                    "id": "15-quiz-3-q8",
+                    "kind": "multiple",
+                    "prompt": "Which statements about stream disposal and flushing are true?",
+                    "options": [
+                        "Calling Dispose on a stream more than once is safe.",
+                        "Stream.Dispose and Stream.Close do the same cleanup.",
+                        "Flush on a FileStream guarantees the data has reached the physical disk.",
+                        "Disposing a StreamReader created with leaveOpen: true leaves the underlying stream open."
+                    ],
+                    "correct": [0, 1, 3],
+                    "explanation": "Dispose is idempotent by convention, and Close just calls Dispose(true). Flush on FileStream moves its buffer to the operating system, which may still cache it; Flush(flushToDisk: true) asks the OS to write it through, which you need for durability guarantees such as journals, and is much slower. leaveOpen is the way to stop wrappers from taking ownership.",
+                    "relatedIds": ["15.2.4.2.2", "15.2.1.2.2"]
+                }
+            ]
+        },
+        {
+            "id": "15-quiz-4",
+            "title": "System.Text.Json in depth",
+            "description": "Defaults, options, attributes, strict handling, enums, constructors and polymorphism.",
+            "questions": [
+                {
+                    "id": "15-quiz-4-q1",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "using System.Text.Json;\n\nstring json = \"\"\"{\"name\":\"Ann\",\"age\":30}\"\"\";\n\nPerson a = JsonSerializer.Deserialize<Person>(json)!;\nPerson b = JsonSerializer.Deserialize<Person>(json, JsonSerializerOptions.Web)!;\n\nConsole.WriteLine($\"{a.Name ?? \"null\"} {a.Age}\");\nConsole.WriteLine($\"{b.Name ?? \"null\"} {b.Age}\");\n\nclass Person\n{\n    public string? Name { get; set; }\n    public int Age { get; set; }\n}",
+                    "options": ["Ann 30\nAnn 30", "null 0\nAnn 30", "null 0\nnull 0", "It throws JsonException"],
+                    "correct": [1],
+                    "explanation": "JsonSerializer's default options match property names case-sensitively and silently ignore JSON members that don't match, so camelCase JSON leaves Name and Age at their defaults without any error. JsonSerializerOptions.Web (.NET 9; the same as new JsonSerializerOptions(JsonSerializerDefaults.Web)) uses camelCase names, case-insensitive matching and numbers allowed as strings, which is what ASP.NET Core uses. Coming from Newtonsoft.Json, which is case-insensitive by default, this is the most common migration bug.",
+                    "relatedIds": ["15.3.1.2.1", "15.3.1.1.1"]
+                },
+                {
+                    "id": "15-quiz-4-q2",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "using System.Text.Json;\n\nConsole.WriteLine(JsonSerializer.Serialize(new Item { Id = 1 }));\n\nclass Item\n{\n    public int Id { get; set; }\n    public string? Name { get; set; }\n    public int Count;\n    private string Secret { get; set; } = \"s\";\n}",
+                    "options": [
+                        "{\"Id\":1,\"Name\":null,\"Count\":0}",
+                        "{\"Id\":1}",
+                        "{\"Id\":1,\"Name\":null}",
+                        "{\"id\":1,\"name\":null}"
+                    ],
+                    "correct": [2],
+                    "explanation": "By default System.Text.Json serializes public properties only, with their C# names, and writes nulls. Public fields need IncludeFields = true or [JsonInclude], private members are never serialized unless marked [JsonInclude] (which also works on properties with non-public accessors). Use DefaultIgnoreCondition = WhenWritingNull to omit nulls, and a naming policy for camelCase.",
+                    "relatedIds": ["15.3.1.1.1", "15.3.2.1.1"]
+                },
+                {
+                    "id": "15-quiz-4-q3",
+                    "kind": "single",
+                    "prompt": "A hot code path calls JsonSerializer.Serialize(value, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }) on every request. Profiling shows high CPU and allocations in System.Text.Json. What's the fix?",
+                    "options": [
+                        "Switch to Newtonsoft.Json.",
+                        "Create the JsonSerializerOptions once (a static readonly field) and reuse it; each new instance has its own metadata cache, so every call rebuilds the serialization contract for the type.",
+                        "Call options.MakeReadOnly() inside the loop.",
+                        "Serialize to a string first, then to bytes."
+                    ],
+                    "correct": [1],
+                    "explanation": "The first serialization of a type with a given options instance does reflection and possibly code generation to build its contract, and caches it on that instance. A fresh instance per call throws away the cache every time. Options are immutable once used and thread-safe to share. Analyzer CA1869 flags this pattern. For further gains use source-generated metadata, or JsonSerializerOptions.Web/Default.",
+                    "relatedIds": ["15.3.1.2.1"]
+                },
+                {
+                    "id": "15-quiz-4-q4",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "using System.Text.Json;\nusing System.Text.Json.Serialization;\n\nvar options = new JsonSerializerOptions\n{\n    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,\n};\n\nConsole.WriteLine(JsonSerializer.Serialize(new Order(), options));\n\nclass Order\n{\n    public int Id { get; set; }\n    public string? Note { get; set; }\n\n    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]\n    public string? Tag { get; set; }\n\n    [JsonPropertyName(\"total\")]\n    public decimal Total { get; set; }\n}",
+                    "options": [
+                        "{\"Id\":0,\"total\":0}",
+                        "{\"Id\":0,\"Tag\":null,\"total\":0}",
+                        "{\"Id\":0,\"Note\":null,\"Tag\":null,\"total\":0}",
+                        "{\"Id\":0,\"Tag\":null,\"Total\":0}"
+                    ],
+                    "correct": [1],
+                    "explanation": "WhenWritingNull drops Note, but a property-level [JsonIgnore(Condition = Never)] overrides the global setting, so Tag is written even though it's null. Value types like Id aren't null, so they stay (WhenWritingDefault would drop zeros too). [JsonPropertyName] wins over any naming policy. Per-property attributes beating options is the general rule, which matters when a shared options object meets a contract that must always contain a field.",
+                    "relatedIds": ["15.3.2.1.1"]
+                },
+                {
+                    "id": "15-quiz-4-q5",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "using System.Text.Json;\n\nContact lax = JsonSerializer.Deserialize<Contact>(\"\"\"{\"Email\":null}\"\"\")!;\nConsole.WriteLine(lax.Email is null);\n\nvar strict = new JsonSerializerOptions { RespectNullableAnnotations = true };\nConsole.WriteLine(TryParse<Contact>(\"\"\"{\"Email\":null}\"\"\", strict));\nConsole.WriteLine(TryParse<Member>(\"{}\", JsonSerializerOptions.Default));\n\nstatic string TryParse<T>(string json, JsonSerializerOptions options)\n{\n    try\n    {\n        JsonSerializer.Deserialize<T>(json, options);\n        return \"accepted\";\n    }\n    catch (JsonException)\n    {\n        return \"JsonException\";\n    }\n}\n\nclass Contact\n{\n    public string Email { get; set; } = \"\";\n}\n\nclass Member\n{\n    public required string Id { get; set; }\n}",
+                    "options": [
+                        "False\nJsonException\nJsonException",
+                        "True\naccepted\naccepted",
+                        "True\nJsonException\nJsonException",
+                        "True\nJsonException\naccepted"
+                    ],
+                    "correct": [2],
+                    "explanation": "Nullable reference types are a compile-time feature, so by default the serializer happily stores null in a non-nullable string. RespectNullableAnnotations (.NET 9) makes it honor the annotations and throw JsonException for null. The C# required modifier has been honored since .NET 7, so a missing Id fails even with default options. For API inputs, turning on strict handling surfaces bad payloads at the boundary instead of as NullReferenceExceptions deep inside.",
+                    "relatedIds": ["15.3.2.1.2"]
+                },
+                {
+                    "id": "15-quiz-4-q6",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "using System.Text.Json;\n\nConsole.WriteLine(JsonSerializer.Deserialize<Point>(\"\"\"{\"x\":1,\"Y\":2}\"\"\"));\n\nrecord Point(int X, int Y);",
+                    "options": [
+                        "Point { X = 1, Y = 2 }",
+                        "Point { X = 0, Y = 2 }",
+                        "It throws JsonException because X is missing",
+                        "It throws NotSupportedException because Point has no parameterless constructor"
+                    ],
+                    "correct": [1],
+                    "explanation": "System.Text.Json can deserialize through a public parameterized constructor, which is how positional records work. Each parameter is bound to the property of the same name, and JSON member names are matched against property names with the usual (case-sensitive by default) rules, so \"x\" matches nothing and X gets its default. A missing constructor argument isn't an error unless you set RespectRequiredConstructorParameters (.NET 9). Use web defaults or [JsonPropertyName] for camelCase payloads.",
+                    "relatedIds": ["15.3.1.1.1", "15.3.2.1.2"]
+                },
+                {
+                    "id": "15-quiz-4-q7",
+                    "kind": "single",
+                    "prompt": "A partner sends {\"emial\": \"a@b.com\"} by mistake and your API silently accepts it with Email = null. Which .NET 8+ option turns that into an error?",
+                    "options": [
+                        "PropertyNameCaseInsensitive = true",
+                        "UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow (or [JsonUnmappedMemberHandling] on the type)",
+                        "AllowTrailingCommas = false",
+                        "NumberHandling = JsonNumberHandling.Strict"
+                    ],
+                    "correct": [1],
+                    "explanation": "By default unknown JSON members are skipped. JsonUnmappedMemberHandling.Disallow makes the serializer throw JsonException for any member that doesn't map to a property, which catches typos and contract drift. It's a contract decision: it also rejects harmless additions from newer clients, so use it where strictness is worth that, and combine it with required properties for fields that must be present.",
+                    "relatedIds": ["15.3.2.1.2"]
+                },
+                {
+                    "id": "15-quiz-4-q8",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "using System.Text.Json;\nusing System.Text.Json.Serialization;\n\nvar options = new JsonSerializerOptions { Converters = { new JsonStringEnumConverter() } };\n\nConsole.WriteLine(JsonSerializer.Serialize(new { Level = Level.High }));\nConsole.WriteLine(JsonSerializer.Serialize(new { Level = Level.High }, options));\nConsole.WriteLine(JsonSerializer.Serialize(new { Level = (Level)7 }, options));\n\nenum Level { Low, Medium, High }",
+                    "options": [
+                        "{\"Level\":\"High\"}\n{\"Level\":\"High\"}\n{\"Level\":\"7\"}",
+                        "{\"Level\":2}\n{\"Level\":\"High\"}\n{\"Level\":7}",
+                        "{\"Level\":2}\n{\"Level\":\"High\"}\nIt throws JsonException",
+                        "{\"Level\":2}\n{\"Level\":\"high\"}\n{\"Level\":null}"
+                    ],
+                    "correct": [1],
+                    "explanation": "Enums are numbers by default. JsonStringEnumConverter writes names, but a value with no name, like (Level)7, falls back to the number (pass allowIntegerValues: false to make reading numbers an error). Since names become part of your contract, renaming an enum member is a breaking change; [JsonStringEnumMemberName] (.NET 9) lets you pin the wire name. JsonStringEnumConverter<TEnum> is the AOT-friendly generic form.",
+                    "relatedIds": ["15.3.2.2.1"]
+                },
+                {
+                    "id": "15-quiz-4-q9",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "using System.Text.Json;\nusing System.Text.Json.Serialization;\n\nShape shape = new Circle { Radius = 2 };\nConsole.WriteLine(JsonSerializer.Serialize(shape));\nConsole.WriteLine(JsonSerializer.Serialize<object>(shape));\n\nAnimal pet = new Dog { Breed = \"lab\" };\nConsole.WriteLine(JsonSerializer.Serialize(pet));\n\nclass Shape { public string Name { get; set; } = \"c\"; }\nclass Circle : Shape { public int Radius { get; set; } }\n\n[JsonDerivedType(typeof(Dog), \"dog\")]\nclass Animal { public string Name { get; set; } = \"a\"; }\nclass Dog : Animal { public string Breed { get; set; } = \"\"; }",
+                    "options": [
+                        "{\"Radius\":2,\"Name\":\"c\"}\n{\"Radius\":2,\"Name\":\"c\"}\n{\"Breed\":\"lab\",\"Name\":\"a\"}",
+                        "{\"Name\":\"c\"}\n{\"Radius\":2,\"Name\":\"c\"}\n{\"$type\":\"dog\",\"Breed\":\"lab\",\"Name\":\"a\"}",
+                        "{\"Name\":\"c\"}\n{\"Name\":\"c\"}\n{\"Name\":\"a\"}",
+                        "{\"Name\":\"c\"}\n{\"Radius\":2,\"Name\":\"c\"}\n{\"Breed\":\"lab\",\"Name\":\"a\",\"$type\":\"dog\"}"
+                    ],
+                    "correct": [1],
+                    "explanation": "The serializer uses the declared (static) type unless told otherwise, so a Circle declared as Shape loses Radius. Declaring it as object makes it use the runtime type. [JsonDerivedType] on the base opts into real polymorphism: derived properties are written and a \"$type\" discriminator comes first, so deserializing as Animal gives back a Dog. The discriminator is a string or number you choose, never a CLR type name, which keeps it safe against type-injection attacks.",
+                    "relatedIds": ["15.3.2.2.2"]
+                },
+                {
+                    "id": "15-quiz-4-q10",
+                    "kind": "single",
+                    "prompt": "A polymorphic payload arrives as {\"name\":\"x\",\"$type\":\"dog\"} from a client that doesn't put the discriminator first. Deserializing into the [JsonDerivedType] base fails with JsonException. What's the .NET 9+ fix?",
+                    "options": [
+                        "Rename $type to type.",
+                        "Set AllowOutOfOrderMetadataProperties = true on the options, accepting that the serializer may need to buffer the object to find the discriminator.",
+                        "Use JsonSerializer.Deserialize<object>.",
+                        "Add [JsonPropertyOrder(-1)] to the derived type."
+                    ],
+                    "correct": [1],
+                    "explanation": "For efficient streaming the deserializer expects metadata properties like $type at the start of the object, so it can pick the type before reading anything else. AllowOutOfOrderMetadataProperties relaxes that and buffers as needed, at some cost. JsonPropertyOrder only affects writing. If you control both ends, keep the discriminator first; for third-party payloads, this option or a custom converter is the way.",
+                    "relatedIds": ["15.3.2.2.2"]
+                }
+            ]
+        },
+        {
+            "id": "15-quiz-5",
+            "title": "JSON DOM, source generation and XML",
+            "description": "JsonDocument and JsonNode, streaming, source generation and AOT, XmlSerializer and LINQ to XML.",
+            "questions": [
+                {
+                    "id": "15-quiz-5-q1",
+                    "kind": "single",
+                    "prompt": "A helper does using JsonDocument doc = JsonDocument.Parse(json); return doc.RootElement.GetProperty(\"data\"); Callers later fail with ObjectDisposedException. Why, and what's the fix?",
+                    "options": [
+                        "JsonElement must be disposed separately; call Dispose on it.",
+                        "JsonDocument rents pooled buffers that JsonElement points into; disposing the document invalidates its elements. Return element.Clone(), or keep the document alive as long as the element.",
+                        "GetProperty is lazy and needs the original string.",
+                        "JsonDocument is not thread-safe."
+                    ],
+                    "correct": [1],
+                    "explanation": "JsonDocument is a read-only DOM built over pooled memory, which is why it's IDisposable and fast. JsonElement is a lightweight struct referring into that memory. Clone() copies the element into a standalone document that doesn't need disposal. If you need a mutable tree that you can hand around freely, JsonNode is the more convenient (and more allocating) alternative.",
+                    "relatedIds": ["15.3.3.1.2"]
+                },
+                {
+                    "id": "15-quiz-5-q2",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "using System.Text.Json.Nodes;\n\nJsonNode root = JsonNode.Parse(\"\"\"{\"order\":{\"lines\":[1,2]}}\"\"\")!;\n\nroot[\"order\"]![\"lines\"]!.AsArray().Add(3);\nroot[\"status\"] = \"paid\";\nroot[\"order\"]!.AsObject().Remove(\"missing\");\n\nConsole.WriteLine(root.ToJsonString());",
+                    "options": [
+                        "{\"order\":{\"lines\":[1,2,3]},\"status\":\"paid\"}",
+                        "{\"order\":{\"lines\":[1,2]},\"status\":\"paid\"}",
+                        "It throws KeyNotFoundException",
+                        "{\"status\":\"paid\",\"order\":{\"lines\":[1,2,3]}}"
+                    ],
+                    "correct": [0],
+                    "explanation": "JsonNode is a mutable DOM: indexers navigate (returning null for missing properties, hence the null-forgiving operators), AsArray and AsObject expose list and dictionary operations, and assigning a new property appends it. Removing a missing key just returns false. JsonNode suits editing documents of unknown shape, such as patching config; for read-only access to large documents JsonDocument is cheaper.",
+                    "relatedIds": ["15.3.3.1.1"]
+                },
+                {
+                    "id": "15-quiz-5-q3",
+                    "kind": "single",
+                    "prompt": "Why can't you use a Utf8JsonReader inside an async method across an await, and what do you use for streaming a huge JSON array asynchronously instead?",
+                    "options": [
+                        "It's not thread-safe; wrap it in a lock.",
+                        "It's a ref struct, so it can't be stored in an async state machine's fields; use JsonSerializer.DeserializeAsyncEnumerable<T>(stream) for top-level arrays, or a pipeline that refills buffers synchronously between awaits.",
+                        "It only works on strings, not streams.",
+                        "It can, as long as you use ConfigureAwait(false)."
+                    ],
+                    "correct": [1],
+                    "explanation": "Utf8JsonReader is a ref struct over a ReadOnlySpan/ReadOnlySequence of bytes, which makes it allocation-free but forbids it from living across awaits (since C# 13, ref struct locals are allowed in async methods, but not across an await). DeserializeAsyncEnumerable reads a top-level JSON array from a stream and yields items one at a time, so memory stays flat. For lower-level work you read chunks asynchronously and run the reader synchronously over each chunk, preserving its state between chunks.",
+                    "relatedIds": ["15.3.3.1.2", "15.3.1.1.2"]
+                },
+                {
+                    "id": "15-quiz-5-q4",
+                    "kind": "multiple",
+                    "prompt": "Which statements about System.Text.Json source generation are true?",
+                    "options": [
+                        "You declare a partial class deriving from JsonSerializerContext and list root types with [JsonSerializable(typeof(T))].",
+                        "In a Native AOT app reflection-based serialization is disabled by default, so you need source-generated (or otherwise provided) metadata.",
+                        "It moves contract building to compile time, which improves startup and reduces allocations on first use.",
+                        "Every reflection-mode feature is supported, including serializing private members without attributes.",
+                        "You can pass MyContext.Default.Order (a JsonTypeInfo<Order>) to JsonSerializer.Serialize."
+                    ],
+                    "correct": [0, 1, 2, 4],
+                    "explanation": "The generator emits JsonTypeInfo metadata (and optionally fast-path serialization code) for the types you list, so no reflection is needed at run time; that's what makes it trim- and AOT-safe. Under PublishAot, JsonSerializerIsReflectionEnabledByDefault is false, which is also why a .NET 10 file-based app (AOT by default) throws when it serializes with reflection. The generator has some limits, and private members still need [JsonInclude]. ASP.NET Core can use a context through TypeInfoResolverChain.",
+                    "relatedIds": ["15.3.3.2.1"]
+                },
+                {
+                    "id": "15-quiz-5-q5",
+                    "kind": "single",
+                    "prompt": "You must import a 4 GB file that holds one JSON array of order objects. Which approach keeps memory flat and stays simple?",
+                    "options": [
+                        "File.ReadAllText then JsonSerializer.Deserialize<List<Order>>.",
+                        "await foreach (Order? order in JsonSerializer.DeserializeAsyncEnumerable<Order>(stream)) over a FileStream.",
+                        "JsonDocument.Parse(stream), then enumerate RootElement.",
+                        "JsonNode.Parse on each line of the file."
+                    ],
+                    "correct": [1],
+                    "explanation": "DeserializeAsyncEnumerable deserializes array elements lazily as the stream is read, so only one element (plus buffers) is in memory at a time, and you can batch inserts as you go. Reading the whole file into a string (UTF-16, so about 8 GB) or a DOM scales with the file size. Reading by lines only works for JSON Lines files, not a pretty-printed array.",
+                    "relatedIds": ["15.3.1.1.2"]
+                },
+                {
+                    "id": "15-quiz-5-q6",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "using System.Xml.Linq;\n\nXDocument doc = XDocument.Parse(\"\"\"<feed xmlns=\"urn:shop\"><item>1</item><item>2</item></feed>\"\"\");\n\nConsole.WriteLine(doc.Root!.Elements(\"item\").Count());\n\nXNamespace shop = \"urn:shop\";\nConsole.WriteLine(doc.Root.Elements(shop + \"item\").Count());",
+                    "options": ["2\n2", "0\n2", "2\n0", "0\n0"],
+                    "correct": [1],
+                    "explanation": "A default namespace declaration (xmlns=\"...\") puts the element and all unprefixed descendants into that namespace. In LINQ to XML an element's name is an XName (namespace plus local name), and the string \"item\" means \"item\" in no namespace, so it matches nothing. Build names with XNamespace + \"item\". This bites everyone parsing SOAP, RSS/Atom or Office XML.",
+                    "relatedIds": ["15.3.4.1.2"]
+                },
+                {
+                    "id": "15-quiz-5-q7",
+                    "kind": "single",
+                    "prompt": "A service creates new XmlSerializer(typeof(Invoice), new XmlRootAttribute(\"inv\")) on each request. Memory grows steadily and never comes down. Why?",
+                    "options": [
+                        "XmlSerializer caches every document it has seen.",
+                        "XmlSerializer generates a dynamic assembly for each serializer; only the (Type) and (Type, string) constructors reuse a cached one, so the other overloads load a new assembly each time, and assemblies in the default context are never unloaded. Cache the serializer in a static field.",
+                        "XmlRootAttribute holds a reference to the request.",
+                        "XmlSerializer instances must be disposed."
+                    ],
+                    "correct": [1],
+                    "explanation": "XmlSerializer builds serialization code for the type at run time. The simple constructors cache that work per type, but overloads taking XmlRootAttribute, extra types or overrides can't, so each call produces a new assembly that the runtime keeps forever. XmlSerializer is thread-safe for Serialize and Deserialize, so a static, lazily created instance is the fix. Pre-generating serializers (sgen) helps startup too.",
+                    "relatedIds": ["15.3.4.1.1"]
+                },
+                {
+                    "id": "15-quiz-5-q8",
+                    "kind": "trueFalse",
+                    "prompt": "System.Text.Json can deserialize JSON into a positional record that has no parameterless constructor and no property setters.",
+                    "options": ["True", "False"],
+                    "correct": [0],
+                    "explanation": "When a type has a single public parameterized constructor (or one marked [JsonConstructor]), the serializer calls it, binding parameters to properties by name. That covers positional records and immutable classes. Properties not covered by the constructor still need setters or init accessors, and fields still need IncludeFields or [JsonInclude].",
+                    "relatedIds": ["15.3.2.1.2", "15.3.1.1.1"]
+                }
+            ]
+        }
+    ],
+    "sources": [
+        {
+            "name": "File path formats on Windows systems",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/io/file-path-formats",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Path.Combine method",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.io.path.combine",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Path.Join method",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.io.path.join",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Path.GetTempFileName method",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.io.path.gettempfilename",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "EnumerationOptions class",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.io.enumerationoptions",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Handling I/O errors in .NET",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/io/handling-io-errors",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "FileSystemWatcher class",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.io.filesystemwatcher",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Stream.ReadExactly method",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.io.stream.readexactly",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "FileStream changes in .NET 6 (breaking change)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/compatibility/core-libraries/6.0/filestream-position-updates-after-readasync-writeasync-completion",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "FileStreamOptions class",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.io.filestreamoptions",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Character encoding in .NET",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/base-types/character-encoding-introduction",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "MemoryStream.GetBuffer method",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.io.memorystream.getbuffer",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "ZipFileExtensions.ExtractToDirectory method",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.io.compression.zipfileextensions.extracttodirectory",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Serialize and deserialize JSON using C#",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/serialization/system-text-json/overview",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Instantiate JsonSerializerOptions instances",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/serialization/system-text-json/configure-options",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Ignore properties with System.Text.Json",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/serialization/system-text-json/ignore-properties",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Required properties",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/serialization/system-text-json/required-properties",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Respect nullable annotations",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/serialization/system-text-json/nullable-annotations",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Handle overflow JSON or use JsonElement or JsonNode",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/serialization/system-text-json/handle-overflow",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "How to serialize properties of derived classes",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/serialization/system-text-json/polymorphism",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Use immutable types and properties",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/serialization/system-text-json/immutability",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Use a JSON document object model",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/serialization/system-text-json/use-dom",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Source generation in System.Text.Json",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/serialization/system-text-json/source-generation",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "XmlSerializer class",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.xml.serialization.xmlserializer",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Namespaces overview (LINQ to XML)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/linq/namespaces-overview",
+            "license": "CC BY 4.0"
+        }
+    ]
+}

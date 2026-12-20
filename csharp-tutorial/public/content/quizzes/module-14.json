@@ -1,0 +1,732 @@
+{
+    "moduleId": "14",
+    "quizzes": [
+        {
+            "id": "14-quiz-1",
+            "title": "async and await under the hood",
+            "description": "How async methods run, where they resume, and how their exceptions surface.",
+            "questions": [
+                {
+                    "id": "14-quiz-1-q1",
+                    "kind": "output",
+                    "prompt": "The awaited delay is not complete when Work reaches it. What does the program print?",
+                    "code": "static async Task Work()\n{\n    Console.Write(\"A\");\n    await Task.Delay(50);\n    Console.Write(\"C\");\n}\n\nTask t = Work();\nConsole.Write(\"B\");\nawait t;\nConsole.WriteLine();",
+                    "options": ["BAC", "ABC", "ACB", "The order varies between runs"],
+                    "correct": [1],
+                    "explanation": "Calling an async method runs its body synchronously on the caller's thread up to the first await of an incomplete awaitable, so A is printed before Work returns its task. Only then does the caller print B, and C follows when the delay completes. BAC is the tempting answer if you think async methods start on another thread; they don't. This is also why expensive synchronous work placed before the first await blocks the caller.",
+                    "relatedIds": ["14.1.2.1.2", "14.1.3.2.1"]
+                },
+                {
+                    "id": "14-quiz-1-q2",
+                    "kind": "output",
+                    "prompt": "Parse validates its argument before its first await. What does the program print?",
+                    "code": "static async Task<int> Parse(string? s)\n{\n    ArgumentNullException.ThrowIfNull(s);\n    await Task.Yield();\n    return s.Length;\n}\n\nTask<int> t;\ntry\n{\n    t = Parse(null);\n    Console.WriteLine(\"created\");\n}\ncatch (ArgumentNullException)\n{\n    Console.WriteLine(\"caught at call\");\n    return;\n}\n\ntry\n{\n    await t;\n}\ncatch (ArgumentNullException)\n{\n    Console.WriteLine(\"caught at await\");\n}",
+                    "options": [
+                        "caught at call",
+                        "created",
+                        "created\ncaught at await",
+                        "It ends with an unhandled ArgumentNullException"
+                    ],
+                    "correct": [2],
+                    "explanation": "In an async method every exception, even one thrown before the first await, is captured into the returned task, so the call itself succeeds and the exception surfaces when the task is awaited. If you want argument errors to throw eagerly at the call site, as iterator and async guidance recommends for public APIs, validate in a non-async wrapper method and then call a private async implementation (a local function works well).",
+                    "relatedIds": ["14.1.4.1.1", "14.1.3.1.1"]
+                },
+                {
+                    "id": "14-quiz-1-q3",
+                    "kind": "single",
+                    "prompt": "An ASP.NET Core endpoint calls a legacy synchronous SDK method that blocks on a network call for about 300 ms. A colleague wraps it as await Task.Run(() => sdk.Fetch()) \"to make it async\". Under heavy load, what is the effect on scalability?",
+                    "options": [
+                        "It fixes the problem: the request thread is freed while the SDK call runs.",
+                        "Nothing useful: a thread pool thread is still blocked for the whole call, and the request also pays for an extra queue hop and context switch.",
+                        "It makes things worse only on Windows, where Task.Run uses a dedicated I/O thread.",
+                        "It halves the thread usage, because the request thread and the worker thread are the same pool."
+                    ],
+                    "correct": [1],
+                    "explanation": "Server scalability comes from not holding a thread while I/O is in flight. Task.Run only moves the blocking call from one pool thread to another, so the number of blocked threads is unchanged, and you add scheduling overhead. In a UI app Task.Run is the right tool to keep the UI thread free; on a server it isn't. The real fixes are a truly asynchronous API, or isolating the blocking calls behind a limit (for example a SemaphoreSlim) so they can't starve the pool.",
+                    "relatedIds": ["14.1.1.2.2", "14.1.1.1.2"]
+                },
+                {
+                    "id": "14-quiz-1-q4",
+                    "kind": "multiple",
+                    "prompt": "Which statements about the compiler-generated async state machine are true for a Release build on .NET 10?",
+                    "options": [
+                        "The state machine is a struct; it is copied to the heap only the first time an await actually has to suspend.",
+                        "Local variables that are used after an await become fields of the state machine.",
+                        "If every awaited task is already complete, the method runs to the end synchronously and the state machine never moves to the heap.",
+                        "await only works on Task, Task<T>, ValueTask and ValueTask<T>; other types need a wrapper.",
+                        "A method marked async that never awaits runs its body on a thread pool thread."
+                    ],
+                    "correct": [0, 1, 2],
+                    "explanation": "In Release builds the compiler emits the state machine as a struct, and the builder boxes it only when an awaiter reports it isn't complete, so the synchronous fast path doesn't allocate the state machine. Locals that live across an await are hoisted into fields. await is pattern-based: any type with an accessible GetAwaiter() whose result has IsCompleted, GetResult and OnCompleted works, including extension methods. An async method with no await runs entirely synchronously on the caller's thread, and the compiler warns with CS1998.",
+                    "relatedIds": ["14.1.3.1.1", "14.1.3.1.2"]
+                },
+                {
+                    "id": "14-quiz-1-q5",
+                    "kind": "output",
+                    "prompt": "Both tasks fail. What does the program print?",
+                    "code": "static async Task Fail(string message)\n{\n    await Task.Yield();\n    throw new InvalidOperationException(message);\n}\n\nTask first = Fail(\"one\");\nTask second = Fail(\"two\");\nTask all = Task.WhenAll(first, second);\n\ntry\n{\n    await all;\n}\ncatch (Exception ex)\n{\n    Console.WriteLine(ex.GetType().Name);\n    Console.WriteLine(all.Exception!.InnerExceptions.Count);\n}",
+                    "options": [
+                        "AggregateException\n2",
+                        "InvalidOperationException\n2",
+                        "InvalidOperationException\n1",
+                        "AggregateException\n1"
+                    ],
+                    "correct": [1],
+                    "explanation": "The task from WhenAll faults with an AggregateException that holds both failures. await unwraps it and rethrows only the first inner exception, so the catch sees a plain InvalidOperationException, not the AggregateException that .Wait() or .Result would throw. Don't rely on which failure comes first: on .NET 10 the inner exceptions are listed in the order the tasks failed, not the order they were passed. The full list is still on the task's Exception property. If you need every failure, for example to log them, keep a reference to the WhenAll task and read all.Exception.InnerExceptions in the catch, instead of relying on the caught exception.",
+                    "relatedIds": ["14.1.4.1.2"]
+                },
+                {
+                    "id": "14-quiz-1-q6",
+                    "kind": "single",
+                    "prompt": "A worker service has a method async void Refresh() that awaits an HTTP call. The caller wraps Refresh() in try/catch. The HTTP call fails after the await. What happens?",
+                    "options": [
+                        "The caller's catch block handles the exception.",
+                        "The exception is stored and raised later through TaskScheduler.UnobservedTaskException, and the process keeps running.",
+                        "The exception is rethrown on the thread pool, because there is no SynchronizationContext, and the process terminates.",
+                        "The exception is silently swallowed, because nobody holds a task to observe it."
+                    ],
+                    "correct": [2],
+                    "explanation": "An async void method has no task to put the exception in. Its builder rethrows the exception on the SynchronizationContext that was current when the method started, or on the thread pool when there was none, which is the case in a worker service. An unhandled exception on a pool thread crashes the process. The caller's try only covers the synchronous part before the first await. Keep async void for event handlers, and give them their own try/catch.",
+                    "relatedIds": ["14.1.4.2.1"]
+                },
+                {
+                    "id": "14-quiz-1-q7",
+                    "kind": "single",
+                    "prompt": "You start a background send with _ = SendAuditAsync(entry); and never await it. On .NET 10, what happens by default if the task faults?",
+                    "options": [
+                        "The process crashes when the task is garbage collected.",
+                        "The exception is rethrown on the thread that started the task.",
+                        "Nothing visible: the exception is unobserved and only raises TaskScheduler.UnobservedTaskException when the task is finalized.",
+                        "The runtime retries the task once before giving up."
+                    ],
+                    "correct": [2],
+                    "explanation": "Since .NET Framework 4.5, unobserved task exceptions no longer tear down the process by default. They surface only through TaskScheduler.UnobservedTaskException, and only once the faulted task is collected and finalized, which may be much later or never. That is why fire-and-forget code loses errors. Safe versions catch and log inside the background method, or hand the work to something that owns it, such as a hosted service with a queue, so shutdown can also wait for it.",
+                    "relatedIds": ["14.1.4.2.2"]
+                },
+                {
+                    "id": "14-quiz-1-q8",
+                    "kind": "single",
+                    "prompt": "In a WPF click handler, someone puts await Task.Yield(); at the top \"so the UI stays responsive\", followed by a 2-second CPU-bound loop. What do users see?",
+                    "options": [
+                        "The UI stays responsive, because the rest of the handler now runs on a thread pool thread.",
+                        "The UI still freezes for about 2 seconds, because the continuation is posted back to the UI thread's SynchronizationContext and runs the loop there.",
+                        "The application deadlocks, because Task.Yield waits for the UI thread to become idle.",
+                        "The loop runs twice, once before and once after the yield."
+                    ],
+                    "correct": [1],
+                    "explanation": "Task.Yield forces the method to return to its caller and schedules the rest as a continuation, but that continuation is posted to the captured context, which is the UI thread. The UI gets one chance to repaint, then the loop blocks it again. To move CPU-bound work off the UI thread use await Task.Run(...) and update the UI after the await.",
+                    "relatedIds": ["14.1.3.2.1", "14.1.1.2.2"]
+                },
+                {
+                    "id": "14-quiz-1-q9",
+                    "kind": "single",
+                    "prompt": "A console app uses static async Task<int> Main(). How does the compiler make that a valid entry point, and why doesn't it deadlock?",
+                    "options": [
+                        "It generates a synchronous Main that calls GetAwaiter().GetResult() on the returned task; console apps have no SynchronizationContext, so continuations run on the thread pool while the main thread blocks.",
+                        "The runtime calls Main on a thread pool thread and waits with Task.Wait, which pumps messages.",
+                        "It generates a Main that spins until the task completes, using Thread.Yield.",
+                        "It installs a single-threaded SynchronizationContext, like UI frameworks do, and pumps it."
+                    ],
+                    "correct": [0],
+                    "explanation": "The compiler synthesizes a hidden entry point that calls your Main and blocks with GetAwaiter().GetResult(), which also rethrows the original exception rather than an AggregateException. This is safe because a console app has no SynchronizationContext, so continuations don't need the blocked main thread. Top-level statements with await compile to the same shape. The same blocking call in a UI or legacy ASP.NET context would deadlock.",
+                    "relatedIds": ["14.1.2.2.1"]
+                }
+            ]
+        },
+        {
+            "id": "14-quiz-2",
+            "title": "Task-returning APIs",
+            "description": "Return types, ValueTask rules, composing tasks, timeouts, TaskCompletionSource, cancellation and progress.",
+            "questions": [
+                {
+                    "id": "14-quiz-2-q1",
+                    "kind": "single",
+                    "prompt": "Which problem does this method have?",
+                    "code": "Task<string> GetPageAsync(string url)\n{\n    using var client = new HttpClient();\n    return client.GetStringAsync(url);\n}",
+                    "options": [
+                        "None; returning the task directly is the recommended optimization here.",
+                        "The HttpClient is disposed as soon as the method returns the task, so the in-flight request is canceled or fails.",
+                        "It deadlocks, because GetStringAsync needs the method's context.",
+                        "It compiles only if the method is marked async."
+                    ],
+                    "correct": [1],
+                    "explanation": "Eliding async and await avoids a state machine, but it also changes when the using scope ends: here the client is disposed right after GetStringAsync starts, not when it finishes. Disposing an HttpClient cancels its pending requests. Keep async and await whenever the method has a using, a try/catch or finally that must cover the operation, or an AsyncLocal change. (Creating an HttpClient per call is a separate problem; use IHttpClientFactory or a shared instance.)",
+                    "relatedIds": ["14.2.1.1.1"]
+                },
+                {
+                    "id": "14-quiz-2-q2",
+                    "kind": "multiple",
+                    "prompt": "Which rules or facts about ValueTask<T> are correct?",
+                    "options": [
+                        "A given ValueTask<T> instance must be awaited at most once; awaiting it twice or concurrently is undefined.",
+                        "ValueTask<T> is cheaper than Task<T> in every case, so it should be the default return type.",
+                        "If a caller needs to await the result more than once or pass it to WhenAll, it should call AsTask() once and use the Task.",
+                        "It avoids a heap allocation when the result is already available synchronously, such as a cache hit.",
+                        "Calling GetAwaiter().GetResult() on a ValueTask<T> that hasn't completed yet is supported and simply blocks."
+                    ],
+                    "correct": [0, 2, 3],
+                    "explanation": "ValueTask<T> wraps either a result, a Task<T>, or an IValueTaskSource<T> that may be pooled and reused after the first await, which is why double awaits and blocking before completion are not allowed. It's a larger struct and adds a little overhead on the asynchronous path, so it pays off only on hot paths that usually complete synchronously; Task<T> remains the default. AsTask() converts it once into something you can share.",
+                    "relatedIds": ["14.2.1.2.1"]
+                },
+                {
+                    "id": "14-quiz-2-q3",
+                    "kind": "single",
+                    "prompt": "Two independent calls are started together: var a = LoadAAsync(); var b = LoadBAsync(); await a; await b;. Compared with await Task.WhenAll(a, b), what is the important difference?",
+                    "options": [
+                        "There is none; both run the calls concurrently and behave identically.",
+                        "The first form runs the calls one after the other.",
+                        "If a faults, the first form throws before b is awaited, so b's failure is never observed and b may still be running when the method exits.",
+                        "WhenAll runs the calls on separate threads, while the first form uses one thread."
+                    ],
+                    "correct": [2],
+                    "explanation": "Both forms start the operations before awaiting, so both are concurrent. The difference is failure handling: with sequential awaits, an exception from a leaves b unobserved and possibly still running as the method unwinds, which can hide errors or touch disposed state. WhenAll waits for both, faults with all exceptions, and keeps the code honest. Starting tasks before awaiting is the concurrency; WhenAll is the safe way to join them.",
+                    "relatedIds": ["14.2.2.1.1", "14.2.2.1.2"]
+                },
+                {
+                    "id": "14-quiz-2-q4",
+                    "kind": "output",
+                    "prompt": "Both methods complete synchronously. What does the program print on .NET 10?",
+                    "code": "static async Task<bool> IsReadyAsync()\n{\n    await Task.CompletedTask;\n    return true;\n}\n\nstatic async Task<int> CountAsync(int n)\n{\n    await Task.CompletedTask;\n    return n;\n}\n\nConsole.WriteLine(ReferenceEquals(IsReadyAsync(), IsReadyAsync()));\nConsole.WriteLine(ReferenceEquals(CountAsync(5), CountAsync(5)));\nConsole.WriteLine(ReferenceEquals(CountAsync(500), CountAsync(500)));",
+                    "options": ["False\nFalse\nFalse", "True\nTrue\nTrue", "True\nTrue\nFalse", "True\nFalse\nFalse"],
+                    "correct": [2],
+                    "explanation": "When an async method completes synchronously, the async method builder hands out cached, already completed tasks for common results such as true and false, small integers and default values, so the first two pairs are the same object. 500 is outside the small-integer cache, so each call allocates a new Task<int>. This is an implementation detail that has changed between versions: never compare tasks by reference or lock on them, and reach for ValueTask<T> only when profiling shows these allocations matter.",
+                    "relatedIds": ["14.2.1.1.2"]
+                },
+                {
+                    "id": "14-quiz-2-q5",
+                    "kind": "single",
+                    "prompt": "You call two replicas and use the first answer: Task<T> winner = await Task.WhenAny(primary, secondary);. What else should the code do?",
+                    "options": [
+                        "Nothing; WhenAny cancels the losing task automatically.",
+                        "Await the winner (to get its result or exception), cancel the loser through a shared CancellationTokenSource, and make sure the loser's eventual exception is observed.",
+                        "Call Dispose on the losing task to stop it.",
+                        "Call WhenAny again, because the first call may return a faulted task as if it had succeeded."
+                    ],
+                    "correct": [1],
+                    "explanation": "WhenAny returns the first task to finish, in any state, and it never throws; you still have to await that task to get the result or rethrow its exception. The other task keeps running and holds resources until it ends, and WhenAny can't stop it, so pass both a token and cancel it once you have a winner. If the loser later faults, observe it (await it in a background continuation or log it) so the error isn't lost.",
+                    "relatedIds": ["14.2.2.2.1"]
+                },
+                {
+                    "id": "14-quiz-2-q6",
+                    "kind": "output",
+                    "prompt": "Nothing ever completes the TaskCompletionSource. What does the program print?",
+                    "code": "var tcs = new TaskCompletionSource<int>();\n\ntry\n{\n    await tcs.Task.WaitAsync(TimeSpan.FromMilliseconds(50));\n}\ncatch (TimeoutException)\n{\n    Console.WriteLine(\"timeout\");\n}\n\nConsole.WriteLine(tcs.Task.Status);",
+                    "options": [
+                        "timeout\nCanceled",
+                        "timeout\nFaulted",
+                        "timeout\nWaitingForActivation",
+                        "TaskCanceledException is unhandled"
+                    ],
+                    "correct": [2],
+                    "explanation": "WaitAsync returns a new task that completes with the original or faults with TimeoutException when the time runs out. The original task is untouched: it is still pending (a TaskCompletionSource task reports WaitingForActivation). That is the key point in code review: WaitAsync stops you waiting, it doesn't stop the work. To actually stop an operation on timeout, pass it a token from a CancellationTokenSource with CancelAfter.",
+                    "relatedIds": ["14.2.2.2.2"]
+                },
+                {
+                    "id": "14-quiz-2-q7",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "var tcs = new TaskCompletionSource<int>();\n\nConsole.WriteLine(tcs.TrySetCanceled());\nConsole.WriteLine(tcs.TrySetResult(1));\n\ntry\n{\n    tcs.SetResult(2);\n}\ncatch (InvalidOperationException)\n{\n    Console.WriteLine(\"IOE\");\n}\n\nConsole.WriteLine(tcs.Task.Status);",
+                    "options": [
+                        "True\nFalse\nIOE\nCanceled",
+                        "True\nTrue\nIOE\nRanToCompletion",
+                        "True\nFalse\nCanceled",
+                        "False\nTrue\nIOE\nRanToCompletion"
+                    ],
+                    "correct": [0],
+                    "explanation": "A TaskCompletionSource completes exactly once. The Try methods return false when it has already completed, while the Set methods throw InvalidOperationException. When several sources race to complete one task, such as a callback, a timeout and a cancellation registration, use the Try methods so the losers don't throw.",
+                    "relatedIds": ["14.2.3.1.1"]
+                },
+                {
+                    "id": "14-quiz-2-q8",
+                    "kind": "single",
+                    "prompt": "A connection class completes a TaskCompletionSource with SetResult while holding a lock, and the awaiting code then calls back into the connection, which takes the same lock on another code path. Occasionally the app hangs or behaves re-entrantly. What is the usual fix?",
+                    "options": [
+                        "Call SetResult from a finalizer instead.",
+                        "Create the source with new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously), and preferably complete it after releasing the lock.",
+                        "Replace the TaskCompletionSource with Task.Run.",
+                        "Use ConfigureAwait(false) in the code that awaits the task."
+                    ],
+                    "correct": [1],
+                    "explanation": "By default, completing a TaskCompletionSource may run the awaiting continuations synchronously, on the completing thread, inside SetResult, while that thread still holds your lock. RunContinuationsAsynchronously queues them instead. ConfigureAwait(false) on the awaiter doesn't help, because it makes inline execution more likely, not less. Most library code that wraps callbacks should use this option by default.",
+                    "relatedIds": ["14.2.3.1.1", "14.2.3.1.2"]
+                },
+                {
+                    "id": "14-quiz-2-q9",
+                    "kind": "single",
+                    "prompt": "A method creates using var timeout = CancellationTokenSource.CreateLinkedTokenSource(callerToken); timeout.CancelAfter(TimeSpan.FromSeconds(5)); and passes timeout.Token down. It catches OperationCanceledException. How should it tell a timeout from the caller canceling?",
+                    "options": [
+                        "Check the exception message for the word \"timeout\".",
+                        "Check callerToken.IsCancellationRequested: if it's true, the caller canceled and the exception should propagate; otherwise the timeout fired and it can be translated to a TimeoutException.",
+                        "It can't; linked tokens hide which source canceled.",
+                        "Check whether the exception is a TaskCanceledException, which is only used for timeouts."
+                    ],
+                    "correct": [1],
+                    "explanation": "The linked source cancels when either input does, so look at the caller's token to find out which one it was. Use a filter such as catch (OperationCanceledException) when (!callerToken.IsCancellationRequested). TaskCanceledException is just a subclass of OperationCanceledException that many APIs throw for either reason, so its type proves nothing. Also dispose the linked source, which unregisters it from the caller's token.",
+                    "relatedIds": ["14.2.3.2.1", "14.2.2.2.2"]
+                },
+                {
+                    "id": "14-quiz-2-q10",
+                    "kind": "single",
+                    "prompt": "A library method reports progress through an IProgress<int> parameter, and a console app passes new Progress<int>(p => Console.WriteLine(p)). Why might the last progress lines print after the method's completion message?",
+                    "options": [
+                        "Progress<T> buffers reports and flushes them only on Dispose.",
+                        "Progress<T> posts each callback to the SynchronizationContext captured when it was created; a console app has none, so callbacks are queued to the thread pool and run asynchronously, in no guaranteed order relative to the caller.",
+                        "IProgress<T>.Report is asynchronous and returns a Task that the library didn't await.",
+                        "The console output stream reorders lines written from different threads."
+                    ],
+                    "correct": [1],
+                    "explanation": "Progress<T> captures SynchronizationContext.Current in its constructor and posts every report there. In a UI app that marshals updates onto the UI thread, which is the point of the type. Without a context the reports go to the thread pool, so they may run late, concurrently or out of order. If order matters, or reports are frequent, implement IProgress<T> yourself and handle them synchronously.",
+                    "relatedIds": ["14.2.3.2.2"]
+                }
+            ]
+        },
+        {
+            "id": "14-quiz-3",
+            "title": "Async streams and async disposal",
+            "description": "Lazy async iterators, cancellation, await foreach, await using and LINQ over IAsyncEnumerable in .NET 10.",
+            "questions": [
+                {
+                    "id": "14-quiz-3-q1",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "static async IAsyncEnumerable<int> Numbers()\n{\n    Console.WriteLine(\"start\");\n    for (int i = 1; i <= 3; i++)\n    {\n        await Task.Yield();\n        Console.WriteLine($\"yield {i}\");\n        yield return i;\n    }\n}\n\nIAsyncEnumerable<int> numbers = Numbers();\nConsole.WriteLine(\"created\");\n\nawait foreach (int n in numbers)\n{\n    Console.WriteLine($\"got {n}\");\n    if (n == 2) break;\n}",
+                    "options": [
+                        "start\ncreated\nyield 1\ngot 1\nyield 2\ngot 2",
+                        "created\nstart\nyield 1\ngot 1\nyield 2\ngot 2",
+                        "created\nstart\nyield 1\nyield 2\nyield 3\ngot 1\ngot 2",
+                        "created\nstart\nyield 1\ngot 1\nyield 2\ngot 2\nyield 3"
+                    ],
+                    "correct": [1],
+                    "explanation": "An async iterator is lazy: calling it only creates the enumerable, so no code runs until the first MoveNextAsync. After that it is pull-based, producing one item per request, so items alternate with the loop body, and once the loop breaks the iterator never produces item 3. Unlike a regular async method, nothing (not even argument validation) runs at the call, so validate in a non-iterator wrapper if you need eager checks.",
+                    "relatedIds": ["14.3.1.1.2", "14.3.1.2.1"]
+                },
+                {
+                    "id": "14-quiz-3-q2",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "static async IAsyncEnumerable<int> Rows()\n{\n    try\n    {\n        await Task.Yield();\n        yield return 1;\n        yield return 2;\n    }\n    finally\n    {\n        Console.WriteLine(\"cleanup\");\n    }\n}\n\nawait foreach (int row in Rows())\n{\n    Console.WriteLine(row);\n    break;\n}\n\nConsole.WriteLine(\"done\");",
+                    "options": ["1\ndone", "1\ndone\ncleanup", "1\ncleanup\ndone", "1\n2\ncleanup\ndone"],
+                    "correct": [2],
+                    "explanation": "await foreach calls DisposeAsync on the enumerator when the loop exits, including on break, return or an exception. For a compiler-generated async iterator, DisposeAsync runs the pending finally blocks, so the cleanup happens before \"done\". If you enumerate manually with GetAsyncEnumerator, you must dispose it yourself with await using, or the finally (and any connection it closes) never runs.",
+                    "relatedIds": ["14.3.1.2.1", "14.3.2.2.1"]
+                },
+                {
+                    "id": "14-quiz-3-q3",
+                    "kind": "single",
+                    "prompt": "An async iterator is declared as async IAsyncEnumerable<Order> ReadOrders(CancellationToken ct = default) without any attribute on ct. A caller writes await foreach (var o in ReadOrders().WithCancellation(cts.Token)) and later cancels cts. What happens?",
+                    "options": [
+                        "The iterator observes the cancellation, because WithCancellation sets the ct parameter.",
+                        "The iterator never sees cts.Token: ct stays default because without [EnumeratorCancellation] the token passed to GetAsyncEnumerator isn't wired to the parameter; the compiler warns about this.",
+                        "WithCancellation throws ArgumentException because the iterator already has a token parameter.",
+                        "The loop is canceled after the current item, regardless of the iterator's code."
+                    ],
+                    "correct": [1],
+                    "explanation": "WithCancellation passes its token to GetAsyncEnumerator. The compiler feeds that token into the iterator only when the parameter is marked [EnumeratorCancellation]; then the parameter becomes a combination of the argument and the enumerator token. Without the attribute the token is dropped and you get warning CS8425. The loop itself doesn't check tokens; cancellation works only if the iterator, or the awaits inside it, honor the token.",
+                    "relatedIds": ["14.3.2.1.1"]
+                },
+                {
+                    "id": "14-quiz-3-q4",
+                    "kind": "single",
+                    "prompt": "Which method has a bug?",
+                    "code": "// A\nIAsyncEnumerable<Order> GetOrdersA()\n{\n    using var db = new ShopContext();\n    return db.Orders.AsAsyncEnumerable();\n}\n\n// B\nasync IAsyncEnumerable<Order> GetOrdersB()\n{\n    using var db = new ShopContext();\n    await foreach (Order order in db.Orders.AsAsyncEnumerable())\n    {\n        yield return order;\n    }\n}",
+                    "options": [
+                        "Neither; both are equivalent.",
+                        "A: the context is disposed as soon as the method returns the stream, before anyone enumerates it.",
+                        "B: async iterators can't contain using declarations.",
+                        "B: the context is disposed after the first item is yielded."
+                    ],
+                    "correct": [1],
+                    "explanation": "A is a regular method: its using scope ends when it returns the IAsyncEnumerable, and enumeration happens later, against a disposed context. B is an async iterator, so the using lives inside the generated state machine and the context is disposed when enumeration finishes or the enumerator is disposed. The same applies to returning IEnumerable from inside a using; the lifetime of resources must match the lifetime of enumeration.",
+                    "relatedIds": ["14.3.1.2.2"]
+                },
+                {
+                    "id": "14-quiz-3-q5",
+                    "kind": "multiple",
+                    "prompt": "Which statements about LINQ over IAsyncEnumerable<T> in .NET 10 are true?",
+                    "options": [
+                        "System.Linq.AsyncEnumerable ships in the .NET 10 shared framework, so Where, Select and ToListAsync work on async streams without a package.",
+                        "Operators have overloads that take async lambdas, such as Where with a Func<T, CancellationToken, ValueTask<bool>>.",
+                        "ToListAsync and other terminal operators buffer the whole stream before returning.",
+                        "Where on an async stream evaluates the predicate for several elements in parallel.",
+                        "Projects that still reference the community System.Linq.Async package keep working without changes, because the two sets of extension methods never clash."
+                    ],
+                    "correct": [0, 1, 2],
+                    "explanation": "In .NET 10 the BCL gained System.Linq.AsyncEnumerable with the standard operators, including overloads that accept async delegates taking a CancellationToken. Operators are still sequential and lazy; terminal ones like ToListAsync, CountAsync and FirstAsync drive the enumeration and buffer what they return. Because the community System.Linq.Async package defines methods with the same names, references to it can cause ambiguity errors, and Microsoft's guidance is to remove the package or upgrade it to version 7, or exclude its compile assets when it comes in transitively.",
+                    "relatedIds": ["14.3.3.1.1", "14.3.3.1.2"]
+                },
+                {
+                    "id": "14-quiz-3-q6",
+                    "kind": "single",
+                    "prompt": "Library code consumes a stream with await foreach (var item in source.WithCancellation(ct).ConfigureAwait(false)). What does ConfigureAwait(false) affect?",
+                    "options": [
+                        "Every await inside the producer's iterator body.",
+                        "The awaits that await foreach generates in the consumer, for MoveNextAsync and DisposeAsync, so the loop body may resume without the captured context.",
+                        "Only the final DisposeAsync call.",
+                        "Nothing; ConfigureAwait has no effect on IAsyncEnumerable."
+                    ],
+                    "correct": [1],
+                    "explanation": "ConfigureAwait on an async stream returns a ConfiguredCancelableAsyncEnumerable whose MoveNextAsync and DisposeAsync awaits use the given setting. It can't change awaits inside the producer, which are the producer author's responsibility. So, as with tasks, library code configures its own awaits and app code usually doesn't need to.",
+                    "relatedIds": ["14.3.2.1.2"]
+                },
+                {
+                    "id": "14-quiz-3-q7",
+                    "kind": "output",
+                    "prompt": "Each resource implements both IDisposable and IAsyncDisposable. What does the program print?",
+                    "code": "await using (var a = new Resource(\"a\"))\nawait using (var b = new Resource(\"b\"))\n{\n    Console.WriteLine(\"body\");\n}\n\nsealed class Resource(string name) : IDisposable, IAsyncDisposable\n{\n    public void Dispose() => Console.WriteLine($\"sync {name}\");\n\n    public ValueTask DisposeAsync()\n    {\n        Console.WriteLine($\"async {name}\");\n        return ValueTask.CompletedTask;\n    }\n}",
+                    "options": [
+                        "body\nasync a\nasync b",
+                        "body\nasync b\nasync a",
+                        "body\nasync b\nsync b\nasync a\nsync a",
+                        "body\nsync b\nsync a"
+                    ],
+                    "correct": [1],
+                    "explanation": "await using calls only DisposeAsync, and resources are disposed in reverse order of acquisition, so b goes before a. A type that offers both should make either method a complete cleanup; the recommended pattern has DisposeAsync do the async work and then suppress finalization, so Dispose isn't also needed. With plain using, only Dispose would run, which is why types with expensive async flushes (streams, DbContext) should be disposed with await using.",
+                    "relatedIds": ["14.3.2.2.1", "14.3.2.2.2"]
+                },
+                {
+                    "id": "14-quiz-3-q8",
+                    "kind": "single",
+                    "prompt": "In the recommended DisposeAsync pattern for an unsealed class, DisposeAsync calls await DisposeAsyncCore(), then Dispose(disposing: false), then GC.SuppressFinalize(this). Why Dispose(false)?",
+                    "options": [
+                        "It's a mistake; it should be Dispose(true) so managed resources are released too.",
+                        "DisposeAsyncCore has already released the managed resources asynchronously; Dispose(false) runs only the unmanaged cleanup shared with the finalizer path, without disposing managed objects a second time.",
+                        "It tells the GC to run the finalizer later.",
+                        "It's required so that using and await using give the same result."
+                    ],
+                    "correct": [1],
+                    "explanation": "The pattern splits cleanup: DisposeAsyncCore handles managed resources that need async disposal, and Dispose(bool) with false does the unmanaged part that the finalizer would also do. Calling Dispose(true) would dispose managed members again, synchronously. SuppressFinalize then skips the now-unneeded finalizer. Sealed classes without unmanaged state can skip all of this and just implement DisposeAsync directly.",
+                    "relatedIds": ["14.3.2.2.2"]
+                }
+            ]
+        },
+        {
+            "id": "14-quiz-4",
+            "title": "Channels and back-pressure",
+            "description": "Bounded and unbounded channels, full modes, completion, fan-out and pipeline stages.",
+            "questions": [
+                {
+                    "id": "14-quiz-4-q1",
+                    "kind": "single",
+                    "prompt": "An ingestion service reads messages from a socket faster than it can write them to a database, and passes them through Channel.CreateUnbounded<Message>(). Over hours, what is the risk, and the usual fix?",
+                    "options": [
+                        "The channel throws ChannelClosedException when it's too large; catch it and retry.",
+                        "Memory grows without limit because nothing slows the producer; use a bounded channel with FullMode = Wait so WriteAsync waits for space (back-pressure).",
+                        "The channel drops the oldest messages automatically after one million items.",
+                        "Unbounded channels block the writer thread once the GC is under pressure."
+                    ],
+                    "correct": [1],
+                    "explanation": "An unbounded channel accepts every write immediately, so a sustained rate mismatch turns into an ever-growing in-memory queue and eventually an out-of-memory failure or long GC pauses. A bounded channel in Wait mode makes WriteAsync wait asynchronously when the buffer is full, which slows the reader of the socket and propagates the pressure upstream. Choose the capacity from the latency and memory you can tolerate, and monitor reader.Count.",
+                    "relatedIds": ["14.4.2.1.2", "14.4.1.1.1"]
+                },
+                {
+                    "id": "14-quiz-4-q2",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "using System.Threading.Channels;\n\nvar channel = Channel.CreateBounded<int>(new BoundedChannelOptions(2)\n{\n    FullMode = BoundedChannelFullMode.DropWrite,\n});\n\nfor (int i = 1; i <= 4; i++)\n{\n    Console.Write(channel.Writer.TryWrite(i) ? \"T\" : \"F\");\n}\n\nConsole.WriteLine();\nchannel.Writer.Complete();\n\nawait foreach (int item in channel.Reader.ReadAllAsync())\n{\n    Console.Write(item);\n}\n\nConsole.WriteLine();",
+                    "options": ["TTFF\n12", "TTTT\n12", "TTTT\n34", "TTTT\n1234"],
+                    "correct": [1],
+                    "explanation": "In the drop modes a write always succeeds from the writer's point of view: TryWrite returns true and the channel silently discards an item. DropWrite discards the item being written, so 1 and 2 remain; DropOldest would keep 3 and 4, and DropNewest would keep 1 and 4. Only Wait mode makes TryWrite return false when full. If dropped items matter, pass an itemDropped callback to CreateBounded so you can count or log them.",
+                    "relatedIds": ["14.4.2.1.1"]
+                },
+                {
+                    "id": "14-quiz-4-q3",
+                    "kind": "single",
+                    "prompt": "A bounded channel uses the default FullMode, Wait, and is full. What do TryWrite and WriteAsync do?",
+                    "options": [
+                        "Both wait for space.",
+                        "TryWrite returns false immediately; WriteAsync returns a task that completes when there is space (or throws if the channel is completed).",
+                        "TryWrite drops the item and returns true; WriteAsync waits.",
+                        "Both throw ChannelFullException."
+                    ],
+                    "correct": [1],
+                    "explanation": "TryWrite is the synchronous, non-waiting attempt, so in Wait mode it reports false when full. WriteAsync is the back-pressure path: it waits asynchronously, without blocking a thread. A common fast path is if (!writer.TryWrite(x)) await writer.WriteAsync(x, ct). After Complete, both fail: TryWrite returns false and WriteAsync throws ChannelClosedException.",
+                    "relatedIds": ["14.4.2.1.1", "14.4.2.1.2"]
+                },
+                {
+                    "id": "14-quiz-4-q4",
+                    "kind": "output",
+                    "prompt": "The writer completes the channel with an exception. What does the program print?",
+                    "code": "using System.Threading.Channels;\n\nvar channel = Channel.CreateUnbounded<int>();\nchannel.Writer.TryWrite(1);\nchannel.Writer.Complete(new InvalidOperationException(\"boom\"));\n\ntry\n{\n    await foreach (int item in channel.Reader.ReadAllAsync())\n    {\n        Console.WriteLine(item);\n    }\n}\ncatch (Exception ex)\n{\n    Console.WriteLine($\"{ex.GetType().Name}: {ex.Message}\");\n}",
+                    "options": [
+                        "InvalidOperationException: boom",
+                        "1\nChannelClosedException: The channel has been closed.",
+                        "1\nInvalidOperationException: boom",
+                        "1"
+                    ],
+                    "correct": [2],
+                    "explanation": "Completing a channel doesn't discard buffered items: the reader drains 1 first. Once the buffer is empty, ReadAllAsync (through WaitToReadAsync) throws the exception the writer passed to Complete, so failures travel from producer to consumer. Calling ReadAsync instead would throw ChannelClosedException with the original as InnerException. Pass the exception in a producer's catch or finally, so consumers fail instead of seeing a clean end of stream.",
+                    "relatedIds": ["14.4.1.1.2"]
+                },
+                {
+                    "id": "14-quiz-4-q5",
+                    "kind": "multiple",
+                    "prompt": "Which statements about channel options are true?",
+                    "options": [
+                        "SingleReader = true lets the implementation use a cheaper algorithm, but you must guarantee only one reader at a time; it isn't enforced.",
+                        "SingleWriter = true makes the channel throw if a second thread writes.",
+                        "AllowSynchronousContinuations = true can run a waiting reader's continuation on the writer's thread, inside the write call.",
+                        "With default options, a channel is safe for any number of concurrent readers and writers."
+                    ],
+                    "correct": [0, 2, 3],
+                    "explanation": "Channels are thread-safe for multiple producers and consumers by default. SingleReader and SingleWriter are promises you make to unlock optimized implementations; breaking them isn't detected and leads to subtle corruption, not exceptions. AllowSynchronousContinuations trades latency for the risk that the writer runs consumer code inline, which is a problem when the writer holds a lock or must stay responsive, so leave it off unless measured.",
+                    "relatedIds": ["14.4.1.1.1", "14.4.3.1.1"]
+                },
+                {
+                    "id": "14-quiz-4-q6",
+                    "kind": "single",
+                    "prompt": "Four consumer tasks each run await foreach over the same channel's ReadAllAsync(). What is guaranteed?",
+                    "options": [
+                        "Each item is delivered to every consumer (broadcast).",
+                        "Each item is delivered to exactly one consumer, but the order in which consumers finish processing items is not guaranteed.",
+                        "Items are handed out round-robin, so each consumer gets exactly a quarter.",
+                        "Items are processed in the order they were written, because the channel is FIFO."
+                    ],
+                    "correct": [1],
+                    "explanation": "A channel is a queue, not a pub/sub topic: each read removes an item, so multiple consumers compete. Reads come out in FIFO order, but consumers process at different speeds, so completion order across consumers isn't guaranteed and distribution isn't even. If order matters per key, partition by key into separate channels; if every consumer must see every item, give each consumer its own channel.",
+                    "relatedIds": ["14.4.3.1.1"]
+                },
+                {
+                    "id": "14-quiz-4-q7",
+                    "kind": "single",
+                    "prompt": "A pipeline stage fans out to four workers that read from input and write to output. Each worker calls output.Writer.Complete() when its loop ends. In production, writes sometimes throw ChannelClosedException. What's the fix?",
+                    "options": [
+                        "Use TryComplete instead of Complete in each worker.",
+                        "Let each worker finish, await Task.WhenAll on all four, then complete the output once (passing the exception if any worker failed).",
+                        "Make the output channel unbounded.",
+                        "Set SingleWriter = true on the output channel."
+                    ],
+                    "correct": [1],
+                    "explanation": "The first worker to run out of input completes the output while the other workers still have items in flight, so their writes fail. Completion is a stage-level event: complete the output channel once, after all writers are done, typically with try/finally around Task.WhenAll so the downstream stage learns about failures. TryComplete only hides the symptom for the completer, not the failed writes.",
+                    "relatedIds": ["14.4.3.1.2"]
+                },
+                {
+                    "id": "14-quiz-4-q8",
+                    "kind": "single",
+                    "prompt": "A BackgroundService drains a channel-based work queue in ExecuteAsync. On .NET 8 or later, an exception escapes ExecuteAsync. What happens by default?",
+                    "options": [
+                        "The exception is ignored and the service stops silently while the host keeps running.",
+                        "The host restarts ExecuteAsync automatically.",
+                        "The exception is logged and the host stops, because the default BackgroundServiceExceptionBehavior is StopHost.",
+                        "The process crashes immediately without logging."
+                    ],
+                    "correct": [2],
+                    "explanation": "Since .NET 6 the generic host logs an unhandled exception from a BackgroundService and stops the host, so a dead queue doesn't go unnoticed. You can set HostOptions.BackgroundServiceExceptionBehavior to Ignore to restore the old behavior, but a better design catches and logs per work item inside the loop, so one bad item doesn't stop the queue, and lets only truly fatal errors escape.",
+                    "relatedIds": ["14.4.3.2.1"]
+                }
+            ]
+        },
+        {
+            "id": "14-quiz-5",
+            "title": "Contexts, deadlocks and AsyncLocal",
+            "description": "SynchronizationContext, ConfigureAwait and its options, sync over async, and ExecutionContext flow.",
+            "questions": [
+                {
+                    "id": "14-quiz-5-q1",
+                    "kind": "single",
+                    "prompt": "A team ports a legacy ASP.NET (System.Web) app to ASP.NET Core. The old code had many .Result calls that occasionally deadlocked. After the port, the deadlocks are gone, but under load throughput collapses and latency spikes. What is the most likely explanation?",
+                    "options": [
+                        "ASP.NET Core has a SynchronizationContext that deadlocks differently.",
+                        "ASP.NET Core has no SynchronizationContext, so .Result no longer deadlocks, but each blocked call holds a pool thread; under load this starves the thread pool, and the pool only injects threads slowly.",
+                        "Kestrel limits each request to one thread, so .Result serializes all requests.",
+                        "The .NET runtime throws away blocked threads after a timeout."
+                    ],
+                    "correct": [1],
+                    "explanation": "Without a context, the continuation that .Result is waiting for can run on any pool thread, so the classic deadlock disappears. The cost doesn't: every blocked request holds a thread while waiting on another, and when work arrives faster than the pool grows, queues build up, which is thread pool starvation. You diagnose it with dotnet-counters (ThreadPool queue length and thread count rising) or dotnet-stack, and fix it by going async all the way.",
+                    "relatedIds": ["14.5.1.1.2", "14.5.3.1.2"]
+                },
+                {
+                    "id": "14-quiz-5-q2",
+                    "kind": "single",
+                    "prompt": "UI code calls await LoadAsync().ConfigureAwait(false) and then updates a control. LoadAsync happens to return an already-completed task (a cache hit). Where does the code after the await run?",
+                    "options": [
+                        "On a thread pool thread, because ConfigureAwait(false) always switches threads.",
+                        "On the UI thread, synchronously, because await doesn't suspend when the task is already complete; the control update works only by luck.",
+                        "On a new dedicated thread.",
+                        "It throws InvalidOperationException because ConfigureAwait(false) can't be used on the UI thread."
+                    ],
+                    "correct": [1],
+                    "explanation": "ConfigureAwait(false) only decides where a continuation is scheduled if the await has to suspend. When the task is already complete, execution just continues on the current thread, still the UI thread with its context. So in tests or on cache hits the control update works, then fails with a cross-thread exception when the task is actually asynchronous. Don't use ConfigureAwait(false) in code that needs the context afterwards, and don't use it as a way to \"get off\" the UI thread; Task.Run does that.",
+                    "relatedIds": ["14.5.2.1.1"]
+                },
+                {
+                    "id": "14-quiz-5-q3",
+                    "kind": "multiple",
+                    "prompt": "Which statements about ConfigureAwaitOptions (added in .NET 8) are true?",
+                    "options": [
+                        "ConfigureAwaitOptions.SuppressThrowing lets you await a Task to completion without it throwing when the task faults or is canceled.",
+                        "ForceYielding makes the await yield even if the task is already complete, similar to Task.Yield.",
+                        "ContinueOnCapturedContext on its own is equivalent to ConfigureAwait(true), and None to ConfigureAwait(false).",
+                        "SuppressThrowing works on Task<TResult> too and returns default for a faulted task.",
+                        "The overload is also available on ValueTask."
+                    ],
+                    "correct": [0, 1, 2],
+                    "explanation": "Task.ConfigureAwait(ConfigureAwaitOptions) is a flags enum: None means don't capture the context, ContinueOnCapturedContext is the default behavior, SuppressThrowing waits for completion without rethrowing, and ForceYielding always queues the continuation. SuppressThrowing isn't supported for Task<TResult>, because there would be no valid result to return; analyzer CA2261 flags it and the runtime throws ArgumentOutOfRangeException. The overload exists only on Task, not on ValueTask.",
+                    "relatedIds": ["14.5.2.1.2"]
+                },
+                {
+                    "id": "14-quiz-5-q4",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "Task task = Task.FromException(new InvalidOperationException(\"boom\"));\n\nawait task.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);\nConsole.WriteLine(task.Status);\nConsole.WriteLine(task.Exception?.InnerException?.Message);",
+                    "options": [
+                        "It ends with an unhandled InvalidOperationException",
+                        "RanToCompletion\n",
+                        "Faulted\nboom",
+                        "Canceled\n"
+                    ],
+                    "correct": [2],
+                    "explanation": "SuppressThrowing only stops the await from rethrowing; it doesn't change the task, which stays Faulted with its exception. This is useful in shutdown and cleanup code that needs to wait for a task to stop but handles its outcome separately, without a try/catch that swallows everything. Because the exception is now observed through the property, it won't raise UnobservedTaskException later.",
+                    "relatedIds": ["14.5.2.1.2"]
+                },
+                {
+                    "id": "14-quiz-5-q5",
+                    "kind": "single",
+                    "prompt": "A WinForms button handler calls var data = _service.GetDataAsync().Result; and the window hangs forever. Which fix addresses the cause rather than the symptom?",
+                    "options": [
+                        "Add ConfigureAwait(false) to the awaits inside GetDataAsync and everything it calls.",
+                        "Replace .Result with .Wait().",
+                        "Make the handler async void and await GetDataAsync(), so the UI thread is never blocked.",
+                        "Increase the thread pool's minimum threads."
+                    ],
+                    "correct": [2],
+                    "explanation": "The UI thread blocks on .Result while GetDataAsync's continuation waits to be posted back to that same UI thread, so neither can proceed. Awaiting instead of blocking removes the cycle. ConfigureAwait(false) all the way down can avoid the deadlock, but it's fragile: one missed await, or a third-party library that doesn't use it, brings it back, and the UI thread still freezes while waiting. Thread pool settings are irrelevant to a context deadlock.",
+                    "relatedIds": ["14.5.3.1.1"]
+                },
+                {
+                    "id": "14-quiz-5-q6",
+                    "kind": "single",
+                    "prompt": "A synchronous interface you can't change must call an async API, in an app that may have a SynchronizationContext. Which approach is the least risky way to block?",
+                    "options": [
+                        "asyncCall().Result",
+                        "Task.Run(() => asyncCall()).GetAwaiter().GetResult(), accepting that it holds a thread while it waits",
+                        "asyncCall().Wait() inside a lock",
+                        "Calling asyncCall() and not waiting at all"
+                    ],
+                    "correct": [1],
+                    "explanation": "Task.Run starts the async method on the thread pool, where there is no context to capture, so its continuations don't need the blocked thread. GetAwaiter().GetResult() rethrows the original exception rather than wrapping it in AggregateException, as .Result and .Wait() do. It still blocks a thread, so it's a last resort for edges like constructors, Dispose or legacy interfaces; never do it on a hot server path.",
+                    "relatedIds": ["14.5.3.1.2"]
+                },
+                {
+                    "id": "14-quiz-5-q7",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "var current = new AsyncLocal<string>();\ncurrent.Value = \"outer\";\n\nawait Inner();\nConsole.WriteLine(current.Value);\n\nasync Task Inner()\n{\n    Console.WriteLine(current.Value);\n    current.Value = \"inner\";\n    await Task.Yield();\n    Console.WriteLine(current.Value);\n}",
+                    "options": ["outer\ninner\ninner", "outer\ninner\nouter", "outer\nouter\nouter", "outer\n\nouter"],
+                    "correct": [1],
+                    "explanation": "AsyncLocal values live in the ExecutionContext, which flows down into async calls and continuations. An async method gets its own copy-on-write view: a change made inside Inner is visible for the rest of Inner, across its await, but is undone when Inner returns, so the caller still sees \"outer\". That's what makes AsyncLocal safe for per-request ambient data, and also why you can't use it to return a value to a caller.",
+                    "relatedIds": ["14.5.4.1.2", "14.5.4.1.1"]
+                },
+                {
+                    "id": "14-quiz-5-q8",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "var tenant = new AsyncLocal<int> { Value = 42 };\n\nawait Task.Run(() => Console.WriteLine(tenant.Value));\n\nTask suppressed;\nusing (ExecutionContext.SuppressFlow())\n{\n    suppressed = Task.Run(() => Console.WriteLine(tenant.Value));\n}\n\nawait suppressed;",
+                    "options": ["42\n42", "0\n0", "42\n0", "0\n42"],
+                    "correct": [2],
+                    "explanation": "Task.Run captures the current ExecutionContext and runs the delegate inside it, so AsyncLocal values reach the pool thread. ExecutionContext.SuppressFlow stops that capture, so the second delegate runs with the default context and sees 0. (Flow must be restored on the same thread, which is why the await comes after the using block. Blocking with Wait() here could also mislead you: Wait may run a not-yet-started task inline on the waiting thread, which still has 42.) Suppressing flow is used by infrastructure that starts long-lived work (timers, background loops) and doesn't want to keep request-scoped state, such as a logging scope or Activity, alive forever.",
+                    "relatedIds": ["14.5.4.1.1"]
+                },
+                {
+                    "id": "14-quiz-5-q9",
+                    "kind": "single",
+                    "prompt": "Middleware stores a mutable RequestInfo object in an AsyncLocal<RequestInfo> and a child async method sets info.UserId = 7 on it (without assigning a new Value). After the child returns, what does the middleware see?",
+                    "options": [
+                        "UserId is still unset, because AsyncLocal changes don't flow back to callers.",
+                        "UserId is 7, because the child mutated the shared object; only assignments to Value are scoped.",
+                        "It throws InvalidOperationException because AsyncLocal values are immutable.",
+                        "It depends on whether the child ran on the same thread."
+                    ],
+                    "correct": [1],
+                    "explanation": "The ExecutionContext copies references, not objects. Reassigning Value in a child is scoped to the child, but mutating the object both contexts point to is visible everywhere, including to concurrent branches of the same request. That's how IHttpContextAccessor shares state, and also why it's risky: prefer immutable values in AsyncLocal, or design the mutation explicitly.",
+                    "relatedIds": ["14.5.4.1.2"]
+                },
+                {
+                    "id": "14-quiz-5-q10",
+                    "kind": "trueFalse",
+                    "prompt": "In ASP.NET Core application code (controllers, minimal API handlers, services), adding ConfigureAwait(false) to every await has no functional benefit.",
+                    "options": ["True", "False"],
+                    "correct": [0],
+                    "explanation": "ASP.NET Core doesn't install a SynchronizationContext, and its default TaskScheduler is the thread pool, so ConfigureAwait(false) changes nothing about where continuations run. It still matters in general-purpose libraries, which may be called from UI apps or other environments that have a context, which is why library guidance recommends it there.",
+                    "relatedIds": ["14.5.2.1.2", "14.5.1.1.2"]
+                }
+            ]
+        }
+    ],
+    "sources": [
+        {
+            "name": "Asynchronous programming with async and await",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/asynchronous-programming/",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Task-based asynchronous pattern (TAP)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/asynchronous-programming-patterns/task-based-asynchronous-pattern-tap",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Asynchronous programming scenarios",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/asynchronous-programming/async-scenarios",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "ValueTask<TResult> struct",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.threading.tasks.valuetask-1",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Task.WaitAsync method",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.threading.tasks.task.waitasync",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "TaskCreationOptions enum",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.threading.tasks.taskcreationoptions",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Generate and consume async streams",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/asynchronous-programming/generate-consume-asynchronous-stream",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Implement a DisposeAsync method",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/garbage-collection/implementing-disposeasync",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "System.Linq.AsyncEnumerable in .NET 10 (breaking change)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/compatibility/core-libraries/10.0/asyncenumerable",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Channels",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/extensions/channels",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Unhandled exceptions from a BackgroundService",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/compatibility/core-libraries/6.0/hosting-exception-handling",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Task.ConfigureAwait(ConfigureAwaitOptions)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.threading.tasks.task.configureawait",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "CA2261: Do not use ConfigureAwaitOptions.SuppressThrowing with Task<TResult>",
+            "url": "https://learn.microsoft.com/en-us/dotnet/fundamentals/code-analysis/quality-rules/ca2261",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "AsyncLocal<T> class",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.threading.asynclocal-1",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "ExecutionContext.SuppressFlow method",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.threading.executioncontext.suppressflow",
+            "license": "CC BY 4.0"
+        }
+    ]
+}

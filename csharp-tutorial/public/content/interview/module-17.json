@@ -1,0 +1,224 @@
+{
+    "moduleId": "17",
+    "questions": [
+        {
+            "id": "17-iq-1",
+            "question": "How do you decide how to split a large .NET solution into projects and assemblies?",
+            "answer": "I split by reasons to change and deploy, not by technical layer for its own sake. A separate assembly is worth it when it gives me something: an enforced dependency direction (the domain can't reference infrastructure because the project reference doesn't exist), independent versioning or packaging, a different target framework, or reuse by another app. Splitting every layer and feature into its own project mostly costs build time and navigation.\n\nWithin an assembly, I use internal as the default for anything that isn't a deliberate API, so the public surface is small and changes stay cheap; InternalsVisibleTo for tests is fine in moderation. Shared build settings, such as nullable, warnings as errors, analyzers and language version, go into Directory.Build.props, and package versions into Central Package Management, so 40 projects don't drift.\n\nTo keep boundaries honest over time I add architecture tests (for example with NetArchTest or simple reflection checks) that fail if, say, Domain references EF Core, and I watch build times, because a slow inner loop is the usual sign of too many projects.",
+            "keyPoints": [
+                "Assemblies for dependency direction, versioning, deployment",
+                "Avoid project-per-layer sprawl",
+                "internal by default; small public surface",
+                "Directory.Build.props and CPM for consistency",
+                "Architecture tests; build-time awareness"
+            ],
+            "followUps": [
+                {
+                    "question": "Would you use one repo or many?",
+                    "answer": "One repo with clear project boundaries is my default: atomic changes across components and one CI. Separate repos make sense when components have different owners, release cycles and consumers, typically shared libraries published as packages."
+                }
+            ],
+            "relatedIds": ["17.1.2.1.2", "17.1.2.1.3", "17.1.3.1.2"]
+        },
+        {
+            "id": "17-iq-2",
+            "question": "You own dependency management for a 60-project repository. What do you put in place?",
+            "answer": "Central Package Management first: one Directory.Packages.props with every PackageVersion, projects with version-less PackageReferences, and transitive pinning enabled so I can force a patched transitive version in one place. Lock files (RestorePackagesWithLockFile) with --locked-mode in CI make restores reproducible, so CI builds exactly what was reviewed.\n\nFor security: NuGet audit on restore (on .NET 10 it audits transitive packages by default), with high and critical advisories raised to errors and individual suppressions documented. Package source mapping in nuget.config pins internal ID prefixes to the internal feed, which blocks dependency confusion, and a bot like Dependabot or Renovate opens grouped update PRs so updates are small and regular rather than a yearly big bang.\n\nI also watch for NU1605 downgrades and NU1608 out-of-range warnings, and treat them as errors, because they lead to MissingMethodException at run time. And I keep the dependency count itself under review: every package is code we've chosen to trust and must keep patched.",
+            "keyPoints": [
+                "Central Package Management, transitive pinning",
+                "Lock files and locked mode in CI",
+                "NuGet audit; severity policy",
+                "Package source mapping against dependency confusion",
+                "Automated, regular updates; minimize dependencies"
+            ],
+            "followUps": [
+                {
+                    "question": "A critical CVE is in a transitive dependency and the direct package hasn't released a fix. What do you do?",
+                    "answer": "Pin the patched version centrally (transitive pinning or a direct PackageVersion and PackageReference), verify that the direct package works with it through tests, and remove the pin once the upstream package updates."
+                }
+            ],
+            "relatedIds": ["17.2.2.1.2", "17.2.2.1.1", "17.2.2.1.3"]
+        },
+        {
+            "id": "17-iq-3",
+            "question": "How do you version and evolve a public NuGet library without breaking consumers?",
+            "answer": "Semantic versioning on the package: patch for fixes, minor for compatible additions, major for breaking changes. The subtle part is that compatibility has two meanings: source compatibility (code still compiles) and binary compatibility (already-compiled code still runs). NuGet makes binary compatibility essential, because an app often gets my new version through another package built against the old one. Adding an optional parameter, changing a return type, or moving a type to another assembly without forwarding breaks binaries even if source compiles.\n\nI enable package validation with a baseline version so dotnet pack fails on API breaks, and track public APIs with the PublicApiAnalyzers files so every change is visible in review. Removing things goes through [Obsolete] with a DiagnosticId and docs link for at least one minor release before the major that removes it.\n\nFor AssemblyVersion, many libraries keep it at Major.0.0.0 and let FileVersion and InformationalVersion carry the full version, which reduces binding problems on .NET Framework consumers. And I document supported target frameworks and drop old ones only in major versions.",
+            "keyPoints": [
+                "SemVer on the package",
+                "Source vs binary compatibility; optional parameters",
+                "Package validation and public API tracking",
+                "Obsolete with DiagnosticId before removal",
+                "AssemblyVersion strategy; TFM policy"
+            ],
+            "followUps": [],
+            "relatedIds": ["17.2.3.1.3", "17.2.3.1.1"]
+        },
+        {
+            "id": "17-iq-4",
+            "question": "What makes a unit test good? What do you deliberately not unit test?",
+            "answer": "A good unit test is fast, deterministic, isolated from other tests, and fails only when behavior the business cares about breaks. It tests through a public API, has one reason to fail, reads as Arrange, Act, Assert with a name that states the scenario and the expectation, and the assertion is specific enough to tell you what went wrong. The test I value most is the one that lets me refactor with confidence, so I avoid asserting on internals or on every collaborator call.\n\nI don't unit test trivial code (auto-properties, mapping one-liners), framework behavior I don't own, or thin glue such as controllers that only delegate; those are better covered by a few integration tests that run the real pipeline. Database queries, serialization contracts and HTTP endpoints get integration tests against real infrastructure, because mocks there test my assumptions rather than reality.\n\nSo my portfolio is many fast unit tests around domain logic and calculations, fewer integration tests at the boundaries, and a handful of end-to-end tests for critical journeys, with the balance driven by where bugs actually come from in that system.",
+            "keyPoints": [
+                "Fast, deterministic, isolated, behavior-focused",
+                "Public API, clear AAA and naming",
+                "Refactoring safety over implementation pinning",
+                "Integration tests for boundaries instead of mocks",
+                "Balance based on where bugs come from"
+            ],
+            "followUps": [],
+            "relatedIds": ["17.3.1.1.1", "17.3.1.1.2"]
+        },
+        {
+            "id": "17-iq-5",
+            "question": "Stubs, fakes and mocks: what's the difference, and how do you avoid brittle, over-mocked tests?",
+            "answer": "A stub returns canned answers so the code under test can run, for example an exchange-rate provider that always returns 1.1. A fake is a lightweight working implementation, like an in-memory repository or a fake clock. A mock is a double whose interactions the test verifies, which is appropriate when the interaction is the outcome, for example that an email was sent or a message published.\n\nOver-mocking happens when every dependency is a mock with strict expectations: the tests mirror the implementation line by line and break on every refactor, while proving little. I prefer state-based tests with fakes and stubs for queries, verify interactions only for commands that leave the process, and don't mock types I don't own, such as HttpClient, DbContext or a vendor SDK. I wrap those behind my own interface, or test them with real infrastructure.\n\nMocking libraries are convenient for stubs too, but a hand-written fake is often clearer and reusable across tests, and it can be tested itself.",
+            "keyPoints": [
+                "Stub: canned answers; fake: working implementation; mock: verified interactions",
+                "Verify interactions only for outgoing commands",
+                "State-based tests over interaction-based",
+                "Don't mock types you don't own",
+                "Hand-written fakes as reusable test infrastructure"
+            ],
+            "followUps": [],
+            "relatedIds": ["17.3.3.1.1", "17.3.3.1.3"]
+        },
+        {
+            "id": "17-iq-6",
+            "question": "How do you test code that depends on time, such as token expiry, retries with backoff or scheduled jobs?",
+            "answer": "I make time an injected dependency. Since .NET 8 that's TimeProvider: production code calls time.GetUtcNow(), time.CreateTimer(...), Task.Delay(delay, time) or new CancellationTokenSource(timeout, time), and the app registers TimeProvider.System. In tests, FakeTimeProvider from Microsoft.Extensions.TimeProvider.Testing only moves when the test calls Advance or SetUtcNow, and advancing fires any timers and delays that became due.\n\nThat turns a test of one-hour expiry or exponential backoff into an instant, deterministic test: arrange, advance by exactly the boundary minus one tick, assert not expired, advance one more tick, assert expired. It also removes the flakiness of DateTime.Now around midnight or daylight saving changes, and lets me test time zones by setting the fake's local zone.\n\nThe code smells I look for are direct DateTime.Now or UtcNow calls in domain logic, Thread.Sleep or Task.Delay without a provider, and static clocks. Older codebases often have a homemade IClock; migrating it to TimeProvider is straightforward.",
+            "keyPoints": [
+                "Inject TimeProvider; TimeProvider.System in production",
+                "FakeTimeProvider Advance fires timers and delays",
+                "Boundary tests; no sleeps",
+                "No DateTime.Now in domain code",
+                "Migrate homemade clocks"
+            ],
+            "code": {
+                "title": "Testing a retry delay with FakeTimeProvider",
+                "language": "csharp",
+                "code": "using Microsoft.Extensions.Time.Testing;\n\nvar time = new FakeTimeProvider();\nint attempts = 0;\n\nTask<bool> run = RetryAsync(() => ++attempts == 3, time);\n\nConsole.WriteLine(attempts);\n// Output 1: 1\n\ntime.Advance(TimeSpan.FromSeconds(1)); // first backoff elapses\ntime.Advance(TimeSpan.FromSeconds(2)); // second backoff elapses\n\nConsole.WriteLine($\"{await run} after {attempts} attempts\");\n// Output 2: True after 3 attempts\n\nstatic async Task<bool> RetryAsync(Func<bool> operation, TimeProvider time)\n{\n    TimeSpan delay = TimeSpan.FromSeconds(1);\n\n    for (int attempt = 1; attempt <= 5; attempt++)\n    {\n        if (operation()) return true;\n\n        await Task.Delay(delay, time); // completes when the fake clock is advanced\n        delay *= 2;\n    }\n\n    return false;\n}",
+                "expectedOutput": "1\nTrue after 3 attempts",
+                "runnable": true
+            },
+            "followUps": [
+                {
+                    "question": "What about code that uses Stopwatch for timing?",
+                    "answer": "TimeProvider also has GetTimestamp and GetElapsedTime, so measuring durations can use the same abstraction and be faked."
+                }
+            ],
+            "relatedIds": ["17.3.3.1.2"]
+        },
+        {
+            "id": "17-iq-7",
+            "question": "A test suite has become flaky: random failures on CI that never reproduce locally. How do you diagnose and fix it?",
+            "answer": "First I'd measure instead of guessing: rerun the suite many times and record which tests fail and with what, ideally with test results and logs attached per test. Then I'd look for the usual causes. Shared state is number one: static fields, singletons, a shared database or files, made visible by parallel execution or test order. Time is next: DateTime.Now, Task.Delay-based waits, or timeouts that are too tight on slower CI agents. Then async mistakes, such as un-awaited assertions or fire-and-forget work still running when the test ends, and environment differences like culture, time zone, line endings, and file system case sensitivity.\n\nThe fixes follow the cause: remove shared mutable state or isolate it per test (unique database names, temp directories), inject TimeProvider and wait on explicit signals instead of sleeping, await everything, and set culture explicitly where formatting matters. To prove order dependence, run with a randomized seed or run the failing test alone and together with its neighbors.\n\nI don't accept retries as a fix, except as a short-term quarantine with a ticket, because a flaky test either hides a real race in the product or trains people to ignore red builds.",
+            "keyPoints": [
+                "Measure: repeated runs, per-test logs",
+                "Shared state and parallelism",
+                "Time and sleeps; async mistakes",
+                "Environment: culture, time zone, file system",
+                "Fix root causes; quarantine only temporarily"
+            ],
+            "followUps": [],
+            "relatedIds": ["17.3.2.3.2", "17.3.4.1.1", "17.3.3.1.2"]
+        },
+        {
+            "id": "17-iq-8",
+            "question": "What does code coverage tell you, and how would you use it on a team?",
+            "answer": "Coverage tells you which code ran during the tests, nothing more. It's useful negatively: uncovered code in a risky area is definitely untested. It's not evidence of quality, because tests can execute code without asserting anything meaningful, and line coverage hides untested branches, so I look at branch coverage too.\n\nOn a team I'd collect it in CI (coverlet or Microsoft's code coverage extension, merged with ReportGenerator) and show coverage of changed lines in pull requests, which focuses attention where it matters. I'd avoid a hard global target like 90%, which invites assertion-free tests and gaming; a soft floor plus reviewing what isn't covered works better. Generated code and trivial DTOs get excluded so the number means something.\n\nTo measure whether tests actually catch bugs, mutation testing such as Stryker.NET changes the code (flips conditions, removes statements) and checks that some test fails. I'd run it periodically on critical modules, since it's slow, and use surviving mutants to improve assertions.",
+            "keyPoints": [
+                "Coverage = executed, not verified",
+                "Line vs branch coverage",
+                "Coverage of changed code in PRs; no hard global target",
+                "Exclude generated and trivial code",
+                "Mutation testing for assertion quality"
+            ],
+            "followUps": [],
+            "relatedIds": ["17.3.4.1.2"]
+        },
+        {
+            "id": "17-iq-9",
+            "question": "How do you write reliable tests for asynchronous and cancellable code?",
+            "answer": "Test methods return Task (xUnit v3 doesn't support async void tests at all), every async call and async assertion is awaited, and Assert.ThrowsAsync is used for expected failures, including asserting OperationCanceledException or TaskCanceledException when cancellation is the expected outcome. I pass TestContext.Current.CancellationToken into the code under test in xUnit v3, so a canceled run stops quickly instead of hanging.\n\nFor cancellation tests, I cancel deterministically: create a CancellationTokenSource, cancel it at a known point (for example when a fake dependency is called), and assert the code stopped and cleaned up. For timeouts I use FakeTimeProvider so a 30-second timeout fires instantly when I advance time, rather than waiting or using tiny real timeouts that flake on CI.\n\nFor background work, I make completion observable with a TaskCompletionSource or channel that a fake completes, and await it with WaitAsync and a generous timeout as a safety net. And I check that nothing keeps running after the test, since leaked background tasks cause failures in later, unrelated tests.",
+            "keyPoints": [
+                "Task-returning tests; await everything",
+                "ThrowsAsync for expected cancellation",
+                "TestContext.Current.CancellationToken",
+                "Deterministic cancellation and fake time",
+                "Observable completion; no leaked background work"
+            ],
+            "followUps": [],
+            "relatedIds": ["17.3.2.3.1", "17.3.3.1.2"]
+        },
+        {
+            "id": "17-iq-10",
+            "question": "In production, a service crashes with MissingMethodException in a third-party library right after a dependency update. How do you diagnose it?",
+            "answer": "MissingMethodException at run time almost always means binary incompatibility: some assembly was compiled against version X of a dependency, but a different version Y without that member was loaded. So I look at what was actually resolved: dotnet list package --include-transitive (or the project.assets.json and lock file) shows the graph, and the deps.json in the publish output shows which version shipped. I compare that with what the failing library declares in its nuspec dependencies.\n\nTypical culprits are a direct reference that pinned a dependency lower than a transitive requirement (NU1605 downgrade, sometimes suppressed), a package that declares an open range like >= 2.0 but breaks on 3.0, or a dependency that made a binary breaking change in a minor version. To confirm what was loaded at run time, I log AssemblyLoadContext.Default.Resolving and AppDomain.AssemblyLoad events, or inspect a dump with dotnet-dump, and check the loaded assembly's version.\n\nThe fix is to align versions, often by pinning the compatible version centrally with transitive pinning, and to add a test that exercises the library at startup. Longer term, lock files, treating NU1605 and NU1608 as errors, and reviewing major version bumps in dependency PRs prevent it.",
+            "keyPoints": [
+                "Binary incompatibility between compiled and loaded versions",
+                "Inspect the resolved graph: --include-transitive, lock file, deps.json",
+                "Downgrades, open ranges, breaking minor versions",
+                "Align and pin centrally; smoke test",
+                "Prevent with lock files and NU1605/NU1608 as errors"
+            ],
+            "followUps": [],
+            "relatedIds": ["17.2.2.1.1", "17.2.3.1.3"]
+        }
+    ],
+    "sources": [
+        {
+            "name": "Customize your build by directory",
+            "url": "https://learn.microsoft.com/en-us/visualstudio/msbuild/customize-by-directory",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Central Package Management",
+            "url": "https://learn.microsoft.com/en-us/nuget/consume-packages/central-package-management",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Auditing package dependencies for security vulnerabilities",
+            "url": "https://learn.microsoft.com/en-us/nuget/concepts/auditing-packages",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Package source mapping",
+            "url": "https://learn.microsoft.com/en-us/nuget/consume-packages/package-source-mapping",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Breaking changes and .NET libraries",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/library-guidance/breaking-changes",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Package validation overview",
+            "url": "https://learn.microsoft.com/en-us/dotnet/fundamentals/apicompat/package-validation/overview",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Unit testing best practices for .NET",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/testing/unit-testing-best-practices",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "What is TimeProvider?",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/datetime/timeprovider-overview",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Use code coverage for unit testing",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/testing/unit-testing-code-coverage",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "How NuGet resolves package dependencies",
+            "url": "https://learn.microsoft.com/en-us/nuget/concepts/dependency-resolution",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "xUnit.net v3: Migrating from v2",
+            "url": "https://xunit.net/docs/getting-started/v3/migration",
+            "license": "© xUnit.net; linked for reference"
+        }
+    ]
+}

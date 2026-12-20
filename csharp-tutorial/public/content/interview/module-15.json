@@ -1,0 +1,257 @@
+{
+    "moduleId": "15",
+    "questions": [
+        {
+            "id": "15-iq-1",
+            "question": "You need to process a 20 GB log file and compute per-status-code counts. How do you read it, and what affects throughput?",
+            "answer": "I'd stream it, never load it: File.ReadLines (or a StreamReader with ReadLine in a loop) yields one line at a time, so memory stays flat regardless of file size. ReadAllLines would try to hold every line as a string, roughly double the file size in UTF-16. For the parsing itself I'd avoid Split and Substring per line and parse the status code from a ReadOnlySpan<char>, so the only allocation per line is the line string.\n\nThroughput comes from fewer system calls and less allocation. A larger buffer (for example FileStreamOptions with BufferSize 64 KB or more, and FileOptions.SequentialScan as a read-ahead hint) helps, and synchronous reads are usually faster than async for a single sequential file in a batch job, because nothing else needs the thread. If it's still too slow, I'd move to System.IO.Pipelines or read raw UTF-8 bytes and search for newlines with spans, skipping string creation entirely.\n\nI'd measure with a release build on realistic data, because the bottleneck is often the disk, in which case parallel parsing doesn't help, and if it's CPU-bound, splitting the file into ranges aligned to line breaks lets several workers count in parallel and merge the results.",
+            "keyPoints": [
+                "Stream with ReadLines; never ReadAllLines/ReadAllText",
+                "Span-based parsing to avoid per-line allocations",
+                "Buffer size, SequentialScan; sync vs async for batch",
+                "Pipelines or raw UTF-8 for the next level",
+                "Measure: I/O-bound vs CPU-bound decides parallelism"
+            ],
+            "code": {
+                "title": "Counting status codes with ReadLines and spans",
+                "language": "csharp",
+                "code": "string path = Path.Join(Path.GetTempPath(), Path.GetRandomFileName());\nFile.WriteAllLines(path, [\"GET /a 200\", \"GET /b 404\", \"POST /c 200\", \"GET /d 500\", \"GET /e 200\"]);\n\nvar counts = new Dictionary<int, int>();\n\nforeach (string line in File.ReadLines(path)) // one line in memory at a time\n{\n    ReadOnlySpan<char> span = line;\n    int status = int.Parse(span[(span.LastIndexOf(' ') + 1)..]); // no Split, no Substring\n\n    counts[status] = counts.GetValueOrDefault(status) + 1;\n}\n\nforeach ((int status, int count) in counts.OrderBy(p => p.Key))\n{\n    Console.WriteLine($\"{status}: {count}\");\n}\n// Output 1: 200: 3\n// Output 2: 404: 1\n// Output 3: 500: 1\n\nFile.Delete(path);",
+                "expectedOutput": "200: 3\n404: 1\n500: 1",
+                "runnable": true
+            },
+            "followUps": [
+                {
+                    "question": "Would you make it async?",
+                    "answer": "In a batch job reading one file, async mostly adds overhead. In a server that must stay responsive, or when overlapping reads with other I/O, yes, with FileOptions.Asynchronous."
+                }
+            ],
+            "relatedIds": ["15.2.1.2.2", "15.1.3.1.1", "15.2.2.1.1"]
+        },
+        {
+            "id": "15-iq-2",
+            "question": "How do you update a file so that a crash or a concurrent reader never sees a half-written version?",
+            "answer": "Writing in place is never safe, because truncation and the write are separate steps. I write the new content to a temporary file in the same directory, flush and close it, and then replace the target with File.Move(temp, target, overwrite: true). A rename on the same volume is atomic, so readers see either the complete old file or the complete new one. The temp file has to be on the same volume; across volumes Move falls back to copy and delete, which isn't atomic.\n\nIf the data must survive power loss, not just a process crash, I flush with Flush(flushToDisk: true) before the rename, because a normal flush only reaches the OS cache. On Windows, File.Replace can also keep a backup of the old file. On startup I clean up stale temp files left by a crash.\n\nFor concurrent writers, the rename alone isn't enough, since the last writer wins. I'd add a lock file opened with FileMode.CreateNew or FileShare.None, or better, give the file a single owner process.",
+            "keyPoints": [
+                "Temp file in the same directory, then atomic rename",
+                "Same volume, or Move becomes copy plus delete",
+                "Flush(true) for durability against power loss",
+                "Clean up leftovers; File.Replace for backups",
+                "Concurrent writers need separate coordination"
+            ],
+            "code": {
+                "title": "Atomic replace with a temp file and File.Move",
+                "language": "csharp",
+                "code": "string dir = Directory.CreateTempSubdirectory().FullName;\nstring target = Path.Join(dir, \"settings.json\");\nFile.WriteAllText(target, \"{\\\"version\\\":1}\");\n\nSaveAtomically(target, \"{\\\"version\\\":2}\");\nConsole.WriteLine(File.ReadAllText(target));\n// Output 1: {\"version\":2}\n\nConsole.WriteLine(Directory.GetFiles(dir).Length);\n// Output 2: 1\n\nDirectory.Delete(dir, recursive: true);\n\nstatic void SaveAtomically(string path, string content)\n{\n    string temp = Path.Join(Path.GetDirectoryName(path), $\".{Path.GetFileName(path)}.{Path.GetRandomFileName()}.tmp\");\n\n    using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write))\n    using (var writer = new StreamWriter(stream))\n    {\n        writer.Write(content);\n        writer.Flush();\n        stream.Flush(flushToDisk: true); // survive power loss, not just a crash\n    }\n\n    File.Move(temp, path, overwrite: true); // atomic rename on the same volume\n}",
+                "expectedOutput": "{\"version\":2}\n1",
+                "runnable": true
+            },
+            "followUps": [
+                {
+                    "question": "Is File.WriteAllText atomic?",
+                    "answer": "No. It opens with FileMode.Create, which truncates, then writes. A crash between the two leaves an empty or partial file."
+                }
+            ],
+            "relatedIds": ["15.1.3.1.2", "15.1.4.1.1", "15.2.1.2.2"]
+        },
+        {
+            "id": "15-iq-3",
+            "question": "Explain how streams compose in .NET. Who owns and disposes what, and what bugs come from getting it wrong?",
+            "answer": "Stream is a byte-oriented abstraction, and most of the library is decorators around it: a FileStream or NetworkStream at the bottom, then GZipStream, CryptoStream or BufferedStream, and on top a StreamReader, StreamWriter or BinaryReader that turns bytes into text or primitives. Each layer may buffer, and some, like compressors and CryptoStream, only finish their output format on dispose.\n\nBy default a wrapper owns the stream it wraps and disposes it. So the rule I follow is that whoever creates a stream disposes it, and code that receives a stream uses leaveOpen: true on any wrapper it creates. The bugs on either side are ObjectDisposedException when a helper's wrapper closes a caller's stream, truncated output when a compressor or writer isn't disposed before the result is read, and leaked handles when nobody disposes.\n\nFor async code I use await using, because synchronous Dispose flushes synchronously, which throws on ASP.NET Core response bodies and blocks a thread elsewhere. And when I implement a Stream, I override the Memory- and ValueTask-based Read/WriteAsync methods so callers get the efficient path.",
+            "keyPoints": [
+                "Decorator layering; buffering at each layer",
+                "Wrappers own inner streams by default; leaveOpen",
+                "Compressors and CryptoStream finish on Dispose",
+                "await using to flush asynchronously",
+                "Override Memory-based overloads in custom streams"
+            ],
+            "code": {
+                "title": "Compress, then read the buffer only after the compressor is disposed",
+                "language": "csharp",
+                "code": "using System.IO.Compression;\nusing System.Text;\n\nbyte[] original = Encoding.UTF8.GetBytes(string.Concat(Enumerable.Repeat(\"hello \", 1000)));\n\nusing var output = new MemoryStream();\nusing (var gzip = new GZipStream(output, CompressionLevel.Optimal, leaveOpen: true))\n{\n    gzip.Write(original);\n} // the final block and footer are written here\n\nbyte[] compressed = output.ToArray();\nConsole.WriteLine(compressed.Length < original.Length);\n// Output 1: True\n\nusing var input = new GZipStream(new MemoryStream(compressed), CompressionMode.Decompress);\nusing var roundTrip = new MemoryStream();\ninput.CopyTo(roundTrip);\n\nConsole.WriteLine(roundTrip.ToArray().AsSpan().SequenceEqual(original));\n// Output 2: True",
+                "expectedOutput": "True\nTrue",
+                "runnable": true
+            },
+            "followUps": [
+                {
+                    "question": "How would you return a compressed byte array from a method?",
+                    "answer": "Create the MemoryStream, compress in a nested using with leaveOpen: true, and call ToArray after the GZipStream block ends, so the final block and footer are written."
+                }
+            ],
+            "relatedIds": ["15.2.4.2.2", "15.2.4.1.1", "15.2.1.1.1"]
+        },
+        {
+            "id": "15-iq-4",
+            "question": "A CSV export opens in Excel with garbled accented characters, and another consumer rejects it because of \"invalid characters at the start\". Walk me through what's going on.",
+            "answer": "Both symptoms are about the byte-order mark. .NET writes UTF-8 without a BOM by default (File.WriteAllText, new StreamWriter(path)), and Excel on Windows assumes a legacy code page for CSV files without one, so é shows up as two garbage characters. The opposite happens when code passes Encoding.UTF8 explicitly: that instance emits the BOM EF BB BF, and strict consumers such as some JSON parsers or Unix tools treat those three bytes as data.\n\nSo I decide per consumer: for Excel-bound CSV, write with Encoding.UTF8 (BOM included); for everything machine-to-machine, UTF-8 without BOM, which is new UTF8Encoding(false). On the reading side, StreamReader detects BOMs by default and otherwise assumes the encoding you pass, UTF-8 unless told otherwise, so files from legacy systems need the right encoding passed in, and on .NET Core, legacy code pages like Windows-1252 need CodePagesEncodingProvider registered.\n\nTo debug, I look at the first bytes of the file in a hex viewer and check whether multi-byte characters are valid UTF-8 or single bytes from a code page, rather than guessing from how it renders.",
+            "keyPoints": [
+                "Default UTF-8 without BOM; Encoding.UTF8 adds one",
+                "Excel needs the BOM; strict parsers reject it",
+                "UTF8Encoding(false) for explicit no-BOM",
+                "StreamReader BOM detection; CodePagesEncodingProvider",
+                "Debug with hex bytes"
+            ],
+            "followUps": [],
+            "relatedIds": ["15.2.2.1.2"]
+        },
+        {
+            "id": "15-iq-5",
+            "question": "You're migrating a large service from Newtonsoft.Json to System.Text.Json. What behavior differences do you plan for?",
+            "answer": "The defaults differ in ways that fail silently. System.Text.Json is case-sensitive on property names unless you use web defaults or PropertyNameCaseInsensitive, ignores public fields unless IncludeFields or [JsonInclude], doesn't read numbers from JSON strings unless NumberHandling allows it, and rejects comments and trailing commas by default. ASP.NET Core uses the web defaults, so code that calls JsonSerializer directly with default options behaves differently from the framework, which is a common source of bugs.\n\nFeature-wise: polymorphism needs [JsonPolymorphic]/[JsonDerivedType] with explicit discriminators, rather than TypeNameHandling, which is a good thing because TypeNameHandling with CLR type names is a known remote code execution vector. Reference loops need ReferenceHandler.IgnoreCycles or Preserve. Custom JsonConverter implementations must be rewritten against Utf8JsonReader, and the reader must end positioned on the last token of the value. Missing or null members are accepted by default; since .NET 7 and 9 you can enforce required and nullable annotations, and since .NET 8 disallow unmapped members.\n\nTo migrate safely I'd create one shared options instance that encodes the old contract, add golden-file tests that serialize real payloads with both libraries and diff them, and switch endpoint by endpoint.",
+            "keyPoints": [
+                "Case sensitivity, fields, numbers-as-strings, comments",
+                "Direct calls vs ASP.NET Core web defaults",
+                "Polymorphism with discriminators; TypeNameHandling danger",
+                "Reference handling and custom converters",
+                "Golden-file tests; shared options"
+            ],
+            "followUps": [
+                {
+                    "question": "Why not just keep Newtonsoft?",
+                    "answer": "It still works, but System.Text.Json is faster, allocates less, supports source generation for AOT and trimming, and is the platform default, so new framework features target it."
+                }
+            ],
+            "relatedIds": ["15.3.1.2.1", "15.3.2.2.2", "15.3.2.1.2"]
+        },
+        {
+            "id": "15-iq-6",
+            "question": "How would you make JSON serialization fast in a high-throughput service on .NET 10?",
+            "answer": "First, reuse one JsonSerializerOptions instance: it caches the per-type contracts, and a new instance per call rebuilds them, which is the most common performance bug (CA1869 flags it). Then serialize directly to and from UTF-8: SerializeAsync to the response stream, or SerializeToUtf8Bytes, rather than going through string, which avoids UTF-16 conversion and large string allocations.\n\nSecond, source generation: a JsonSerializerContext with [JsonSerializable] types removes the reflection warm-up, which helps startup and cold paths, and is required for Native AOT. With the fast-path mode it also generates direct serialization code. In ASP.NET Core I'd add the context to the TypeInfoResolverChain.\n\nFor hot paths with simple shapes, Utf8JsonWriter and Utf8JsonReader let you write or read JSON without any intermediate objects. And for large payloads I'd stream: DeserializeAsyncEnumerable for big arrays, IAsyncEnumerable responses for big results. I'd confirm each step with BenchmarkDotNet and allocation profiles, rather than assuming.",
+            "keyPoints": [
+                "Reuse options; CA1869",
+                "UTF-8 end to end; avoid string",
+                "Source generation; AOT; TypeInfoResolverChain",
+                "Utf8JsonReader/Writer on hot paths",
+                "Streaming large payloads; measure"
+            ],
+            "code": {
+                "title": "Source-generated metadata with a reused context",
+                "language": "csharp",
+                "code": "using System.Text.Json;\nusing System.Text.Json.Serialization;\n\nvar order = new Order(42, [\"book\", \"pen\"], 19.5m);\n\nstring json = JsonSerializer.Serialize(order, AppJson.Default.Order);\nConsole.WriteLine(json);\n// Output 1: {\"id\":42,\"items\":[\"book\",\"pen\"],\"total\":19.5}\n\nOrder back = JsonSerializer.Deserialize(json, AppJson.Default.Order)!;\nConsole.WriteLine(back.Items.Count);\n// Output 2: 2\n\npublic record Order(int Id, List<string> Items, decimal Total);\n\n[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]\n[JsonSerializable(typeof(Order))]\ninternal partial class AppJson : JsonSerializerContext;",
+                "expectedOutput": "{\"id\":42,\"items\":[\"book\",\"pen\"],\"total\":19.5}\n2",
+                "runnable": true
+            },
+            "followUps": [
+                {
+                    "question": "What do you lose with source generation?",
+                    "answer": "A few dynamic features: types must be known at compile time, so something like serializing an arbitrary object needs every possible type listed, and some customization goes through contract customization instead of reflection tricks."
+                }
+            ],
+            "relatedIds": ["15.3.3.2.1", "15.3.1.2.1", "15.3.3.1.2"]
+        },
+        {
+            "id": "15-iq-7",
+            "question": "Your API accepts several kinds of payment method in one endpoint. How do you model polymorphic JSON safely with System.Text.Json?",
+            "answer": "I'd put [JsonPolymorphic(TypeDiscriminatorPropertyName = \"kind\")] on the base type and one [JsonDerivedType(typeof(Card), \"card\")] per subtype. The discriminator is a stable string I choose, part of the public contract, never a CLR type name. That's the key security point: designs that let the payload name a .NET type, like Newtonsoft's TypeNameHandling.All, have led to remote code execution through gadget types, while a closed list of known discriminators can't be abused that way.\n\nThen I'd decide the edge cases. Unknown discriminators fail by default, which is usually right for input; for forward compatibility on the client side you can fall back to the base type. The discriminator must come first in the object unless AllowOutOfOrderMetadataProperties is on (.NET 9), which matters for clients that don't control property order. Serialization uses the declared type, so the endpoint's return type should be the base type, or derived properties will be missing.\n\nI'd also make sure OpenAPI documents the oneOf and discriminator, and add tests that round-trip each subtype and reject an unknown kind.",
+            "keyPoints": [
+                "JsonPolymorphic and JsonDerivedType with string discriminators",
+                "Never CLR type names; TypeNameHandling RCE history",
+                "Unknown discriminators and fallbacks",
+                "Metadata ordering; AllowOutOfOrderMetadataProperties",
+                "Declared type drives serialization; contract tests"
+            ],
+            "code": {
+                "title": "A discriminated hierarchy",
+                "language": "csharp",
+                "code": "using System.Text.Json;\nusing System.Text.Json.Serialization;\n\nPaymentMethod[] methods = [new Card(\"4242\"), new BankTransfer(\"DE89\")];\n\nstring json = JsonSerializer.Serialize(methods);\nConsole.WriteLine(json);\n// Output 1: [{\"kind\":\"card\",\"Last4\":\"4242\"},{\"kind\":\"bank\",\"Iban\":\"DE89\"}]\n\nPaymentMethod[] back = JsonSerializer.Deserialize<PaymentMethod[]>(json)!;\nConsole.WriteLine(string.Join(\", \", back.Select(m => m.GetType().Name)));\n// Output 2: Card, BankTransfer\n\ntry\n{\n    JsonSerializer.Deserialize<PaymentMethod>(\"\"\"{\"kind\":\"crypto\"}\"\"\");\n}\ncatch (JsonException)\n{\n    Console.WriteLine(\"unknown kind rejected\");\n    // Output 3: unknown kind rejected\n}\n\n[JsonPolymorphic(TypeDiscriminatorPropertyName = \"kind\")]\n[JsonDerivedType(typeof(Card), \"card\")]\n[JsonDerivedType(typeof(BankTransfer), \"bank\")]\nabstract record PaymentMethod;\n\nrecord Card(string Last4) : PaymentMethod;\n\nrecord BankTransfer(string Iban) : PaymentMethod;",
+                "expectedOutput": "[{\"kind\":\"card\",\"Last4\":\"4242\"},{\"kind\":\"bank\",\"Iban\":\"DE89\"}]\nCard, BankTransfer\nunknown kind rejected",
+                "runnable": true
+            },
+            "followUps": [],
+            "relatedIds": ["15.3.2.2.2"]
+        },
+        {
+            "id": "15-iq-8",
+            "question": "JsonDocument, JsonNode, typed deserialization, Utf8JsonReader: how do you choose?",
+            "answer": "Typed deserialization is my default whenever the shape is known: it's the clearest code, validates the contract (with required, nullable annotations and unmapped-member handling), and with source generation it's fast. I drop to a DOM only when the shape is dynamic or I only need a few values out of a large document.\n\nBetween the DOMs: JsonDocument is read-only, built on pooled buffers, and very cheap, but it's IDisposable and its JsonElements die with it, so you Clone what you keep. JsonNode is mutable and easy to navigate and edit, good for patching documents or building JSON of unknown shape, at the cost of more allocations.\n\nUtf8JsonReader is the forward-only, allocation-free tokenizer underneath them all. I use it for hot paths, custom converters, or extracting a single value from huge payloads without building anything. It's a ref struct, so it doesn't survive an await; for streaming large arrays, DeserializeAsyncEnumerable is usually the better tool.",
+            "keyPoints": [
+                "Typed by default; validates the contract",
+                "JsonDocument: read-only, pooled, dispose, Clone",
+                "JsonNode: mutable, convenient, allocates more",
+                "Utf8JsonReader: forward-only, ref struct, hot paths",
+                "Streaming arrays with DeserializeAsyncEnumerable"
+            ],
+            "followUps": [],
+            "relatedIds": ["15.3.3.1.1", "15.3.3.1.2"]
+        },
+        {
+            "id": "15-iq-9",
+            "question": "Users upload ZIP archives that your service extracts and processes. What are the security risks and how do you mitigate them?",
+            "answer": "The first is path traversal, \"zip slip\": entry names come from the attacker and can contain ../ or absolute paths. If I extract with Path.Combine(destination, entry.FullName), they can overwrite files outside the target folder. ZipFile.ExtractToDirectory validates this and throws, but any manual loop must canonicalize with Path.GetFullPath and check that the path is still under the destination plus a separator.\n\nThe second is resource exhaustion: a zip bomb is a small archive that expands to gigabytes, or has huge numbers of entries. I cap the number of entries, check each entry's declared Length but also count the bytes actually written while copying, because headers can lie, and abort past a total limit. I also bound the upload size and extract into a fresh temporary directory with a quota.\n\nFinally, I treat the extracted content as untrusted: don't keep the original names (generate my own), don't execute anything, scan if required, and run the processing with least privilege, ideally in an isolated worker.",
+            "keyPoints": [
+                "Zip slip: canonicalize and check containment",
+                "ExtractToDirectory validates; manual loops must too",
+                "Zip bombs: limit entries and actual decompressed bytes",
+                "Isolated temp directory; generated names",
+                "Treat content as untrusted; least privilege"
+            ],
+            "followUps": [
+                {
+                    "question": "Why check bytes written instead of entry.Length?",
+                    "answer": "Length comes from the archive's own metadata, which an attacker controls. Counting while copying through a bounded stream enforces the limit on the real data."
+                }
+            ],
+            "relatedIds": ["15.2.4.1.2", "15.1.1.1.1"]
+        },
+        {
+            "id": "15-iq-10",
+            "question": "Design a component that reliably processes files dropped into a folder by another system.",
+            "answer": "FileSystemWatcher alone isn't reliable: events can be duplicated, arrive while the file is still being written, and get lost when the internal buffer overflows. So I treat watcher events as hints that trigger a scan, plus a periodic full scan as a safety net, and the source of truth is the directory listing itself.\n\nFor each candidate file, I wait until it's complete. The best option is a protocol with the producer: they write to name.tmp and rename to name.csv when done, or drop a marker file. Without that, I try to open with FileShare.None (or Read) and retry with backoff on IOException, and possibly check the size is stable. Once claimed, I move the file to a processing folder with an atomic rename, which prevents two instances from taking the same file, then to done or failed folders afterwards, so a crash leaves clear state to recover.\n\nProcessing should be idempotent, keyed by file name or a content hash, because a crash between processing and the final move means a retry. Errors go to the failed folder with a reason, plus metrics and alerts on folder sizes.",
+            "keyPoints": [
+                "Watcher events are hints; rescans as safety net",
+                "Producer protocol: write temp then rename",
+                "Claim with an atomic move; folders as state",
+                "Retry on sharing violations with backoff",
+                "Idempotent processing; observability"
+            ],
+            "followUps": [],
+            "relatedIds": ["15.1.4.1.2", "15.1.4.1.1", "15.1.3.1.2"]
+        }
+    ],
+    "sources": [
+        {
+            "name": "Handling I/O errors in .NET",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/io/handling-io-errors",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "File and stream I/O",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/io/",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "FileSystemWatcher class",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.io.filesystemwatcher",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Character encoding in .NET",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/base-types/character-encoding-introduction",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Migrate from Newtonsoft.Json to System.Text.Json",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/serialization/system-text-json/migrate-from-newtonsoft",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Source generation in System.Text.Json",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/serialization/system-text-json/source-generation",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "How to serialize properties of derived classes",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/serialization/system-text-json/polymorphism",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Use a JSON document object model",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/serialization/system-text-json/use-dom",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "ZipFileExtensions.ExtractToDirectory method",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.io.compression.zipfileextensions.extracttodirectory",
+            "license": "CC BY 4.0"
+        }
+    ]
+}
