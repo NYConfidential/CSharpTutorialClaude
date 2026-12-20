@@ -4,7 +4,7 @@ import { fetchModuleContent } from "../lessons/lessonsSlice";
 import { lessonSelected, nodeSelected } from "./curriculumSlice";
 import { LevelLabel } from "./LevelLabel";
 import { buildMenuTree, flattenVisible, type MenuItem, parentId } from "./menuTree";
-import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 interface Props {
     modules: CurriculumModule[];
@@ -16,6 +16,34 @@ function ancestorIds(id: string): string[] {
     return parts.slice(1).map((_, i) => parts.slice(0, i + 1).join("."));
 }
 
+/** The menu only goes down to sections, so a subsection shows as its section, and so on up. */
+function menuIdFor(id: string | null, ids: Set<string>): string | null {
+    let current = id;
+
+    while (current !== null && !ids.has(current)) {
+        current = parentId(current);
+    }
+
+    return current;
+}
+
+function collectIds(items: MenuItem[], into = new Set<string>()): Set<string> {
+    for (const item of items) {
+        into.add(item.id);
+        collectIds(item.children, into);
+    }
+
+    return into;
+}
+
+/** Open flags for the path down to an item, the item included, so a picked topic shows its sections. */
+function pathTo(id: string | null): Record<string, boolean> {
+    return id === null ? {} : Object.fromEntries([...ancestorIds(id), id].map((part) => [part, true]));
+}
+
+/** How long after the reader last touched the menu it stays put while the lesson scrolls. */
+const MENU_IDLE_MS = 1500;
+
 /**
  * The contents menu: a tree of modules, their lessons, the lessons' topics and the topics' sections.
  * It follows the WAI-ARIA tree pattern: arrow keys move, Right and Left open and close, Enter or Space picks.
@@ -24,35 +52,135 @@ export function CurriculumTree({ modules }: Props) {
     const dispatch = useAppDispatch();
     const byModuleId = useAppSelector((state) => state.lessons.byModuleId);
     const selectedNodeId = useAppSelector((state) => state.curriculum.selectedNodeId);
+    const activeNodeId = useAppSelector((state) => state.curriculum.activeNodeId);
     const navigationCount = useAppSelector((state) => state.curriculum.navigationCount);
-    const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+    const [manual, setManual] = useState<{ key: string; expanded: Record<string, boolean> } | null>(null);
     const [focusedId, setFocusedId] = useState<string | null>(null);
     const treeRef = useRef<HTMLUListElement>(null);
+    const lastMenuInput = useRef(0);
+    const reveal = useRef<{ picked: boolean } | null>(null);
+    const lastNavigation = useRef(navigationCount);
+    const lessonTop = useRef<number | null>(null);
 
     const items = useMemo(() => buildMenuTree(modules, byModuleId), [modules, byModuleId]);
+    const allIds = useMemo(() => collectIds(items), [items]);
+    // The highlight follows what the lesson shows: the last pick, then wherever the reader scrolls.
+    const currentId = menuIdFor(activeNodeId ?? selectedNodeId, allIds);
+    // Only the path to the current item is open. A toggle by hand lasts until the current item changes or is picked again.
+    const pathKey = `${currentId}|${navigationCount}`;
+    const expanded = useMemo(() => (manual?.key === pathKey ? manual.expanded : pathTo(currentId)), [manual, pathKey, currentId]);
     const visible = useMemo(() => flattenVisible(items, expanded), [items, expanded]);
     const visibleIds = new Set(visible.map((item) => item.id));
-    const tabStopId = [focusedId, selectedNodeId].find((id) => id !== null && visibleIds.has(id)) ?? visible[0]?.id ?? null;
+    const tabStopId = [focusedId, currentId].find((id) => id !== null && visibleIds.has(id)) ?? visible[0]?.id ?? null;
 
-    // Keep the picked item in view inside the menu. On phones the menu doesn't scroll on its own, so leave the page be.
     useEffect(() => {
+        if (!currentId) {
+            return;
+        }
+
+        reveal.current = { picked: navigationCount !== lastNavigation.current };
+        lastNavigation.current = navigationCount;
+    }, [currentId, navigationCount]);
+
+    // On phones the menu sits above the lesson, so opening and closing its rows would shift what the reader is looking
+    // at. Browsers with scroll anchoring keep the lesson still on their own; for the rest, make up the difference.
+    useEffect(() => {
+        const main = document.querySelector<HTMLElement>(".app-main");
+
+        if (!main || CSS.supports("overflow-anchor", "auto")) {
+            return;
+        }
+
+        const remember = () => {
+            lessonTop.current = getComputedStyle(main).overflowY === "visible" ? main.getBoundingClientRect().top : null;
+        };
+
+        remember();
+        window.addEventListener("scroll", remember, { passive: true });
+        window.addEventListener("resize", remember);
+
+        return () => {
+            window.removeEventListener("scroll", remember);
+            window.removeEventListener("resize", remember);
+        };
+    }, []);
+
+    useLayoutEffect(() => {
+        const main = document.querySelector<HTMLElement>(".app-main");
+        const before = lessonTop.current;
+
+        if (!main || before === null) {
+            return;
+        }
+
+        const shift = main.getBoundingClientRect().top - before;
+
+        // Only for changes from scrolling, and only while the reader is in the lesson rather than looking at the menu.
+        const fromScrolling = navigationCount === lastNavigation.current && manual?.key !== pathKey;
+
+        if (shift !== 0 && fromScrolling && before < 0) {
+            window.scrollBy(0, shift);
+        }
+
+        lessonTop.current = main.getBoundingClientRect().top;
+    }, [expanded, navigationCount, manual, pathKey]);
+
+    // Remember when the reader last used the menu, so scrolling the lesson doesn't pull the menu out from under them.
+    useEffect(() => {
+        const sidebar = treeRef.current?.closest<HTMLElement>(".app-sidebar");
+
+        if (!sidebar) {
+            return;
+        }
+
+        const touched = () => {
+            lastMenuInput.current = performance.now();
+        };
+
+        const types = ["wheel", "touchstart", "touchmove", "pointerdown", "keydown"] as const;
+        types.forEach((type) => sidebar.addEventListener(type, touched, { passive: true }));
+
+        return () => types.forEach((type) => sidebar.removeEventListener(type, touched));
+    }, []);
+
+    // Keep the current item in view inside the menu, once its row is on screen. On phones the menu doesn't scroll on its
+    // own, so leave the page be. A pick shows at once; a change from scrolling glides, unless reduced motion is asked for,
+    // and waits while the reader is using the menu.
+    useEffect(() => {
+        const pending = reveal.current;
         const tree = treeRef.current;
         const sidebar = tree?.closest<HTMLElement>(".app-sidebar");
-        const row = selectedNodeId ? tree?.querySelector(`[data-id="${selectedNodeId}"] > .tree-row`) : null;
+        const row = currentId ? tree?.querySelector(`[data-id="${currentId}"] > .tree-row`) : null;
 
-        if (!sidebar || !row || sidebar.scrollHeight <= sidebar.clientHeight) {
+        if (!pending || !sidebar || !row) {
+            return;
+        }
+
+        reveal.current = null;
+
+        if (sidebar.scrollHeight <= sidebar.clientHeight) {
+            return;
+        }
+
+        if (!pending.picked && performance.now() - lastMenuInput.current < MENU_IDLE_MS) {
             return;
         }
 
         const rowBox = row.getBoundingClientRect();
         const sidebarBox = sidebar.getBoundingClientRect();
+        let delta = 0;
 
         if (rowBox.top < sidebarBox.top) {
-            sidebar.scrollTop += rowBox.top - sidebarBox.top - 8;
+            delta = rowBox.top - sidebarBox.top - 8;
         } else if (rowBox.bottom > sidebarBox.bottom) {
-            sidebar.scrollTop += rowBox.bottom - sidebarBox.bottom + 8;
+            delta = rowBox.bottom - sidebarBox.bottom + 8;
         }
-    }, [selectedNodeId, navigationCount]);
+
+        if (delta !== 0) {
+            const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+            sidebar.scrollTo({ top: sidebar.scrollTop + delta, behavior: pending.picked || reduce ? "auto" : "smooth" });
+        }
+    });
 
     function loadContent(item: MenuItem) {
         dispatch(fetchModuleContent(item.module));
@@ -63,7 +191,7 @@ export function CurriculumTree({ modules }: Props) {
             loadContent(item);
         }
 
-        setExpanded((prev) => ({ ...prev, [item.id]: open }));
+        setManual({ key: pathKey, expanded: { ...expanded, [item.id]: open } });
     }
 
     function select(item: MenuItem) {
@@ -72,20 +200,8 @@ export function CurriculumTree({ modules }: Props) {
             return;
         }
 
+        // The pick becomes the current item, which opens the path to it.
         loadContent(item);
-        setExpanded((prev) => {
-            const next = { ...prev };
-
-            for (const id of ancestorIds(item.id)) {
-                next[id] = true;
-            }
-
-            if (item.expandable) {
-                next[item.id] = true;
-            }
-
-            return next;
-        });
         dispatch(item.level === "lesson" ? lessonSelected(item.id) : nodeSelected(item.id));
     }
 
@@ -155,8 +271,8 @@ export function CurriculumTree({ modules }: Props) {
 
     function renderItem(item: MenuItem, index: number, siblings: MenuItem[]) {
         const open = item.expandable && Boolean(expanded[item.id]);
-        const selected = item.id === selectedNodeId;
-        const onPath = !selected && selectedNodeId !== null && selectedNodeId.startsWith(`${item.id}.`);
+        const selected = item.id === currentId;
+        const onPath = !selected && currentId !== null && currentId.startsWith(`${item.id}.`);
 
         return (
             <li

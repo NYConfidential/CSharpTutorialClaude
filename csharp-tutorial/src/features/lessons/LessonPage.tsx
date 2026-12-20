@@ -6,6 +6,7 @@ import { LevelLabel } from "../curriculum/LevelLabel";
 import { levelPath } from "../curriculum/levelLabels";
 import { collectSubsectionIds, fetchModuleContent, findNode, selectModuleEntry } from "./lessonsSlice";
 import { SubsectionView } from "./SubsectionView";
+import { useScrollSpy } from "./useScrollSpy";
 import { useEffect, useRef } from "react";
 
 function NodeView({ node }: { node: ContentNode }) {
@@ -36,6 +37,8 @@ export function LessonPage() {
     const navigationCount = useAppSelector((state) => state.curriculum.navigationCount);
     const pageRef = useRef<HTMLDivElement>(null);
     const ready = selected?.module.contentFile === null || entry?.status === "succeeded";
+
+    useScrollSpy(pageRef, selected?.lesson.id ?? null, ready, navigationCount);
 
     useEffect(() => {
         if (selected) {
@@ -116,6 +119,7 @@ export function LessonPage() {
             {node.children.map((child) => (
                 <NodeView key={child.id} node={child} />
             ))}
+            <div className="lesson-end" aria-hidden="true" />
         </div>
     );
 }

@@ -12,6 +12,8 @@ interface CurriculumState {
     selectedNodeId: string | null;
     /** Goes up on every pick, so picking the same item again scrolls to it again. */
     navigationCount: number;
+    /** The lesson, topic, section or subsection the reader has scrolled to; the menu highlights it. */
+    activeNodeId: string | null;
 }
 
 const initialState: CurriculumState = {
@@ -21,6 +23,7 @@ const initialState: CurriculumState = {
     selectedLessonId: null,
     selectedNodeId: null,
     navigationCount: 0,
+    activeNodeId: null,
 };
 
 export const fetchCurriculum = createAsyncThunk("curriculum/fetch", () => fetchJson<Curriculum>("curriculum.json"), {
@@ -34,13 +37,19 @@ const curriculumSlice = createSlice({
         lessonSelected(state, action: PayloadAction<string>) {
             state.selectedLessonId = action.payload;
             state.selectedNodeId = action.payload;
+            state.activeNodeId = action.payload;
             state.navigationCount += 1;
         },
         /** Picks a lesson, topic or section by its dotted ID, e.g. "13.5.2.1", and opens its lesson. */
         nodeSelected(state, action: PayloadAction<string>) {
             state.selectedLessonId = action.payload.split(".").slice(0, 2).join(".");
             state.selectedNodeId = action.payload;
+            state.activeNodeId = action.payload;
             state.navigationCount += 1;
+        },
+        /** The reader scrolled the lesson to this node. Unlike a pick, it doesn't scroll the lesson. */
+        nodeInView(state, action: PayloadAction<string>) {
+            state.activeNodeId = action.payload;
         },
     },
     extraReducers: (builder) => {
@@ -60,7 +69,7 @@ const curriculumSlice = createSlice({
     },
 });
 
-export const { lessonSelected, nodeSelected } = curriculumSlice.actions;
+export const { lessonSelected, nodeSelected, nodeInView } = curriculumSlice.actions;
 export default curriculumSlice.reducer;
 
 export interface SelectedLesson {
