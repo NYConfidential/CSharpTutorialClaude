@@ -6,6 +6,7 @@ import { LevelLabel } from "../curriculum/LevelLabel";
 import { levelPath } from "../curriculum/levelLabels";
 import { collectSubsectionIds, fetchModuleContent, findNode, selectModuleEntry } from "./lessonsSlice";
 import { SubsectionView } from "./SubsectionView";
+import { useKeepPlace } from "./useKeepPlace";
 import { useScrollSpy } from "./useScrollSpy";
 import { useEffect, useRef } from "react";
 
@@ -39,6 +40,7 @@ export function LessonPage() {
     const ready = selected?.module.contentFile === null || entry?.status === "succeeded";
 
     useScrollSpy(pageRef, selected?.lesson.id ?? null, ready, navigationCount);
+    useKeepPlace(pageRef);
 
     useEffect(() => {
         if (selected) {
@@ -69,7 +71,13 @@ export function LessonPage() {
                 };
             }
         } else {
-            page.closest("main")?.scrollTo({ top: 0 });
+            const main = page.closest("main");
+            // On phones the whole page scrolls rather than the lesson pane.
+            if (main && getComputedStyle(main).overflowY === "visible") {
+                window.scrollTo({ top: 0 });
+            } else {
+                main?.scrollTo({ top: 0 });
+            }
         }
     }, [ready, selectedNodeId, navigationCount]);
 

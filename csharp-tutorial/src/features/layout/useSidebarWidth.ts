@@ -4,9 +4,18 @@ export const SIDEBAR_MIN = 220;
 export const SIDEBAR_MAX = 600;
 const SIDEBAR_DEFAULT = 340;
 const STORAGE_KEY = "csharp-tutorial:sidebar-width";
+const OPEN_KEY = "csharp-tutorial:sidebar-open";
 
-function clamp(width: number): number {
-    return Math.round(Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, width)));
+/** The phone layout, where the contents menu sits above the lesson and the whole page scrolls. Matches App.css. */
+export const STACKED_QUERY = "(max-width: 800px)";
+
+/** The widest the menu may be right now: never more than half the window, so the lesson keeps room. */
+export function sidebarMax(): number {
+    return Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, Math.floor(window.innerWidth / 2)));
+}
+
+function clamp(width: number, max = SIDEBAR_MAX): number {
+    return Math.round(Math.min(max, Math.max(SIDEBAR_MIN, width)));
 }
 
 function readStoredWidth(): number {
@@ -18,19 +27,43 @@ function readStoredWidth(): number {
     }
 }
 
+function store(key: string, value: string) {
+    try {
+        localStorage.setItem(key, value);
+    } catch {
+        // Storage can be unavailable (private mode); the value still applies for this visit.
+    }
+}
+
 /** The contents menu's width in pixels, kept between visits. */
 export function useSidebarWidth() {
     const [width, setWidthState] = useState(readStoredWidth);
 
     const setWidth = useCallback((next: number) => {
-        const clamped = clamp(next);
+        const clamped = clamp(next, sidebarMax());
         setWidthState(clamped);
-        try {
-            localStorage.setItem(STORAGE_KEY, String(clamped));
-        } catch {
-            // Storage can be unavailable (private mode); the width still applies for this visit.
-        }
+        store(STORAGE_KEY, String(clamped));
     }, []);
 
     return [width, setWidth] as const;
+}
+
+function readStoredOpen(): boolean {
+    try {
+        return localStorage.getItem(OPEN_KEY) !== "false";
+    } catch {
+        return true;
+    }
+}
+
+/** Whether the contents menu is shown, kept between visits. */
+export function useSidebarOpen() {
+    const [open, setOpenState] = useState(readStoredOpen);
+
+    const setOpen = useCallback((next: boolean) => {
+        setOpenState(next);
+        store(OPEN_KEY, String(next));
+    }, []);
+
+    return [open, setOpen] as const;
 }

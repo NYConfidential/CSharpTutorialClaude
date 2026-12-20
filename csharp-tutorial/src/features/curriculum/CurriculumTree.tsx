@@ -8,6 +8,8 @@ import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useSta
 
 interface Props {
     modules: CurriculumModule[];
+    /** Called when the reader picks a lesson, topic or section. */
+    onPick?: () => void;
 }
 
 /** Every ancestor of a dotted ID, e.g. "13.5.2.1" → ["13", "13.5", "13.5.2"]. */
@@ -48,7 +50,7 @@ const MENU_IDLE_MS = 1500;
  * The contents menu: a tree of modules, their lessons, the lessons' topics and the topics' sections.
  * It follows the WAI-ARIA tree pattern: arrow keys move, Right and Left open and close, Enter or Space picks.
  */
-export function CurriculumTree({ modules }: Props) {
+export function CurriculumTree({ modules, onPick }: Props) {
     const dispatch = useAppDispatch();
     const byModuleId = useAppSelector((state) => state.lessons.byModuleId);
     const selectedNodeId = useAppSelector((state) => state.curriculum.selectedNodeId);
@@ -203,6 +205,7 @@ export function CurriculumTree({ modules }: Props) {
         // The pick becomes the current item, which opens the path to it.
         loadContent(item);
         dispatch(item.level === "lesson" ? lessonSelected(item.id) : nodeSelected(item.id));
+        onPick?.();
     }
 
     function focusItem(id: string) {

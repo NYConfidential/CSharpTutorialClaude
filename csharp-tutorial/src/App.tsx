@@ -5,7 +5,7 @@ import { fetchCurriculum } from "./features/curriculum/curriculumSlice";
 import { CurriculumTree } from "./features/curriculum/CurriculumTree";
 import { useDeepLink } from "./features/discuss/useDeepLink";
 import { Splitter } from "./features/layout/Splitter";
-import { useSidebarWidth } from "./features/layout/useSidebarWidth";
+import { STACKED_QUERY, useSidebarOpen, useSidebarWidth } from "./features/layout/useSidebarWidth";
 import { LessonPage } from "./features/lessons/LessonPage";
 import { OptionsDialog } from "./features/options/OptionsDialog";
 import { useApplyFontSettings } from "./features/settings/useApplyFontSettings";
@@ -16,6 +16,7 @@ function App() {
     const dispatch = useAppDispatch();
     const { data, status, error } = useAppSelector((state) => state.curriculum);
     const [sidebarWidth, setSidebarWidth] = useSidebarWidth();
+    const [sidebarOpen, setSidebarOpen] = useSidebarOpen();
     const [optionsOpen, setOptionsOpen] = useState(false);
 
     useApplyFontSettings();
@@ -25,9 +26,47 @@ function App() {
         dispatch(fetchCurriculum());
     }, [dispatch]);
 
+    function toggleSidebar() {
+        const opening = !sidebarOpen;
+        setSidebarOpen(opening);
+
+        // On phones the menu sits above the lesson, so bring it into view at the current item.
+        if (opening && window.matchMedia(STACKED_QUERY).matches) {
+            requestAnimationFrame(() => {
+                const row = document.querySelector(".app-sidebar .tree-row.selected");
+                if (row) {
+                    row.scrollIntoView({ block: "center" });
+                } else {
+                    window.scrollTo({ top: 0 });
+                }
+            });
+        }
+    }
+
+    // On phones a pick hides the menu, so the lesson starts right under the header.
+    function onPick() {
+        if (window.matchMedia(STACKED_QUERY).matches) {
+            if (document.activeElement?.closest(".app-sidebar")) {
+                document.querySelector<HTMLElement>(".sidebar-toggle")?.focus({ preventScroll: true });
+            }
+            setSidebarOpen(false);
+        }
+    }
+
     return (
         <div className="app">
             <header className="app-header">
+                <button
+                    type="button"
+                    className="sidebar-toggle"
+                    aria-controls="app-sidebar"
+                    aria-expanded={sidebarOpen}
+                    aria-label="Contents menu"
+                    title={sidebarOpen ? "Hide the contents menu" : "Show the contents menu"}
+                    onClick={toggleSidebar}
+                >
+                    <span className="sidebar-toggle-icon" aria-hidden="true" />
+                </button>
                 <h1>{data?.title ?? "C# Tutorial"}</h1>
                 <nav className="app-header-links" aria-label="App">
                     <button type="button" className="link-button" aria-haspopup="dialog" onClick={() => setOptionsOpen(true)}>
@@ -37,12 +76,12 @@ function App() {
             </header>
             <OptionsDialog open={optionsOpen} onClose={() => setOptionsOpen(false)} />
             <div className="app-body" style={{ "--sidebar-width": `${sidebarWidth}px` } as CSSProperties}>
-                <aside className="app-sidebar" id="app-sidebar">
+                <aside className="app-sidebar" id="app-sidebar" hidden={!sidebarOpen}>
                     {status === "failed" && <StatusMessage tone="error">{error}</StatusMessage>}
                     {status === "loading" && <StatusMessage>Loading curriculum…</StatusMessage>}
-                    {data && <CurriculumTree modules={data.modules} />}
+                    {data && <CurriculumTree modules={data.modules} onPick={onPick} />}
                 </aside>
-                <Splitter width={sidebarWidth} onResize={setSidebarWidth} controls="app-sidebar" />
+                {sidebarOpen && <Splitter width={sidebarWidth} onResize={setSidebarWidth} controls="app-sidebar" />}
                 <main className="app-main">
                     <LessonPage />
                 </main>
