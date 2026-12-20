@@ -1,0 +1,339 @@
+{
+    "moduleId": "2",
+    "questions": [
+        {
+            "id": "2-iq-1",
+            "question": "Explain the real difference between value types and reference types in .NET. The usual answer is \"stack versus heap\"; why is that incomplete?",
+            "answer": "The defining difference is semantics: a value-type variable contains the data, so assignment and parameter passing copy it, and each copy is independent; a reference-type variable contains a reference, so copies share one object, and identity exists separately from contents. Value types can't be null (without Nullable<T>), have no object header and don't need GC allocation on their own.\n\nWhere storage lives follows from context, not from the type. A local int might be in a register or on the stack, but an int field lives inside its containing object on the heap, int[] elements live in the array, and captured locals move into a closure object. Since .NET 9 and 10 the JIT's escape analysis can even stack-allocate small objects that don't escape a method. So \"stack versus heap\" describes typical allocation, not the contract.\n\nPractically, I choose a struct for small, immutable values with value semantics, around 16 bytes or less, like a Money or a coordinate, and make it readonly. Large or mutable structs cause silent bugs (copies being mutated, defensive copies) and copying costs, which I'd verify with a profiler or BenchmarkDotNet before optimizing.",
+            "keyPoints": [
+                "Copy semantics vs shared references and identity",
+                "Storage depends on the container: fields, arrays, closures",
+                "JIT escape analysis can stack-allocate objects",
+                "Structs: small, immutable, readonly",
+                "Measure copy costs before optimizing"
+            ],
+            "code": {
+                "title": "Mutating a copy without noticing",
+                "language": "csharp",
+                "code": "var points = new List<Point> { new(1, 1) };\nPoint p = points[0];   // copies the struct out of the list\np.X = 10;              // changes only the copy\n\nvar array = new Point[] { new(1, 1) };\narray[0].X = 10;       // changes the element in place\n\nConsole.WriteLine($\"{points[0].X} {array[0].X}\");\n// Output 1: 1 10\n\nstruct Point(int x, int y)\n{\n    public int X = x;\n    public int Y = y;\n}",
+                "expectedOutput": "1 10",
+                "runnable": true
+            },
+            "followUps": [
+                {
+                    "question": "What's a defensive copy and how do you avoid it?",
+                    "answer": "When you call a non-readonly member on a struct through a readonly reference (a readonly field, an in parameter), the compiler copies the struct first so the member can't mutate the original. Declaring the struct readonly, or its members readonly, lets the compiler skip the copy."
+                },
+                {
+                    "question": "When would you choose a class over a struct even for a small type?",
+                    "answer": "When it needs identity, inheritance or shared mutable state, or when it will be boxed a lot (stored as object or an interface), which would add allocations and copies anyway."
+                }
+            ],
+            "relatedIds": ["2.1.2.1.1", "2.1.2.1.2", "2.1.3.1.1"]
+        },
+        {
+            "id": "2-iq-2",
+            "question": "How do you implement equality correctly for a domain type, and how do records change that?",
+            "answer": "For a class, I override Equals(object), implement IEquatable<T> with a typed Equals, override GetHashCode using the same fields (HashCode.Combine), and decide explicitly whether == means value equality; if so I overload == and != consistently. The fields used must not change while the object is in a hash-based collection, or lookups fail. For a struct, IEquatable<T> matters even more, because otherwise EqualityComparer<T>.Default falls back to ValueType.Equals, which boxes and may use reflection.\n\nRecords generate all of that: Equals, GetHashCode, ==, !=, an EqualityContract so a derived record never equals a base one, ToString and with-expressions. The catch is that each member is compared with its own default equality, so a List or array property is compared by reference, and two records with equal-looking collections aren't equal. I either use immutable collections with value semantics wrapped in a custom type, or write Equals for that member.\n\nI'd verify with tests that cover symmetry, hash consistency and the dictionary round trip, because broken equality usually shows up as \"the cache never hits\".",
+            "keyPoints": [
+                "Equals, IEquatable<T>, GetHashCode together",
+                "Hash from immutable state",
+                "== is a separate decision for classes",
+                "Records generate it; collections compare by reference",
+                "Structs need IEquatable<T> to avoid boxing/reflection"
+            ],
+            "followUps": [
+                {
+                    "question": "Why does a record have an EqualityContract property?",
+                    "answer": "So equality accounts for the runtime type: a Student record and a Person record with the same Person fields aren't equal, which keeps Equals symmetric across an inheritance hierarchy."
+                }
+            ],
+            "relatedIds": ["2.1.3.2.1", "2.1.2.2.2"]
+        },
+        {
+            "id": "2-iq-3",
+            "question": "What is boxing, when does it happen without you noticing, and how do you find and remove it in a hot path?",
+            "answer": "Boxing converts a value type to object or to an interface it implements: the runtime allocates a heap object with a header and copies the value in; unboxing checks the type and copies it back out. Each box is a GC allocation, and mutations happen on the copy, which causes logic bugs too.\n\nThe implicit cases are the ones that matter: passing values to params object[] APIs like string.Format or old logging overloads, storing them in non-generic collections or as object, calling an interface method on a struct through the interface, calling methods that structs don't override like GetType() (and ValueType.Equals/GetHashCode unless overridden), and enum operations in older runtimes. A captured struct in a lambda isn't boxed but does move into a heap closure.\n\nTo find it, I look at allocation profiles (dotnet-trace or Visual Studio's allocation tool, or BenchmarkDotNet's MemoryDiagnoser) and look for System.Int32 or my struct names among allocated types. Fixes are generics with constraints instead of interfaces, IEquatable<T> on structs, interpolated string handlers or source-generated LoggerMessage for logging, and typed collections.",
+            "keyPoints": [
+                "Heap allocation plus copy; unbox needs the exact type",
+                "Hidden sources: params object[], interfaces on structs, GetType, default ValueType equality",
+                "Mutations on the box are lost",
+                "Find with allocation profiling / MemoryDiagnoser",
+                "Fix with generics and constraints, IEquatable<T>, handlers"
+            ],
+            "followUps": [
+                {
+                    "question": "Does calling an interface method on a struct always box?",
+                    "answer": "Through an interface-typed variable, yes. Through a generic method constrained to that interface (where T : IFoo), no: the JIT specializes the code for the struct and calls the method directly."
+                }
+            ],
+            "relatedIds": ["2.1.3.2.2"]
+        },
+        {
+            "id": "2-iq-4",
+            "question": "Money is stored as double in a legacy system and finance reports penny differences. Walk me through the cause and how you'd fix it.",
+            "answer": "double is binary floating point: values like 0.1 or 19.99 can't be represented exactly, so each stored price is already slightly off, and arithmetic accumulates the error. Summing ten 0.1s gives 0.9999999999999999. Rounding at display time hides it in some cases and exposes it in others, and comparisons with == fail.\n\nThe fix is decimal end to end, or integer minor units in long. decimal is base 10 with 28 to 29 significant digits, so currency amounts are exact and addition and subtraction are exact; only division and multiplication by non-terminating fractions need rounding. It's slower than double, but for business logic that's irrelevant. I'd change the database columns (decimal(19,4) or similar), the DTOs and serializers, and parse incoming JSON numbers as decimal rather than via double.\n\nThen I'd make rounding a written rule: which operation rounds, to how many places, and with which MidpointRounding mode; Math.Round defaults to ToEven, which is banker's rounding and not what most invoices expect. Tests with known penny cases, and a reconciliation run comparing old and new totals, prove the migration.",
+            "keyPoints": [
+                "Binary fractions aren't exact; errors accumulate",
+                "decimal or integer minor units",
+                "Change storage, DTOs and serialization, not just math",
+                "Explicit rounding rules and MidpointRounding",
+                "Prove with reconciliation tests"
+            ],
+            "code": {
+                "title": "Accumulated error in double versus decimal",
+                "language": "csharp",
+                "code": "double d = 0;\ndecimal m = 0;\nfor (int i = 0; i < 10; i++)\n{\n    d += 0.1;\n    m += 0.1m;\n}\n\nConsole.WriteLine($\"{d:R} {d == 1.0}\");\n// Output 1: 0.9999999999999999 False\nConsole.WriteLine($\"{m} {m == 1m}\");\n// Output 2: 1.0 True\nConsole.WriteLine(Math.Round(2.5m));\n// Output 3: 2\nConsole.WriteLine(Math.Round(2.5m, MidpointRounding.AwayFromZero));\n// Output 4: 3",
+                "expectedOutput": "0.9999999999999999 False\n1.0 True\n2\n3",
+                "runnable": true
+            },
+            "followUps": [
+                {
+                    "question": "When is double the right choice despite this?",
+                    "answer": "Measurements and scientific or graphics computation, where inputs are already approximate, performance and range matter, and results are compared with a tolerance."
+                }
+            ],
+            "relatedIds": ["2.2.2.2.1", "2.2.2.2.2", "2.2.2.1.1"]
+        },
+        {
+            "id": "2-iq-5",
+            "question": "How do you compare strings correctly in .NET, and what bugs have you seen from getting it wrong?",
+            "answer": "First decide what the string is. Identifiers, keys, file paths, HTTP headers, enum names and other machine strings should be compared ordinally, with StringComparison.Ordinal or OrdinalIgnoreCase, and dictionaries of them should use StringComparer.Ordinal or OrdinalIgnoreCase. Text shown to people, like names in a sorted list, uses culture-aware comparison with the user's culture.\n\nThe classic bugs are culture leaking into machine comparisons: the Turkish I problem, where \"FILE\".ToLower() isn't \"file\" under tr-TR, and IndexOf or StartsWith with a string argument being culture-sensitive by default while Contains and Replace are ordinal. Since .NET 5 the culture-sensitive path uses ICU everywhere, so results can differ from older Windows behaviour; for instance, zero-width or ignorable characters can make IndexOf match at unexpected places. Unicode normalization also matters: \"é\" can be one code point or two, which ordinal comparison treats as different.\n\nMy rules: always pass StringComparison explicitly (CA1307, CA1309 and CA1310 enforce it), normalize user input where identity matters, and never use ToLower or ToUpper for comparisons; use the ignore-case comparison instead.",
+            "keyPoints": [
+                "Ordinal for machine strings, culture for human text",
+                "Turkish I and culture-sensitive defaults on IndexOf/StartsWith",
+                "ICU since .NET 5",
+                "Normalization of composed characters",
+                "Explicit StringComparison, analyzers, StringComparer for dictionaries"
+            ],
+            "code": {
+                "title": "Ordinal versus culture-aware comparison",
+                "language": "csharp",
+                "code": "using System.Globalization;\n\nvar turkish = new CultureInfo(\"tr-TR\");\n\nConsole.WriteLine(\"FILE\".ToLower(turkish) == \"file\");\n// Output 1: False\nConsole.WriteLine(string.Equals(\"FILE\", \"file\", StringComparison.OrdinalIgnoreCase));\n// Output 2: True\n\nstring composed = \"\\u00e9\";     // é as one code point\nstring decomposed = \"e\\u0301\";  // e followed by a combining accent\nConsole.WriteLine(composed == decomposed);\n// Output 3: False\nConsole.WriteLine(composed.Normalize() == decomposed.Normalize());\n// Output 4: True",
+                "expectedOutput": "False\nTrue\nFalse\nTrue",
+                "runnable": true
+            },
+            "followUps": [
+                {
+                    "question": "How would you make a dictionary keyed by email address case-insensitive?",
+                    "answer": "new Dictionary<string, User>(StringComparer.OrdinalIgnoreCase); ideally also normalizing the address once on input, since the local part is technically case-sensitive but nearly every provider treats it case-insensitively."
+                }
+            ],
+            "relatedIds": ["2.2.3.2.2", "2.2.3.2.1"]
+        },
+        {
+            "id": "2-iq-6",
+            "question": "Nullable reference types don't change anything at run time. So what's their value, and where do they fall short?",
+            "answer": "Their value is moving a whole class of bugs to compile time. Once APIs are annotated honestly, the compiler tracks null state through flow analysis and warns on dereferences of maybe-null values, on returning null where non-null is promised, and on uninitialized non-nullable fields. Annotations also document intent in signatures, so reviewers and consumers see which values can be missing. Attributes like NotNullWhen, MemberNotNull and NotNullIfNotNull let the analysis understand Try patterns and initialization helpers.\n\nThe gaps are real, though. It's warnings only: nothing stops a caller that ignores them, reflection, or a deserializer from passing null. Arrays of non-nullable references start full of nulls without warning, default(T) of structs with reference fields too, and libraries without annotations are oblivious. The null-forgiving operator can silence the analysis incorrectly.\n\nSo I treat annotations as the internal contract and still validate at trust boundaries: ThrowIfNull on public entry points, required members or validation on DTOs, and RespectNullableAnnotations in System.Text.Json where available. With warnings as errors for the nullable family, the remaining NREs in production become rare and easy to trace.",
+            "keyPoints": [
+                "Compile-time flow analysis and documented intent",
+                "Attributes for Try and init patterns",
+                "Gaps: arrays, default structs, oblivious libraries, !",
+                "Validate at boundaries anyway",
+                "Warnings as errors for nullable warnings"
+            ],
+            "followUps": [
+                {
+                    "question": "What does required add for DTOs?",
+                    "answer": "A required member must be set in an object initializer, so the compiler enforces initialization at construction sites, and System.Text.Json treats required properties as mandatory in the JSON, failing deserialization when they're missing."
+                }
+            ],
+            "relatedIds": ["2.3.2.1.2", "2.3.2.2.2", "2.3.2.2.1"]
+        },
+        {
+            "id": "2-iq-7",
+            "question": "What happens when you convert between numeric types in C#? Talk about widening, narrowing and the floating-point to integer case.",
+            "answer": "Implicit conversions are the ones the language considers safe in range: int to long, float to double, int to double. \"Safe\" doesn't mean lossless, though: long to double, and int or long to float, keep the magnitude but can lose low digits, because float has a 24-bit and double a 53-bit significand. That's a common source of silently changed IDs.\n\nExplicit narrowing casts between integers keep the low bits, so a large long becomes a negative int with no error in an unchecked context. Floating to integer truncates toward zero, and for NaN or out-of-range values the result used to be platform-specific; since .NET 9, x86 and x64 saturate like Arm64 does, so NaN gives 0 and huge values clamp to MinValue or MaxValue. In a checked context, all of those throw OverflowException.\n\nWhen correctness matters, I state the intent: checked for conversions that must not lose data, int.CreateChecked, CreateSaturating or CreateTruncating from generic math, Math.Round with an explicit mode before converting, and the CheckForOverflowUnderflow project setting in code where overflow would be a bug, like financial or size calculations.",
+            "keyPoints": [
+                "Implicit widening can lose precision (long to double/float)",
+                "Integer narrowing keeps low bits",
+                "Float to int truncates; saturates since .NET 9 on x64",
+                "checked and CreateChecked/Saturating/Truncating",
+                "Round explicitly before converting"
+            ],
+            "code": {
+                "title": "Narrowing, truncation and saturation",
+                "language": "csharp",
+                "code": "long big = 3_000_000_000;\ndouble huge = 1e20;\n\nConsole.WriteLine((int)big);\n// Output 1: -1294967296\nConsole.WriteLine((int)huge);\n// Output 2: 2147483647\nConsole.WriteLine((int)-2.7);\n// Output 3: -2\nConsole.WriteLine(int.CreateSaturating(big));\n// Output 4: 2147483647\n\ntry\n{\n    Console.WriteLine(checked((int)big));\n}\ncatch (OverflowException)\n{\n    Console.WriteLine(\"checked cast overflowed\");\n    // Output 5: checked cast overflowed\n}",
+                "expectedOutput": "-1294967296\n2147483647\n-2\n2147483647\nchecked cast overflowed",
+                "runnable": true
+            },
+            "followUps": [
+                {
+                    "question": "Why did the .NET 9 saturation change matter?",
+                    "answer": "Code that cast doubles to ints gave different answers on x64 and Arm64 for out-of-range values. Making x86/x64 saturate removed that cross-platform difference, though code that depended on the old int.MinValue result changed behaviour."
+                }
+            ],
+            "relatedIds": ["2.4.1.1.1", "2.4.1.1.2", "2.4.1.1.3"]
+        },
+        {
+            "id": "2-iq-8",
+            "question": "A service that parses numbers from CSV files works on developer machines but produces wrong values in one region's deployment. How do you investigate and fix it?",
+            "answer": "My first suspect is culture. Parse, TryParse, ToString and interpolation use the current culture when no provider is given, and the region's servers probably run with a culture where the comma is the decimal separator, or the reverse. The nasty part is that this often doesn't throw: double.Parse with the invariant culture accepts commas as group separators, so \"1,5\" quietly becomes 15.\n\nI'd confirm by logging CultureInfo.CurrentCulture and the raw input next to the parsed value, and reproduce it in a test that sets the culture. Then the fix is explicit: for machine-readable data, parse and format with CultureInfo.InvariantCulture and the narrowest NumberStyles that matches the file format (no AllowThousands if the file never has group separators), and use TryParse so bad rows become validation errors with a line number instead of exceptions or garbage.\n\nTo prevent it from recurring, I'd turn on CA1304/CA1305 so culture-less calls are flagged, run tests under a non-English culture in CI, and consider InvariantGlobalization for services that never show localized text.",
+            "keyPoints": [
+                "Culture-sensitive defaults for Parse and ToString",
+                "Group separators make wrong values silently",
+                "Reproduce by setting the culture in a test",
+                "Invariant culture plus narrow NumberStyles; TryParse with errors",
+                "Analyzers CA1304/CA1305 and culture in CI"
+            ],
+            "followUps": [
+                {
+                    "question": "What does InvariantGlobalization do and when wouldn't you use it?",
+                    "answer": "It makes the runtime use invariant culture data only and drop ICU, shrinking containers. Don't use it when you display localized dates or numbers, sort user text by culture rules, or need culture-specific casing."
+                }
+            ],
+            "relatedIds": ["2.4.2.1.2", "2.2.4.1.2"]
+        },
+        {
+            "id": "2-iq-9",
+            "question": "Where do you use checked arithmetic, and is it worth turning on overflow checking for a whole project?",
+            "answer": "Unchecked is the default because wraparound is cheap and sometimes intended, as in hashing or checksums. But most business code never intends to wrap, and when it does, the result is a negative quantity or a wrong size that surfaces far away. So I use checked where a wrong number is worse than an exception: money in minor units, buffer sizes and offsets computed from untrusted input, counters that persist, and narrowing conversions at API boundaries.\n\nFor a whole project, CheckForOverflowUnderflow is a reasonable choice in business-logic assemblies; the cost is a compare and branch per operation, which rarely shows up in profiles. Hot numeric code, like parsers or hashing, can then opt out locally with unchecked blocks, which also documents that wrapping is intentional there. I'd measure with BenchmarkDotNet if it's a performance-sensitive library.\n\nA few details matter: checked is lexical, so it doesn't reach into called methods; constant expressions overflow at compile time regardless; and some library methods are checked internally, such as Enumerable.Sum on int, which throws instead of wrapping.",
+            "keyPoints": [
+                "Default unchecked, wrap is cheap and sometimes intended",
+                "Use checked where wrong numbers are worse than exceptions",
+                "Project-level checking with local unchecked opt-outs",
+                "checked is lexical",
+                "LINQ Sum is checked"
+            ],
+            "followUps": [],
+            "relatedIds": ["2.4.3.1.1", "2.4.3.1.2", "2.2.1.1.3"]
+        },
+        {
+            "id": "2-iq-10",
+            "question": "How has string handling changed in modern C# and .NET, and what do you use for building and embedding text today?",
+            "answer": "For embedding text, raw string literals (C# 11) are the big change: triple quotes, no escaping, indentation stripped based on the closing quotes, and with $$ you choose how many braces start an interpolation, so JSON and SQL can be pasted as is. UTF-8 literals (\"...\"u8) give a ReadOnlySpan<byte> without encoding at run time, useful for protocol code.\n\nFor building, interpolated string handlers (C# 10) changed the performance picture: $\"...\" passed to string formats into a pooled buffer without boxing value types, and APIs like StringBuilder.Append, Debug.Assert and many logging helpers accept handlers, so the string isn't even built if it's not needed. For loops and large output I still use StringBuilder; for fixed small concatenations, interpolation. string.Create with a provider handles invariant formatting, and spans with TryFormat avoid allocations entirely in hot paths.\n\nThe fundamentals haven't changed: strings are immutable UTF-16, Length counts code units, not user-visible characters, and comparisons should name their StringComparison.",
+            "keyPoints": [
+                "Raw string literals and $$ interpolation",
+                "UTF-8 literals with u8",
+                "Interpolated string handlers avoid boxing and allocation",
+                "StringBuilder for loops; string.Create with provider",
+                "Strings remain immutable UTF-16"
+            ],
+            "followUps": [
+                {
+                    "question": "What happens if you interpolate into a logger call like logger.LogInformation($\"User {id}\")?",
+                    "answer": "The string is formatted eagerly even if the level is disabled, and structured logging loses the named property. Use a message template with arguments, or better, source-generated LoggerMessage methods."
+                }
+            ],
+            "relatedIds": ["2.2.3.1.2", "2.2.3.2.3", "2.2.3.1.3"]
+        }
+    ],
+    "sources": [
+        {
+            "name": "Value types (C# reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/builtin-types/value-types",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Structure types",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/builtin-types/struct",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Equality comparisons",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/programming-guide/statements-expressions-operators/equality-comparisons",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Boxing and unboxing",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/programming-guide/types/boxing-and-unboxing",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Records",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/builtin-types/record",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Integral numeric types",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/builtin-types/integral-numeric-types",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Floating-point numeric types",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/builtin-types/floating-point-numeric-types",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Math.Round method",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.math.round",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "checked and unchecked statements",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/statements/checked-and-unchecked",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Character encoding in .NET",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/base-types/character-encoding-introduction",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Best practices for comparing strings",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/base-types/best-practices-strings",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Raw string literals",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/tokens/raw-string",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Standard numeric format strings",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/base-types/standard-numeric-format-strings",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Nullable value types",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/builtin-types/nullable-value-types",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Nullable reference types",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/nullable-references",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Attributes for null-state static analysis",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/attributes/nullable-analysis",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Built-in numeric conversions",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/builtin-types/numeric-conversions",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Floating point-to-integer conversions are saturating (.NET 9 breaking change)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/compatibility/jit/9.0/fp-to-integer",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Parsing numeric strings",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/base-types/parsing-numeric",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Type-testing operators and cast expressions",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/type-testing-and-cast",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "BitConverter class",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.bitconverter",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Interpolated string handlers",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/advanced-topics/performance/interpolated-string-handler",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Globalization config settings (InvariantGlobalization)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/runtime-config/globalization",
+            "license": "CC BY 4.0"
+        }
+    ]
+}

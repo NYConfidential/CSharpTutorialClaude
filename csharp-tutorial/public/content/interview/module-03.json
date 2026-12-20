@@ -1,0 +1,301 @@
+{
+    "moduleId": "3",
+    "questions": [
+        {
+            "id": "3-iq-1",
+            "question": "Integer division and the remainder operator behave differently with negative numbers in C# than in some other languages. Explain and give a bug you'd look for.",
+            "answer": "C# integer division truncates toward zero, so -7 / 2 is -3, and the remainder has the sign of the dividend, so -7 % 2 is -1. Python, by contrast, floors: -7 // 2 is -4 and -7 % 2 is 1. Both satisfy a == (a / b) * b + a % b; they just pick different quotients.\n\nThe bugs come from code that assumes % gives a non-negative result. A circular buffer or hash bucket computed as hash % buckets.Length throws IndexOutOfRangeException as soon as the hash is negative, and hash codes are negative half the time. Math.Abs(hash) % n is the usual wrong fix, because Math.Abs(int.MinValue) throws. The right answers are ((x % n) + n) % n, casting to uint before taking the remainder, or masking with n - 1 when n is a power of two.\n\nThere are two more edge cases: int.MinValue / -1 and int.MinValue % -1 throw OverflowException even in unchecked code, and integer division by zero throws while floating-point division by zero gives Infinity or NaN. I'd look for these in any code that computes indexes, time buckets or pagination.",
+            "keyPoints": [
+                "Truncation toward zero; remainder takes the dividend's sign",
+                "Negative hash % n crashes indexing",
+                "Math.Abs(int.MinValue) throws",
+                "Correct modulo forms: ((x % n) + n) % n, uint cast, mask",
+                "MinValue / -1 throws; float division by zero doesn't"
+            ],
+            "code": {
+                "title": "Mapping negative values into a range",
+                "language": "csharp",
+                "code": "int capacity = 5;\nint[] samples = [-7, -1, 0, 6];\n\nforeach (int x in samples)\n{\n    int naive = x % capacity;\n    int wrapped = ((x % capacity) + capacity) % capacity;\n    Console.WriteLine($\"{x}: {naive} {wrapped}\");\n}\n// Output 1: -7: -2 3\n// Output 2: -1: -1 4\n// Output 3: 0: 0 0\n// Output 4: 6: 1 1",
+                "expectedOutput": "-7: -2 3\n-1: -1 4\n0: 0 0\n6: 1 1",
+                "runnable": true
+            },
+            "followUps": [
+                {
+                    "question": "How does Dictionary<TKey,TValue> map a hash code to a bucket safely?",
+                    "answer": "It treats the hash as unsigned (and uses a fast modulo with a precomputed multiplier on 64-bit), so negative hash codes never produce a negative index."
+                }
+            ],
+            "relatedIds": ["3.1.1.1.1", "3.1.1.1.2", "3.1.1.2.2"]
+        },
+        {
+            "id": "3-iq-2",
+            "question": "How do you compare floating-point numbers in tests and in production code?",
+            "answer": "Exact equality is only safe when the values were produced the same way or are exactly representable. Anything computed through arithmetic carries rounding error, so I compare with a tolerance. An absolute tolerance alone breaks for large magnitudes, where the gap between adjacent doubles is bigger than the tolerance, and a relative tolerance alone breaks near zero. So I use both: |a - b| <= absTol or |a - b| <= relTol * max(|a|, |b|), with tolerances that come from the domain, such as a millimetre or one part in a billion.\n\ndouble.Epsilon is a trap: it's the smallest subnormal, about 5e-324, not the machine epsilon of about 2.2e-16. NaN needs explicit handling because every comparison with it is false, so a tolerance check silently says \"not equal\", and code that assumes a < b, a == b or a > b treats NaN as equal. Positive and negative zero compare equal but print differently.\n\nIn tests, assertion libraries have tolerance overloads, such as Assert.Equal(expected, actual, precision) in xUnit, so I use those. For money I avoid the whole problem by using decimal.",
+            "keyPoints": [
+                "Exact equality only for exactly representable values",
+                "Combined absolute and relative tolerance from the domain",
+                "double.Epsilon is not machine epsilon",
+                "NaN breaks comparisons and trichotomy",
+                "decimal for money; tolerance overloads in tests"
+            ],
+            "followUps": [
+                {
+                    "question": "How do you sort a list that might contain NaN?",
+                    "answer": "CompareTo and the default comparer put NaN first consistently, so sorting works; the risk is in custom comparers using < and >, which become inconsistent. Better to filter or validate NaN before it enters the data."
+                }
+            ],
+            "relatedIds": ["3.1.2.2.1", "3.1.2.1.1"]
+        },
+        {
+            "id": "3-iq-3",
+            "question": "What's the difference between == and Equals in C#, and how does that interact with generics and operator overloading?",
+            "answer": "== is an operator, so it's resolved at compile time from the static types of the operands. For reference types without an overload it's reference equality; string, records and many value types overload it to compare values. Equals is a virtual method, so it dispatches on the runtime type. That's why object a = \"hi\" compared with a runtime-built \"hi\" is false with == (with a CS0252 warning) and true with Equals.\n\nIn generic code with an unconstrained T, == isn't available at all, and with where T : class it means reference equality even when T turns out to be string. The correct tool is EqualityComparer<T>.Default.Equals, which uses IEquatable<T> when implemented and avoids boxing for structs. With generic math, constraining to IEqualityOperators<T, T, bool> lets you call the type's own ==.\n\nOverloading is the last piece: a type can make == do anything, so null checks should use is null, which always tests the reference. When I write a value type or record, I keep ==, Equals, IEquatable<T> and GetHashCode consistent, which records give me for free.",
+            "keyPoints": [
+                "== is static, chosen by compile-time types",
+                "Equals is virtual, chosen by runtime type",
+                "Generics: no == unconstrained; class constraint gives reference equality",
+                "EqualityComparer<T>.Default or IEqualityOperators",
+                "is null ignores overloads"
+            ],
+            "followUps": [
+                {
+                    "question": "Why can't == be virtual?",
+                    "answer": "Operators are static methods, and overload resolution happens at compile time on both operands' types; making them virtual would only dispatch on one operand. Equals is the virtual hook, and == implementations usually call it."
+                }
+            ],
+            "relatedIds": ["3.1.2.1.2", "3.3.3.1.1"]
+        },
+        {
+            "id": "3-iq-4",
+            "question": "C# 14 added null-conditional assignment. What does it do, and what are the subtleties you'd point out in a code review?",
+            "answer": "It lets ?. and ?[] appear on the left of an assignment: customer?.Order = GetOrder(); assigns only when customer isn't null. It also works with compound assignments, like counter?.Value += 1, but not with ++ or --. It replaces the if (x is not null) x.Prop = value; pattern and composes with chains: a?.B?.C = value assigns only if every link is non-null.\n\nThe subtle part is evaluation: when the receiver is null, the right-hand side isn't evaluated at all. If it has side effects, such as creating an entity, logging, or incrementing a counter, those silently don't happen. That's usually what you want, but it can hide a missing object that should have been an error, so I'd ask whether null is really an expected state there or whether the code should throw.\n\nIt's also not atomic: the receiver is read once and then assigned, so it doesn't make anything thread-safe. And as with ?. reads, using it everywhere can mask design issues; if a reference should never be null, nullable annotations and a guard are better than quietly skipping work.",
+            "keyPoints": [
+                "Assigns only when the receiver isn't null; chains",
+                "Works with compound assignment, not ++/--",
+                "Right side isn't evaluated when skipped",
+                "Ask whether null should be an error instead",
+                "Not atomic or thread-safe"
+            ],
+            "code": {
+                "title": "Null-conditional assignment skips the right side",
+                "language": "csharp",
+                "code": "int calls = 0;\nstring Load() { calls++; return \"loaded\"; }\n\nProfile? missing = null;\nmissing?.Bio = Load();\n\nProfile present = new();\npresent?.Bio = Load();\npresent?.Visits += 1;\n\nConsole.WriteLine($\"{calls} {present.Bio} {present.Visits}\");\n// Output 1: 1 loaded 1\n\nclass Profile\n{\n    public string? Bio { get; set; }\n    public int Visits { get; set; }\n}",
+                "expectedOutput": "1 loaded 1",
+                "runnable": true
+            },
+            "followUps": [],
+            "relatedIds": ["3.3.2.1.3", "3.3.2.1.2"]
+        },
+        {
+            "id": "3-iq-5",
+            "question": "Explain operator precedence traps you've seen in real code and how you'd guard against them.",
+            "answer": "The classic one comes from C: equality binds tighter than the bitwise operators, so flags & Mask == Mask parses as flags & (Mask == Mask). With ints that's a compile error, but with bools a & b == c silently means a & (b == c). Shifts bind looser than arithmetic, so 1 << n + 1 shifts by n + 1. The null-coalescing operator is lower than arithmetic and higher than the conditional operator: count ?? 0 + 1 is count ?? 1, and flag ? a : b ?? c applies the fallback only to b.\n\nString concatenation is another: \"Total: \" + a + b concatenates both numbers as text, while a + b + \" total\" adds first. And in patterns, not binds tighter than or, so x is not 'a' or 'b' means (not 'a') or 'b', which is true for everything except 'a'; you need not ('a' or 'b').\n\nMy guard is simple: parenthesize any expression that mixes operator families (bitwise with comparison, ?? with arithmetic, and/or/not in patterns), even when the precedence is right, and let analyzers and tests catch the rest. Readability beats remembering the table.",
+            "keyPoints": [
+                "== binds tighter than & | ^",
+                "Shift lower than +; ?? lower than +, higher than ?:",
+                "String concatenation left to right",
+                "not binds tighter than or in patterns",
+                "Parenthesize across operator families"
+            ],
+            "followUps": [
+                {
+                    "question": "Is there an analyzer for these?",
+                    "answer": "The compiler catches the type-mismatch cases, and IDE0048 (add parentheses for clarity) can be configured for arithmetic, relational and other binary operators so the style is enforced in the build."
+                }
+            ],
+            "relatedIds": ["3.4.1.2.2", "3.4.1.1.1"]
+        },
+        {
+            "id": "3-iq-6",
+            "question": "Walk me through how C# evaluates an expression with side effects, such as arr[i] = i++ + i, or x += F() where F changes x.",
+            "answer": "C# defines it fully: operands are evaluated left to right, precedence only decides grouping, and each operand is evaluated once. For arr[i] = i++ + i, the left side's array reference and index are evaluated first, so the element is chosen with the old i; then i++ yields the old value and increments; then the second i reads the new value; finally the sum is stored. For x += F(), the compound assignment reads x first, then calls F, then assigns the sum, so whatever F wrote to x is overwritten.\n\nMethod arguments follow the same rule, so F(i++, i++) passes 0 and 1. Short-circuiting operators (&&, ||, ??, ?., ?:) are the exception in the sense that they may not evaluate an operand at all.\n\nThe fact that it's defined doesn't make it good code. I'd refactor these into separate statements in review because the reader has to simulate the evaluator. The rules matter in practice mostly when debugging someone else's code, or when a property getter with side effects is read multiple times, as in obj.Count++, which is a get followed by a set.",
+            "keyPoints": [
+                "Left-to-right operand evaluation, fully defined",
+                "Precedence groups, it doesn't reorder",
+                "Compound assignment reads the target first",
+                "Short-circuit operators may skip operands",
+                "Defined isn't readable: split in review"
+            ],
+            "followUps": [
+                {
+                    "question": "Can the JIT reorder those evaluations for performance?",
+                    "answer": "Only when the reordering is unobservable from a single thread. Other threads can observe reordering of memory accesses, which is the memory model's domain, not expression evaluation order."
+                }
+            ],
+            "relatedIds": ["3.4.2.1.1", "3.4.2.1.2"]
+        },
+        {
+            "id": "3-iq-7",
+            "question": "When do you use a flags enum, and what are the pitfalls?",
+            "answer": "A flags enum fits a small, fixed set of independent on/off options that are combined and stored compactly: permissions, file attributes, feature toggles in a protocol. I define power-of-two values, a None = 0 member, optionally named combinations like ReadWrite = Read | Write, apply [Flags] so ToString prints \"Read, Write\", and pick an underlying type sized to the number of flags.\n\nPitfalls: enums don't validate, so any integer can be cast in, including bits you never defined, and Enum.IsDefined doesn't understand combinations. HasFlag(x) means all bits of x are set, so HasFlag(None) is always true and HasFlag(A | B) isn't \"either\". Persisting the numeric value ties storage to the bit layout, so values can never be renumbered; persisting names is more robust but more verbose. And bit operators need parentheses: (p & Perm.Write) == Perm.Write.\n\nWhen the set of options is open-ended, has more than 64 members, or needs data per option, I'd use a HashSet of an enum or a dedicated type instead. Performance-wise HasFlag no longer boxes on modern runtimes, so I use whichever form reads better.",
+            "keyPoints": [
+                "Power-of-two values, None = 0, [Flags]",
+                "No validation; IsDefined fails for combinations",
+                "HasFlag semantics: all bits",
+                "Persisted values freeze the layout",
+                "Parenthesize bit tests; HasFlag is cheap now"
+            ],
+            "followUps": [
+                {
+                    "question": "How would you check that a value only contains defined flags?",
+                    "answer": "Compute the mask of all defined flags once (OR of Enum.GetValues), then test (value & ~mask) == 0."
+                }
+            ],
+            "relatedIds": ["3.2.2.2.1", "3.2.2.1.1"]
+        },
+        {
+            "id": "3-iq-8",
+            "question": "What's the right way to write null checks and argument validation in a modern C# codebase?",
+            "answer": "For parameters of public or protected APIs, I validate at the entry point with the throw helpers: ArgumentNullException.ThrowIfNull, ArgumentException.ThrowIfNullOrEmpty or ThrowIfNullOrWhiteSpace, and ArgumentOutOfRangeException.ThrowIfNegative, ThrowIfZero or ThrowIfGreaterThan. They pick up the parameter name through CallerArgumentExpression, keep the throwing code out of line so the hot path stays small, and give consistent messages. Nullable annotations are the compile-time half of the contract, but they don't stop a caller that ignores warnings, so both are needed at trust boundaries.\n\nFor checks inside the code, I use is null and is not null, which can't be fooled by an overloaded == and work for unconstrained generics. ?? and ??= handle fallbacks and lazy defaults, ?. handles legitimately optional chains, and ?? throw works for values that aren't parameters, like required configuration.\n\nWhat I avoid: ?. sprinkled everywhere to make warnings go away, which turns a bug into silently skipped work, and validating the same thing at every layer. Validate once at the boundary, then let the types (non-nullable annotations, required members) carry the guarantee inward.",
+            "keyPoints": [
+                "Throw helpers with CallerArgumentExpression",
+                "Annotations plus runtime checks at boundaries",
+                "is null / is not null over == null",
+                "??, ??=, ?. and ?? throw in their places",
+                "Validate once at the boundary; don't sprinkle ?."
+            ],
+            "followUps": [
+                {
+                    "question": "Why do the throw helpers improve performance?",
+                    "answer": "The throw lives in a separate method marked not to be inlined, so the calling method stays small enough to inline and the common path has only a compare and branch."
+                }
+            ],
+            "relatedIds": ["3.3.3.1.2", "3.3.3.1.1", "3.3.1.1.1"]
+        },
+        {
+            "id": "3-iq-9",
+            "question": "Indices and ranges: how do they work under the hood, and what performance considerations do you have when using them?",
+            "answer": "^n is an Index counted from the end, and a..b is a Range; both are small structs. The compiler supports them on any type with a Length or Count and an int indexer (for Index) or a Slice(int, int) method (for Range), and arrays and strings get special handling. So list[^1] works on List<T>, and arrays, strings, spans and List<T> all support ranges.\n\nThe performance difference is what a slice produces. On a Span<T> or Memory<T>, a range is a view: no copy, and writes go to the original. On an array, a range calls RuntimeHelpers.GetSubArray and allocates a new array; on a string, it allocates a substring; on List<T>, Slice copies into a new list. So a[1..^1] inside a loop over a large array is an allocation per iteration that reads like a free operation.\n\nIn hot code I convert to a span first, data.AsSpan()[1..^1] or AsSpan(range), and pass ReadOnlySpan<T> into helpers. Out-of-range indexes still throw: ^0 is one past the end, valid as a range bound but not as an element index.",
+            "keyPoints": [
+                "Index and Range structs; pattern-based support",
+                "Arrays, strings, List<T> copy; spans don't",
+                "Hidden allocations in loops",
+                "AsSpan before slicing in hot paths",
+                "^0 is the end, not an element"
+            ],
+            "followUps": [
+                {
+                    "question": "Can you use ranges with your own collection type?",
+                    "answer": "Yes: give it a Count or Length property and an int indexer for ^ support, and a Slice(int start, int length) method for ranges; the compiler translates the syntax into those calls."
+                }
+            ],
+            "relatedIds": ["3.4.3.1.2"]
+        },
+        {
+            "id": "3-iq-10",
+            "question": "Short-circuit evaluation: where does it matter beyond null checks, and when would you deliberately use & or | on booleans?",
+            "answer": "&& and || evaluate the right operand only when needed. Beyond null guards, that matters for cost and correctness ordering: put the cheap or most selective test first, like cache.TryGetValue(key, out var v) || await LoadAsync(key), and use it to guard operations that would throw, like index < list.Count && list[index] > 0. The same short-circuiting exists in ?? and ?., and in pattern combinators like is not null and { Length: > 0 }.\n\nThe non-short-circuit & and | on bool evaluate both sides, which is occasionally what you want: when both operands have side effects that must happen, such as running every validation rule to collect all errors rather than stopping at the first, or in rare branch-free hot code where evaluating a cheap second condition avoids a mispredicted branch. In both cases I'd add a comment, because readers assume && is what was meant.\n\n^ on bools is logical XOR, true when exactly one side is true; there's no short-circuit form because both sides are always needed.",
+            "keyPoints": [
+                "Order operands by cost and safety",
+                "Guards against exceptions (bounds, null)",
+                "Short-circuiting in ??, ?. and patterns too",
+                "& and | when both side effects must run",
+                "Comment deliberate non-short-circuit use; ^ is XOR"
+            ],
+            "followUps": [],
+            "relatedIds": ["3.2.1.1.1", "3.2.1.1.2"]
+        }
+    ],
+    "sources": [
+        {
+            "name": "Arithmetic operators",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/arithmetic-operators",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Assignment operators",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/assignment-operator",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Math class",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.math",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Comparison operators",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/comparison-operators",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Equality operators",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/equality-operators",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "IComparable<T>.CompareTo",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.icomparable-1.compareto",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Boolean logical operators",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/boolean-logical-operators",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Bitwise and shift operators",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/bitwise-and-shift-operators",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Enumeration types as bit flags",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/builtin-types/enum#enumeration-types-as-bit-flags",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "BitOperations class",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.numerics.bitoperations",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "?? and ??= operators",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/null-coalescing-operator",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Member access operators (?. and ?[])",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/member-access-operators",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "What's new in C# 14 (null-conditional assignment)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/whats-new/csharp-14",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "ArgumentNullException.ThrowIfNull",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.argumentnullexception.throwifnull",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "C# operators and expressions (precedence)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Indices and ranges",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/tutorials/ranges-indexes",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "nameof expression",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/nameof",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "sizeof operator",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/sizeof",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "CallerArgumentExpressionAttribute",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.runtime.compilerservices.callerargumentexpressionattribute",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Patterns: logical patterns",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/patterns#logical-patterns",
+            "license": "CC BY 4.0"
+        }
+    ]
+}

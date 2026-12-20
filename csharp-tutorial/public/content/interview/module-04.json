@@ -1,0 +1,286 @@
+{
+    "moduleId": "4",
+    "questions": [
+        {
+            "id": "4-iq-1",
+            "question": "Pattern matching has grown a lot since C# 7. How do you use switch expressions and patterns in real code, and where do they go wrong?",
+            "answer": "I use switch expressions for pure mappings: turning a value into a result based on type, ranges or shape. Relational and logical patterns handle ranges (< 0, >= 0 and < 20), property patterns and extended property paths (Buyer.Country: \"NO\") inspect nested data, list patterns match sequences by shape, and tuple patterns encode decision tables. The compiler checks exhaustiveness and flags subsumed arms, which is a real safety gain over if/else chains.\n\nWhere it goes wrong: precedence in combinators, since not binds tighter than or, so x is not 'a' or 'b' is almost always true; arm order, because the first match wins; and false exhaustiveness. An enum switch that lists every member still isn't exhaustive, because enums can hold any integer, and NaN escapes relational patterns on doubles. Those cases throw SwitchExpressionException at run time.\n\nSo I add a discard arm that throws a meaningful exception (ArgumentOutOfRangeException or UnreachableException) for enums and external data, keep arms ordered from specific to general, parenthesize not/and/or, and keep side effects out of switch expressions, using a switch statement when the branches do work rather than compute a value.",
+            "keyPoints": [
+                "Switch expressions for mappings; statements for side effects",
+                "Relational, property, list and tuple patterns",
+                "Exhaustiveness and subsumption checks",
+                "Pitfalls: not/or precedence, enums, NaN, arm order",
+                "Discard arm that throws a meaningful exception"
+            ],
+            "code": {
+                "title": "Patterns over ranges, shapes and records",
+                "language": "csharp",
+                "code": "Console.WriteLine(Classify(-5));\n// Output 1: below zero\nConsole.WriteLine(Classify(15));\n// Output 2: cool\nConsole.WriteLine(Classify(double.NaN));\n// Output 3: invalid reading\n\nvar order = new Order(\"NO\", 250m, [\"book\", \"pen\"]);\nConsole.WriteLine(order switch\n{\n    { Country: \"NO\" or \"SE\", Total: > 200m } => \"Nordic, free shipping\",\n    { Items: [] } => \"empty order\",\n    _ => \"standard shipping\",\n});\n// Output 4: Nordic, free shipping\n\nstatic string Classify(double celsius) => celsius switch\n{\n    < 0 => \"below zero\",\n    >= 0 and < 20 => \"cool\",\n    >= 20 => \"warm\",\n    _ => \"invalid reading\", // NaN matches no relational pattern\n};\n\nrecord Order(string Country, decimal Total, string[] Items);",
+                "expectedOutput": "below zero\ncool\ninvalid reading\nNordic, free shipping",
+                "runnable": true
+            },
+            "followUps": [
+                {
+                    "question": "How do patterns perform compared with if/else chains?",
+                    "answer": "The compiler builds a decision DAG that tests each input property once and reuses results across arms, so a pattern switch is usually as fast as or faster than the equivalent hand-written chain."
+                },
+                {
+                    "question": "What's UnreachableException for?",
+                    "answer": "Added in .NET 7, it signals that code the developer believes can't run did run, such as the default arm of an exhaustive-looking switch. It's clearer than InvalidOperationException for that intent."
+                }
+            ],
+            "relatedIds": ["4.1.3.1.1", "4.1.3.1.2", "4.1.3.2.1"]
+        },
+        {
+            "id": "4-iq-2",
+            "question": "What happens when you modify a collection while iterating over it with foreach, and how do you handle the real-world cases?",
+            "answer": "Most BCL collections keep a version counter that every mutation increments; the enumerator captures it and throws InvalidOperationException on the next MoveNext if it changed. For List<T> that includes Add, Remove and even the indexer setter. The exception surfaces after the mutation has happened, so the collection is left modified. Dictionary<TKey, TValue> is the notable exception on modern .NET: since .NET Core 3.0, Remove and Clear during enumeration are allowed, while adding still throws. Arrays have no version check at all.\n\nFor the common cases: to remove by condition, list.RemoveAll(predicate), a backwards for loop, or build a new collection. To add while processing, as in a work queue, use a Queue<T> and loop with while (queue.TryDequeue(out var item)), which allows enqueuing new items. To transform, project to a new list. If you need to iterate over a snapshot, call ToList() or ToArray() first and accept the copy.\n\nConcurrent modification from another thread is a different problem: the version check isn't thread-safe and won't reliably detect it. That needs a lock, an immutable collection, or a concurrent collection, whose enumerators are designed to tolerate concurrent changes.",
+            "keyPoints": [
+                "Version counter, InvalidOperationException on next MoveNext",
+                "List indexer set counts as modification",
+                "Dictionary Remove/Clear allowed since .NET Core 3.0",
+                "RemoveAll, backwards loop, queue, snapshot",
+                "Cross-thread changes need locks or concurrent collections"
+            ],
+            "code": {
+                "title": "Removing during iteration, done three ways",
+                "language": "csharp",
+                "code": "var numbers = new List<int> { 1, 2, 3, 4, 5, 6 };\n\n// 1. One pass, in place.\nnumbers.RemoveAll(n => n % 2 == 0);\nConsole.WriteLine(string.Join(\",\", numbers));\n// Output 1: 1,3,5\n\n// 2. Backwards, so removals don't shift unvisited elements.\nvar more = new List<int> { 1, 2, 3, 4, 5, 6 };\nfor (int i = more.Count - 1; i >= 0; i--)\n{\n    if (more[i] > 3) more.RemoveAt(i);\n}\nConsole.WriteLine(string.Join(\",\", more));\n// Output 2: 1,2,3\n\n// 3. Dictionary.Remove is allowed during enumeration on .NET Core 3.0+.\nvar stock = new Dictionary<string, int> { [\"a\"] = 0, [\"b\"] = 2, [\"c\"] = 0 };\nforeach (var (item, count) in stock)\n{\n    if (count == 0) stock.Remove(item);\n}\nConsole.WriteLine(string.Join(\",\", stock.Keys));\n// Output 3: b",
+                "expectedOutput": "1,3,5\n1,2,3\nb",
+                "runnable": true
+            },
+            "followUps": [
+                {
+                    "question": "Why does the exception appear on the next iteration rather than at the Remove call?",
+                    "answer": "The list doesn't know about live enumerators; only the enumerator checks the version, and it does so in MoveNext."
+                }
+            ],
+            "relatedIds": ["4.2.3.1.2"]
+        },
+        {
+            "id": "4-iq-3",
+            "question": "How do you choose between for, foreach, while, do-while and LINQ? Give your rules of thumb.",
+            "answer": "foreach is my default for visiting every element: no index arithmetic, so no off-by-one, and it works with any sequence. for is for when I need the index, a step other than one, two pointers, iterating backwards, or modifying elements in place in arrays and spans; it's also the fastest form over arrays and spans because the JIT removes bounds checks. while fits loops whose iteration count depends on what happens inside: reading until end of stream, draining a queue, retrying. do-while is for the rarer case where the body must run at least once, like a prompt that validates input.\n\nLINQ is for expressing queries, filtering, projecting, grouping, when that's what the code means. It's usually clearer and, in .NET 9 and 10, often well optimized. I switch to loops when profiling shows LINQ's delegates and enumerators on a hot path, when the logic is stateful with early exits, or with spans, which LINQ doesn't cover.\n\nThe deciding factor is usually what makes the termination and the intent obvious to the next reader. Performance comes second and only with measurements.",
+            "keyPoints": [
+                "foreach default; no index errors",
+                "for for indexes, steps, backwards, in-place, spans",
+                "while for unknown counts; do-while for at-least-once",
+                "LINQ for queries; loops for hot or stateful code",
+                "Readability first, performance with measurements"
+            ],
+            "followUps": [
+                {
+                    "question": "Does foreach over IEnumerable<T> allocate?",
+                    "answer": "Usually one enumerator allocation per loop, because a struct enumerator gets boxed behind the interface. Over the concrete List<T>, an array or a span, it doesn't allocate."
+                }
+            ],
+            "relatedIds": ["4.2.5.1.1"]
+        },
+        {
+            "id": "4-iq-4",
+            "question": "Tell me about off-by-one errors and how you avoid them, with an example like binary search.",
+            "answer": "Off-by-one errors come from being vague about whether a bound is inclusive or exclusive. My main defence is the half-open convention: start inclusive, end exclusive, as in [lo, hi). It matches .NET APIs, ranges and spans; the count is hi - lo; an empty range is lo == hi; and splitting at mid gives [lo, mid) and [mid, hi) with no overlap.\n\nFor binary search I write down the invariant before the loop: \"if the target exists, its first position is in [lo, hi)\". Then each branch has to preserve it: if sorted[mid] < target, everything up to mid is too small, so lo = mid + 1; otherwise hi = mid. The loop runs while lo < hi, and the variant hi - lo strictly shrinks, so it terminates. I compute mid as lo + (hi - lo) / 2 to avoid overflow.\n\nThen I test the edges explicitly: empty input, one element, target smaller than all, larger than all, duplicates, and the first and last positions. Most off-by-one bugs fail one of those six tests. And where possible I just call Array.BinarySearch or MemoryExtensions.BinarySearch.",
+            "keyPoints": [
+                "Half-open intervals [lo, hi)",
+                "State the loop invariant and keep it in every branch",
+                "Variant that strictly decreases for termination",
+                "Overflow-safe mid",
+                "Edge-case tests; prefer the BCL implementation"
+            ],
+            "code": {
+                "title": "Lower-bound binary search with an invariant",
+                "language": "csharp",
+                "code": "int[] sorted = [1, 3, 5, 7, 7, 9];\n\nConsole.WriteLine(LowerBound(sorted, 7));\n// Output 1: 3\nConsole.WriteLine(LowerBound(sorted, 0));\n// Output 2: 0\nConsole.WriteLine(LowerBound(sorted, 10));\n// Output 3: 6\nConsole.WriteLine(LowerBound([], 4));\n// Output 4: 0\n\n// Returns the first index whose value is >= target (Length if none).\nstatic int LowerBound(int[] values, int target)\n{\n    int lo = 0, hi = values.Length; // invariant: the answer is in [lo, hi]\n    while (lo < hi)                  // variant: hi - lo shrinks every iteration\n    {\n        int mid = lo + (hi - lo) / 2;\n        if (values[mid] < target) lo = mid + 1;\n        else hi = mid;\n    }\n    return lo;\n}",
+                "expectedOutput": "3\n0\n6\n0",
+                "runnable": true
+            },
+            "followUps": [
+                {
+                    "question": "What goes wrong if you write lo = mid instead of lo = mid + 1?",
+                    "answer": "When hi - lo is 1, mid equals lo, so lo doesn't move and the loop never terminates: the variant stops decreasing."
+                }
+            ],
+            "relatedIds": ["4.2.5.1.2"]
+        },
+        {
+            "id": "4-iq-5",
+            "question": "break, continue, goto and return: how do you exit loops cleanly, especially nested ones?",
+            "answer": "break leaves the innermost loop or switch, continue jumps to the next iteration (in a for loop, after running the iterator section; in while and do-while, straight to the condition). A frequent bug is break inside a switch inside a loop: it only leaves the switch. C# has no labeled break, so for nested loops my first choice is to move the search into a method or local function and return the result, which also gives the logic a name and makes it testable.\n\ngoto to a label right after the outer loop is legal and, for this narrow case, readable enough; I accept it in performance-sensitive code where an extra method is unwanted. A bool flag checked by both loop conditions works but spreads the exit logic around. Exceptions for control flow are slow and misleading, so I avoid them.\n\nIn async or iterator methods, return and yield break play the same role. And whatever the exit path, using and try/finally guarantee cleanup, so I don't contort the loop to have a single exit.",
+            "keyPoints": [
+                "break leaves only the innermost loop or switch",
+                "continue semantics differ per loop kind",
+                "Extract a method and return for nested exits",
+                "goto to a following label is acceptable here",
+                "No exceptions for control flow; cleanup via using/finally"
+            ],
+            "followUps": [],
+            "relatedIds": ["4.2.4.1.1", "4.2.4.1.2"]
+        },
+        {
+            "id": "4-iq-6",
+            "question": "A background worker loop sometimes spins at 100% CPU or never stops during shutdown. How do you design and review long-running loops?",
+            "answer": "Every long-running loop needs three things: a way to stop, a way to wait without burning CPU, and bounded behaviour on failure. Stopping means checking a CancellationToken in the loop condition and passing it to every await, so shutdown in a hosted service completes within the host's timeout. Waiting means awaiting real work (a Channel reader, a timer such as PeriodicTimer, or a blocking collection) instead of polling in a tight while (true) with no delay. Failure handling means catching per-iteration exceptions, logging them, and backing off before retrying, so a persistent fault doesn't become a hot loop of errors.\n\nThe 100% CPU symptom is usually one of: a loop that polls a condition with no wait, a retry that doesn't delay, a continue that skips the code that advances state, or an empty catch that swallows the exception that would have stopped it. Never stopping is usually a missing token check or a blocking call that doesn't take the token.\n\nIn review I look for the termination argument (what makes this loop end?), the wait primitive, the exception policy, and whether cancellation reaches every blocking call. dotnet-counters and a dump with dotnet-stack show quickly which thread is spinning and where.",
+            "keyPoints": [
+                "Cancellation in the condition and every await",
+                "Wait on real signals: Channel, PeriodicTimer",
+                "Per-iteration exception handling with backoff",
+                "Typical spin causes: polling, no delay, skipped state, empty catch",
+                "Diagnose with dotnet-counters, dumps, dotnet-stack"
+            ],
+            "code": {
+                "title": "A cancellable worker loop with PeriodicTimer",
+                "language": "csharp",
+                "code": "using var cts = new CancellationTokenSource();\nint ticks = 0;\n\nusing var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(20));\ntry\n{\n    while (await timer.WaitForNextTickAsync(cts.Token))\n    {\n        ticks++;\n        if (ticks == 3) cts.Cancel(); // simulate shutdown\n    }\n}\ncatch (OperationCanceledException)\n{\n    Console.WriteLine(\"stopped cleanly\");\n    // Output 1: stopped cleanly\n}\n\nConsole.WriteLine($\"ticks: {ticks}\");\n// Output 2: ticks: 3",
+                "expectedOutput": "stopped cleanly\nticks: 3",
+                "runnable": true
+            },
+            "followUps": [
+                {
+                    "question": "Why PeriodicTimer rather than Task.Delay in a loop?",
+                    "answer": "PeriodicTimer ticks at a fixed interval regardless of how long the work took (it doesn't drift), supports cancellation through WaitForNextTickAsync, and avoids allocating a new timer every iteration."
+                }
+            ],
+            "relatedIds": ["4.2.1.1.3", "4.2.1.1.1"]
+        },
+        {
+            "id": "4-iq-7",
+            "question": "How does foreach work under the hood, and what are the performance implications for arrays, List<T>, IEnumerable<T> and spans?",
+            "answer": "foreach is pattern-based. The compiler looks for a GetEnumerator method returning a type with MoveNext and Current, and only falls back to IEnumerable<T> if there isn't one. It wraps the loop in try/finally to dispose the enumerator when it's disposable. For arrays and spans it skips enumerators entirely and emits an index loop, which the JIT optimizes like a hand-written for, including bounds-check elimination.\n\nList<T> exposes a public struct enumerator, so foreach over a List<T> variable doesn't allocate; it does a version check per step to detect modification. The same list through an IEnumerable<T> variable boxes that enumerator, so each loop allocates, and every MoveNext and Current is an interface call, though dynamic PGO in .NET 8 and later often devirtualizes them. Iterator methods with yield return allocate a compiler-generated state machine.\n\nIn practice that means: expose concrete collection types or spans from hot internal APIs, accept IEnumerable<T> at public boundaries where flexibility matters, and measure before converting foreach to for, because the gap is usually small except for arrays and spans in tight numeric code.",
+            "keyPoints": [
+                "Pattern-based GetEnumerator; try/finally dispose",
+                "Arrays and spans become index loops",
+                "List<T> struct enumerator; version checks",
+                "IEnumerable<T> boxes and uses interface calls; PGO helps",
+                "Iterators allocate state machines; measure first"
+            ],
+            "followUps": [
+                {
+                    "question": "Can you foreach over your own type without implementing IEnumerable?",
+                    "answer": "Yes: any type with an accessible GetEnumerator() (including an extension method, since C# 9) whose return type has bool MoveNext() and a Current property works."
+                }
+            ],
+            "relatedIds": ["4.2.3.1.1", "4.2.5.1.1"]
+        },
+        {
+            "id": "4-iq-8",
+            "question": "Switch statements in C# don't fall through. How do you structure multi-case logic, and when do you replace a switch altogether?",
+            "answer": "Each non-empty section must end with break, return, throw, continue or goto, so accidental fall-through, the classic C bug, can't happen. When several values share a body, I stack labels or, more readably since C# 9, combine them: case Status.Pending or Status.Queued:. For shared tails, goto case makes the jump explicit, but if I need more than one, I'd rather extract a method. Case guards (case Order o when o.IsLate:) and type patterns let a switch statement dispatch on shape, as long as specific cases come before general ones.\n\nI replace a switch when it grows into a dispatch table that keeps changing. If every case calls a handler for a message type, polymorphism or a dictionary of handlers registered through DI can be cleaner and open for extension. If the switch maps values to values, a switch expression or a static lookup table is shorter. If the same switch over the same enum appears in several places, that's a sign the behaviour belongs on a type.\n\nThe guiding question is where change happens: a switch is ideal when the set of cases is closed and stable, and the compiler's exhaustiveness checks then help you; it becomes a maintenance hotspot when cases are added frequently by different teams.",
+            "keyPoints": [
+                "No implicit fall-through; section terminators",
+                "case A or B, stacked labels, goto case",
+                "Guards and type patterns; order matters",
+                "Replace with polymorphism, handler maps or switch expressions",
+                "Closed, stable case sets suit switch"
+            ],
+            "followUps": [],
+            "relatedIds": ["4.1.2.1.2", "4.1.2.2.1", "4.1.2.1.1"]
+        },
+        {
+            "id": "4-iq-9",
+            "question": "Loop variables captured by lambdas: what changed in C# 5, what still bites today, and how do you spot it?",
+            "answer": "Before C# 5, a foreach iteration variable was declared once for the whole loop, so lambdas created inside it all captured the same variable and saw its last value. C# 5 changed foreach to declare a fresh variable per iteration, which fixed the common case. for loops were deliberately not changed: the variable in a for initializer is one variable for the entire loop, so closures created in the body all observe its final value, which is one past the last iteration.\n\nIt still bites with for loops that start tasks or register callbacks (Task.Run(() => Process(i))), with while loops that reuse a variable declared outside, and in any code that captures a variable that's later modified. The compiler doesn't warn. The fix is a local copy inside the body (int index = i;), passing the value as an argument or state object, or restructuring to foreach.\n\nIn review I look for lambdas, local functions or async lambdas that reference a loop counter or any variable assigned after the lambda is created. A captured variable also lives as long as the closure, which can extend object lifetimes and allocate a closure per iteration, so in hot loops I'd use static lambdas with explicit state where APIs support it.",
+            "keyPoints": [
+                "C# 5: fresh foreach variable per iteration",
+                "for loop variable is shared across iterations",
+                "Bites with tasks, callbacks and reused outer variables",
+                "Fix with a local copy or passing state",
+                "Closures extend lifetimes and allocate; static lambdas"
+            ],
+            "followUps": [
+                {
+                    "question": "Does this affect Parallel.For or LINQ Select with an index?",
+                    "answer": "No: they pass the index as a lambda parameter, so each invocation gets its own value. The problem is only capturing a loop variable that keeps changing."
+                }
+            ],
+            "relatedIds": ["4.2.3.1.1", "4.2.2.1.1"]
+        },
+        {
+            "id": "4-iq-10",
+            "question": "A teammate says \"floating-point loop counters are fine as long as you use < instead of !=\". Do you agree?",
+            "answer": "Partly. Using < instead of != avoids the infinite loop: with !=, accumulating 0.1 never hits exactly 1.0, so the loop runs forever. But < doesn't make the iteration count correct. Ten additions of 0.1 as a double give 0.9999999999999999, so for (double d = 0; d < 1.0; d += 0.1) runs eleven times, while the same loop with float happens to run ten. The count depends on rounding details of the type and the step, which is not something you want in business logic.\n\nThe robust pattern is to loop over an integer and derive the floating value: for (int i = 0; i < 10; i++) { double d = i * 0.1; }. That fixes the count exactly and also avoids accumulating error across iterations, because each value is computed from scratch. For ranges with a step, compute the number of steps first, (int)Math.Round((end - start) / step), and iterate over that.\n\nSo I'd agree that < is better than !=, but I'd still ask for an integer counter in review, and add a test asserting the number of iterations if the loop matters.",
+            "keyPoints": [
+                "!= with float steps can loop forever",
+                "< prevents hanging but not wrong counts",
+                "Accumulated error differs by type",
+                "Integer counter, compute the float value",
+                "Precompute step count for ranges; test the count"
+            ],
+            "code": {
+                "title": "Floating-point counters versus integer counters",
+                "language": "csharp",
+                "code": "int floatingCount = 0;\nfor (double d = 0; d < 1.0; d += 0.1) floatingCount++;\nConsole.WriteLine(floatingCount);\n// Output 1: 11\n\nint integerCount = 0;\ndouble last = 0;\nfor (int i = 0; i < 10; i++)\n{\n    last = i * 0.1;\n    integerCount++;\n}\nConsole.WriteLine($\"{integerCount} {last}\");\n// Output 2: 10 0.9",
+                "expectedOutput": "11\n10 0.9",
+                "runnable": true
+            },
+            "followUps": [],
+            "relatedIds": ["4.2.2.1.1", "4.2.1.1.3"]
+        }
+    ],
+    "sources": [
+        {
+            "name": "if and switch statements",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/statements/selection-statements",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "switch expression",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/switch-expression",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Patterns",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/patterns",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Pattern matching overview",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/fundamentals/functional/pattern-matching",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Iteration statements",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/statements/iteration-statements",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Jump statements",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/statements/jump-statements",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Dictionary<TKey,TValue>.Remove",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.collections.generic.dictionary-2.remove",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "List<T>.RemoveAll",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.collections.generic.list-1.removeall",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Enumerable.Index",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.linq.enumerable.index",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "SwitchExpressionException",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.runtime.compilerservices.switchexpressionexception",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "OrderedDictionary<TKey,TValue>",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.collections.generic.ordereddictionary-2",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "PeriodicTimer",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.threading.periodictimer",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "UnreachableException",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.diagnostics.unreachableexception",
+            "license": "CC BY 4.0"
+        }
+    ]
+}

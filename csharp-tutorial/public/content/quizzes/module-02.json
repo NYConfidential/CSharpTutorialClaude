@@ -1,0 +1,805 @@
+{
+    "moduleId": "2",
+    "quizzes": [
+        {
+            "id": "2-quiz-1",
+            "title": "Value and reference semantics",
+            "description": "Copy semantics, where data really lives, defensive copies, struct initialization and constants.",
+            "questions": [
+                {
+                    "id": "2-quiz-1-q1",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "var holder = new Holder();\nholder.Increment();\nholder.Increment();\nConsole.WriteLine(holder.Value);\n\nstruct Counter\n{\n    public int N;\n    public void Increment() => N++;\n}\n\nclass Holder\n{\n    private readonly Counter _counter;\n    public void Increment() => _counter.Increment();\n    public int Value => _counter.N;\n}",
+                    "options": ["0", "1", "2", "It doesn't compile: a readonly field can't be mutated."],
+                    "correct": [0],
+                    "explanation": "Calling a method on a readonly struct field can't be allowed to change the field, so the compiler calls the method on a hidden copy (a defensive copy). Each Increment bumps the copy and the field stays 0. It compiles without an error. Mark structs readonly (or their non-mutating members readonly) so the compiler can skip the copies, and avoid mutable structs in general: this bug is silent.",
+                    "relatedIds": ["2.1.2.1.1", "2.1.2.2.1"]
+                },
+                {
+                    "id": "2-quiz-1-q2",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "var list = new List<Point> { new Point() };\nvar copy = list[0];\ncopy.X = 5;\n\nvar array = new Point[1];\narray[0].X = 5;\n\nConsole.WriteLine($\"{list[0].X} {array[0].X}\");\n\nstruct Point { public int X; }",
+                    "options": ["5 0", "0 0", "5 5", "0 5"],
+                    "correct": [3],
+                    "explanation": "List<T>'s indexer is a method that returns a copy of the struct, so changing copy leaves the list alone; writing list[0].X = 5 directly doesn't even compile (CS1612). An array element is a variable, so array[0].X = 5 changes the element in place. CollectionsMarshal.AsSpan(list) gives in-place access to a list's storage when you really need it, with the caveat that the span is invalid if the list grows.",
+                    "relatedIds": ["2.1.2.1.1"]
+                },
+                {
+                    "id": "2-quiz-1-q3",
+                    "kind": "single",
+                    "prompt": "Which statement about where values are stored is accurate?",
+                    "options": [
+                        "Value types are always allocated on the stack and reference types always on the heap.",
+                        "Structs larger than 16 bytes are moved to the heap automatically.",
+                        "Where a value lives depends on its container: a local int may live on the stack or in a register, but an int field of a class, an element of an int[], or a captured local in a lambda lives on the heap inside that object.",
+                        "The JIT never allocates reference types on the stack."
+                    ],
+                    "correct": [2],
+                    "explanation": "The real distinction is copy semantics: a value-type variable holds the data, a reference-type variable holds a reference. Storage follows from the container: fields live inside their containing object, array elements inside the array, and captured locals inside a compiler-generated closure object on the heap. Since .NET 9 and 10 the JIT can also stack-allocate some objects that don't escape (escape analysis), so even \"reference types live on the heap\" is a default, not a rule.",
+                    "relatedIds": ["2.1.2.1.2"]
+                },
+                {
+                    "id": "2-quiz-1-q4",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "Console.WriteLine($\"{default(Settings).Retries} {new Settings().Retries} {new Settings(1).Retries}\");\n\nstruct Settings\n{\n    public int Retries = 3;\n\n    public Settings() { }\n    public Settings(int unused) { }\n}",
+                    "options": ["3 3 3", "0 3 3", "0 3 0", "0 0 0"],
+                    "correct": [1],
+                    "explanation": "Since C# 10 a struct can have field initializers and an explicit parameterless constructor. Initializers run as part of every declared constructor, so new Settings() and new Settings(1) both set Retries to 3. default(Settings), array elements and uninitialized fields skip all constructors and are zeroed, so Retries is 0. Code that depends on a struct's initializer must not assume default values are valid.",
+                    "relatedIds": ["2.1.1.2.2", "2.1.2.2.1"]
+                },
+                {
+                    "id": "2-quiz-1-q5",
+                    "kind": "single",
+                    "prompt": "Library A exposes public const int MaxItems = 100. Service B, compiled against version 1 of A, uses it. A ships version 2 with MaxItems = 200, and B is redeployed with the new A.dll but not recompiled. What does B see?",
+                    "options": [
+                        "100, because const values are copied into the calling assembly's IL at compile time; use public static readonly for values that may change between versions.",
+                        "200, because the value is read from A.dll at run time.",
+                        "A MissingFieldException.",
+                        "It depends on whether tiered compilation is on."
+                    ],
+                    "correct": [0],
+                    "explanation": "A const is a compile-time constant: the compiler embeds the literal at every use site, even in other assemblies, so B keeps 100 until it's recompiled. static readonly fields are read at run time, so consumers see the new value. Use const only for values that are truly constant (such as mathematical constants or protocol values that never change); for configuration-like values in a public API, use static readonly or a property.",
+                    "relatedIds": ["2.1.1.1.3"]
+                },
+                {
+                    "id": "2-quiz-1-q6",
+                    "kind": "multiple",
+                    "prompt": "Which statements about var and target-typed new are true?",
+                    "options": [
+                        "var x = 1_000_000_000_000; makes x a long, because the literal doesn't fit in an int.",
+                        "var makes a variable dynamically typed.",
+                        "With nullable reference types enabled, var s = GetName(); declares s as string? even if GetName returns string, and flow analysis tracks its actual null state.",
+                        "List<int> list = new(); and var list = new List<int>(); produce the same IL.",
+                        "var can be used for fields as long as they're initialized."
+                    ],
+                    "correct": [0, 2, 3],
+                    "explanation": "var is compile-time inference: the type is fixed and identical to writing it explicitly, and target-typed new is the same idea from the other side. An integer literal takes the first of int, uint, long and ulong that can hold it. In a nullable context, var always infers the nullable annotated type for reference types, and the compiler relies on flow state to decide whether a dereference warns. var is only for locals; fields need an explicit type.",
+                    "relatedIds": ["2.1.1.1.2"]
+                },
+                {
+                    "id": "2-quiz-1-q7",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "var first = new List<int> { 1 };\nvar second = first;\nsecond.Add(2);\nsecond = new List<int> { 9 };\nModify(first);\nConsole.WriteLine(string.Join(\",\", first));\n\nstatic void Modify(List<int> items)\n{\n    items.Add(3);\n    items = new List<int> { 0 };\n}",
+                    "options": ["9", "1,3", "1,2,3", "0"],
+                    "correct": [2],
+                    "explanation": "second initially refers to the same list as first, so Add(2) changes that shared list; reassigning second only changes what that variable refers to. A reference-type parameter passes a copy of the reference: items.Add(3) mutates the shared list, while assigning items a new list is invisible to the caller. Only ref or out parameters let a method change the caller's variable itself.",
+                    "relatedIds": ["2.1.3.1.1"]
+                },
+                {
+                    "id": "2-quiz-1-q8",
+                    "kind": "single",
+                    "prompt": "A struct type has eight long fields and is passed to and returned from hot methods millions of times per second. A profiler shows a lot of time copying. What's the most targeted improvement?",
+                    "options": [
+                        "Box it to object before passing it.",
+                        "Make it a readonly struct and pass it with in (or ref readonly) to hot methods, so it's passed by reference without defensive copies; or reconsider whether it should be a class if it's long-lived and shared.",
+                        "Add [StructLayout(LayoutKind.Auto)].",
+                        "Convert it to a class, because classes are always faster."
+                    ],
+                    "correct": [1],
+                    "explanation": "A 64-byte struct is copied in full on every pass by value. Passing by in or ref readonly avoids the copy, and making the struct readonly stops the compiler from making defensive copies when you call its members through a readonly reference. Turning it into a class removes copies but adds allocations and GC work, which can be worse for short-lived values. The usual guidance keeps structs small (around 16 bytes) and immutable.",
+                    "relatedIds": ["2.1.2.1.1", "2.1.2.2.1"]
+                }
+            ]
+        },
+        {
+            "id": "2-quiz-2",
+            "title": "Equality and boxing",
+            "description": "Reference and value equality, records and tuples, == versus Equals, and what boxing costs and breaks.",
+            "questions": [
+                {
+                    "id": "2-quiz-2-q1",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "object a = 5;\nobject b = 5;\nConsole.WriteLine($\"{a == b} {a.Equals(b)} {5L.Equals(5)} {5.Equals(5L)}\");",
+                    "options": ["False True False False", "True True True False", "False True True False", "True True True True"],
+                    "correct": [2],
+                    "explanation": "Each assignment boxes the int into a new object, and == on object compares references, so a == b is False. Equals is virtual and Int32.Equals compares values. 5L.Equals(5) is True because the int argument widens to long and the Equals(long) overload is chosen; 5.Equals(5L) can't narrow the long, so it uses Equals(object), and a boxed long is not an Int32, so it's False. Prefer typed comparisons and be wary of == on object or on unconstrained generics.",
+                    "relatedIds": ["2.1.3.2.1", "2.1.3.2.2"]
+                },
+                {
+                    "id": "2-quiz-2-q2",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "object s1 = \"hello\";\nobject s2 = new string(\"hello\".ToCharArray());\nstring t1 = \"hello\";\nstring t2 = new string(\"hello\".ToCharArray());\n\nConsole.WriteLine($\"{s1 == s2} {s1.Equals(s2)} {t1 == t2}\");",
+                    "options": ["False True True", "True True True", "False False True", "True True False"],
+                    "correct": [0],
+                    "explanation": "With object operands, == is reference equality, and a string built at run time isn't the interned literal, so s1 == s2 is False (the compiler warns with CS0252/CS0253 in similar cases). Equals is virtual, so String.Equals compares characters. With string operands the compiler picks string's overloaded ==, which compares values. Operators are chosen at compile time by the static type; virtual methods by the runtime type.",
+                    "relatedIds": ["2.1.3.2.1"]
+                },
+                {
+                    "id": "2-quiz-2-q3",
+                    "kind": "single",
+                    "prompt": "A struct used as a Dictionary key has two int fields and doesn't override Equals or GetHashCode. Lookups are correct but slow and allocate. Why, and what's the fix?",
+                    "options": [
+                        "The JIT can't inline methods on structs.",
+                        "Structs can't be dictionary keys efficiently; use a class.",
+                        "Dictionary always boxes struct keys.",
+                        "The default ValueType.Equals and GetHashCode are general-purpose (they can fall back to reflection over fields, and Equals(object) boxes the argument); implement IEquatable<T> with an Equals(T) and a GetHashCode, or use a record struct, which generates them."
+                    ],
+                    "correct": [3],
+                    "explanation": "EqualityComparer<T>.Default uses IEquatable<T>.Equals when the type implements it, avoiding boxing. Without it, the comparer falls back to Equals(object), which boxes, and ValueType's default implementation may compare fields via reflection; its hash may also use only some fields, causing collisions. A record struct or a hand-written IEquatable<T> implementation (with HashCode.Combine) fixes both. Classes would add an allocation per key.",
+                    "relatedIds": ["2.1.2.2.2", "2.1.3.2.2"]
+                },
+                {
+                    "id": "2-quiz-2-q4",
+                    "kind": "multiple",
+                    "prompt": "Which statements about records and tuples are true?",
+                    "options": [
+                        "Two record class instances with equal property values are == to each other.",
+                        "A record's generated equality compares every field, including a List<string> field by its contents.",
+                        "Value tuples support == and != when every element type supports them, comparing element by element.",
+                        "record struct generates value equality, ToString and deconstruction for a struct.",
+                        "Changing a property used in a record's equality after inserting it into a HashSet can make it impossible to find."
+                    ],
+                    "correct": [0, 2, 3, 4],
+                    "explanation": "Records generate value-based Equals, GetHashCode and == over their fields, but each field is compared with its own default equality: a List<T> field is compared by reference, which surprises people. Tuples have compiler-provided element-wise ==. record struct brings the same generated members to structs. Any hash-based collection breaks when a key's hash changes after insertion, which is why records used as keys should be immutable (init-only properties help).",
+                    "relatedIds": ["2.1.2.2.2", "2.1.3.2.1"]
+                },
+                {
+                    "id": "2-quiz-2-q5",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "var counter = new Counter();\nIIncrement boxed = counter;\nboxed.Increment();\nboxed.Increment();\n\nConsole.WriteLine($\"{counter.N} {((Counter)boxed).N}\");\n\ninterface IIncrement { void Increment(); }\n\nstruct Counter : IIncrement\n{\n    public int N;\n    public void Increment() => N++;\n}",
+                    "options": ["0 0", "0 2", "2 2", "2 0"],
+                    "correct": [1],
+                    "explanation": "Assigning a struct to an interface variable boxes it: boxed refers to a heap copy. The two calls mutate that box, so it holds 2, while the original local is still 0. Unboxing with the cast copies the box's value out. Mutable structs behind interfaces are a classic source of lost updates; generic methods constrained with where T : IIncrement call the method on the struct itself without boxing.",
+                    "relatedIds": ["2.1.3.2.2"]
+                },
+                {
+                    "id": "2-quiz-2-q6",
+                    "kind": "single",
+                    "prompt": "Which code path in a hot loop boxes on every iteration?",
+                    "options": [
+                        "Calling EqualityComparer<int>.Default.Equals(a, b).",
+                        "Comparing two ints with ==.",
+                        "Calling string.Format(\"{0}\", i) or passing i to a params object[] logging method.",
+                        "Adding an int to a List<int>."
+                    ],
+                    "correct": [2],
+                    "explanation": "Any conversion of a value type to object or to an interface it implements boxes, and params object[] APIs do exactly that for each argument. Generic collections and comparers are specialized for value types and don't box. Interpolated strings passed to string or to APIs with interpolated string handlers (such as StringBuilder.Append and many logging helpers) avoid the boxing; structured logging with source-generated LoggerMessage methods avoids it too.",
+                    "relatedIds": ["2.1.3.2.2"]
+                },
+                {
+                    "id": "2-quiz-2-q7",
+                    "kind": "trueFalse",
+                    "prompt": "For two Nullable<int> values a and b that are both null, a == b is true, and boxing either of them produces a null reference rather than a box containing an empty Nullable<int>.",
+                    "options": ["True", "False"],
+                    "correct": [0],
+                    "explanation": "Lifted equality treats two nulls as equal. Boxing a Nullable<T> boxes the underlying value if HasValue is true and produces null otherwise, so there's never a boxed Nullable<T>; that's also why ((object)(int?)5).GetType() returns Int32. A side effect: calling GetType() on a null int? throws NullReferenceException, because the call boxes first.",
+                    "relatedIds": ["2.1.3.2.2"]
+                },
+                {
+                    "id": "2-quiz-2-q8",
+                    "kind": "single",
+                    "prompt": "How should a class that overrides Equals also behave, to work correctly in collections and with ==?",
+                    "options": [
+                        "Make the class sealed; then the runtime compares fields automatically.",
+                        "Override == and the compiler will generate Equals.",
+                        "Override GetHashCode consistently (equal objects must have equal hashes, based on immutable state), implement IEquatable<T>, and decide whether == should mean value equality too; overloading == is an explicit choice, since it otherwise stays reference equality.",
+                        "Only Equals needs overriding; GetHashCode is just for performance."
+                    ],
+                    "correct": [2],
+                    "explanation": "Dictionaries and hash sets call GetHashCode first, so objects that are Equal but hash differently are never found. The hash should depend only on state that doesn't change while the object is in a collection. Overriding Equals doesn't change ==, which remains reference equality for classes unless you overload the operators (records do it for you). For value-like domain types, a record is usually the simplest correct answer.",
+                    "relatedIds": ["2.1.3.2.1"]
+                }
+            ]
+        },
+        {
+            "id": "2-quiz-3",
+            "title": "Integers, floating point and decimal",
+            "description": "Literal typing, overflow, BigInteger and Int128, IEEE 754 surprises, decimal scale and rounding modes.",
+            "questions": [
+                {
+                    "id": "2-quiz-3-q1",
+                    "kind": "output",
+                    "prompt": "The project uses the default unchecked context. What does the program print?",
+                    "code": "int a = int.MaxValue;\nlong wrong = a * 2;\nlong right = a * 2L;\nbyte b = 255;\nb++;\n\nConsole.WriteLine($\"{wrong} {right} {b}\");",
+                    "options": ["-2 -2 0", "-2 4294967294 0", "4294967294 4294967294 256", "It throws an OverflowException."],
+                    "correct": [1],
+                    "explanation": "a * 2 is evaluated in int, overflows and wraps to -2 before being widened to long; making one operand long (2L) does the arithmetic in 64 bits. Incrementing a byte at 255 wraps to 0. Integer overflow is silent unless the code runs in a checked context or the project sets CheckForOverflowUnderflow, so widen before multiplying when the product can exceed the operand type.",
+                    "relatedIds": ["2.2.1.1.3"]
+                },
+                {
+                    "id": "2-quiz-3-q2",
+                    "kind": "single",
+                    "prompt": "Which statement about integer overflow behaviour in C# is correct?",
+                    "options": [
+                        "Overflow throws for int but wraps for long.",
+                        "Arithmetic is unchecked by default (wraparound); checked blocks or <CheckForOverflowUnderflow>true</CheckForOverflowUnderflow> make overflow throw; constant expressions that overflow are compile errors; and LINQ's Sum over ints is checked internally.",
+                        "Integer overflow always throws in Debug builds.",
+                        "checked affects method calls made inside the block as well."
+                    ],
+                    "correct": [1],
+                    "explanation": "The default context is unchecked in every configuration, unless the project opts in. Overflow in constant expressions is caught at compile time (CS0220). checked is lexical: it applies to the arithmetic written inside the block, not to code in methods it calls. Some library code checks explicitly: Enumerable.Sum on int throws OverflowException rather than wrapping, which surprises people who assume LINQ is unchecked like their own loops.",
+                    "relatedIds": ["2.2.1.1.3"]
+                },
+                {
+                    "id": "2-quiz-3-q3",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "double total = 0;\nfor (int i = 0; i < 10; i++) total += 0.1;\n\ndecimal exact = 0;\nfor (int i = 0; i < 10; i++) exact += 0.1m;\n\nConsole.WriteLine($\"{total == 1.0} {exact == 1.0m} {exact}\");",
+                    "options": ["True True 1", "False True 1", "False True 1.0", "False False 1.0"],
+                    "correct": [2],
+                    "explanation": "0.1 has no exact binary representation, so ten additions of the nearest double give 0.9999999999999999, not 1. decimal is a base-10 type, so 0.1m is exact and the sum is exactly one. decimal also keeps its scale: 0.1m has one decimal place, and the sum prints as 1.0 even though 1.0m == 1m. Use decimal for money and other base-10 quantities; compare doubles with a tolerance.",
+                    "relatedIds": ["2.2.2.1.1", "2.2.2.2.1"]
+                },
+                {
+                    "id": "2-quiz-3-q4",
+                    "kind": "output",
+                    "prompt": "The current culture is the invariant culture. What does the program print?",
+                    "code": "double nan = double.NaN;\nConsole.WriteLine($\"{nan == nan} {nan.Equals(nan)} {-0.0 == 0.0} {1 / 0.0}\");\nConsole.WriteLine(string.Join(\",\", new[] { 3.0, double.NaN, 1.0 }.Order()));",
+                    "options": [
+                        "True True False Infinity\n1,3,NaN",
+                        "False True True ∞\nNaN,1,3",
+                        "False True True Infinity\nNaN,1,3",
+                        "False False True Infinity\n1,3,NaN"
+                    ],
+                    "correct": [2],
+                    "explanation": "IEEE 754 says NaN is unequal to everything, itself included, so == is False, but Equals and CompareTo treat NaN as equal to NaN and less than every other value, so hash tables and sorting still work: NaN sorts first. Positive and negative zero compare equal. Division of a nonzero double by zero gives Infinity (printed as \"Infinity\" in the invariant culture), not an exception; integer division by zero throws DivideByZeroException.",
+                    "relatedIds": ["2.2.2.1.2"]
+                },
+                {
+                    "id": "2-quiz-3-q5",
+                    "kind": "single",
+                    "prompt": "An e-commerce system stores prices as double and occasionally charges 19.989999999 instead of 19.99 after applying a discount. Which fix is right?",
+                    "options": [
+                        "Use float, which has fewer digits and therefore fewer rounding errors.",
+                        "Round to 2 decimals before every display; storage can stay double.",
+                        "Use decimal for the amounts end to end (domain, database columns, serialization), and round explicitly with a chosen MidpointRounding mode where the business rules say to.",
+                        "Multiply everything by 100 and store it in double."
+                    ],
+                    "correct": [2],
+                    "explanation": "Binary floating point can't represent most decimal fractions, and the errors accumulate through arithmetic, so display-time rounding only hides them. decimal represents base-10 values exactly up to 28 to 29 significant digits and is the standard choice for currency (integer minor units in long are a valid alternative). Rounding is a business rule: Math.Round defaults to banker's rounding (ToEven), so state the mode you need.",
+                    "relatedIds": ["2.2.2.2.1", "2.2.2.2.2"]
+                },
+                {
+                    "id": "2-quiz-3-q6",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "Console.WriteLine($\"{Math.Round(2.5)} {Math.Round(3.5)} {Math.Round(-2.5)}\");\nConsole.WriteLine($\"{Math.Round(2.5, MidpointRounding.AwayFromZero)} {Math.Round(2.665m, 2, MidpointRounding.AwayFromZero)}\");\nConsole.WriteLine($\"{Convert.ToInt32(2.5)} {(int)2.7} {(int)-2.7}\");",
+                    "options": [
+                        "2 4 -2\n3 2.67\n2 2 -2",
+                        "2 4 -2\n3 2.66\n2 3 -3",
+                        "2 3 -2\n3 2.67\n2 2 -3",
+                        "3 4 -3\n3 2.67\n3 2 -2"
+                    ],
+                    "correct": [0],
+                    "explanation": "Math.Round's default is MidpointRounding.ToEven (banker's rounding), so 2.5 rounds to 2, 3.5 to 4 and -2.5 to -2; it avoids the upward bias of always rounding halves away from zero. AwayFromZero gives school rounding, and with decimal the midpoint 2.665 is exact, so it becomes 2.67. Convert.ToInt32(double) also rounds to even, while a cast truncates toward zero. Choose the operation deliberately; they disagree on every half.",
+                    "relatedIds": ["2.2.2.2.2"]
+                },
+                {
+                    "id": "2-quiz-3-q7",
+                    "kind": "multiple",
+                    "prompt": "Which statements about large integers are true in .NET 10?",
+                    "options": [
+                        "Int128 and UInt128 are fixed-size 128-bit integer types with the usual operators.",
+                        "BigInteger has arbitrary precision and is immutable, so each operation allocates a new value.",
+                        "Math.Abs(int.MinValue) returns int.MinValue in an unchecked context.",
+                        "int.MinValue / -1 throws OverflowException even in an unchecked context.",
+                        "long is enough for any 64-bit unsigned value."
+                    ],
+                    "correct": [0, 1, 3],
+                    "explanation": "Int128 and UInt128 (since .NET 7) cover cases such as 128-bit IDs or intermediate products without BigInteger's allocations; BigInteger grows as needed and is the tool for cryptography-sized numbers. int.MinValue has no positive counterpart, so Math.Abs(int.MinValue) throws OverflowException, and int.MinValue / -1 (and % -1) also throw on .NET instead of wrapping. ulong, not long, holds the full unsigned 64-bit range.",
+                    "relatedIds": ["2.2.1.2.1", "2.2.1.1.3"]
+                },
+                {
+                    "id": "2-quiz-3-q8",
+                    "kind": "single",
+                    "prompt": "What type does each literal have: 0xFFFF_FFFF, 4_294_967_296, 1e3, 1.5f?",
+                    "options": [
+                        "uint, long, double, float",
+                        "long, long, double, float",
+                        "int, long, double, float",
+                        "uint, ulong, decimal, double"
+                    ],
+                    "correct": [0],
+                    "explanation": "An integer literal without a suffix takes the first of int, uint, long, ulong that can represent it: 0xFFFF_FFFF doesn't fit in int but fits in uint, while 4,294,967,296 needs long. A real literal is double unless suffixed with f (float) or m (decimal), even when written with an exponent. That's why var mask = 0xFFFF_FFFF; is a uint, which can then make mixed arithmetic with int promote to long.",
+                    "relatedIds": ["2.2.1.1.2"]
+                },
+                {
+                    "id": "2-quiz-3-q9",
+                    "kind": "single",
+                    "prompt": "You convert a 64-bit integer database ID to float for a quick calculation and back, and some IDs come back different. Why?",
+                    "options": [
+                        "float stores values in decimal, which rounds the last digit.",
+                        "float has a smaller range than long, so large IDs overflow to infinity.",
+                        "Conversion from long to float throws for values above int.MaxValue.",
+                        "float has a 24-bit significand, so integers above 16,777,216 can't all be represented and are rounded to the nearest representable value; even double only holds integers exactly up to 2^53."
+                    ],
+                    "correct": [3],
+                    "explanation": "The long-to-float and long-to-double conversions are implicit even though they can lose precision; the range is fine, but the precision isn't. (float)16_777_217 becomes 16,777,216. IDs should stay integers, and JavaScript clients have the same problem with 2^53, which is why APIs often serialize 64-bit IDs as strings.",
+                    "relatedIds": ["2.2.2.1.1"]
+                }
+            ]
+        },
+        {
+            "id": "2-quiz-4",
+            "title": "Characters, strings and formatting",
+            "description": "UTF-16 and text elements, immutability and interning, ordinal versus culture comparison, building strings, and culture-aware formatting.",
+            "questions": [
+                {
+                    "id": "2-quiz-4-q1",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "using System.Globalization;\n\nstring thumb = \"👍🏽\";\nConsole.WriteLine($\"{thumb.Length} {thumb.EnumerateRunes().Count()} {new StringInfo(thumb).LengthInTextElements}\");",
+                    "options": ["4 2 1", "1 1 1", "2 2 1", "4 4 2"],
+                    "correct": [0],
+                    "explanation": "string.Length counts UTF-16 code units. The thumbs-up and the skin-tone modifier are each outside the Basic Multilingual Plane, so each is a surrogate pair: 4 code units, 2 Unicode scalar values (Rune), and 1 user-perceived character (an extended grapheme cluster, which StringInfo counts). Truncating by Length or Substring can split a pair and produce invalid text; truncate by text elements for user-visible strings.",
+                    "relatedIds": ["2.2.3.1.1"]
+                },
+                {
+                    "id": "2-quiz-4-q2",
+                    "kind": "single",
+                    "prompt": "A feature flag check does if (name.ToLower() == \"file\") and fails for some users. Logs show their CurrentCulture is tr-TR. What's going on and what's the fix?",
+                    "options": [
+                        "Culture-sensitive casing maps I to dotless ı in Turkish, so \"FILE\".ToLower() isn't \"file\"; compare identifiers with string.Equals(name, \"file\", StringComparison.OrdinalIgnoreCase).",
+                        "String comparison is case-sensitive only on Linux.",
+                        "ToLower is not thread-safe.",
+                        "Turkish users type with a different keyboard layout."
+                    ],
+                    "correct": [0],
+                    "explanation": "ToLower() and ToUpper() without arguments use the current culture, and Turkish casing rules differ for i and I. Identifiers, keys, protocol tokens, file names and flags should use ordinal comparisons (Ordinal or OrdinalIgnoreCase), which are also faster. Reserve culture-aware comparison for sorting and matching text shown to humans. The CA1309/CA1310 analyzers flag culture-sensitive calls without an explicit comparison.",
+                    "relatedIds": ["2.2.3.2.2"]
+                },
+                {
+                    "id": "2-quiz-4-q3",
+                    "kind": "multiple",
+                    "prompt": "Which statements about strings in .NET are true?",
+                    "options": [
+                        "Strings are immutable, so methods like Replace and ToUpper return new strings and leave the original unchanged.",
+                        "String literals with the same content in one program are interned, so they share one instance.",
+                        "Concatenating in a loop with += is O(n²) in total copying, which StringBuilder avoids.",
+                        "string.Equals(a, b) is culture-sensitive by default.",
+                        "Strings created at run time, such as from ReadLine or concatenation, are automatically interned."
+                    ],
+                    "correct": [0, 1, 2],
+                    "explanation": "Immutability makes strings safe to share across threads and use as dictionary keys, but every modification allocates a new string; repeated += copies the growing string each time. Literals are interned by the runtime; runtime-created strings aren't unless you call string.Intern. string.Equals and == are ordinal; it's methods like Compare, StartsWith(string) and IndexOf(string) that default to the current culture.",
+                    "relatedIds": ["2.2.3.1.3", "2.2.3.2.3"]
+                },
+                {
+                    "id": "2-quiz-4-q4",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "int id = 7;\nstring json = $$\"\"\"\n    {\"id\": {{id}}, \"tags\": [\"a\"]}\n    \"\"\";\nstring path = @\"C:\\temp\\new\";\n\nConsole.WriteLine(json);\nConsole.WriteLine(path.Length);",
+                    "options": [
+                        "{\"id\": 7, \"tags\": [\"a\"]}\n11",
+                        "{\"id\": 7, \"tags\": [\"a\"]}\n9",
+                        "{\"id\": {7}, \"tags\": [\"a\"]}\n11",
+                        "    {\"id\": 7, \"tags\": [\"a\"]}\n11"
+                    ],
+                    "correct": [0],
+                    "explanation": "In a raw string literal, the indentation of the closing quotes is removed from every line, and with $$ an interpolation needs two braces, so single braces are literal JSON. The verbatim string keeps backslashes as characters: C:\\temp\\new has 11 characters, whereas a regular string would turn \\t and \\n into a tab and a newline. Raw literals (C# 11) are the cleanest way to embed JSON, SQL or regex patterns.",
+                    "relatedIds": ["2.2.3.1.2"]
+                },
+                {
+                    "id": "2-quiz-4-q5",
+                    "kind": "single",
+                    "prompt": "A web service running with CurrentCulture de-DE writes a decimal into a CSV file with $\"{price}\" and the import job on another system rejects the file. Why, and what's the robust fix?",
+                    "options": [
+                        "Interpolation and ToString use the current culture, so 1234.5 becomes 1234,5, which clashes with the comma separator; format machine-readable output with CultureInfo.InvariantCulture, for example string.Create(CultureInfo.InvariantCulture, $\"{price}\") or price.ToString(CultureInfo.InvariantCulture).",
+                        "The decimal is too large for CSV.",
+                        "Interpolated strings are always invariant, so the problem is elsewhere.",
+                        "de-DE uses a different Unicode encoding for digits."
+                    ],
+                    "correct": [0],
+                    "explanation": "Formatting without a provider is culture-sensitive: decimal separators, group separators, dates and even digit shapes change with the culture. Anything written for machines (files, logs that get parsed, URLs, SQL) should use the invariant culture, and parsing should mirror it. Use the user's culture only for text shown to people. Containers often run with invariant globalization, so a bug like this can appear only on developer machines or only in production.",
+                    "relatedIds": ["2.2.4.1.2"]
+                },
+                {
+                    "id": "2-quiz-4-q6",
+                    "kind": "output",
+                    "prompt": "The current culture is the invariant culture. What does the program print?",
+                    "code": "Console.WriteLine($\"[{42,6}][{42,-6}][{0.256:P1}][{1234567:N0}][{42:D5}][{255:x}]\");",
+                    "options": [
+                        "[    42][42    ][25.6 %][1,234,567][00042][ff]",
+                        "[    42][42    ][25.6 %][1 234 567][00042][0xff]",
+                        "[    42][42    ][0.3][1,234,567][00042][ff]",
+                        "[42    ][    42][25.6%][1234567][42][FF]"
+                    ],
+                    "correct": [0],
+                    "explanation": "Alignment pads to the given width (negative left-aligns). P multiplies by 100 and adds the culture's percent symbol (the invariant culture puts a space before it), N0 adds group separators with no decimals, D5 pads integers with zeros, and lower-case x gives lower-case hex without a prefix. Standard format strings depend on the culture, which is why tests that assert formatted output should pin one.",
+                    "relatedIds": ["2.2.4.1.1"]
+                },
+                {
+                    "id": "2-quiz-4-q7",
+                    "kind": "single",
+                    "prompt": "Which approach is best for building a large report string from many pieces in a loop, in .NET 10?",
+                    "options": [
+                        "string.Concat on each iteration.",
+                        "string += in the loop, because the JIT turns it into a StringBuilder.",
+                        "A StringBuilder (with an estimated capacity if known), using Append with interpolated strings, which go through an interpolated string handler and avoid intermediate strings.",
+                        "string.Format on each iteration, because it's cached."
+                    ],
+                    "correct": [2],
+                    "explanation": "The compiler doesn't convert loop concatenation into a StringBuilder. StringBuilder grows its buffer in chunks, and StringBuilder.Append has an overload taking an interpolated string handler, so sb.Append($\"{name}: {value}\") formats directly into the builder without allocating a temporary string or boxing value types. For a fixed, small number of pieces, a single interpolation or string.Concat is fine.",
+                    "relatedIds": ["2.2.3.2.3"]
+                },
+                {
+                    "id": "2-quiz-4-q8",
+                    "kind": "trueFalse",
+                    "prompt": "string.IndexOf(string) and string.StartsWith(string) use the current culture by default, while string.Contains(string) and string.Replace(string, string) are ordinal by default.",
+                    "options": ["True", "False"],
+                    "correct": [0],
+                    "explanation": "This inconsistency is a long-standing trap. IndexOf, StartsWith, EndsWith and Compare with a string argument default to culture-sensitive comparison, which since .NET 5 uses ICU on every platform and can ignore zero-width characters. Contains, Replace, Equals and == are ordinal. Passing an explicit StringComparison everywhere makes the intent clear and silences CA1307/CA1310.",
+                    "relatedIds": ["2.2.3.2.1", "2.2.3.2.2"]
+                }
+            ]
+        },
+        {
+            "id": "2-quiz-5",
+            "title": "Nullable value and reference types",
+            "description": "Nullable<T> and lifted operators, nullable reference type analysis, annotations and attributes, and migrating an existing codebase.",
+            "questions": [
+                {
+                    "id": "2-quiz-5-q1",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "int? a = null;\nConsole.WriteLine($\"{a > 0} {a <= 0} {a == null} {(a < 0) || (a >= 0)}\");\n\nbool? unknown = null;\nConsole.WriteLine($\"[{unknown & false}] [{unknown | true}] [{unknown & true}]\");",
+                    "options": [
+                        "False False True False\n[False] [True] []",
+                        "False True True True\n[False] [True] [False]",
+                        "null null True null\n[] [] []",
+                        "It throws InvalidOperationException."
+                    ],
+                    "correct": [0],
+                    "explanation": "Lifted relational operators return false when either operand is null, so neither a < 0 nor a >= 0 is true: the usual \"one of them must hold\" reasoning fails. == treats null as equal to null. bool? uses three-valued logic for & and |: null & false is false, null | true is true, and null & true is null, which prints as an empty string. Code that branches on nullable comparisons should handle the null case first.",
+                    "relatedIds": ["2.3.1.2.1"]
+                },
+                {
+                    "id": "2-quiz-5-q2",
+                    "kind": "multiple",
+                    "prompt": "Given int? count = null;, which statements are true?",
+                    "options": [
+                        "count.Value throws InvalidOperationException.",
+                        "count.GetValueOrDefault() returns 0 without throwing.",
+                        "count.ToString() throws NullReferenceException.",
+                        "count.GetType() throws NullReferenceException.",
+                        "count + 1 is null."
+                    ],
+                    "correct": [0, 1, 3, 4],
+                    "explanation": "Nullable<T> is a struct, so calling its own members on a null value is fine: ToString returns an empty string, GetHashCode returns 0 and GetValueOrDefault returns default(T) or the value you pass. Value throws InvalidOperationException. GetType isn't overridden by Nullable<T>, so the call boxes the value first, and boxing a null Nullable gives a null reference, hence the NullReferenceException. Arithmetic operators are lifted and propagate null.",
+                    "relatedIds": ["2.3.1.1.2", "2.3.1.1.1"]
+                },
+                {
+                    "id": "2-quiz-5-q3",
+                    "kind": "single",
+                    "prompt": "In a project with <Nullable>enable</Nullable>, which statement about the runtime effect is true?",
+                    "options": [
+                        "The JIT inserts null checks on every non-nullable parameter.",
+                        "Non-nullable reference type fields are initialized to empty values.",
+                        "Nothing is enforced at run time: the compiler emits warnings and nullability metadata (attributes) only, so a caller that ignores warnings, reflection, or deserialization can still put null into a non-nullable string.",
+                        "Assigning null to a string variable now throws ArgumentNullException."
+                    ],
+                    "correct": [2],
+                    "explanation": "Nullable reference types are a static analysis feature. string and string? are the same runtime type; the difference is NullableAttribute metadata and warnings. So validate at trust boundaries: public API arguments (ArgumentNullException.ThrowIfNull), deserialized DTOs, database results. System.Text.Json in .NET 9 and later can respect nullable annotations if you opt in with RespectNullableAnnotations.",
+                    "relatedIds": ["2.3.2.1.1", "2.3.2.1.2"]
+                },
+                {
+                    "id": "2-quiz-5-q4",
+                    "kind": "single",
+                    "prompt": "Which code compiles with no nullable warning but still throws NullReferenceException at run time?",
+                    "options": [
+                        "string? s = Environment.GetEnvironmentVariable(\"X\"); Console.WriteLine(s.Length);",
+                        "string[] names = new string[3]; Console.WriteLine(names[0].Length);",
+                        "string? s = null; Console.WriteLine(s.Length);",
+                        "string s = null; Console.WriteLine(s);"
+                    ],
+                    "correct": [1],
+                    "explanation": "Arrays of non-nullable references are created full of nulls, and the analysis can't track element state, so it doesn't warn. The same blind spot applies to default(T) for structs that contain reference fields. The other options all produce warnings (CS8602 dereference of a maybe-null value, CS8600 converting null to a non-nullable type). That's why nullable analysis reduces NREs without eliminating them.",
+                    "relatedIds": ["2.3.2.1.2"]
+                },
+                {
+                    "id": "2-quiz-5-q5",
+                    "kind": "single",
+                    "prompt": "What's the right signature for a TryGet method so callers get no warning when they use the value after a true result?",
+                    "options": [
+                        "public string? TryGet(string key, out bool found)",
+                        "public bool TryGet(string key, [NotNullWhen(true)] out string? value)",
+                        "public bool TryGet(string key, out string value)",
+                        "public bool TryGet(string key, [MaybeNull] out string value)"
+                    ],
+                    "correct": [1],
+                    "explanation": "[NotNullWhen(true)] tells flow analysis that the out argument is non-null when the method returns true, so if (TryGet(k, out var v)) v.Length doesn't warn, and code in the false branch does. Other attributes cover related shapes: [MaybeNullWhen(false)] for generic T, [NotNull] for parameters validated by the method, [MemberNotNull] for helper methods that initialize fields, and [NotNullIfNotNull] for methods that return null only when their input is null.",
+                    "relatedIds": ["2.3.2.2.2"]
+                },
+                {
+                    "id": "2-quiz-5-q6",
+                    "kind": "multiple",
+                    "prompt": "Which uses of the null-forgiving operator (!) are reasonable?",
+                    "options": [
+                        "In a unit test, after asserting the value isn't null, to dereference it.",
+                        "On every warning during a migration, to get the build green quickly.",
+                        "For a field set by a framework after construction (for example a DI-initialized or test-setup field), with a comment, when no attribute such as MemberNotNull can express it.",
+                        "To convert a null value into a non-null one at run time.",
+                        "In public API code where the analysis is wrong and you've verified the invariant, preferably replaced later by an attribute or restructuring."
+                    ],
+                    "correct": [0, 2, 4],
+                    "explanation": "! only suppresses a warning; it changes nothing at run time and is a claim that you know better than the analysis. That's fine when the claim is checked and documented. Sprinkling it to silence migration warnings hides exactly the bugs the feature exists to find. Attributes such as [MemberNotNull] and [NotNullWhen] often express the real invariant so the operator isn't needed.",
+                    "relatedIds": ["2.3.2.2.1"]
+                },
+                {
+                    "id": "2-quiz-5-q7",
+                    "kind": "single",
+                    "prompt": "You have a generic method public static T? FirstOrNone<T>(IEnumerable<T> items) with no constraint. What does T? mean for T = int?",
+                    "options": [
+                        "It doesn't compile without where T : struct.",
+                        "object, because T? boxes.",
+                        "int?, a Nullable<int>, so it can return null.",
+                        "int: for an unconstrained T, T? means \"may be default\", so for value types it's just T and the method returns 0 when nothing is found."
+                    ],
+                    "correct": [3],
+                    "explanation": "Since C# 9, T? on an unconstrained type parameter is an annotation meaning \"maybe default\": for reference types it means nullable, for value types it's the type itself, so default is 0, not null. To return a real Nullable<T> you need a where T : struct overload. This is why FirstOrDefault on a list of ints returns 0, which can be ambiguous; prefer a TryGet pattern or a dedicated result type when 0 is a valid value.",
+                    "relatedIds": ["2.3.2.1.2", "2.3.1.1.1"]
+                },
+                {
+                    "id": "2-quiz-5-q8",
+                    "kind": "single",
+                    "prompt": "When migrating a large project to nullable reference types, which order of work is most effective?",
+                    "options": [
+                        "Enable it in all projects at once and fix the warnings alphabetically by file.",
+                        "Start with the UI layer because it's where NullReferenceExceptions are visible.",
+                        "Enable it project by project starting with low-level libraries others depend on, annotating their public APIs first, so the annotations flow to consumers; use #nullable enable per file in big projects, and validate inputs at boundaries.",
+                        "Enable warnings but never fix them, as they're informational."
+                    ],
+                    "correct": [2],
+                    "explanation": "Annotations are most valuable at the bottom of the dependency graph: once a library says what can be null, every caller gets accurate warnings. Starting at the top means consumers see oblivious APIs and can't tell. The Nullable project property accepts enable, warnings (analysis without annotations) and annotations (annotations without warnings), and #nullable directives allow file-by-file progress.",
+                    "relatedIds": ["2.3.2.2.3"]
+                }
+            ]
+        },
+        {
+            "id": "2-quiz-6",
+            "title": "Conversions, parsing and checked casts",
+            "description": "Numeric conversions and saturation, reference conversions, Parse versus TryParse, culture and NumberStyles, round-tripping and binary encodings.",
+            "questions": [
+                {
+                    "id": "2-quiz-6-q1",
+                    "kind": "output",
+                    "prompt": "The program runs on x64 with .NET 10 in an unchecked context. What does it print?",
+                    "code": "double nan = double.NaN;\ndouble huge = 1e20;\nlong big = 3_000_000_000;\n\nConsole.WriteLine($\"{(int)nan} {(int)huge} {(int)-huge} {(int)big}\");",
+                    "options": [
+                        "0 2147483647 -2147483648 -1294967296",
+                        "-2147483648 -2147483648 -2147483648 -1294967296",
+                        "0 0 0 2147483647",
+                        "It throws OverflowException."
+                    ],
+                    "correct": [0],
+                    "explanation": "Since .NET 9, floating-point to integer conversions saturate on x86 and x64 (as they already did on Arm64): NaN becomes 0 and out-of-range values clamp to MinValue or MaxValue. Older runtimes on x64 returned int.MinValue for all three. Integer-to-integer narrowing keeps the low 32 bits, so 3,000,000,000 wraps to -1,294,967,296. In a checked context all four throw OverflowException.",
+                    "relatedIds": ["2.4.1.1.2", "2.4.1.1.3"]
+                },
+                {
+                    "id": "2-quiz-6-q2",
+                    "kind": "output",
+                    "prompt": "The current culture is the invariant culture. What does the program print?",
+                    "code": "using System.Globalization;\n\nvar de = new CultureInfo(\"de-DE\");\nConsole.WriteLine(double.Parse(\"1,5\", de));\nConsole.WriteLine(double.Parse(\"1,5\", CultureInfo.InvariantCulture));\nConsole.WriteLine(int.TryParse(\"3000000000\", out int value) + \" \" + value);",
+                    "options": [
+                        "1.5\n1.5\nFalse 0",
+                        "1.5\n15\nFalse 0",
+                        "1.5\n15\nTrue -1294967296",
+                        "1,5\nFormatException\nFalse 0"
+                    ],
+                    "correct": [1],
+                    "explanation": "In German, the comma is the decimal separator, so \"1,5\" is 1.5. In the invariant culture, the comma is the group separator, and double.Parse's default NumberStyles (Float | AllowThousands) accepts group separators anywhere, so \"1,5\" quietly parses as 15: no exception, just wrong data. TryParse returns false and sets the out value to 0 on overflow. Always parse with an explicit culture and the narrowest NumberStyles that matches the format.",
+                    "relatedIds": ["2.4.2.1.2", "2.4.2.1.1"]
+                },
+                {
+                    "id": "2-quiz-6-q3",
+                    "kind": "single",
+                    "prompt": "An API receives user-typed quantities. Which parsing approach is best?",
+                    "options": [
+                        "int.TryParse with an explicit NumberStyles and IFormatProvider (the user's culture for UI input, invariant for machine input), returning a validation error when it fails.",
+                        "(int)double.Parse(text), to accept decimals too.",
+                        "int.Parse in a try/catch, because exceptions document errors well.",
+                        "Convert.ToInt32, because it handles null."
+                    ],
+                    "correct": [0],
+                    "explanation": "Invalid input is expected, not exceptional, so TryParse avoids the cost and noise of exceptions and makes the failure path explicit. Being explicit about style and culture avoids surprises like accepting thousands separators or currency symbols. Convert.ToInt32(null) returns 0, which silently turns missing input into a valid-looking value. Parsing through double accepts \"1e3\" and loses precision.",
+                    "relatedIds": ["2.4.2.1.1", "2.4.2.2.1"]
+                },
+                {
+                    "id": "2-quiz-6-q4",
+                    "kind": "multiple",
+                    "prompt": "Which statements about reference conversions and the is and as operators are true?",
+                    "options": [
+                        "obj as string returns null instead of throwing when obj isn't a string.",
+                        "Unboxing a boxed int with (long)obj throws InvalidCastException.",
+                        "obj is int n && n > 3 both tests the type and binds the value, in one step.",
+                        "as works with non-nullable value types, such as obj as int.",
+                        "An upcast from a derived class to its base class is implicit and never fails."
+                    ],
+                    "correct": [0, 1, 2, 4],
+                    "explanation": "as performs a reference or nullable conversion and yields null on failure, so it can't target a non-nullable value type (obj as int? is fine). Unboxing must target the exact boxed type (or its Nullable), so a boxed int can't unbox to long; unbox then convert: (long)(int)obj. Type patterns replace the older as-then-null-check idiom. Upcasts are always safe; downcasts are checked at run time.",
+                    "relatedIds": ["2.4.1.2.1"]
+                },
+                {
+                    "id": "2-quiz-6-q5",
+                    "kind": "single",
+                    "prompt": "You serialize a double to text and parse it back. What does .NET Core 3.0 and later guarantee for double.ToString() with no format?",
+                    "options": [
+                        "It produces the shortest string that parses back to exactly the same double, so ToString() round-trips (with the same culture used for parsing).",
+                        "It always prints 17 significant digits.",
+                        "Nothing: you must use the \"R\" format to round-trip.",
+                        "It always prints 15 significant digits."
+                    ],
+                    "correct": [0],
+                    "explanation": "Since .NET Core 3.0, the default double and float formatting is IEEE-compliant and shortest-round-trippable: (0.1 + 0.2).ToString() is \"0.30000000000000004\" and parses back to the same bits. \"R\" is kept for compatibility, and on .NET Framework it was the way to round-trip. The culture still matters: format and parse with the same provider, ideally invariant for storage.",
+                    "relatedIds": ["2.4.2.1.3"]
+                },
+                {
+                    "id": "2-quiz-6-q6",
+                    "kind": "output",
+                    "prompt": "What does the program print on a little-endian machine?",
+                    "code": "byte[] bytes = BitConverter.GetBytes(1);\nConsole.WriteLine(BitConverter.ToString(bytes));\nConsole.WriteLine(Convert.ToBase64String([0xFF, 0xFE]));\nConsole.WriteLine(Convert.ToHexString(bytes));",
+                    "options": [
+                        "00-00-00-01\n//4=\n00000001",
+                        "01-00-00-00\n//4=\n1",
+                        "01-00-00-00\n//4=\n01000000",
+                        "01-00-00-00\n/w==\n01"
+                    ],
+                    "correct": [2],
+                    "explanation": "BitConverter uses the machine's byte order, and x64 and Arm64 are little-endian, so 1 is 01 00 00 00. For wire formats, use BinaryPrimitives.WriteInt32BigEndian or LittleEndian so the order is explicit. Base64 encodes 3 bytes into 4 characters with padding; two bytes give //4=. Convert.ToHexString (since .NET 5) is the allocation-friendly replacement for BitConverter.ToString without dashes.",
+                    "relatedIds": ["2.4.2.2.2"]
+                },
+                {
+                    "id": "2-quiz-6-q7",
+                    "kind": "single",
+                    "prompt": "When should you prefer checked((int)value) over a plain cast, and what does it cost?",
+                    "options": [
+                        "Only for floating point, because integer casts never lose data.",
+                        "Never: checked conversions are only for debugging.",
+                        "When a silent wrap or saturation would corrupt data, such as sizes, money in minor units, or lengths read from a file; the overflow check is a cheap compare and branch, far cheaper than debugging corrupted values.",
+                        "Always, because the JIT removes the check when it isn't needed."
+                    ],
+                    "correct": [2],
+                    "explanation": "checked makes narrowing conversions and arithmetic throw OverflowException instead of wrapping. The cost is a few instructions per operation, which is negligible outside the tightest loops. Alternatives that state the intended behaviour explicitly are int.CreateChecked, int.CreateSaturating and int.CreateTruncating (generic math, .NET 7 and later). Use plain unchecked casts when wraparound is the intent, as in hashing.",
+                    "relatedIds": ["2.4.3.1.1", "2.4.3.1.2"]
+                },
+                {
+                    "id": "2-quiz-6-q8",
+                    "kind": "single",
+                    "prompt": "What does Convert.ToInt32(\"2.5\") do, compared with Convert.ToInt32(2.5)?",
+                    "options": [
+                        "Both return 3.",
+                        "The string overload returns 3, the double overload returns 2.",
+                        "Both return 2.",
+                        "The string overload throws FormatException, because it parses an integer string; the double overload rounds to even and returns 2."
+                    ],
+                    "correct": [3],
+                    "explanation": "Convert.ToInt32(string) is int.Parse with the current culture (and returns 0 for null), so a decimal point isn't allowed. Convert.ToInt32(double) rounds to the nearest integer with ties to even. The Convert class mixes parsing and numeric conversion behind one name, which is why explicit int.Parse, Math.Round with a mode, or a cast usually communicates intent better.",
+                    "relatedIds": ["2.4.2.2.1"]
+                }
+            ]
+        }
+    ],
+    "sources": [
+        {
+            "name": "Value types (C# reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/builtin-types/value-types",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Structure types",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/builtin-types/struct",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Equality comparisons",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/programming-guide/statements-expressions-operators/equality-comparisons",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Boxing and unboxing",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/programming-guide/types/boxing-and-unboxing",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Records",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/builtin-types/record",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Integral numeric types",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/builtin-types/integral-numeric-types",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Floating-point numeric types",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/builtin-types/floating-point-numeric-types",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Math.Round method",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.math.round",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "checked and unchecked statements",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/statements/checked-and-unchecked",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Character encoding in .NET",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/base-types/character-encoding-introduction",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Best practices for comparing strings",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/base-types/best-practices-strings",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Raw string literals",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/tokens/raw-string",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Standard numeric format strings",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/base-types/standard-numeric-format-strings",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Nullable value types",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/builtin-types/nullable-value-types",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Nullable reference types",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/nullable-references",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Attributes for null-state static analysis",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/attributes/nullable-analysis",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Built-in numeric conversions",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/builtin-types/numeric-conversions",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Floating point-to-integer conversions are saturating (.NET 9 breaking change)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/compatibility/jit/9.0/fp-to-integer",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Parsing numeric strings",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/base-types/parsing-numeric",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Type-testing operators and cast expressions",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/type-testing-and-cast",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "BitConverter class",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.bitconverter",
+            "license": "CC BY 4.0"
+        }
+    ]
+}
