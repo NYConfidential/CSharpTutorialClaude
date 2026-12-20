@@ -1,5 +1,4 @@
-import { findFont, nearestWeight } from "./fonts";
-import { type FontGroups, type FontSettingsState, fontsFor, initialFontSettings, normaliseFontGroups } from "./fontSettingsSlice";
+import { type FontGroups, type FontSettingsState, initialFontSettings, normaliseFontGroups } from "./fontSettingsSlice";
 
 const STORAGE_KEY = "csharp-tutorial:font-settings:v2";
 /** The first version kept one set of settings for the whole page. */
@@ -26,20 +25,14 @@ function parse(raw: StoredFontSettings): FontSettingsState {
 
 /** Maps the old single setting onto all three groups, so nobody loses the choice they made. */
 export function migrateLegacyFontSettings(legacy: LegacyFontSettings): FontSettingsState {
-    const weight = Number(legacy.weight);
-    const codeFont = findFont(fontsFor("code"), legacy.codeFont ?? "");
     const text = { font: legacy.textFont, scale: legacy.scale, weight: legacy.weight };
 
     return parse({
         current: {
             menu: text,
             content: text,
-            // The code used to take the text weight, or the closest one the code font has.
-            code: {
-                font: legacy.codeFont,
-                scale: legacy.scale,
-                weight: Number.isFinite(weight) ? nearestWeight(codeFont, weight) : undefined,
-            },
+            // The code used to take the text weight.
+            code: { font: legacy.codeFont, scale: legacy.scale, weight: legacy.weight },
         } as Partial<FontGroups>,
     });
 }

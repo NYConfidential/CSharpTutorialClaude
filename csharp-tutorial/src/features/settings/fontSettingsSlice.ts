@@ -57,8 +57,8 @@ export function normaliseFontGroup(group: FontGroupId, raw: Partial<FontGroupSet
     return {
         font: font.id,
         scale: Number.isFinite(scale) ? clampScale(scale) : fallback.scale,
-        // Keep only weights the font really has.
-        weight: nearestWeight(font, Number.isFinite(weight) ? weight : fallback.weight),
+        // One of the five offered weights; a font that lacks it gets it simulated.
+        weight: nearestWeight(Number.isFinite(weight) ? weight : fallback.weight),
     };
 }
 
@@ -92,16 +92,14 @@ const fontSettingsSlice = createSlice({
     reducers: {
         fontChanged(state, action: PayloadAction<GroupPayload<string>>) {
             const { group, value } = action.payload;
-            // Keep the weight, or the closest one the new font has.
+            // Keep the weight; the new font simulates it if it lacks it.
             state.current[group] = normaliseFontGroup(group, { ...state.current[group], font: value });
         },
         scaleChanged(state, action: PayloadAction<GroupPayload<number>>) {
             state.current[action.payload.group].scale = clampScale(action.payload.value);
         },
         weightChanged(state, action: PayloadAction<GroupPayload<number>>) {
-            const { group, value } = action.payload;
-            const font = findFont(fontsFor(group), state.current[group].font);
-            state.current[group].weight = nearestWeight(font, value);
+            state.current[action.payload.group].weight = nearestWeight(action.payload.value);
         },
         /** Saves the current settings of all three groups as the user's own defaults. */
         defaultsSaved(state) {

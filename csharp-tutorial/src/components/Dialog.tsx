@@ -5,13 +5,15 @@ interface DialogProps {
     title: string;
     onClose: () => void;
     children: ReactNode;
+    /** Buttons shown in one row at the bottom, which stays in view while the content scrolls. */
+    footer?: ReactNode;
 }
 
 /**
  * A modal window on the native <dialog> element, which traps focus, closes on Escape
  * and gives focus back to the button that opened it. A click on the backdrop closes it too.
  */
-export function Dialog({ open, title, onClose, children }: DialogProps) {
+export function Dialog({ open, title, onClose, children, footer }: DialogProps) {
     const ref = useRef<HTMLDialogElement>(null);
     const titleId = useId();
 
@@ -46,7 +48,8 @@ export function Dialog({ open, title, onClose, children }: DialogProps) {
                         ×
                     </button>
                 </header>
-                {children}
+                <div className="dialog-body">{children}</div>
+                {footer && <footer className="dialog-footer">{footer}</footer>}
             </div>
         </dialog>
     );

@@ -1,5 +1,5 @@
 import { Dialog } from "../../components/Dialog";
-import { FontSettingsPanel } from "./FontSettingsPanel";
+import { FontDefaultsButtons, FontSettingsPanel } from "./FontSettingsPanel";
 
 interface OptionsDialogProps {
     open: boolean;
@@ -8,7 +8,19 @@ interface OptionsDialogProps {
 
 export function OptionsDialog({ open, onClose }: OptionsDialogProps) {
     return (
-        <Dialog open={open} title="Options" onClose={onClose}>
+        <Dialog
+            open={open}
+            title="Options"
+            onClose={onClose}
+            footer={
+                <>
+                    <FontDefaultsButtons />
+                    <button type="button" className="reset-button close-button" onClick={onClose}>
+                        Close
+                    </button>
+                </>
+            }
+        >
             <FontSettingsPanel />
         </Dialog>
     );
