@@ -1,7 +1,7 @@
 import { useAppSelector } from "../../app/hooks";
 import { findFont, type FontOption, resolveWeight, strongWeight } from "./fonts";
-import { type FontGroupSettings, fontsFor } from "./fontSettingsSlice";
-import { useEffect } from "react";
+import { type FontGroupSettings, fontsFor, resolveGroups } from "./fontSettingsSlice";
+import { useEffect, useMemo } from "react";
 
 /** Sets a weight variable and its matching outline variable, which is non-zero only for a simulated weight. */
 function setWeight(style: CSSStyleDeclaration, name: string, font: FontOption, weight: number) {
@@ -18,12 +18,16 @@ function apply(style: CSSStyleDeclaration, prefix: string, font: FontOption, gro
 }
 
 /**
- * Writes the font settings to CSS variables on <html>, which index.css and App.css read. The content settings fill the
- * page-wide variables; the contents menu and the code boxes switch to their own ones in App.css. Each weight comes
- * with a --stroke-* outline that simulates weights the font does not have.
+ * Writes the font settings to CSS variables on <html>, which index.css and App.css read. Each part's values are
+ * resolved first, so a part that follows the Application gets the Application values. The content settings fill the
+ * page-wide variables; the contents menu, the code boxes and the app's own controls (header and Options window)
+ * switch to their own ones in App.css. Each weight comes with a --stroke-* outline that simulates weights the font
+ * does not have.
  */
 export function useApplyFontSettings() {
-    const { menu, code, content } = useAppSelector((state) => state.fontSettings.current);
+    const layers = useAppSelector((state) => state.fontSettings.current);
+    const { menu, code, content } = useMemo(() => resolveGroups(layers), [layers]);
+    const app = layers.app;
 
     useEffect(() => {
         const style = document.documentElement.style;
@@ -41,5 +45,6 @@ export function useApplyFontSettings() {
         setWeight(style, "code", codeFont, code.weight);
 
         apply(style, "menu", findFont(fontsFor("menu"), menu.font), menu);
-    }, [menu, code, content]);
+        apply(style, "app", findFont(fontsFor("app"), app.font), app);
+    }, [menu, code, content, app]);
 }
