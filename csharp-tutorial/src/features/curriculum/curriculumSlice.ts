@@ -1,0 +1,73 @@
+import { fetchJson, type LoadStatus } from "../../app/content";
+import type { RootState } from "../../app/store";
+import type { Curriculum, CurriculumLesson, CurriculumModule } from "../../types/curriculum";
+import { createAsyncThunk, createSlice, type PayloadAction } from "@reduxjs/toolkit";
+
+interface CurriculumState {
+    data: Curriculum | null;
+    status: LoadStatus;
+    error: string | null;
+    selectedLessonId: string | null;
+}
+
+const initialState: CurriculumState = {
+    data: null,
+    status: "idle",
+    error: null,
+    selectedLessonId: null,
+};
+
+export const fetchCurriculum = createAsyncThunk("curriculum/fetch", () => fetchJson<Curriculum>("curriculum.json"), {
+    condition: (_arg, { getState }) => (getState() as RootState).curriculum.status === "idle",
+});
+
+const curriculumSlice = createSlice({
+    name: "curriculum",
+    initialState,
+    reducers: {
+        lessonSelected(state, action: PayloadAction<string>) {
+            state.selectedLessonId = action.payload;
+        },
+    },
+    extraReducers: (builder) => {
+        builder
+            .addCase(fetchCurriculum.pending, (state) => {
+                state.status = "loading";
+                state.error = null;
+            })
+            .addCase(fetchCurriculum.fulfilled, (state, action) => {
+                state.status = "succeeded";
+                state.data = action.payload;
+            })
+            .addCase(fetchCurriculum.rejected, (state, action) => {
+                state.status = "failed";
+                state.error = action.error.message ?? "Could not load the curriculum";
+            });
+    },
+});
+
+export const { lessonSelected } = curriculumSlice.actions;
+export default curriculumSlice.reducer;
+
+export interface SelectedLesson {
+    module: CurriculumModule;
+    lesson: CurriculumLesson;
+}
+
+export function selectSelectedLesson(state: RootState): SelectedLesson | null {
+    const { data, selectedLessonId } = state.curriculum;
+
+    if (!data || !selectedLessonId) {
+        return null;
+    }
+
+    for (const module of data.modules) {
+        const lesson = module.lessons.find((l) => l.id === selectedLessonId);
+
+        if (lesson) {
+            return { module, lesson };
+        }
+    }
+
+    return null;
+}
