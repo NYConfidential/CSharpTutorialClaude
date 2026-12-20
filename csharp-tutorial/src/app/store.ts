@@ -3,6 +3,8 @@ import lessonsReducer from "../features/lessons/lessonsSlice";
 import { loadProgress, saveProgress } from "../features/progress/persistence";
 import progressReducer from "../features/progress/progressSlice";
 import quizReducer from "../features/quiz/quizSlice";
+import fontSettingsReducer from "../features/settings/fontSettingsSlice";
+import { loadFontSettings, saveFontSettings } from "../features/settings/persistence";
 import { configureStore } from "@reduxjs/toolkit";
 
 export const store = configureStore({
@@ -11,20 +13,28 @@ export const store = configureStore({
         lessons: lessonsReducer,
         quiz: quizReducer,
         progress: progressReducer,
+        fontSettings: fontSettingsReducer,
     },
     preloadedState: {
         progress: loadProgress(),
+        fontSettings: loadFontSettings(),
     },
 });
 
 let lastProgress = store.getState().progress;
+let lastFontSettings = store.getState().fontSettings;
 
 store.subscribe(() => {
-    const { progress } = store.getState();
+    const { progress, fontSettings } = store.getState();
 
     if (progress !== lastProgress) {
         lastProgress = progress;
         saveProgress(progress);
+    }
+
+    if (fontSettings !== lastFontSettings) {
+        lastFontSettings = fontSettings;
+        saveFontSettings(fontSettings);
     }
 });
 

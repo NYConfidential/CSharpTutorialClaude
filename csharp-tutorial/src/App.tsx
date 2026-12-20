@@ -6,14 +6,19 @@ import { CurriculumTree } from "./features/curriculum/CurriculumTree";
 import { Splitter } from "./features/layout/Splitter";
 import { useSidebarWidth } from "./features/layout/useSidebarWidth";
 import { LessonPage } from "./features/lessons/LessonPage";
+import { OptionsDialog } from "./features/options/OptionsDialog";
+import { useApplyFontSettings } from "./features/settings/useApplyFontSettings";
 import type { CSSProperties } from "react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 function App() {
     const dispatch = useAppDispatch();
     const { data, status, error, selectedLessonId } = useAppSelector((state) => state.curriculum);
     const mainRef = useRef<HTMLElement>(null);
     const [sidebarWidth, setSidebarWidth] = useSidebarWidth();
+    const [optionsOpen, setOptionsOpen] = useState(false);
+
+    useApplyFontSettings();
 
     useEffect(() => {
         dispatch(fetchCurriculum());
@@ -28,7 +33,13 @@ function App() {
         <div className="app">
             <header className="app-header">
                 <h1>{data?.title ?? "C# Tutorial"}</h1>
+                <nav className="app-header-links" aria-label="App">
+                    <button type="button" className="link-button" aria-haspopup="dialog" onClick={() => setOptionsOpen(true)}>
+                        Options
+                    </button>
+                </nav>
             </header>
+            <OptionsDialog open={optionsOpen} onClose={() => setOptionsOpen(false)} />
             <div className="app-body" style={{ "--sidebar-width": `${sidebarWidth}px` } as CSSProperties}>
                 <aside className="app-sidebar" id="app-sidebar">
                     {status === "failed" && <StatusMessage tone="error">{error}</StatusMessage>}
