@@ -27,8 +27,8 @@ export function SubsectionView({ node }: Props) {
 
             {hasContent ? <p className="explanation">{node.explanation}</p> : <p className="muted">Content coming soon.</p>}
 
-            {node.codeExamples.map((example) => (
-                <CodePanel key={example.title} example={example} />
+            {node.codeExamples.map((example, i) => (
+                <CodePanel key={example.title} example={example} label={`Example ${i + 1}`} />
             ))}
 
             {node.pitfalls.length > 0 && (
@@ -48,8 +48,9 @@ export function SubsectionView({ node }: Props) {
                     <p>{node.exercise.prompt}</p>
                     {node.exercise.starterCode && (
                         <CodePanel
+                            label="Exercise starter"
                             example={{
-                                title: "Starter code",
+                                title: "",
                                 language: "csharp",
                                 code: node.exercise.starterCode,
                             }}
