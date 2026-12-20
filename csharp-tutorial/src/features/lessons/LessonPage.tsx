@@ -5,6 +5,7 @@ import { selectSelectedLesson } from "../curriculum/curriculumSlice";
 import { LevelLabel } from "../curriculum/LevelLabel";
 import { levelPath } from "../curriculum/levelLabels";
 import { showDeepLinkTarget } from "../discuss/deepLinks";
+import { restoreScroll } from "../navigation/scrollPosition";
 import { collectSubsectionIds, fetchModuleContent, findNode, selectModuleEntry } from "./lessonsSlice";
 import { SubsectionView } from "./SubsectionView";
 import { useKeepPlace } from "./useKeepPlace";
@@ -37,6 +38,7 @@ export function LessonPage() {
     const completed = useAppSelector((state) => state.progress.completed);
     const selectedNodeId = useAppSelector((state) => state.curriculum.selectedNodeId);
     const navigationCount = useAppSelector((state) => state.curriculum.navigationCount);
+    const restore = useAppSelector((state) => state.curriculum.restore);
     const pageRef = useRef<HTMLDivElement>(null);
     const ready = selected?.module.contentFile === null || entry?.status === "succeeded";
 
@@ -50,11 +52,18 @@ export function LessonPage() {
     }, [dispatch, selected]);
 
     // After each pick in the contents menu, show the picked item: a lesson from its top, a topic or section at its heading.
+    // Back and Forward return to where the reader had scrolled instead.
     useEffect(() => {
         const page = pageRef.current;
 
         if (!ready || !page || !selectedNodeId) {
             return;
+        }
+
+        const restoring = restore && restoreScroll(restore);
+
+        if (restoring) {
+            return restoring;
         }
 
         const target = selectedNodeId.split(".").length > 2 ? document.getElementById(selectedNodeId) : null;
@@ -75,7 +84,7 @@ export function LessonPage() {
                 main?.scrollTo({ top: 0 });
             }
         }
-    }, [ready, selectedNodeId, navigationCount]);
+    }, [ready, selectedNodeId, navigationCount, restore]);
 
     if (!selected) {
         return <StatusMessage>Pick a lesson from the list to start.</StatusMessage>;

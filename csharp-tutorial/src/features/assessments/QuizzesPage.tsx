@@ -1,10 +1,11 @@
-import { useAppSelector } from "../../app/hooks";
+import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import type { QuizFile } from "../../types/assessment";
 import type { CurriculumModule } from "../../types/curriculum";
+import { quizOpened } from "../curriculum/curriculumSlice";
 import { QuizRunner } from "./QuizRunner";
 import { formatScore } from "./scoring";
 import { Sources } from "./Sources";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 
 interface Props {
     module: CurriculumModule;
@@ -14,38 +15,50 @@ interface Props {
 /** The module's quizzes: a list to pick from, and the picked quiz in place of the list. */
 export function QuizzesPage({ module, data }: Props) {
     const best = useAppSelector((state) => state.progress.quizBest);
-    const navigationCount = useAppSelector((state) => state.curriculum.navigationCount);
-    const [openQuizId, setOpenQuizId] = useState<string | null>(null);
-    // The navigation the reader last opened or left a quiz in; until they do, a deep link decides what shows.
-    const [openedAt, setOpenedAt] = useState(-1);
+    const dispatch = useAppDispatch();
+    const restoring = useAppSelector((state) => state.curriculum.restore !== null);
+    // Read when the list comes back, without a later navigation running the focus again.
+    const restoringRef = useRef(restoring);
     const listRef = useRef<HTMLDivElement>(null);
     const lastOpened = useRef<string | null>(null);
 
-    // A deep link to a question opens the quiz that holds it.
-    const linkedQuiz = useAppSelector((state) => {
-        const anchorId = state.curriculum.selectedNodeId;
-        return data.quizzes.find((quiz) => quiz.questions.some((q) => q.id === anchorId));
+    // Starting a quiz is a place of its own ("13-quiz-2"), so Back returns to the list. A deep link to a question opens
+    // the quiz that holds it.
+    const openQuiz = useAppSelector((state) => {
+        const id = state.curriculum.selectedNodeId;
+        return data.quizzes.find((quiz) => quiz.id === id || quiz.questions.some((q) => q.id === id));
     });
 
-    // A new pick of "Quizzes" in the menu goes back to the list.
-    const openQuiz = openedAt === navigationCount ? data.quizzes.find((q) => q.id === openQuizId) : linkedQuiz;
-
-    // Back on the list, put focus on the quiz the reader just left, so keyboard users keep their place.
     useEffect(() => {
-        if (!openQuiz && lastOpened.current) {
-            listRef.current?.querySelector<HTMLElement>(`[data-quiz="${lastOpened.current}"] .button`)?.focus();
+        restoringRef.current = restoring;
+    }, [restoring]);
+
+    // Back on the list, put focus on the quiz the reader just left, so keyboard users keep their place. The page scrolls
+    // to its top first, or to where the reader was for Back, so bring the quiz into view after that, unless it is Back.
+    useEffect(() => {
+        if (openQuiz) {
+            lastOpened.current = openQuiz.id;
+            return;
+        }
+
+        const button = lastOpened.current
+            ? listRef.current?.querySelector<HTMLElement>(`[data-quiz="${lastOpened.current}"] .button`)
+            : null;
+
+        if (!button) {
+            return;
+        }
+
+        button.focus({ preventScroll: true });
+
+        if (!restoringRef.current) {
+            const frame = requestAnimationFrame(() => button.scrollIntoView({ block: "nearest" }));
+            return () => cancelAnimationFrame(frame);
         }
     }, [openQuiz]);
 
     function open(id: string | null) {
-        if (id) {
-            lastOpened.current = id;
-        }
-
-        setOpenQuizId(id);
-        setOpenedAt(navigationCount);
-        listRef.current?.closest("main")?.scrollTo({ top: 0 });
-        window.scrollTo({ top: 0 });
+        dispatch(quizOpened({ moduleId: module.id, quizId: id }));
     }
 
     const taken = data.quizzes.filter((q) => best[q.id]).length;

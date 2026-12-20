@@ -5,6 +5,7 @@ import { assessmentAnchorPath, deepLinkUrl } from "../discuss/deepLinks";
 import { DiscussWithClaude } from "../discuss/DiscussWithClaude";
 import { buildAssessmentQuestionPrompt, DISCUSS_MODES, type DiscussMode, UNSCORED_QUESTION_MODES } from "../discuss/prompts";
 import { CodePanel } from "../lessons/CodePanel";
+import { readVisitData, writeVisitData } from "../navigation/history";
 import { quizAttempted, type QuizScore } from "../progress/progressSlice";
 import { assessmentPromptContext } from "./promptContext";
 import { RelatedLinks } from "./RelatedLinks";
@@ -31,12 +32,24 @@ const KIND_HINTS: Record<AssessmentQuestion["kind"], string> = {
     output: "Pick the exact output.",
 };
 
-/** One quiz: answer every question, submit, then see the score, each question's feedback, and retry. */
+interface Draft {
+    answers: Record<string, number[]>;
+    result: Result | null;
+}
+
+/**
+ * One quiz: answer every question, submit, then see the score, each question's feedback, and retry.
+ *
+ * The answers so far are kept with this visit in the browser's history, so Back to the list (or a "Review" link) and
+ * then Forward finds the quiz as the reader left it. Starting the quiz again from the list starts it afresh.
+ */
 export function QuizRunner({ module, quiz, number, onBack }: Props) {
     const dispatch = useAppDispatch();
     const best = useAppSelector((state) => state.progress.quizBest[quiz.id]);
-    const [answers, setAnswers] = useState<Record<string, number[]>>({});
-    const [result, setResult] = useState<Result | null>(null);
+    const draftKey = `quiz:${quiz.id}`;
+    const [draft] = useState(() => readVisitData<Draft>(draftKey));
+    const [answers, setAnswers] = useState<Record<string, number[]>>(draft?.answers ?? {});
+    const [result, setResult] = useState<Result | null>(draft?.result ?? null);
     const summaryRef = useRef<HTMLDivElement>(null);
     const topRef = useRef<HTMLHeadingElement>(null);
     const answered = quiz.questions.filter((q) => (answers[q.id]?.length ?? 0) > 0).length;
@@ -48,6 +61,10 @@ export function QuizRunner({ module, quiz, number, onBack }: Props) {
         target?.scrollIntoView({ block: "start" });
         target?.focus({ preventScroll: true });
     }, [result]);
+
+    useEffect(() => {
+        writeVisitData(draftKey, { answers, result } satisfies Draft);
+    }, [draftKey, answers, result]);
 
     function choose(question: AssessmentQuestion, index: number) {
         setAnswers((current) => {

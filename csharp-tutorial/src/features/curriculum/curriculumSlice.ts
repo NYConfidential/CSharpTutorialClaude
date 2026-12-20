@@ -2,9 +2,11 @@ import { fetchJson, type LoadStatus } from "../../app/content";
 import type { RootState } from "../../app/store";
 import { type AssessmentKind, assessmentNodeId } from "../../types/assessment";
 import type { Curriculum, CurriculumLesson, CurriculumModule } from "../../types/curriculum";
+import { parseDeepLink } from "../discuss/deepLinks";
+import type { SavedScroll } from "../navigation/scrollPosition";
 import { createAsyncThunk, createSelector, createSlice, type PayloadAction } from "@reduxjs/toolkit";
 
-interface CurriculumState {
+export interface CurriculumState {
     data: Curriculum | null;
     status: LoadStatus;
     error: string | null;
@@ -17,6 +19,11 @@ interface CurriculumState {
     activeNodeId: string | null;
     /** The module's Quizzes or Interview Questions page, when one is open instead of a lesson. */
     selectedAssessment: { moduleId: string; kind: AssessmentKind } | null;
+    /**
+     * Set when Back or Forward returns to a place: the page scrolls here instead of to the picked item's heading.
+     * Every other navigation clears it.
+     */
+    restore: SavedScroll | null;
 }
 
 const initialState: CurriculumState = {
@@ -28,7 +35,43 @@ const initialState: CurriculumState = {
     navigationCount: 0,
     activeNodeId: null,
     selectedAssessment: null,
+    restore: null,
 };
+
+/** Shows the lesson, topic, section or page element with this dotted ID; `nodeId` is the menu node that holds it. */
+function showAnchor(state: CurriculumState, anchorId: string, nodeId: string) {
+    state.selectedAssessment = null;
+    state.selectedLessonId = nodeId.split(".").slice(0, 2).join(".");
+    state.selectedNodeId = anchorId;
+    state.activeNodeId = nodeId;
+    state.navigationCount += 1;
+    state.restore = null;
+}
+
+/** Shows a module's Quizzes or Interview Questions page, at a quiz or question when `anchorId` names one. */
+function showAssessment(state: CurriculumState, moduleId: string, kind: AssessmentKind, anchorId: string | null) {
+    const id = assessmentNodeId(moduleId, kind);
+    state.selectedAssessment = { moduleId, kind };
+    state.selectedNodeId = anchorId ?? id;
+    state.activeNodeId = id;
+    state.navigationCount += 1;
+    state.restore = null;
+}
+
+/**
+ * The address of what the app shows, as a deep-link path ("13.5.2.1", "13.quizzes/13-quiz-2"), or "" before anything
+ * is picked. Each distinct path is one place in the browser's history.
+ */
+export function locationPath(state: CurriculumState): string {
+    const { selectedAssessment, selectedNodeId } = state;
+
+    if (selectedAssessment) {
+        const page = assessmentNodeId(selectedAssessment.moduleId, selectedAssessment.kind);
+        return selectedNodeId && selectedNodeId !== page ? `${page}/${selectedNodeId}` : page;
+    }
+
+    return selectedNodeId ?? "";
+}
 
 export const fetchCurriculum = createAsyncThunk("curriculum/fetch", () => fetchJson<Curriculum>("curriculum.json"), {
     condition: (_arg, { getState }) => (getState() as RootState).curriculum.status === "idle",
@@ -39,39 +82,22 @@ const curriculumSlice = createSlice({
     initialState,
     reducers: {
         lessonSelected(state, action: PayloadAction<string>) {
-            state.selectedAssessment = null;
-            state.selectedLessonId = action.payload;
-            state.selectedNodeId = action.payload;
-            state.activeNodeId = action.payload;
-            state.navigationCount += 1;
+            showAnchor(state, action.payload, action.payload);
         },
         /** Picks a lesson, topic or section by its dotted ID, e.g. "13.5.2.1", and opens its lesson. */
         nodeSelected(state, action: PayloadAction<string>) {
-            state.selectedAssessment = null;
-            state.selectedLessonId = action.payload.split(".").slice(0, 2).join(".");
-            state.selectedNodeId = action.payload;
-            state.activeNodeId = action.payload;
-            state.navigationCount += 1;
+            showAnchor(state, action.payload, action.payload);
         },
         /**
          * Opens a deep link to one element of a lesson page, such as a code example ("13.5.2.1.1-example-2"), and
          * scrolls to it. The contents menu highlights the node that holds it.
          */
         anchorSelected(state, action: PayloadAction<{ anchorId: string; nodeId: string }>) {
-            const { anchorId, nodeId } = action.payload;
-            state.selectedAssessment = null;
-            state.selectedLessonId = nodeId.split(".").slice(0, 2).join(".");
-            state.selectedNodeId = anchorId;
-            state.activeNodeId = nodeId;
-            state.navigationCount += 1;
+            showAnchor(state, action.payload.anchorId, action.payload.nodeId);
         },
         /** Opens a module's Quizzes or Interview Questions page. The open lesson is remembered but not shown. */
         assessmentSelected(state, action: PayloadAction<{ moduleId: string; kind: AssessmentKind }>) {
-            const id = assessmentNodeId(action.payload.moduleId, action.payload.kind);
-            state.selectedAssessment = action.payload;
-            state.selectedNodeId = id;
-            state.activeNodeId = id;
-            state.navigationCount += 1;
+            showAssessment(state, action.payload.moduleId, action.payload.kind, null);
         },
         /**
          * Opens a deep link to one question on a module's Quizzes or Interview Questions page, such as "13-quiz-2-q4"
@@ -79,11 +105,45 @@ const curriculumSlice = createSlice({
          */
         assessmentAnchorSelected(state, action: PayloadAction<{ moduleId: string; kind: AssessmentKind; anchorId: string }>) {
             const { moduleId, kind, anchorId } = action.payload;
-            const id = assessmentNodeId(moduleId, kind);
-            state.selectedAssessment = { moduleId, kind };
-            state.selectedNodeId = anchorId;
-            state.activeNodeId = id;
-            state.navigationCount += 1;
+            showAssessment(state, moduleId, kind, anchorId);
+        },
+        /** Starts one of a module's quizzes, or goes back to the list of them with null. */
+        quizOpened(state, action: PayloadAction<{ moduleId: string; quizId: string | null }>) {
+            showAssessment(state, action.payload.moduleId, "quizzes", action.payload.quizId);
+        },
+        /**
+         * Goes to a place by its deep-link path, from the address bar or from the browser's Back and Forward. Back and
+         * Forward also bring back the highlighted menu item and the scroll position. A path that isn't a place, such
+         * as "", shows the page from before anything was picked.
+         */
+        locationRestored(
+            state,
+            action: PayloadAction<{ path: string; activeNodeId?: string | null; scroll?: SavedScroll | null }>,
+        ) {
+            const { path, activeNodeId, scroll } = action.payload;
+            const target = parseDeepLink(`#/${path}`);
+
+            if (!target) {
+                state.selectedAssessment = null;
+                state.selectedLessonId = null;
+                state.selectedNodeId = null;
+                state.activeNodeId = null;
+                state.navigationCount += 1;
+                state.restore = null;
+                return;
+            }
+
+            if (target.page === "lesson") {
+                showAnchor(state, target.anchorId, target.nodeId);
+            } else {
+                showAssessment(state, target.moduleId, target.kind, target.anchorId);
+            }
+
+            if (activeNodeId) {
+                state.activeNodeId = activeNodeId;
+            }
+
+            state.restore = scroll ?? null;
         },
         /** The reader scrolled the lesson to this node. Unlike a pick, it doesn't scroll the lesson. */
         nodeInView(state, action: PayloadAction<string>) {
@@ -107,8 +167,16 @@ const curriculumSlice = createSlice({
     },
 });
 
-export const { lessonSelected, nodeSelected, anchorSelected, assessmentAnchorSelected, nodeInView, assessmentSelected } =
-    curriculumSlice.actions;
+export const {
+    lessonSelected,
+    nodeSelected,
+    anchorSelected,
+    assessmentAnchorSelected,
+    nodeInView,
+    assessmentSelected,
+    quizOpened,
+    locationRestored,
+} = curriculumSlice.actions;
 export default curriculumSlice.reducer;
 
 export interface SelectedLesson {

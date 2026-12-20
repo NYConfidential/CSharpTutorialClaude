@@ -1,6 +1,7 @@
 import assessmentsReducer from "../features/assessments/assessmentsSlice";
 import curriculumReducer from "../features/curriculum/curriculumSlice";
 import lessonsReducer from "../features/lessons/lessonsSlice";
+import { historyMiddleware } from "../features/navigation/history";
 import { loadProgress, saveProgress } from "../features/progress/persistence";
 import progressReducer from "../features/progress/progressSlice";
 import quizReducer from "../features/quiz/quizSlice";
@@ -21,6 +22,7 @@ export const store = configureStore({
         progress: loadProgress(),
         fontSettings: loadFontSettings(),
     },
+    middleware: (getDefault) => getDefault().concat(historyMiddleware),
 });
 
 let lastProgress = store.getState().progress;

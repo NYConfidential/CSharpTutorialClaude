@@ -4,7 +4,9 @@
  * A link is the app's own address with a hash. On a lesson page the hash is "#/" and the page element's id, such as
  * "#/13.5.2.1.1-example-2" or "#/13.5.2.1.1-q1"; its leading dotted part ("13.5.2.1.1") is the subsection that holds it.
  * On a module's Quizzes or Interview Questions page the hash names the page, then the question's id, such as
- * "#/13.quizzes/13-quiz-2-q4" or "#/13.interview/13-iq-4".
+ * "#/13.quizzes/13-quiz-2-q4" or "#/13.interview/13-iq-4". The same addresses name each place in the browser's history,
+ * so a page alone ("#/13.quizzes"), a quiz ("#/13.quizzes/13-quiz-2"), a lesson ("#/13.5") or a section
+ * ("#/13.5.2.1") are links too.
  */
 
 import { type AssessmentKind, assessmentKindOf } from "../../types/assessment";
@@ -47,8 +49,8 @@ export interface AssessmentDeepLink {
     page: "assessment";
     moduleId: string;
     kind: AssessmentKind;
-    /** The question to scroll to, e.g. "13-quiz-2-q4"; it is also its element id. */
-    anchorId: string;
+    /** The quiz to open or question to scroll to, e.g. "13-quiz-2-q4", which is also its element id; null for the page. */
+    anchorId: string | null;
 }
 
 export type DeepLinkTarget = LessonDeepLink | AssessmentDeepLink;
@@ -67,12 +69,12 @@ export function parseDeepLink(hash: string): DeepLinkTarget | null {
         return null;
     }
 
-    const assessment = /^(\d+\.[a-z]+)\/(.+)$/.exec(path);
+    const assessment = /^(\d+\.[a-z]+)(?:\/(.+))?$/.exec(path);
 
     if (assessment) {
         const [, pageId, anchorId] = assessment;
         const kind = assessmentKindOf(pageId);
-        return kind ? { page: "assessment", moduleId: pageId.split(".")[0], kind, anchorId } : null;
+        return kind ? { page: "assessment", moduleId: pageId.split(".")[0], kind, anchorId: anchorId ?? null } : null;
     }
 
     const nodeId = /^\d+(?:\.\d+)+/.exec(path)?.[0];

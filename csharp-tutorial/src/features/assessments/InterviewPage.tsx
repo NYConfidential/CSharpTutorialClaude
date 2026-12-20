@@ -5,11 +5,12 @@ import { assessmentAnchorPath, deepLinkUrl } from "../discuss/deepLinks";
 import { DiscussWithClaude } from "../discuss/DiscussWithClaude";
 import { buildInterviewPrompt, type DiscussMode, INTERVIEW_MODES } from "../discuss/prompts";
 import { CodePanel } from "../lessons/CodePanel";
+import { readVisitData, writeVisitData } from "../navigation/history";
 import { interviewRated, type InterviewRating } from "../progress/progressSlice";
 import { assessmentPromptContext } from "./promptContext";
 import { RelatedLinks } from "./RelatedLinks";
 import { Sources } from "./Sources";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 interface Props {
     module: CurriculumModule;
@@ -30,19 +31,31 @@ const RATING_NAMES: Record<InterviewRating, string> = {
     review: "Review again",
 };
 
+interface View {
+    /** Null until the reader picks one: then a deep link shows every question, so a filter can't hide its question. */
+    filter: Filter | null;
+    revealed: Record<string, boolean>;
+}
+
 /**
  * The module's interview questions. Each answer stays hidden until the reader asks for it, so they can answer out loud
  * first, then rate themselves. Ratings are saved; a filter brings back the ones to review.
+ *
+ * The filter and the opened answers are kept with this visit in the browser's history, so Back or Forward to the page
+ * finds it as the reader left it. They don't make history entries of their own. A new visit starts the page anew.
  */
 export function InterviewPage({ module, data }: Props) {
     const ratings = useAppSelector((state) => state.progress.interviewRatings);
-    const [revealed, setRevealed] = useState<Record<string, boolean>>({});
-    const [picked, setPicked] = useState<{ filter: Filter; at: number }>({ filter: "all", at: -1 });
-    const navigationCount = useAppSelector((state) => state.curriculum.navigationCount);
-    const linked = useAppSelector((state) => data.questions.some((q) => q.id === state.curriculum.selectedNodeId));
-    // A deep link to a question shows every question, so a filter can't hide the one it points to.
-    const filter = linked && picked.at !== navigationCount ? "all" : picked.filter;
-    const setFilter = (value: Filter) => setPicked({ filter: value, at: navigationCount });
+    const viewKey = `interview:${module.id}`;
+    const [saved] = useState(() => readVisitData<View>(viewKey));
+    const [revealed, setRevealed] = useState<Record<string, boolean>>(saved?.revealed ?? {});
+    const [picked, setPicked] = useState<Filter | null>(saved?.filter ?? null);
+    const filter = picked ?? "all";
+    const setFilter = (value: Filter) => setPicked(value);
+
+    useEffect(() => {
+        writeVisitData(viewKey, { filter: picked, revealed } satisfies View);
+    }, [viewKey, picked, revealed]);
 
     const ratingOf = (q: InterviewQuestion) => ratings[q.id];
 

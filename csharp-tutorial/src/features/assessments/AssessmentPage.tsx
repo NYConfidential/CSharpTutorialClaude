@@ -8,6 +8,7 @@ import { LevelLabel } from "../curriculum/LevelLabel";
 import { ASSESSMENT_NAMES } from "../curriculum/levelLabels";
 import { showDeepLinkTarget } from "../discuss/deepLinks";
 import { fetchModuleContent } from "../lessons/lessonsSlice";
+import { restoreScroll } from "../navigation/scrollPosition";
 import { fetchAssessmentFile } from "./assessmentsSlice";
 import { InterviewPage } from "./InterviewPage";
 import { QuizzesPage } from "./QuizzesPage";
@@ -21,6 +22,7 @@ export function AssessmentPage() {
     const file = selected ? (selected.kind === "quizzes" ? selected.module.quizFile : selected.module.interviewFile) : null;
     const entry = useAppSelector((state) => (file ? state.assessments.byFile[file] : undefined));
     const selectedNodeId = useAppSelector((state) => state.curriculum.selectedNodeId);
+    const restore = useAppSelector((state) => state.curriculum.restore);
     const pageRef = useRef<HTMLDivElement>(null);
     const loaded = entry?.status === "succeeded";
 
@@ -38,12 +40,19 @@ export function AssessmentPage() {
     }, [dispatch, selected]);
 
     // Each pick in the menu shows the page from its top; a deep link to a question scrolls to it and rings it once the
-    // file has loaded and the question is on the page.
+    // file has loaded and the question is on the page. Back and Forward return to where the reader had scrolled, once
+    // the file is on the page.
     useEffect(() => {
         const page = pageRef.current;
 
-        if (!page) {
+        if (!page || (restore && !loaded)) {
             return;
+        }
+
+        const restoring = restore && restoreScroll(restore);
+
+        if (restoring) {
+            return restoring;
         }
 
         const target = selectedNodeId ? page.querySelector<HTMLElement>(`[id="${CSS.escape(selectedNodeId)}"]`) : null;
@@ -59,7 +68,7 @@ export function AssessmentPage() {
         } else {
             main?.scrollTo({ top: 0 });
         }
-    }, [navigationCount, selectedNodeId, loaded]);
+    }, [navigationCount, selectedNodeId, loaded, restore]);
 
     if (!selected) {
         return null;
@@ -79,7 +88,8 @@ export function AssessmentPage() {
     } else if (kind === "quizzes") {
         body = <QuizzesPage key={module.id} module={module} data={entry.data as QuizFile} />;
     } else {
-        body = <InterviewPage module={module} data={entry.data as InterviewFile} />;
+        // Each visit starts with the filter and answers it had, so a new one starts the page anew.
+        body = <InterviewPage key={navigationCount} module={module} data={entry.data as InterviewFile} />;
     }
 
     return (
