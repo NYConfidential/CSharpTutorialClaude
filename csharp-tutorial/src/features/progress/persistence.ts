@@ -12,7 +12,12 @@ export function loadProgress(): ProgressState {
 
         const parsed = JSON.parse(raw) as Partial<ProgressState>;
 
-        return { completed: parsed.completed ?? {} };
+        // Fields added after v1 shipped are filled in, so older saves keep working.
+        return {
+            completed: parsed.completed ?? {},
+            quizBest: parsed.quizBest ?? {},
+            interviewRatings: parsed.interviewRatings ?? {},
+        };
     } catch {
         return initialProgressState;
     }

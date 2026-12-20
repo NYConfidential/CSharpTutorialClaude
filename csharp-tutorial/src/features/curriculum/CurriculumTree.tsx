@@ -1,7 +1,7 @@
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import type { CurriculumModule } from "../../types/curriculum";
 import { fetchModuleContent } from "../lessons/lessonsSlice";
-import { lessonSelected, nodeSelected } from "./curriculumSlice";
+import { assessmentSelected, lessonSelected, nodeSelected } from "./curriculumSlice";
 import { LevelLabel } from "./LevelLabel";
 import { buildMenuTree, flattenVisible, type MenuItem, parentId } from "./menuTree";
 import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -204,7 +204,13 @@ export function CurriculumTree({ modules, onPick }: Props) {
 
         // The pick becomes the current item, which opens the path to it.
         loadContent(item);
-        dispatch(item.level === "lesson" ? lessonSelected(item.id) : nodeSelected(item.id));
+
+        if (item.level === "quizzes" || item.level === "interview") {
+            dispatch(assessmentSelected({ moduleId: item.module.id, kind: item.level }));
+        } else {
+            dispatch(item.level === "lesson" ? lessonSelected(item.id) : nodeSelected(item.id));
+        }
+
         onPick?.();
     }
 

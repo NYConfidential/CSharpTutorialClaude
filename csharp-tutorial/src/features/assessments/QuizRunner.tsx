@@ -1,0 +1,227 @@
+import { useAppDispatch, useAppSelector } from "../../app/hooks";
+import type { AssessmentQuestion, Quiz } from "../../types/assessment";
+import type { CurriculumModule } from "../../types/curriculum";
+import { CodePanel } from "../lessons/CodePanel";
+import { quizAttempted, type QuizScore } from "../progress/progressSlice";
+import { RelatedLinks } from "./RelatedLinks";
+import { formatScore, isAnsweredCorrectly, percent } from "./scoring";
+import { useEffect, useRef, useState } from "react";
+
+interface Props {
+    module: CurriculumModule;
+    quiz: Quiz;
+    number: number;
+    onBack: () => void;
+}
+
+interface Result {
+    score: QuizScore;
+    /** The best score before this attempt, to tell the reader when they beat it. */
+    previousBest: QuizScore | undefined;
+}
+
+const KIND_HINTS: Record<AssessmentQuestion["kind"], string> = {
+    single: "Pick one.",
+    multiple: "Pick every answer that applies.",
+    trueFalse: "True or false?",
+    output: "Pick the exact output.",
+};
+
+/** One quiz: answer every question, submit, then see the score, each question's feedback, and retry. */
+export function QuizRunner({ module, quiz, number, onBack }: Props) {
+    const dispatch = useAppDispatch();
+    const best = useAppSelector((state) => state.progress.quizBest[quiz.id]);
+    const [answers, setAnswers] = useState<Record<string, number[]>>({});
+    const [result, setResult] = useState<Result | null>(null);
+    const summaryRef = useRef<HTMLDivElement>(null);
+    const topRef = useRef<HTMLHeadingElement>(null);
+    const answered = quiz.questions.filter((q) => (answers[q.id]?.length ?? 0) > 0).length;
+
+    // After submitting, show the score; after a retry, go back to the first question. Focus follows so screen readers
+    // announce the change.
+    useEffect(() => {
+        const target = result ? summaryRef.current : topRef.current;
+        target?.scrollIntoView({ block: "start" });
+        target?.focus({ preventScroll: true });
+    }, [result]);
+
+    function choose(question: AssessmentQuestion, index: number) {
+        setAnswers((current) => {
+            const chosen = current[question.id] ?? [];
+
+            if (question.kind !== "multiple") {
+                return { ...current, [question.id]: [index] };
+            }
+
+            const next = chosen.includes(index) ? chosen.filter((i) => i !== index) : [...chosen, index].sort();
+            return { ...current, [question.id]: next };
+        });
+    }
+
+    function submit() {
+        const correct = quiz.questions.filter((q) => isAnsweredCorrectly(q, answers[q.id])).length;
+        const score = { correct, total: quiz.questions.length };
+
+        setResult({ score, previousBest: best });
+        dispatch(quizAttempted({ quizId: quiz.id, score }));
+    }
+
+    function retry() {
+        setAnswers({});
+        setResult(null);
+    }
+
+    const newBest =
+        result !== null &&
+        (!result.previousBest || percent(result.score) > percent(result.previousBest)) &&
+        result.score.correct > 0;
+
+    return (
+        <div className="quiz-runner">
+            <div className="quiz-runner-bar">
+                <button type="button" className="button" onClick={onBack}>
+                    ← All quizzes
+                </button>
+                {best && <span className="muted">Best: {formatScore(best)}</span>}
+            </div>
+            <h3 className="quiz-runner-title" ref={topRef} tabIndex={-1}>
+                <span className="quiz-number">Quiz {number}</span> {quiz.title}
+            </h3>
+            <p className="muted">{quiz.description}</p>
+
+            {result && (
+                <div className="quiz-summary" ref={summaryRef} tabIndex={-1} role="status">
+                    <p className="quiz-summary-score">
+                        <strong>
+                            {result.score.correct} of {result.score.total} correct
+                        </strong>{" "}
+                        ({percent(result.score)}%){newBest && <span className="quiz-summary-best"> New best score</span>}
+                    </p>
+                    <p className="muted">
+                        Each question below shows the right answer and why. Wrong answers link to the part of the module to
+                        review.
+                    </p>
+                    <div className="quiz-actions">
+                        <button type="button" className="button primary" onClick={retry}>
+                            Retry quiz
+                        </button>
+                        <button type="button" className="button" onClick={onBack}>
+                            All quizzes
+                        </button>
+                    </div>
+                </div>
+            )}
+
+            <ol className="quiz-questions">
+                {quiz.questions.map((question, qi) => (
+                    <QuestionView
+                        key={question.id}
+                        module={module}
+                        question={question}
+                        number={qi + 1}
+                        chosen={answers[question.id] ?? []}
+                        submitted={result !== null}
+                        onChoose={(index) => choose(question, index)}
+                    />
+                ))}
+            </ol>
+
+            <div className="quiz-actions quiz-actions-end">
+                {result ? (
+                    <>
+                        <button type="button" className="button primary" onClick={retry}>
+                            Retry quiz
+                        </button>
+                        <button type="button" className="button" onClick={onBack}>
+                            All quizzes
+                        </button>
+                    </>
+                ) : (
+                    <>
+                        <button type="button" className="button primary" onClick={submit}>
+                            Submit answers
+                        </button>
+                        <span className="muted" aria-live="polite">
+                            {answered} of {quiz.questions.length} answered
+                            {answered < quiz.questions.length && " · unanswered questions count as wrong"}
+                        </span>
+                    </>
+                )}
+            </div>
+        </div>
+    );
+}
+
+interface QuestionProps {
+    module: CurriculumModule;
+    question: AssessmentQuestion;
+    number: number;
+    chosen: number[];
+    submitted: boolean;
+    onChoose: (index: number) => void;
+}
+
+function QuestionView({ module, question, number, chosen, submitted, onChoose }: QuestionProps) {
+    const right = isAnsweredCorrectly(question, chosen);
+    const inputType = question.kind === "multiple" ? "checkbox" : "radio";
+
+    return (
+        <li className="quiz-question">
+            <fieldset className="quiz">
+                <legend>
+                    <span className="quiz-question-number">{number}.</span> {question.prompt}
+                </legend>
+                <p className="quiz-hint muted">{KIND_HINTS[question.kind]}</p>
+                {question.code && <CodePanel label="Code" example={{ title: "", language: "csharp", code: question.code }} />}
+                <div className="quiz-options">
+                    {question.options.map((option, i) => {
+                        const isChosen = chosen.includes(i);
+                        const isRight = question.correct.includes(i);
+                        let state = "";
+                        let tag = "";
+
+                        if (submitted) {
+                            if (isChosen && isRight) {
+                                state = "is-correct";
+                                tag = "Your answer · correct";
+                            } else if (isChosen) {
+                                state = "is-incorrect";
+                                tag = "Your answer · wrong";
+                            } else if (isRight) {
+                                state = "is-missed";
+                                tag = "Correct answer";
+                            }
+                        }
+
+                        return (
+                            <label key={option} className={`choice quiz-option ${state}`.trim()}>
+                                <input
+                                    type={inputType}
+                                    name={question.id}
+                                    checked={isChosen}
+                                    disabled={submitted}
+                                    onChange={() => onChoose(i)}
+                                />
+                                <span className={question.kind === "output" ? "quiz-option-text stacked" : "quiz-option-text"}>
+                                    <span className={question.kind === "output" ? "quiz-option-code" : undefined}>{option}</span>
+                                    {tag && <span className="quiz-option-tag">{tag}</span>}
+                                </span>
+                            </label>
+                        );
+                    })}
+                </div>
+                {submitted && (
+                    <div className={`quiz-feedback ${right ? "correct" : "incorrect"}`}>
+                        <div className="quiz-feedback-text">
+                            <p>
+                                <strong>{right ? "Correct." : chosen.length === 0 ? "Not answered." : "Not quite."}</strong>{" "}
+                                <span className="explanation">{question.explanation}</span>
+                            </p>
+                            {!right && <RelatedLinks module={module} ids={question.relatedIds} />}
+                        </div>
+                    </div>
+                )}
+            </fieldset>
+        </li>
+    );
+}

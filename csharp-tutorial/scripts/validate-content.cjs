@@ -6,8 +6,11 @@
 //   - a lesson or topic ID in curriculum.json has no matching node in the module file, or vice versa
 //   - duplicate IDs, IDs that don't start with their parent's ID, wrong parentId or level
 //   - subsections missing content fields, quiz questions without a stable ID or with a bad answerIndex
+//   - quiz and interview files (quizFile, interviewFile): see checkQuizFile and checkInterviewFile below; every
+//     question needs a stable ID, a correct answer, an explanation, and relatedIds that exist in the module
 // Warnings:
-//   - modules with no contentFile yet, and lesson files that no module points to
+//   - modules with no contentFile, quizFile or interviewFile yet, and content files that no module points to
+//   - quiz counts or lengths outside the ranges docs/CONTENT-GUIDE.md recommends
 
 const fs = require("node:fs");
 const path = require("node:path");
@@ -88,6 +91,219 @@ function checkSubsection(file, node, quizIds) {
     (Array.isArray(node.sources) ? node.sources : []).forEach((s, i) => {
         if (!s.name || !s.url || !s.license) errors.push(`${where}: sources[${i}] needs name, url and license`);
     });
+}
+
+const QUESTION_KINDS = ["single", "multiple", "trueFalse", "output"];
+const assessmentIds = new Set();
+/** Modules still waiting for a quizFile or interviewFile, reported as one warning each rather than one per module. */
+const missingAssessments = { quizFile: [], interviewFile: [] };
+
+function nonEmptyString(value) {
+    return typeof value === "string" && value.trim().length > 0;
+}
+
+function checkSources(where, sources) {
+    if (!Array.isArray(sources) || sources.length === 0) {
+        errors.push(`${where}: sources must be a non-empty array`);
+
+        return;
+    }
+
+    sources.forEach((s, i) => {
+        if (!s || !s.name || !s.url || !s.license) errors.push(`${where}: sources[${i}] needs name, url and license`);
+    });
+}
+
+/** An ID must be new across every quiz and interview file, and must start with the given prefix. */
+function checkAssessmentId(where, id, prefix) {
+    if (!nonEmptyString(id)) {
+        errors.push(`${where}: missing id`);
+
+        return false;
+    }
+
+    if (assessmentIds.has(id)) errors.push(`${where}: duplicate id ${id}`);
+    assessmentIds.add(id);
+
+    if (!new RegExp(`^${prefix.replace(/[.]/g, "\\.")}\\d+$`).test(id)) {
+        errors.push(`${where}: id ${id} should look like ${prefix}N`);
+    }
+
+    return true;
+}
+
+/** relatedIds must name lessons, topics, sections or subsections of this module. */
+function checkRelatedIds(where, relatedIds, nodes) {
+    if (!Array.isArray(relatedIds)) {
+        errors.push(`${where}: relatedIds must be an array`);
+
+        return;
+    }
+
+    for (const id of relatedIds) {
+        const node = nodes && nodes.get(id);
+
+        if (!nodes) {
+            warnings.push(`${where}: relatedIds ${id} can't be checked until the module has a content file`);
+        } else if (!node || node.level === "module") {
+            errors.push(
+                `${where}: relatedIds ${JSON.stringify(id)} is not a lesson, topic, section or subsection of this module`,
+            );
+        }
+    }
+}
+
+function checkQuestion(where, q, nodes) {
+    if (!QUESTION_KINDS.includes(q.kind)) errors.push(`${where}: kind must be one of ${QUESTION_KINDS.join(", ")}`);
+    if (!nonEmptyString(q.prompt)) errors.push(`${where}: prompt is empty`);
+    if (!nonEmptyString(q.explanation)) errors.push(`${where}: explanation is empty`);
+    if (q.code !== undefined && !nonEmptyString(q.code)) errors.push(`${where}: code, when present, must be a non-empty string`);
+    if (q.kind === "output" && !nonEmptyString(q.code)) errors.push(`${where}: an output question needs code`);
+
+    const options = Array.isArray(q.options) ? q.options : [];
+
+    if (!Array.isArray(q.options) || options.length < 2) errors.push(`${where}: options must have at least 2 entries`);
+    if (options.some((o) => !nonEmptyString(o))) errors.push(`${where}: every option must be a non-empty string`);
+    if (new Set(options).size !== options.length) errors.push(`${where}: options must be unique`);
+
+    if (q.kind === "trueFalse" && JSON.stringify(options) !== JSON.stringify(["True", "False"])) {
+        errors.push(`${where}: a trueFalse question's options must be ["True", "False"]`);
+    }
+
+    const correct = q.correct;
+
+    if (!Array.isArray(correct) || correct.length === 0) {
+        errors.push(`${where}: correct must list at least one option index`);
+    } else {
+        if (correct.some((i) => !Number.isInteger(i) || i < 0 || i >= options.length)) {
+            errors.push(`${where}: every correct index must point into options`);
+        }
+
+        if (new Set(correct).size !== correct.length) errors.push(`${where}: correct has duplicate indices`);
+
+        if (q.kind !== "multiple" && correct.length !== 1) {
+            errors.push(`${where}: a ${q.kind} question needs exactly one correct index`);
+        }
+
+        if (q.kind === "multiple" && correct.length === options.length) {
+            warnings.push(`${where}: every option is correct; consider a wrong one`);
+        }
+    }
+
+    checkRelatedIds(where, q.relatedIds, nodes);
+}
+
+function checkQuizFile(file, data, mod, nodes) {
+    if (data.moduleId !== mod.id) errors.push(`${file}: moduleId is ${JSON.stringify(data.moduleId)}, expected "${mod.id}"`);
+
+    if (!Array.isArray(data.quizzes) || data.quizzes.length === 0) {
+        errors.push(`${file}: quizzes must be a non-empty array`);
+
+        return;
+    }
+
+    if (data.quizzes.length < 4 || data.quizzes.length > 6) {
+        warnings.push(`${file}: has ${data.quizzes.length} quizzes; the guide asks for 4 to 6`);
+    }
+
+    data.quizzes.forEach((quiz, qi) => {
+        const where = `${file} quizzes[${qi}]`;
+
+        checkAssessmentId(where, quiz.id, `${mod.id}-quiz-`);
+
+        if (!nonEmptyString(quiz.title)) errors.push(`${where}: title is empty`);
+        if (!nonEmptyString(quiz.description)) errors.push(`${where}: description is empty`);
+
+        if (!Array.isArray(quiz.questions) || quiz.questions.length === 0) {
+            errors.push(`${where}: questions must be a non-empty array`);
+
+            return;
+        }
+
+        if (quiz.questions.length < 8 || quiz.questions.length > 12) {
+            warnings.push(`${where} ${quiz.id}: has ${quiz.questions.length} questions; the guide asks for 8 to 12`);
+        }
+
+        quiz.questions.forEach((q, i) => {
+            const qWhere = `${file} ${quiz.id || where} questions[${i}]`;
+
+            checkAssessmentId(qWhere, q.id, `${quiz.id}-q`);
+            checkQuestion(`${file} ${q.id || qWhere}`, q, nodes);
+        });
+    });
+
+    checkSources(file, data.sources);
+}
+
+function checkInterviewFile(file, data, mod, nodes) {
+    if (data.moduleId !== mod.id) errors.push(`${file}: moduleId is ${JSON.stringify(data.moduleId)}, expected "${mod.id}"`);
+
+    if (!Array.isArray(data.questions) || data.questions.length === 0) {
+        errors.push(`${file}: questions must be a non-empty array`);
+
+        return;
+    }
+
+    if (data.questions.length > 10) errors.push(`${file}: has ${data.questions.length} questions; at most 10 are allowed`);
+
+    data.questions.forEach((q, i) => {
+        const where = `${file} ${q.id || `questions[${i}]`}`;
+
+        checkAssessmentId(where, q.id, `${mod.id}-iq-`);
+
+        if (!nonEmptyString(q.question)) errors.push(`${where}: question is empty`);
+        if (!nonEmptyString(q.answer)) errors.push(`${where}: answer is empty`);
+
+        if (!Array.isArray(q.keyPoints) || q.keyPoints.length === 0 || q.keyPoints.some((k) => !nonEmptyString(k))) {
+            errors.push(`${where}: keyPoints must be a non-empty array of strings`);
+        }
+
+        if (!Array.isArray(q.followUps)) {
+            errors.push(`${where}: followUps must be an array (it may be empty)`);
+        } else {
+            q.followUps.forEach((f, fi) => {
+                if (!f || !nonEmptyString(f.question) || !nonEmptyString(f.answer)) {
+                    errors.push(`${where}: followUps[${fi}] needs a question and an answer`);
+                }
+            });
+        }
+
+        if (q.code !== undefined && (!q.code || typeof q.code.title !== "string" || !nonEmptyString(q.code.code))) {
+            errors.push(`${where}: code, when present, needs a title, language and code`);
+        }
+
+        checkRelatedIds(where, q.relatedIds, nodes);
+    });
+
+    checkSources(file, data.sources);
+}
+
+/** Reads and checks a module's quizFile and interviewFile, if it has them. */
+function checkAssessments(mod, nodes, referenced) {
+    const kinds = [
+        { key: "quizFile", dir: "quizzes", check: checkQuizFile },
+        { key: "interviewFile", dir: "interview", check: checkInterviewFile },
+    ];
+
+    for (const { key, dir, check } of kinds) {
+        const file = mod[key];
+
+        if (file === null || file === undefined) {
+            missingAssessments[key].push(mod.id);
+            continue;
+        }
+
+        if (typeof file !== "string" || !file.startsWith(`${dir}/`)) {
+            errors.push(`curriculum.json: module ${mod.id} ${key} should be a path under ${dir}/`);
+            continue;
+        }
+
+        referenced.add(path.normalize(file));
+
+        const data = readJson(path.join(contentDir, file));
+
+        if (data) check(file, data, mod, nodes);
+    }
 }
 
 /** Walks a module file, checking structure, and returns a map of id → node. */
@@ -178,6 +394,7 @@ function main() {
 
         if (mod.contentFile === null || mod.contentFile === undefined) {
             warnings.push(`module ${mod.id} "${mod.title}" has no content file yet`);
+            checkAssessments(mod, null, referencedFiles);
             continue;
         }
 
@@ -186,12 +403,17 @@ function main() {
         const file = mod.contentFile;
         const root = readJson(path.join(contentDir, file));
 
-        if (!root) continue;
+        if (!root) {
+            checkAssessments(mod, null, referencedFiles);
+            continue;
+        }
 
         if (root.id !== mod.id) errors.push(`${file}: root id is ${root.id}, but curriculum.json points module ${mod.id} at it`);
         if (root.title !== mod.title) warnings.push(`${file}: title "${root.title}" differs from curriculum.json "${mod.title}"`);
 
         const nodes = walkModuleFile(file, root);
+
+        checkAssessments(mod, nodes, referencedFiles);
 
         // Every lesson and topic in the outline must exist in the file, at the right level and under the right parent.
         for (const lesson of lessons) {
@@ -220,18 +442,24 @@ function main() {
         }
     }
 
-    const lessonsDir = path.join(contentDir, "lessons");
+    for (const dirName of ["lessons", "quizzes", "interview"]) {
+        const dir = path.join(contentDir, dirName);
 
-    if (fs.existsSync(lessonsDir)) {
-        for (const name of fs.readdirSync(lessonsDir).filter((n) => n.endsWith(".json"))) {
-            if (!referencedFiles.has(path.normalize(`lessons/${name}`))) {
-                warnings.push(`lessons/${name} is not referenced by any module in curriculum.json`);
+        if (!fs.existsSync(dir)) continue;
+
+        for (const name of fs.readdirSync(dir).filter((n) => n.endsWith(".json"))) {
+            if (!referencedFiles.has(path.normalize(`${dirName}/${name}`))) {
+                warnings.push(`${dirName}/${name} is not referenced by any module in curriculum.json`);
             }
         }
     }
 }
 
 main();
+
+for (const [key, ids] of Object.entries(missingAssessments)) {
+    if (ids.length > 0) warnings.push(`${ids.length} module(s) have no ${key} yet: ${ids.join(", ")}`);
+}
 
 for (const w of warnings) console.warn(`⚠ ${w}`);
 for (const e of errors) console.error(`✖ ${e}`);

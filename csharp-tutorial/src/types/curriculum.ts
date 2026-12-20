@@ -27,6 +27,10 @@ export interface CurriculumModule {
     title: string;
     /** Path relative to /content/, e.g. "lessons/module-13.json"; null while the module has no content yet. */
     contentFile: string | null;
+    /** Path relative to /content/ of the module's quizzes, e.g. "quizzes/module-13.json"; null or absent until written. */
+    quizFile?: string | null;
+    /** Path relative to /content/ of the module's interview questions, e.g. "interview/module-13.json"; null or absent until written. */
+    interviewFile?: string | null;
     lessons: CurriculumLesson[];
 }
 

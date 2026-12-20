@@ -1,0 +1,709 @@
+{
+    "moduleId": "13",
+    "quizzes": [
+        {
+            "id": "13-quiz-1",
+            "title": "Threads, the pool and the memory model",
+            "description": "Thread lifetime, closures, pool starvation, atomicity and what volatile and Interlocked really promise.",
+            "questions": [
+                {
+                    "id": "13-quiz-1-q1",
+                    "kind": "single",
+                    "prompt": "Main returns while a thread started with new Thread(Work).Start() is still running, and a work item queued with Task.Run is also still running. What happens?",
+                    "options": [
+                        "The process ends at once and both pieces of work are cut off.",
+                        "The process stays alive until the Thread finishes; the Task.Run work is cut off if it is still running when the process exits.",
+                        "The process stays alive until both finish, because the runtime waits for all queued work.",
+                        "The runtime throws ThreadStateException because a thread outlived Main."
+                    ],
+                    "correct": [1],
+                    "explanation": "A thread created with new Thread is a foreground thread unless you set IsBackground = true, and the runtime keeps the process alive while any foreground thread runs. Thread pool threads, which run Task.Run work, are background threads, so they are stopped without running finally blocks when the last foreground thread ends. If shutdown must wait for pool work, keep the Task and await it.",
+                    "relatedIds": ["13.1.2.2", "13.1.4.1"]
+                },
+                {
+                    "id": "13-quiz-1-q2",
+                    "kind": "output",
+                    "prompt": "Each action runs on its own thread and is joined before the next starts. What does the program print?",
+                    "code": "var actions = new List<Action>();\n\nfor (int i = 0; i < 3; i++)\n{\n    actions.Add(() => Console.Write(i));\n}\n\nforeach (int n in new[] { 0, 1, 2 })\n{\n    actions.Add(() => Console.Write(n));\n}\n\nforeach (Action action in actions)\n{\n    var thread = new Thread(() => action());\n    thread.Start();\n    thread.Join();\n}\n\nConsole.WriteLine();",
+                    "options": ["012012", "333012", "333222", "The order varies between runs"],
+                    "correct": [1],
+                    "explanation": "A for loop declares one i for the whole loop, so all three lambdas capture the same variable, which is 3 by the time they run. Since C# 5, foreach declares a fresh n per iteration, so those lambdas print 0, 1 and 2. The Join after each Start makes the order deterministic. Copy the loop variable into a local inside a for body when a closure must keep the current value.",
+                    "relatedIds": ["13.1.2.1.2"]
+                },
+                {
+                    "id": "13-quiz-1-q3",
+                    "kind": "trueFalse",
+                    "prompt": "On .NET 10, calling Thread.Abort() on another thread throws PlatformNotSupportedException, so stopping a thread has to be cooperative.",
+                    "options": ["True", "False"],
+                    "correct": [0],
+                    "explanation": "Since .NET 5, Thread.Abort is obsolete (SYSLIB0006) and always throws PlatformNotSupportedException on .NET (Core). Aborting a thread at an arbitrary point could leave locks held and invariants broken, so the supported way is a CancellationToken or a flag that the work checks at safe points.",
+                    "relatedIds": ["13.1.3.2"]
+                },
+                {
+                    "id": "13-quiz-1-q4",
+                    "kind": "single",
+                    "prompt": "An ASP.NET Core service's latency climbs from 20 ms to several seconds under a traffic spike, while CPU stays around 15% and the thread pool's thread count creeps up by a thread or two per second. What is the most likely cause and the right fix?",
+                    "options": [
+                        "The garbage collector is blocking threads; switch to Server GC.",
+                        "Requests block pool threads with .Result or .Wait() on async work, starving the pool; make the call chain async all the way down.",
+                        "The machine has too few cores; scale up the instance size.",
+                        "Kestrel's connection limit is too low; raise MaxConcurrentConnections."
+                    ],
+                    "correct": [1],
+                    "explanation": "Low CPU with rising latency and a slowly growing thread count is the signature of thread pool starvation: blocked threads can't pick up queued work, and the pool's hill-climbing only injects threads gradually. Blocking on async code (sync over async) is the usual culprit. Raising ThreadPool.SetMinThreads can hide the symptom for a while, but the fix is removing the blocking waits. dotnet-counters shows it as a growing ThreadPool Queue Length.",
+                    "relatedIds": ["13.1.4.1.2", "13.7.1.2.2"]
+                },
+                {
+                    "id": "13-quiz-1-q5",
+                    "kind": "multiple",
+                    "prompt": "Which of these are guaranteed to be atomic by the .NET memory model, with no lock?",
+                    "options": [
+                        "A plain write to an aligned int field",
+                        "A plain write to a reference-type field",
+                        "count++ on an int field",
+                        "A plain write to a long field in a 32-bit process",
+                        "Interlocked.Increment(ref count)"
+                    ],
+                    "correct": [0, 1, 4],
+                    "explanation": "Aligned reads and writes of primitives up to the platform's pointer size, and of references, are atomic, so int and reference writes never tear. A long is 8 bytes, which is larger than a pointer in a 32-bit process, so a plain write there can tear; Interlocked and Volatile methods are atomic on every platform. count++ is a read, an add and a write, so two threads can lose an update even though each part is atomic.",
+                    "relatedIds": ["13.2.1.1.2", "13.2.2.1", "13.2.3.2"]
+                },
+                {
+                    "id": "13-quiz-1-q6",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "using System.Threading;\n\nint x = 5;\nint seen = Interlocked.CompareExchange(ref x, 10, 3);\nConsole.WriteLine($\"{seen} {x}\");\n\nseen = Interlocked.CompareExchange(ref x, 10, 5);\nConsole.WriteLine($\"{seen} {x}\");",
+                    "options": ["10 10\n10 10", "5 5\n5 10", "3 5\n5 10", "5 10\n10 10"],
+                    "correct": [1],
+                    "explanation": "Interlocked.CompareExchange(ref location, value, comparand) always returns the value that was in location before the call, and writes value only if that original equals comparand. The first call sees 5, which isn't 3, so nothing changes. The second sees 5, which matches, so x becomes 10 but the call still returns 5. Lock-free loops compare that returned value with the one they read to know whether they won.",
+                    "relatedIds": ["13.2.3.2.2"]
+                },
+                {
+                    "id": "13-quiz-1-q7",
+                    "kind": "single",
+                    "prompt": "A worker loops while (!_stop) { ... } and another thread sets _stop = true. Which statement about declaring the field as volatile bool _stop is accurate?",
+                    "options": [
+                        "It's needed so the write is atomic; without it the bool could tear.",
+                        "It stops the JIT from hoisting the read out of the loop and gives the read acquire semantics, so the loop sees the update; it does not make compound operations atomic.",
+                        "It makes every access a full memory fence, the same as Interlocked.",
+                        "It's unnecessary in .NET because every field read goes to main memory."
+                    ],
+                    "correct": [1],
+                    "explanation": "A bool write is atomic anyway. The risk is that the JIT may read a non-volatile field once and reuse the value, so the loop never ends. volatile (or Volatile.Read and Volatile.Write) makes every read happen and orders it with acquire semantics; writes get release semantics. It isn't a full fence, and volatile int x; x++ still loses updates. A CancellationToken is usually the better tool for stop signals.",
+                    "relatedIds": ["13.2.3.1.1", "13.2.2.1.2"]
+                },
+                {
+                    "id": "13-quiz-1-q8",
+                    "kind": "trueFalse",
+                    "prompt": "Under the .NET memory model, a volatile write to field A followed by a volatile read of a different field B on the same thread can appear to other threads in the opposite order.",
+                    "options": ["True", "False"],
+                    "correct": [0],
+                    "explanation": "Volatile reads are acquire and volatile writes are release. Neither stops a later read from moving ahead of an earlier write (store-load reordering), which is exactly the order that Dekker-style \"set my flag, then check yours\" code depends on. That pattern needs a full fence: Interlocked operations, Thread.MemoryBarrier, or simply a lock.",
+                    "relatedIds": ["13.2.2.1.1", "13.2.3.1"]
+                },
+                {
+                    "id": "13-quiz-1-q9",
+                    "kind": "single",
+                    "prompt": "When is a dedicated Thread (or TaskCreationOptions.LongRunning) a better choice than queueing work to the thread pool?",
+                    "options": [
+                        "Whenever the work takes more than a few milliseconds.",
+                        "For work that blocks or runs for the life of the process, such as a loop that waits on a blocking queue, so it doesn't tie up a pool thread.",
+                        "For any async method, so its awaits don't consume pool threads.",
+                        "Never; dedicated threads are deprecated in modern .NET."
+                    ],
+                    "correct": [1],
+                    "explanation": "The pool is tuned for many short work items. A long-lived, mostly blocked loop holds a pool thread indefinitely and makes hill-climbing inject more. A dedicated thread suits that case, and it also lets you set a name, priority or apartment state. For async work, LongRunning is wasted: the dedicated thread is released at the first await and the rest runs on the pool anyway.",
+                    "relatedIds": ["13.1.4.2"]
+                }
+            ]
+        },
+        {
+            "id": "13-quiz-2",
+            "title": "Locks and synchronization primitives",
+            "description": "lock and the C# 13 Lock type, semaphores, mutexes, reader-writer locks and signaling events.",
+            "questions": [
+                {
+                    "id": "13-quiz-2-q1",
+                    "kind": "output",
+                    "prompt": "This program compiles with warning CS9216. What does it print?",
+                    "code": "using System.Threading;\n\nvar sync = new Lock();\nobject boxed = sync;\n\nlock (boxed)\n{\n    Console.WriteLine(sync.IsHeldByCurrentThread);\n}\n\nlock (sync)\n{\n    Console.WriteLine(sync.IsHeldByCurrentThread);\n}",
+                    "options": ["True\nTrue", "False\nTrue", "False\nFalse", "It throws SynchronizationLockException"],
+                    "correct": [1],
+                    "explanation": "When the lock expression's type is System.Threading.Lock, the compiler calls Lock.EnterScope() and the Lock itself is held. Once the Lock is typed as object, the compiler falls back to Monitor.Enter on that object, which never touches the Lock's own state, so IsHeldByCurrentThread is false. The danger is that code locking boxed and code locking sync don't exclude each other. Keep the field typed as Lock and never pass it around as object.",
+                    "relatedIds": ["13.3.1.1.3"]
+                },
+                {
+                    "id": "13-quiz-2-q2",
+                    "kind": "single",
+                    "prompt": "You need to protect a section that awaits an HTTP call. What is the right replacement for lock?",
+                    "options": [
+                        "lock still works; the compiler moves the await outside the lock.",
+                        "A SemaphoreSlim(1, 1): await WaitAsync() before the section and call Release() in a finally block.",
+                        "Monitor.Enter and Monitor.Exit called around the await.",
+                        "A Mutex, because it allows release from another thread."
+                    ],
+                    "correct": [1],
+                    "explanation": "await isn't allowed inside a lock body (CS1996), because the continuation may resume on a different thread, and Monitor locks belong to the thread that took them. Calling Monitor.Exit from another thread throws SynchronizationLockException. SemaphoreSlim has no thread affinity and supports WaitAsync, so it's the standard async mutex. Unlike lock it isn't reentrant: awaiting it again in the same flow deadlocks.",
+                    "relatedIds": ["13.3.2.2", "13.3.1.2.1"]
+                },
+                {
+                    "id": "13-quiz-2-q3",
+                    "kind": "multiple",
+                    "prompt": "Which statements about reentrancy and ownership are true?",
+                    "options": [
+                        "A thread that holds a lock (Monitor) can enter it again; it must exit the same number of times.",
+                        "A thread that calls Wait() twice on a SemaphoreSlim(1, 1) without a Release() in between blocks itself forever.",
+                        "A Mutex can be released by any thread, not just the one that acquired it.",
+                        "ReaderWriterLockSlim, created with its default constructor, throws LockRecursionException if a thread tries to enter a read lock it already holds."
+                    ],
+                    "correct": [0, 1, 3],
+                    "explanation": "Monitor counts recursive entries per thread. A semaphore only counts permits and has no idea who took them, so a second Wait in the same thread simply waits for a permit that never comes. A Mutex has thread affinity: ReleaseMutex from a non-owner throws ApplicationException. ReaderWriterLockSlim defaults to LockRecursionPolicy.NoRecursion and throws on any recursive entry.",
+                    "relatedIds": ["13.3.1.2", "13.3.2", "13.3.3.1.2"]
+                },
+                {
+                    "id": "13-quiz-2-q4",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "using System.Threading;\n\nvar gate = new SemaphoreSlim(initialCount: 2, maxCount: 3);\n\ngate.Wait();\ngate.Release();\ngate.Release();\nConsole.WriteLine(gate.CurrentCount);\n\ntry\n{\n    gate.Release();\n}\ncatch (SemaphoreFullException)\n{\n    Console.WriteLine(\"full\");\n}",
+                    "options": ["1\nfull", "2\nfull", "3\nfull", "3"],
+                    "correct": [2],
+                    "explanation": "The semaphore starts with 2 of a possible 3 permits. Wait takes one (1 left), and the two Releases bring it to 3, the maximum. Releasing past maxCount throws SemaphoreFullException. Release doesn't check who calls it, which is why releasing in a finally block, only after a successful wait, matters.",
+                    "relatedIds": ["13.3.2.2.1"]
+                },
+                {
+                    "id": "13-quiz-2-q5",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "using System.Threading;\n\nvar signal = new AutoResetEvent(initialState: false);\n\nsignal.Set();\nsignal.Set();\nsignal.Set();\n\nConsole.WriteLine($\"{signal.WaitOne(0)} {signal.WaitOne(0)} {signal.WaitOne(0)}\");",
+                    "options": ["True True True", "True False False", "False False False", "True True False"],
+                    "correct": [1],
+                    "explanation": "An event wait handle is a flag, not a counter. Setting an AutoResetEvent that is already signaled changes nothing, and the first successful wait resets it. So three Sets before any waiter release one waiter. Counting signals is a semaphore's job, and queueing items is a queue's or channel's job.",
+                    "relatedIds": ["13.3.4.1.2"]
+                },
+                {
+                    "id": "13-quiz-2-q6",
+                    "kind": "output",
+                    "prompt": "A thread acquires a Mutex and ends without releasing it. What does the program print?",
+                    "code": "using System.Threading;\n\nvar mutex = new Mutex();\nvar owner = new Thread(() => mutex.WaitOne());\nowner.Start();\nowner.Join(); // The thread ends while it still owns the mutex.\n\ntry\n{\n    mutex.WaitOne();\n    Console.WriteLine(\"acquired\");\n}\ncatch (AbandonedMutexException)\n{\n    Console.WriteLine(\"abandoned\");\n}\n\nmutex.ReleaseMutex(); // Throws ApplicationException unless this thread owns the mutex.\nConsole.WriteLine(\"released\");",
+                    "options": [
+                        "acquired\nreleased",
+                        "abandoned\nreleased",
+                        "abandoned, then an ApplicationException",
+                        "The main thread blocks forever"
+                    ],
+                    "correct": [1],
+                    "explanation": "When a thread ends while it owns a Mutex, the OS marks the mutex abandoned. The next WaitOne gets ownership and also throws AbandonedMutexException, telling the caller that the protected state may be half-updated. The waiter does own the mutex afterwards, so ReleaseMutex succeeds. Catch the exception, check or repair the shared state, then carry on.",
+                    "relatedIds": ["13.3.2.1"]
+                },
+                {
+                    "id": "13-quiz-2-q7",
+                    "kind": "single",
+                    "prompt": "Why can only one thread at a time hold a ReaderWriterLockSlim in upgradeable read mode, while many can hold plain read mode?",
+                    "options": [
+                        "Because upgradeable mode is implemented with a Mutex.",
+                        "So that two readers can never both wait to upgrade to write mode, each waiting for the other to leave read mode, which would deadlock.",
+                        "It's a performance optimization with no effect on correctness.",
+                        "Because upgradeable readers can also write without upgrading."
+                    ],
+                    "correct": [1],
+                    "explanation": "Upgrading needs every other reader to leave. If two readers both held the lock and both tried to upgrade, each would wait for the other forever. Allowing a single upgradeable holder, alongside any number of plain readers, rules that out. Use upgradeable mode for read-then-maybe-write code, and keep in mind that for short critical sections a plain lock often beats ReaderWriterLockSlim.",
+                    "relatedIds": ["13.3.3.1.1", "13.3.3.2"]
+                },
+                {
+                    "id": "13-quiz-2-q8",
+                    "kind": "single",
+                    "prompt": "In code review you find lock (\"orders\") in OrderService and lock (\"orders\") in an unrelated ReportService. What is the consequence?",
+                    "options": [
+                        "None; each class gets its own lock because the strings are different objects.",
+                        "The two classes block each other, because identical string literals are interned into one shared object.",
+                        "It doesn't compile; lock requires a field.",
+                        "It throws at run time because strings are immutable."
+                    ],
+                    "correct": [1],
+                    "explanation": "Equal string literals are interned, so both lock statements use the very same object, and so can any other code, including libraries. That causes surprise contention and even deadlocks across components. The same goes for lock (this) and lock (typeof(T)), which outside code can also reach. Lock on a private readonly field: a System.Threading.Lock on .NET 9 and later, or a plain object before that.",
+                    "relatedIds": ["13.3.1.1.2"]
+                }
+            ]
+        },
+        {
+            "id": "13-quiz-3",
+            "title": "Deadlocks, hazards and diagnostics",
+            "description": "Lock ordering, sync over async, livelock, writer starvation, and reading a hung process.",
+            "questions": [
+                {
+                    "id": "13-quiz-3-q1",
+                    "kind": "single",
+                    "prompt": "Transfer(from, to) does lock (from) { lock (to) { ... } }. Under load, transfers A→B and B→A sometimes hang forever. What is the most robust fix?",
+                    "options": [
+                        "Add Thread.Sleep(1) between the two locks.",
+                        "Always acquire the two locks in a global order, for example by account ID, whatever the direction of the transfer.",
+                        "Mark the balance fields volatile.",
+                        "Replace both locks with one lock on typeof(Account)."
+                    ],
+                    "correct": [1],
+                    "explanation": "Each thread holds one lock and waits for the other's, which is a circular wait. Ordering the locks by a stable key removes the cycle and keeps per-account concurrency. A single global lock also avoids the deadlock, but it serializes every transfer and, being on typeof, is reachable by any code. Sleeping only makes the hang rarer, and volatile has nothing to do with locking.",
+                    "relatedIds": ["13.4.1.1", "13.4.1.2.1"]
+                },
+                {
+                    "id": "13-quiz-3-q2",
+                    "kind": "single",
+                    "prompt": "The same code, GetDataAsync().Result, where GetDataAsync awaits without ConfigureAwait(false), hangs in a WinForms button handler but not in an ASP.NET Core controller. Why?",
+                    "options": [
+                        "ASP.NET Core runs controllers on a dedicated thread per request.",
+                        "WinForms installs a SynchronizationContext that queues the continuation back to the UI thread, which is blocked in .Result; ASP.NET Core has no SynchronizationContext, so the continuation runs on a pool thread.",
+                        "ASP.NET Core rewrites .Result into await at compile time.",
+                        "WinForms limits the thread pool to one thread."
+                    ],
+                    "correct": [1],
+                    "explanation": "The UI thread waits for the task, and the task waits for the UI thread to run its continuation: a deadlock. ASP.NET Core doesn't capture a context, so it doesn't deadlock. It still blocks a pool thread for the whole wait, and under load that turns into thread pool starvation. ConfigureAwait(false) in library code avoids the deadlock, but the real fix is not blocking on async code.",
+                    "relatedIds": ["13.7.1.2.2", "13.4.1.1.2"]
+                },
+                {
+                    "id": "13-quiz-3-q3",
+                    "kind": "multiple",
+                    "prompt": "Which techniques actually prevent deadlocks between locks?",
+                    "options": [
+                        "Acquiring locks in one documented global order",
+                        "Monitor.TryEnter with a timeout, then releasing what you hold and backing off",
+                        "Not raising events or calling callbacks or virtual methods while holding a lock",
+                        "Declaring the lock objects volatile",
+                        "Raising ThreadPool.SetMinThreads"
+                    ],
+                    "correct": [0, 1, 2],
+                    "explanation": "Ordering removes circular waits. Timeouts with back-off break hold-and-wait, at the cost of retry logic. Calling unknown code under a lock is a common hidden source of lock-order inversions, because that code may take its own locks. volatile only affects memory ordering, and more pool threads don't help threads that wait for each other.",
+                    "relatedIds": ["13.4.1.2", "13.4.3.1"]
+                },
+                {
+                    "id": "13-quiz-3-q4",
+                    "kind": "single",
+                    "prompt": "Two threads each need locks X and Y. Each takes one with TryEnter, fails to get the other, releases, and retries at once. CPU sits at 100% but neither makes progress. What is this, and what is the standard fix?",
+                    "options": [
+                        "Deadlock; fix it by adding more threads.",
+                        "Livelock; add randomized (and ideally growing) back-off before retrying, or use a consistent lock order.",
+                        "Starvation; raise both threads' priority.",
+                        "A race condition; mark the lock objects volatile."
+                    ],
+                    "correct": [1],
+                    "explanation": "In a livelock the threads stay busy changing state in response to each other without ever progressing, unlike a deadlock, where they sit blocked. Random jitter breaks the symmetry, and exponential back-off reduces contention. Removing the need to retry with a fixed lock order is better still.",
+                    "relatedIds": ["13.4.2.1", "13.4.2.2.1"]
+                },
+                {
+                    "id": "13-quiz-3-q5",
+                    "kind": "single",
+                    "prompt": "Four threads keep a ReaderWriterLockSlim busy in read mode, always overlapping. A fifth thread calls EnterWriteLock(). What happens?",
+                    "options": [
+                        "The writer waits until there is a moment with no readers, which may be never.",
+                        "New readers queue behind the waiting writer, so the writer gets in once the current readers leave.",
+                        "EnterWriteLock throws LockRecursionException.",
+                        "The readers are pre-empted and lose the lock immediately."
+                    ],
+                    "correct": [1],
+                    "explanation": "ReaderWriterLockSlim favours waiting writers: once a writer is waiting, new read requests block, so the writer only waits for the readers already inside. That avoids writer starvation, but a steady stream of writers can then starve readers. That fairness trade-off is one reason to measure before choosing it over a plain lock.",
+                    "relatedIds": ["13.4.2.2.2", "13.3.3.2"]
+                },
+                {
+                    "id": "13-quiz-3-q6",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "using System.Threading;\n\nvar gate = new object();\n\ntry\n{\n    lock (gate)\n    {\n        lock (gate)\n        {\n            Console.WriteLine(Monitor.IsEntered(gate));\n            throw new InvalidOperationException();\n        }\n    }\n}\ncatch (InvalidOperationException)\n{\n    Console.WriteLine(Monitor.IsEntered(gate));\n}",
+                    "options": ["True\nTrue", "True\nFalse", "False\nFalse", "The second lock deadlocks"],
+                    "correct": [1],
+                    "explanation": "Monitor is reentrant, so the inner lock succeeds and the thread holds the lock twice. Each lock statement expands to try/finally with Monitor.Exit, so the exception unwinds both levels and releases the lock fully before the catch runs. The lock is released, but any state the body changed before the throw is left as it was. Releasing the lock doesn't roll anything back.",
+                    "relatedIds": ["13.3.1.1.1", "13.3.1.2.1"]
+                },
+                {
+                    "id": "13-quiz-3-q7",
+                    "kind": "trueFalse",
+                    "prompt": "Raising an event from inside a lock is safe as long as the lock object is private.",
+                    "options": ["True", "False"],
+                    "correct": [1],
+                    "explanation": "The lock object being private doesn't limit what the handlers do. They can block, take other locks in any order, call back into your class from another thread, or run slowly while every other caller waits. Copy what you need inside the lock, release it, then raise the event or call the callback.",
+                    "relatedIds": ["13.4.3.1", "13.4.1.2.3"]
+                },
+                {
+                    "id": "13-quiz-3-q8",
+                    "kind": "single",
+                    "prompt": "A production service on Linux is hung. You've captured a dump with dotnet-dump collect. Which dotnet-dump analyze command shows which threads own Monitor locks and how many threads wait on each?",
+                    "options": ["threadpool", "syncblk", "dumpheap -stat", "gcroot"],
+                    "correct": [1],
+                    "explanation": "syncblk lists the sync blocks in use, with each owning thread and the waiter count, which shows the lock cycle when combined with clrstack -all (or the Parallel Stacks view in Visual Studio). threadpool shows queue lengths and worker counts, which is useful for starvation rather than deadlocks. Locks on a System.Threading.Lock don't use sync blocks, so for those read the stacks.",
+                    "relatedIds": ["13.4.3.2.2"]
+                }
+            ]
+        },
+        {
+            "id": "13-quiz-4",
+            "title": "Concurrent collections and data parallelism",
+            "description": "ConcurrentDictionary semantics, producer/consumer, immutable snapshots, Parallel and PLINQ trade-offs.",
+            "questions": [
+                {
+                    "id": "13-quiz-4-q1",
+                    "kind": "single",
+                    "prompt": "Eight threads call cache.GetOrAdd(key, k => LoadExpensive(k)) on a ConcurrentDictionary at the same moment for a missing key. What can happen?",
+                    "options": [
+                        "LoadExpensive runs exactly once; the other threads block until it finishes.",
+                        "LoadExpensive may run several times, but only one result is stored and every caller gets that stored value.",
+                        "Each thread stores its own value and the last write wins.",
+                        "GetOrAdd throws because the key was added concurrently."
+                    ],
+                    "correct": [1],
+                    "explanation": "ConcurrentDictionary doesn't hold its lock while your factory runs, so concurrent callers for the same key can each run it. Only one result is added, and GetOrAdd returns that one to everyone. If the factory is expensive or has side effects, store Lazy<T> (or Lazy<Task<T>>) values so that only the winning Lazy runs its work.",
+                    "relatedIds": ["13.5.1.1.2"]
+                },
+                {
+                    "id": "13-quiz-4-q2",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "using System.Collections.Concurrent;\n\nvar plain = new Dictionary<int, int> { [1] = 1, [2] = 2 };\n\ntry\n{\n    foreach (int key in plain.Keys)\n    {\n        plain[key + 10] = 0;\n    }\n}\ncatch (InvalidOperationException)\n{\n    Console.Write(\"throws \");\n}\n\nvar concurrent = new ConcurrentDictionary<int, int>(new Dictionary<int, int> { [1] = 1, [2] = 2 });\n\nforeach (int key in concurrent.Keys)\n{\n    concurrent[key + 10] = 0;\n}\n\nConsole.WriteLine(concurrent.Count);",
+                    "options": ["4", "throws 2", "throws 4", "throws, and the second loop also throws"],
+                    "correct": [2],
+                    "explanation": "Adding a key to a Dictionary while you enumerate it invalidates the enumerator, and the next MoveNext throws InvalidOperationException. ConcurrentDictionary.Keys returns a snapshot copy, so adding during the loop is safe and both new keys land, giving 4. Enumerating the ConcurrentDictionary itself never throws either, but it isn't a snapshot, so it may or may not see concurrent changes.",
+                    "relatedIds": ["13.5.1.1"]
+                },
+                {
+                    "id": "13-quiz-4-q3",
+                    "kind": "trueFalse",
+                    "prompt": "ConcurrentDictionary.Count acquires all of the dictionary's internal locks, so calling it in a hot path hurts scalability.",
+                    "options": ["True", "False"],
+                    "correct": [0],
+                    "explanation": "To give an exact count, Count takes every lock in the dictionary (IsEmpty, ToArray and the Keys and Values snapshots do too). Under load that briefly serializes all writers. If you need an approximate size often, keep your own counter with Interlocked.",
+                    "relatedIds": ["13.5.1.1"]
+                },
+                {
+                    "id": "13-quiz-4-q4",
+                    "kind": "single",
+                    "prompt": "You're building a new async pipeline: producers receive HTTP messages and consumers write them to a database, and memory must stay bounded. What is the best fit?",
+                    "options": [
+                        "BlockingCollection<T> with a bounded capacity, consumed with GetConsumingEnumerable.",
+                        "A bounded Channel<T> (System.Threading.Channels) with FullMode = Wait, consumed with ReadAllAsync.",
+                        "A ConcurrentQueue<T> polled in a while (true) loop.",
+                        "A List<T> guarded by lock, with consumers checking it every 10 ms."
+                    ],
+                    "correct": [1],
+                    "explanation": "BlockingCollection gives bounded back-pressure too, but by blocking threads, which hurts in async code. A bounded channel applies the same back-pressure with await, so no thread is held while waiting, and it supports completion and multiple readers. Polling burns CPU and adds latency.",
+                    "relatedIds": ["13.5.2.1.2", "13.5.2.2"]
+                },
+                {
+                    "id": "13-quiz-4-q5",
+                    "kind": "single",
+                    "prompt": "A routing table is read millions of times per second and replaced a few times a day. Which design gives the cheapest reads while staying thread-safe?",
+                    "options": [
+                        "A Dictionary guarded by ReaderWriterLockSlim.",
+                        "A ConcurrentDictionary updated in place.",
+                        "Build a new immutable or frozen snapshot (for example a FrozenDictionary or ImmutableArray) and publish it by replacing one reference; readers just read the current reference.",
+                        "An ImmutableList<T>, because tree-based collections are the fastest to read."
+                    ],
+                    "correct": [2],
+                    "explanation": "For read-mostly data, replacing a whole immutable snapshot means readers take no lock at all and always see a consistent version. FrozenDictionary and ImmutableArray are tuned for reads. ImmutableList is an AVL tree, cheap to change but slower to index than an array. Publish with Volatile.Write or Interlocked.Exchange, or just a plain write if readers only need to see the new reference eventually.",
+                    "relatedIds": ["13.5.3.2", "13.2.2.2.1"]
+                },
+                {
+                    "id": "13-quiz-4-q6",
+                    "kind": "single",
+                    "prompt": "Parallel.ForEach(items, item => results.Add(Score(item))) with a List<T> sometimes loses items or throws IndexOutOfRangeException. What is the best fix?",
+                    "options": [
+                        "Wrap results.Add in lock.",
+                        "Use the Parallel.ForEach overload with localInit and localFinally: collect into a per-thread list and merge once per worker, or use PLINQ: items.AsParallel().Select(Score).ToList().",
+                        "Set MaxDegreeOfParallelism = 1.",
+                        "Replace List<T> with an array of the same size written by index without synchronization."
+                    ],
+                    "correct": [1],
+                    "explanation": "List<T> isn't thread-safe. A lock fixes correctness, but it puts contention on every iteration. Per-worker local state, merged once at the end, or PLINQ's built-in merging, keeps the loop body lock-free. An array written by index is safe when each index is written by exactly one iteration, but nothing here guarantees that.",
+                    "relatedIds": ["13.6.1.3.1", "13.6.1.1.2"]
+                },
+                {
+                    "id": "13-quiz-4-q7",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "int[] squares = Enumerable.Range(1, 8)\n    .AsParallel()\n    .AsOrdered()\n    .Where(n => n % 2 == 0)\n    .Select(n => n * n)\n    .ToArray();\n\nConsole.WriteLine(string.Join(\" \", squares));",
+                    "options": [
+                        "4 16 36 64",
+                        "1 4 9 16 25 36 49 64",
+                        "The same four numbers in an order that varies between runs",
+                        "16 4 64 36"
+                    ],
+                    "correct": [0],
+                    "explanation": "Where keeps the even numbers 2, 4, 6 and 8, and Select squares them. Without AsOrdered, PLINQ may return results in any order. AsOrdered makes it keep the source order when merging, at some cost in buffering. Use it only when order matters, and add AsUnordered after the part of the query that needs it.",
+                    "relatedIds": ["13.6.2.1.2"]
+                },
+                {
+                    "id": "13-quiz-4-q8",
+                    "kind": "multiple",
+                    "prompt": "In which cases is Parallel.For likely to be slower than a plain for loop?",
+                    "options": [
+                        "The body does very little work per iteration, such as adding two numbers.",
+                        "Each iteration writes to adjacent elements of a shared array of counters that different threads update constantly.",
+                        "Each iteration mostly waits on network I/O.",
+                        "Each of 64 iterations does about 50 ms of independent CPU work on an 8-core machine."
+                    ],
+                    "correct": [0, 1, 2],
+                    "explanation": "Tiny bodies are dominated by scheduling and delegate overhead; partition into ranges with Partitioner.Create to amortize it. Counters next to each other share cache lines, so threads keep invalidating each other's caches (false sharing). I/O-bound work wastes blocked threads; use Parallel.ForEachAsync or Task.WhenAll with a concurrency limit. Large, independent CPU-bound chunks are the case Parallel.For is designed for.",
+                    "relatedIds": ["13.6.3.1.2", "13.6.3.2.3"]
+                },
+                {
+                    "id": "13-quiz-4-q9",
+                    "kind": "single",
+                    "prompt": "Without ParallelOptions, how many bodies does Parallel.ForEachAsync run at once?",
+                    "options": [
+                        "Unlimited; it starts every item at once.",
+                        "Environment.ProcessorCount.",
+                        "One, unless you set MaxDegreeOfParallelism.",
+                        "As many as the thread pool currently has threads."
+                    ],
+                    "correct": [1],
+                    "explanation": "Parallel.ForEachAsync defaults to Environment.ProcessorCount concurrent operations. Parallel.ForEach and Parallel.For default to -1, meaning no explicit limit, so the scheduler decides. For I/O-bound bodies, such as calling an API, set MaxDegreeOfParallelism to what the downstream service can take, not to the core count.",
+                    "relatedIds": ["13.6.1.2.1"]
+                }
+            ]
+        },
+        {
+            "id": "13-quiz-5",
+            "title": "Tasks, cancellation, exceptions and thread-local data",
+            "description": "How tasks end, how exceptions surface, cooperative cancellation, timers and per-thread versus flowing state.",
+            "questions": [
+                {
+                    "id": "13-quiz-5-q1",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "var main = Holder.Value;\nint other = -1;\n\nvar thread = new Thread(() => other = Holder.Value);\nthread.Start();\nthread.Join();\n\nConsole.WriteLine($\"{main} {other}\");\n\nstatic class Holder\n{\n    [ThreadStatic]\n    public static int Value = 42;\n}",
+                    "options": ["42 42", "42 0", "0 0", "It throws TypeInitializationException"],
+                    "correct": [1],
+                    "explanation": "A [ThreadStatic] field's initializer runs once, in the static constructor, on whichever thread first touches the type. Every other thread starts with the default value, 0. Use ThreadLocal<T> with a value factory when each thread needs its own initialized value. On pool threads, remember that thread-static state lives on across unrelated work items.",
+                    "relatedIds": ["13.8.1.1.1", "13.8.1.1.2"]
+                },
+                {
+                    "id": "13-quiz-5-q2",
+                    "kind": "single",
+                    "prompt": "A request's correlation ID must survive every await in the request, including continuations that resume on other threads. What should hold it?",
+                    "options": [
+                        "[ThreadStatic] static string",
+                        "ThreadLocal<string>",
+                        "AsyncLocal<string>",
+                        "A static volatile string"
+                    ],
+                    "correct": [2],
+                    "explanation": "AsyncLocal<T> values travel with the ExecutionContext, which flows across await and Task.Run, so the value follows the logical flow whatever thread runs it. Thread-local storage stays with the thread, so after an await you may see another request's value, or none. Changes made in a child flow don't flow back to the caller.",
+                    "relatedIds": ["13.8.1.2.1"]
+                },
+                {
+                    "id": "13-quiz-5-q3",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "Task all = Task.WhenAll(Fail(\"first\"), Fail(\"second\"));\n\ntry\n{\n    await all;\n}\ncatch (Exception ex)\n{\n    Console.WriteLine($\"{ex.GetType().Name}: {ex.Message}\");\n}\n\nConsole.WriteLine(all.Exception!.InnerExceptions.Count);\n\nstatic async Task Fail(string message)\n{\n    await Task.Yield();\n    throw new InvalidOperationException(message);\n}",
+                    "options": [
+                        "AggregateException: One or more errors occurred.\n2",
+                        "InvalidOperationException: first\n2",
+                        "InvalidOperationException: second\n1",
+                        "InvalidOperationException: first\n1"
+                    ],
+                    "correct": [1],
+                    "explanation": "When both tasks fault, the WhenAll task holds both exceptions in an AggregateException, in the order of the tasks you passed. await rethrows only the first inner exception, with its original stack trace, so code reads naturally. To log every failure, keep a reference to the WhenAll task and read its Exception.InnerExceptions, as here.",
+                    "relatedIds": ["13.7.2.2.1", "13.7.4.1"]
+                },
+                {
+                    "id": "13-quiz-5-q4",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "Task<int> failing = Task.Run(() => int.Parse(\"not a number\"));\n\ntry\n{\n    _ = failing.Result;\n}\ncatch (Exception ex)\n{\n    Console.WriteLine(ex.GetType().Name);\n}\n\ntry\n{\n    _ = failing.GetAwaiter().GetResult();\n}\ncatch (Exception ex)\n{\n    Console.WriteLine(ex.GetType().Name);\n}\n\ntry\n{\n    _ = await failing;\n}\ncatch (Exception ex)\n{\n    Console.WriteLine(ex.GetType().Name);\n}",
+                    "options": [
+                        "FormatException\nFormatException\nFormatException",
+                        "AggregateException\nAggregateException\nFormatException",
+                        "AggregateException\nFormatException\nFormatException",
+                        "AggregateException\nAggregateException\nAggregateException"
+                    ],
+                    "correct": [2],
+                    "explanation": "Task.Result and Task.Wait() wrap failures in AggregateException, because a task can hold several. GetAwaiter().GetResult() and await rethrow the first inner exception unwrapped. That's why GetAwaiter().GetResult() is preferred when you truly have to block, though it blocks just the same and has the same deadlock and starvation risks.",
+                    "relatedIds": ["13.7.4.1.1", "13.7.1.2.1"]
+                },
+                {
+                    "id": "13-quiz-5-q5",
+                    "kind": "output",
+                    "prompt": "All three tasks throw OperationCanceledException from ThrowIfCancellationRequested. What does the program print?",
+                    "code": "var cts = new CancellationTokenSource();\nCancellationToken token = cts.Token;\n\nTask noToken = Task.Run(() =>\n{\n    cts.Cancel();\n    token.ThrowIfCancellationRequested();\n});\n\nTask asyncLambda = Task.Run(async () =>\n{\n    await Task.Yield();\n    token.ThrowIfCancellationRequested();\n});\n\nTask withToken = Task.Run(() => token.ThrowIfCancellationRequested(), token);\n\ntry\n{\n    await Task.WhenAll(noToken, asyncLambda, withToken);\n}\ncatch\n{\n    // Only the statuses matter here.\n}\n\nConsole.WriteLine($\"{noToken.Status} {asyncLambda.Status} {withToken.Status}\");",
+                    "options": [
+                        "Canceled Canceled Canceled",
+                        "Faulted Faulted Canceled",
+                        "Faulted Canceled Canceled",
+                        "Faulted Canceled RanToCompletion"
+                    ],
+                    "correct": [2],
+                    "explanation": "A synchronous delegate's task ends Canceled only if the OperationCanceledException carries the token that was passed to Task.Run. Otherwise it counts as an ordinary failure, so noToken is Faulted. An async method's task treats any OperationCanceledException as cancellation, so asyncLambda is Canceled. withToken is Canceled too: by the time it's scheduled, its token is already canceled. Pass the token to Task.Run as well as using it inside.",
+                    "relatedIds": ["13.7.3.1", "13.7.3.1.2"]
+                },
+                {
+                    "id": "13-quiz-5-q6",
+                    "kind": "multiple",
+                    "prompt": "Which statements about .NET timers are true?",
+                    "options": [
+                        "A System.Threading.Timer callback can run again while the previous run is still going if it takes longer than the period.",
+                        "A System.Threading.Timer that nothing references can be garbage-collected, and then it stops firing.",
+                        "PeriodicTimer never overlaps ticks, because the loop awaits WaitForNextTickAsync before each run.",
+                        "System.Timers.Timer raises Elapsed on the thread that created it, unless you set SynchronizingObject."
+                    ],
+                    "correct": [0, 1, 2],
+                    "explanation": "Threading.Timer queues each callback to the pool on schedule, whether or not the last one finished, so a slow callback needs its own guard or a one-shot timer that it re-arms. Keep a reference to the timer (and dispose it) for as long as it should run. PeriodicTimer turns ticks into awaitable steps, so one loop handles them in order. System.Timers.Timer raises Elapsed on a pool thread; it uses a specific thread only when SynchronizingObject is set.",
+                    "relatedIds": ["13.8.2.1", "13.8.2.2"]
+                },
+                {
+                    "id": "13-quiz-5-q7",
+                    "kind": "trueFalse",
+                    "prompt": "In .NET 10, a faulted Task whose exception is never observed crashes the process when the task is garbage-collected.",
+                    "options": ["True", "False"],
+                    "correct": [1],
+                    "explanation": "That was .NET Framework 4.0 behaviour. Since 4.5, unobserved exceptions only raise TaskScheduler.UnobservedTaskException when the task is finalized, and the process carries on. That makes fire-and-forget failures silent, so observe them: await the task, log in a wrapper, or hook the event for diagnostics.",
+                    "relatedIds": ["13.7.4.2"]
+                },
+                {
+                    "id": "13-quiz-5-q8",
+                    "kind": "single",
+                    "prompt": "A reviewer flags task.ContinueWith(t => Save(t.Result)). Which concern is most accurate?",
+                    "options": [
+                        "ContinueWith is obsolete and will be removed.",
+                        "The continuation also runs when the task faulted or was canceled, so t.Result throws an AggregateException, and it runs on TaskScheduler.Current, which may not be the default scheduler. await expresses the same thing without these traps.",
+                        "ContinueWith always runs synchronously on the calling thread.",
+                        "The continuation runs before the antecedent task completes."
+                    ],
+                    "correct": [1],
+                    "explanation": "By default, ContinueWith runs whatever the outcome, and it schedules on TaskScheduler.Current, which inside another task or a UI continuation can be a custom or UI scheduler. If you keep ContinueWith, pass TaskContinuationOptions.OnlyOnRanToCompletion and TaskScheduler.Default explicitly. Most code is clearer with await and try/catch.",
+                    "relatedIds": ["13.7.2.1.2", "13.7.2.1.1"]
+                },
+                {
+                    "id": "13-quiz-5-q9",
+                    "kind": "single",
+                    "prompt": "Task.Factory.StartNew(async () => { await Task.Delay(1000); Work(); }) returns what, and what does awaiting it wait for?",
+                    "options": [
+                        "Task; awaiting it waits for Work() to finish.",
+                        "Task<Task>; awaiting it once only waits until the lambda reaches its first await, unless you call Unwrap() or use Task.Run, which unwraps automatically.",
+                        "Task<Task>; awaiting it once waits for the whole lambda.",
+                        "It doesn't compile, because StartNew doesn't accept async lambdas."
+                    ],
+                    "correct": [1],
+                    "explanation": "StartNew treats the async lambda as a Func<Task>, so its result is the inner task, giving Task<Task>. Awaiting the outer task completes as soon as the delegate returns the inner task. Task.Run has overloads that unwrap for you, which is one reason it's the default way to start work. StartNew also uses TaskScheduler.Current unless you pass a scheduler.",
+                    "relatedIds": ["13.7.1.1.1"]
+                }
+            ]
+        }
+    ],
+    "sources": [
+        {
+            "name": "Managed threading best practices",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/threading/managed-threading-best-practices",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Foreground and background threads",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/threading/foreground-and-background-threads",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "SYSLIB0006: Thread.Abort is not supported",
+            "url": "https://learn.microsoft.com/en-us/dotnet/fundamentals/syslib-diagnostics/syslib0006",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Debug thread pool starvation",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/diagnostics/debug-threadpool-starvation",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": ".NET memory model (dotnet/runtime design spec)",
+            "url": "https://github.com/dotnet/runtime/blob/main/docs/design/specs/Memory-model.md",
+            "license": "MIT"
+        },
+        {
+            "name": "Interlocked class (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.threading.interlocked",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "volatile (C# reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/keywords/volatile",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "The lock statement (C# reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/statements/lock",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "System.Threading.Lock class (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.threading.lock",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Overview of synchronization primitives",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/threading/overview-of-synchronization-primitives",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Mutex class (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.threading.mutex",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "ReaderWriterLockSlim class (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.threading.readerwriterlockslim",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "dotnet-dump diagnostic tool",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/diagnostics/dotnet-dump",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "How to add and remove items from a ConcurrentDictionary",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/collections/thread-safe/how-to-add-and-remove-items",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "ConcurrentDictionary source (dotnet/runtime)",
+            "url": "https://github.com/dotnet/runtime/blob/main/src/libraries/System.Private.CoreLib/src/System/Collections/Concurrent/ConcurrentDictionary.cs",
+            "license": "MIT"
+        },
+        {
+            "name": "Channels",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/extensions/channels",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Potential pitfalls in data and task parallelism",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/potential-pitfalls-in-data-and-task-parallelism",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Order preservation in PLINQ",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/order-preservation-in-plinq",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Parallel.ForEachAsync method (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.threading.tasks.parallel.foreachasync",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Task cancellation",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/task-cancellation",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Exception handling (Task Parallel Library)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/exception-handling-task-parallel-library",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Timers",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/threading/timers",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "AsyncLocal<T> class (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.threading.asynclocal-1",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Task.Run vs Task.Factory.StartNew (.NET Blog)",
+            "url": "https://devblogs.microsoft.com/dotnet/task-run-vs-task-factory-startnew/",
+            "license": "CC BY 4.0"
+        }
+    ]
+}

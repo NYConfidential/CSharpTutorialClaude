@@ -1,0 +1,74 @@
+import "./assessments.css";
+import { useAppDispatch, useAppSelector } from "../../app/hooks";
+import { StatusMessage } from "../../components/StatusMessage";
+import type { InterviewFile, QuizFile } from "../../types/assessment";
+import { assessmentNodeId } from "../../types/assessment";
+import { selectSelectedAssessmentModule } from "../curriculum/curriculumSlice";
+import { LevelLabel } from "../curriculum/LevelLabel";
+import { ASSESSMENT_NAMES } from "../curriculum/levelLabels";
+import { fetchModuleContent } from "../lessons/lessonsSlice";
+import { fetchAssessmentFile } from "./assessmentsSlice";
+import { InterviewPage } from "./InterviewPage";
+import { QuizzesPage } from "./QuizzesPage";
+import { useEffect, useRef } from "react";
+
+/** A module's Quizzes or Interview Questions page, opened from the contents menu. */
+export function AssessmentPage() {
+    const dispatch = useAppDispatch();
+    const selected = useAppSelector(selectSelectedAssessmentModule);
+    const navigationCount = useAppSelector((state) => state.curriculum.navigationCount);
+    const file = selected ? (selected.kind === "quizzes" ? selected.module.quizFile : selected.module.interviewFile) : null;
+    const entry = useAppSelector((state) => (file ? state.assessments.byFile[file] : undefined));
+    const pageRef = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+        if (file) {
+            dispatch(fetchAssessmentFile(file));
+        }
+    }, [dispatch, file]);
+
+    // Lesson titles are used for the "Review" links, so load the module's lessons too.
+    useEffect(() => {
+        if (selected) {
+            dispatch(fetchModuleContent(selected.module));
+        }
+    }, [dispatch, selected]);
+
+    // Each pick in the menu shows the page from its top.
+    useEffect(() => {
+        pageRef.current?.closest("main")?.scrollTo({ top: 0 });
+    }, [navigationCount]);
+
+    if (!selected) {
+        return null;
+    }
+
+    const { module, kind } = selected;
+    const id = assessmentNodeId(module.id, kind);
+
+    let body;
+
+    if (!file) {
+        body = <StatusMessage>This module's {ASSESSMENT_NAMES[kind].toLowerCase()} haven't been written yet.</StatusMessage>;
+    } else if (!entry || entry.status === "idle" || entry.status === "loading") {
+        body = <StatusMessage>Loading {ASSESSMENT_NAMES[kind].toLowerCase()}…</StatusMessage>;
+    } else if (entry.status === "failed" || !entry.data) {
+        body = <StatusMessage tone="error">{entry.error}</StatusMessage>;
+    } else if (kind === "quizzes") {
+        body = <QuizzesPage key={module.id} module={module} data={entry.data as QuizFile} />;
+    } else {
+        body = <InterviewPage module={module} data={entry.data as InterviewFile} />;
+    }
+
+    return (
+        <div className={`assessment-page assessment-${kind}`} ref={pageRef}>
+            <p className="breadcrumb muted">
+                <LevelLabel id={module.id} /> {module.title}
+            </p>
+            <h2>
+                <LevelLabel id={id} /> {ASSESSMENT_NAMES[kind]}
+            </h2>
+            {body}
+        </div>
+    );
+}

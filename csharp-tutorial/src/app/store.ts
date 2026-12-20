@@ -1,3 +1,4 @@
+import assessmentsReducer from "../features/assessments/assessmentsSlice";
 import curriculumReducer from "../features/curriculum/curriculumSlice";
 import lessonsReducer from "../features/lessons/lessonsSlice";
 import { loadProgress, saveProgress } from "../features/progress/persistence";
@@ -11,6 +12,7 @@ export const store = configureStore({
     reducer: {
         curriculum: curriculumReducer,
         lessons: lessonsReducer,
+        assessments: assessmentsReducer,
         quiz: quizReducer,
         progress: progressReducer,
         fontSettings: fontSettingsReducer,

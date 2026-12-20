@@ -1,14 +1,16 @@
 /**
  * Builds the contents menu: module → lesson → topic → section. Subsections are left out.
+ * After its lessons, every module lists its Quizzes and Interview Questions pages.
  * Modules, lessons and topics come from curriculum.json; sections come from the module's content file,
  * which is fetched when the menu first opens that module.
  */
 
+import { type AssessmentKind, assessmentNodeId } from "../../types/assessment";
 import type { CurriculumModule } from "../../types/curriculum";
 import type { ModuleContent } from "../../types/lesson";
 import { findNode } from "../lessons/lessonsSlice";
 
-export type MenuLevel = "module" | "lesson" | "topic" | "section";
+export type MenuLevel = "module" | "lesson" | "topic" | "section" | AssessmentKind;
 
 export interface MenuItem {
     id: string;
@@ -22,7 +24,7 @@ export interface MenuItem {
     expandable: boolean;
     /** A topic whose sections are still loading. */
     loading: boolean;
-    /** A module whose content hasn't been written yet. */
+    /** A module, or a module's quizzes or interview questions, that hasn't been written yet. */
     soon: boolean;
 }
 
@@ -93,14 +95,27 @@ export function buildMenuTree(modules: CurriculumModule[], byModuleId: Record<st
             };
         });
 
+        const assessments = (["quizzes", "interview"] as const).map((kind): MenuItem => ({
+            ...base,
+            id: assessmentNodeId(module.id, kind),
+            title: kind === "quizzes" ? "Quizzes" : "Interview Questions",
+            level: kind,
+            depth: 1,
+            children: [],
+            expandable: false,
+            soon: !(kind === "quizzes" ? module.quizFile : module.interviewFile),
+        }));
+
+        const children = [...lessons, ...assessments];
+
         return {
             ...base,
             id: module.id,
             title: module.title,
             level: "module",
             depth: 0,
-            children: lessons,
-            expandable: lessons.length > 0,
+            children,
+            expandable: children.length > 0,
             soon: !hasContent,
         };
     });

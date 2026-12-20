@@ -1,6 +1,7 @@
 import "./App.css";
 import { useAppDispatch, useAppSelector } from "./app/hooks";
 import { StatusMessage } from "./components/StatusMessage";
+import { AssessmentPage } from "./features/assessments/AssessmentPage";
 import { fetchCurriculum } from "./features/curriculum/curriculumSlice";
 import { CurriculumTree } from "./features/curriculum/CurriculumTree";
 import { useDeepLink } from "./features/discuss/useDeepLink";
@@ -17,6 +18,7 @@ function App() {
     const { data, status, error } = useAppSelector((state) => state.curriculum);
     const [sidebarWidth, setSidebarWidth] = useSidebarWidth();
     const [sidebarOpen, setSidebarOpen] = useSidebarOpen();
+    const showingAssessment = useAppSelector((state) => state.curriculum.selectedAssessment !== null);
     const [optionsOpen, setOptionsOpen] = useState(false);
 
     useApplyFontSettings();
@@ -82,9 +84,7 @@ function App() {
                     {data && <CurriculumTree modules={data.modules} onPick={onPick} />}
                 </aside>
                 {sidebarOpen && <Splitter width={sidebarWidth} onResize={setSidebarWidth} controls="app-sidebar" />}
-                <main className="app-main">
-                    <LessonPage />
-                </main>
+                <main className="app-main">{showingAssessment ? <AssessmentPage /> : <LessonPage />}</main>
             </div>
         </div>
     );

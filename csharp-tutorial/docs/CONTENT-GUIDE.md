@@ -1,0 +1,148 @@
+# Content guide: quizzes and interview questions
+
+Every module has two interview-preparation pages, listed in the contents menu after its lessons:
+
+- **Quizzes** (menu tag **Q**): 4 to 6 scored quizzes.
+- **Interview Questions** (menu tag **IQ**): at most 10 questions with model answers that stay hidden until the reader asks.
+
+Module 13 (`quizzes/module-13.json`, `interview/module-13.json`) is the reference example. Read it before you write a new module.
+
+## Audience and level
+
+The reader is a **senior software engineer** preparing for interviews. Write for that level:
+
+- Skip beginner trivia ("what is a variable", "which keyword declares a class"). The lessons already cover the basics.
+- Favour depth and judgment: trade-offs, design decisions, performance and memory behaviour, failure modes, debugging scenarios, "what happens when…", and subtle predict-the-output programs.
+- Include version nuances where they matter (C# 12 to 14, .NET 8 to 10), for example new types that replace old patterns.
+- Distractors must be plausible: the mistakes a competent developer actually makes, not obvious jokes.
+- Explanations say why the right answer is right **and** why the tempting wrong one is wrong, and add the practical takeaway ("so in code review…", "prefer… because…").
+- Model interview answers sound like a strong senior candidate speaking: concise and precise, with reasoning, caveats, and how they'd verify or measure. Two or three short paragraphs, not an essay.
+
+## Files and wiring
+
+```
+public/content/
+  curriculum.json            each module has "quizFile" and "interviewFile"
+  quizzes/module-NN.json     QuizFile
+  interview/module-NN.json   InterviewFile
+```
+
+Add both paths to the module in `curriculum.json` (two-digit file names, like the lesson files):
+
+```json
+"contentFile": "lessons/module-07.json",
+"quizFile": "quizzes/module-07.json",
+"interviewFile": "interview/module-07.json",
+```
+
+A module without them shows the menu entries with a "soon" badge. The TypeScript types live in `src/types/assessment.ts`.
+
+## Quiz file (`QuizFile`)
+
+```json
+{
+    "moduleId": "13",
+    "quizzes": [
+        {
+            "id": "13-quiz-1",
+            "title": "Threads, the pool and the memory model",
+            "description": "One sentence on what the quiz covers.",
+            "questions": [
+                {
+                    "id": "13-quiz-1-q1",
+                    "kind": "single",
+                    "prompt": "…",
+                    "options": ["…", "…", "…", "…"],
+                    "correct": [1],
+                    "explanation": "…",
+                    "relatedIds": ["13.1.2.2"]
+                }
+            ]
+        }
+    ],
+    "sources": [{ "name": "…", "url": "https://learn.microsoft.com/…", "license": "CC BY 4.0" }]
+}
+```
+
+- 4 to 6 quizzes per module, each with 8 to 12 questions. Group quizzes by theme (usually one or two lessons each) and order them as the lessons are ordered.
+- Question kinds:
+    - `single`: one right option (radios). 4 options is the norm.
+    - `multiple`: one or more right options (checkboxes). The reader must pick exactly the right set. Use it for "which of these are true", with 4 or 5 options and at least one wrong one.
+    - `trueFalse`: `options` must be exactly `["True", "False"]`. Use it sparingly, for statements a senior might get wrong.
+    - `output`: "what does this print?". `code` is required. Options are the exact output (use `\n` for line breaks); one option may be prose, such as "The order varies between runs" or "It throws …".
+- `code` (optional for the other kinds) is plain C# shown in a code box. Use top-level statements with explicit `using` lines when they aren't implicit.
+- `correct` holds indices into `options`, counted from 0. Vary the position of the right answer.
+- `relatedIds` lists one or two lesson, topic, section or subsection IDs of the same module. Wrong answers show them as "Review" links.
+- Aim for a mix in each quiz: some `output` questions, one or two `multiple`, at most one or two `trueFalse`, and the rest `single` scenario questions.
+
+## Interview file (`InterviewFile`)
+
+```json
+{
+    "moduleId": "13",
+    "questions": [
+        {
+            "id": "13-iq-1",
+            "question": "…",
+            "answer": "First paragraph.\n\nSecond paragraph.",
+            "keyPoints": ["…", "…"],
+            "code": { "title": "…", "language": "csharp", "code": "…", "expectedOutput": "…", "runnable": true },
+            "followUps": [{ "question": "…", "answer": "…" }],
+            "relatedIds": ["13.3.1"]
+        }
+    ],
+    "sources": []
+}
+```
+
+- At most 10 questions per module (the validator fails on more). Aim for 8 to 10.
+- Ask questions that real interviewers ask at senior level: open-ended ("walk me through…", "how would you design…", "compare X and Y, when do you use each?", "our service does Z, how do you diagnose it?").
+- `answer`: the model answer. Separate paragraphs with a blank line (`\n\n`).
+- `keyPoints`: 3 to 6 short phrases, the checklist an interviewer listens for.
+- `followUps`: 0 to 2 probes an interviewer would use next, each with a short answer. Use `[]` when there are none.
+- `code` (optional): a complete, runnable program that backs the answer, in the same shape as lesson code examples. Mark console output in the code with `// Output N: …` comments that match the `expectedOutput` lines, as lessons do.
+
+## IDs
+
+IDs are permanent: scores and self-ratings are saved by them in the reader's browser.
+
+| What               | Pattern             | Example        |
+| ------------------ | ------------------- | -------------- |
+| Quiz               | `<module>-quiz-<n>` | `13-quiz-2`    |
+| Quiz question      | `<quizId>-q<n>`     | `13-quiz-2-q4` |
+| Interview question | `<module>-iq-<n>`   | `13-iq-7`      |
+
+- Number from 1 in order. Never renumber or reuse an ID after it ships. To drop a question, delete it and leave the gap. To add one, give it the next unused number, even if it goes in the middle of the list.
+- Don't use dots in these IDs; dotted IDs are reserved for the lesson tree.
+
+## Facts, sources and code
+
+- Facts come from Microsoft Learn and the .NET documentation, the C# language reference, or the dotnet/runtime repository (design docs and source). List every page you relied on in the file's `sources`, in the same form lessons use: `name`, `url`, `license` (`CC BY 4.0` for Microsoft Learn, `MIT` for dotnet/runtime).
+- The book in the project files (C# 14 and .NET 10, Packt) is a coverage and structure reference only. Don't copy or paraphrase its text, examples or questions. Write everything in your own words.
+- **Compile and run every program you show**, with the .NET 10 SDK, and paste the real output. A file-based app is the quickest way: save the snippet as `check.cs` and run `dotnet run check.cs`. Only use `output` questions whose output is deterministic. If threads are involved, make it deterministic (Join, await, a single thread) or don't ask for the output.
+- Check claims about behaviour by running them too (for example which exception is thrown, or what a task's status ends up as), not just the printed examples.
+
+## Checks before you push
+
+From `csharp-tutorial/`:
+
+```
+npm run validate:content
+npm run lint
+npm run prettier:check
+npm run build
+```
+
+`validate:content` checks, among other things:
+
+- the files exist, parse, and name the right `moduleId`
+- IDs follow the patterns above and are unique across all quiz and interview files
+- every question has a known `kind`, a prompt, at least two unique options, a valid non-empty `correct` (exactly one index except for `multiple`), and a non-empty explanation
+- `trueFalse` options are `["True", "False"]`, and `output` questions have `code`
+- interview questions have an answer, key points, a `followUps` array, at most 10 per module, and well-formed code
+- every `relatedIds` entry exists in the module's lesson file
+- `sources` is non-empty
+
+It warns (without failing) when a module has fewer than 4 or more than 6 quizzes, or a quiz has fewer than 8 or more than 12 questions.
+
+When several modules are written in parallel, each change touches only that module's two new files and its own three lines in `curriculum.json`, so the branches merge cleanly.
