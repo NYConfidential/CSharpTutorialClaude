@@ -41,7 +41,12 @@ export default tseslint.config(
             "@typescript-eslint/no-unused-vars": "off",
             "unused-imports/no-unused-imports": "error",
             "unused-imports/no-unused-vars": ["warn", { argsIgnorePattern: "^_" }],
-            "simple-import-sort/imports": "warn",
+            "simple-import-sort/imports": [
+                "error",
+                {
+                    groups: [["^"]],
+                },
+            ],
             "simple-import-sort/exports": "warn",
         },
     },
