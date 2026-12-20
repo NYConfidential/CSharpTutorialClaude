@@ -1,7 +1,7 @@
 import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 import globals from "globals";
-import react from "eslint-plugin-react";
+import eslintReact from "@eslint-react/eslint-plugin";
 import hooks from "eslint-plugin-react-hooks";
 import refresh from "eslint-plugin-react-refresh";
 import sort from "eslint-plugin-simple-import-sort";
@@ -25,18 +25,15 @@ export default tseslint.config(
             },
         },
         plugins: {
-            react,
+            "@eslint-react": eslintReact,
             "react-hooks": hooks,
             "react-refresh": refresh,
             "simple-import-sort": sort,
             "unused-imports": unused,
         },
-        settings: {
-            react: { version: "detect" },
-        },
         rules: {
             ...hooks.configs.recommended.rules,
-            "react/jsx-key": "error",
+            "@eslint-react/no-missing-key": "error",
             "react-refresh/only-export-components": ["warn", { allowConstantExport: true }],
             "@typescript-eslint/no-unused-vars": "off",
             "unused-imports/no-unused-imports": "error",
