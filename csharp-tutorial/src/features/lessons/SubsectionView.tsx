@@ -1,5 +1,6 @@
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import type { SubsectionNode } from "../../types/lesson";
+import { LevelLabel } from "../curriculum/LevelLabel";
 import { completionToggled } from "../progress/progressSlice";
 import { Quiz } from "../quiz/Quiz";
 import { CodePanel } from "./CodePanel";
@@ -17,7 +18,7 @@ export function SubsectionView({ node }: Props) {
         <article className="subsection" id={node.id}>
             <header>
                 <h5>
-                    {node.id} {node.title}
+                    <LevelLabel id={node.id} /> {node.title}
                 </h5>
                 <label className="done-toggle">
                     <input type="checkbox" checked={done} onChange={() => dispatch(completionToggled(node.id))} />

@@ -2,6 +2,8 @@ import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import { StatusMessage } from "../../components/StatusMessage";
 import type { ContentNode } from "../../types/lesson";
 import { selectSelectedLesson } from "../curriculum/curriculumSlice";
+import { LevelLabel } from "../curriculum/LevelLabel";
+import { levelPath } from "../curriculum/levelLabels";
 import { collectSubsectionIds, fetchModuleContent, findNode, selectModuleEntry } from "./lessonsSlice";
 import { SubsectionView } from "./SubsectionView";
 import { useEffect } from "react";
@@ -16,7 +18,7 @@ function NodeView({ node }: { node: ContentNode }) {
     return (
         <section className={`node node-${node.level}`}>
             <Heading>
-                {node.id} {node.title}
+                <LevelLabel id={node.id} /> {node.title}
             </Heading>
             {node.children.map((child) => (
                 <NodeView key={child.id} node={child} />
@@ -44,9 +46,14 @@ export function LessonPage() {
     const { module, lesson } = selected;
 
     const title = (
-        <h2>
-            Lesson {lesson.id}: {lesson.title}
-        </h2>
+        <>
+            <p className="breadcrumb muted">
+                <LevelLabel id={module.id} /> {module.title}
+            </p>
+            <h2>
+                <LevelLabel id={lesson.id} /> {lesson.title}
+            </h2>
+        </>
     );
 
     if (module.contentFile === null) {
@@ -71,7 +78,7 @@ export function LessonPage() {
     if (!node || node.level === "subsection") {
         return (
             <StatusMessage tone="error">
-                Lesson {lesson.id} is missing from {module.contentFile}.
+                Lesson {levelPath(lesson.id)} is missing from {module.contentFile}.
             </StatusMessage>
         );
     }

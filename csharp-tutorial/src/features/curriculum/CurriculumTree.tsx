@@ -1,6 +1,7 @@
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import type { CurriculumModule } from "../../types/curriculum";
 import { lessonSelected } from "./curriculumSlice";
+import { LevelLabel } from "./LevelLabel";
 import { useState } from "react";
 
 interface Props {
@@ -28,7 +29,7 @@ export function CurriculumTree({ modules }: Props) {
                                     toggle(module.id);
                                 }}
                             >
-                                {module.id}. {module.title}
+                                <LevelLabel id={module.id} /> {module.title}
                                 {module.contentFile === null && <span className="badge">soon</span>}
                             </summary>
                             <ol>
@@ -39,7 +40,7 @@ export function CurriculumTree({ modules }: Props) {
                                             className={lesson.id === selectedLessonId ? "active" : undefined}
                                             onClick={() => dispatch(lessonSelected(lesson.id))}
                                         >
-                                            {lesson.id} {lesson.title}
+                                            <LevelLabel id={lesson.id} /> {lesson.title}
                                         </button>
                                     </li>
                                 ))}
