@@ -1,0 +1,260 @@
+{
+    "moduleId": "12",
+    "questions": [
+        {
+            "id": "12-iq-1",
+            "question": "Walk me through what the runtime does from the moment an exception is thrown until a catch block runs.",
+            "answer": "When code throws, the runtime captures the stack trace into the exception object and starts the first pass: it walks up the call stack frame by frame looking for a catch clause whose type matches, evaluating any when filters along the way. Nothing has been unwound yet, so filters see the original state. If no handler is found, the exception is unhandled and the process terminates after raising AppDomain.UnhandledException.\n\nOnce a handler is found, the second pass unwinds the stack up to that frame, running finally blocks (and Dispose for using) from the innermost frame outward, then the catch body runs. If a finally throws, its exception replaces the original, which is lost.\n\nThis matters in practice: filters are the right place for 'only catch if...' logic because they don't unwind, logging inside a filter keeps the throwing frame for dumps, and cleanup in finally runs before the handler. .NET 9 replaced the runtime's exception-handling implementation with a managed one that is several times faster, but throwing is still far more expensive than a normal return.",
+            "keyPoints": [
+                "First pass: search for handler, evaluate filters, no unwinding",
+                "Second pass: unwind, run finally blocks inner to outer",
+                "Exception from finally replaces the original",
+                "Unhandled: UnhandledException event, then termination",
+                "Filters preserve state for diagnostics"
+            ],
+            "code": {
+                "title": "Filters run before finally blocks",
+                "language": "csharp",
+                "code": "try\n{\n    Process();\n}\ncatch (InvalidOperationException ex) when (Log($\"filter sees: {ex.Message}\"))\n{\n    Console.WriteLine(\"handler runs\");\n}\n\n// Output 1: filter sees: payment failed\n// Output 2: finally in Process\n// Output 3: handler runs\n\nstatic void Process()\n{\n    try\n    {\n        throw new InvalidOperationException(\"payment failed\");\n    }\n    finally\n    {\n        Console.WriteLine(\"finally in Process\");\n    }\n}\n\nstatic bool Log(string message)\n{\n    Console.WriteLine(message);\n    return true;\n}",
+                "expectedOutput": "filter sees: payment failed\nfinally in Process\nhandler runs",
+                "runnable": true
+            },
+            "followUps": [
+                {
+                    "question": "Is it safe to put side effects in an exception filter?",
+                    "answer": "Logging, yes; that's a common idiom with a filter that returns false. Anything that changes state is risky, because the filter runs before inner finally blocks, and an exception inside the filter is swallowed and treated as false."
+                }
+            ],
+            "relatedIds": ["12.1.1.1.1", "12.1.1.1.3", "12.1.2.1.1"]
+        },
+        {
+            "id": "12-iq-2",
+            "question": "What's the difference between throw;, throw ex; and throwing a new exception that wraps the original? When do you use each?",
+            "answer": "throw; rethrows the exception being handled and keeps its stack trace, so the frames where it really happened stay visible. I use it when I catch to do something on the way out, such as logging with context or rolling back, but can't handle the error.\n\nthrow ex; rethrows the same object but resets the stack trace to the current method, which throws away the most useful part of the diagnostics. There's almost never a reason for it, and analyzer CA2200 flags it. If I need to rethrow later or on another thread, I use ExceptionDispatchInfo.Capture(ex).Throw(), which is what await does internally.\n\nWrapping, throw new OrderProcessingException(\"Order 42 failed\", ex), is for crossing an abstraction boundary: the caller gets a type and message that make sense at its level, and the original is preserved as InnerException, so ToString and logs show the full chain. I wrap when it adds meaning, not by reflex, because wrapping everywhere makes exceptions hard to catch by type.",
+            "keyPoints": [
+                "throw; preserves the stack trace",
+                "throw ex; resets it; CA2200",
+                "ExceptionDispatchInfo for deferred or cross-thread rethrow",
+                "Wrap at abstraction boundaries with InnerException",
+                "Don't wrap by reflex"
+            ],
+            "followUps": [
+                {
+                    "question": "How do you rethrow an exception you stored in a field without losing its trace?",
+                    "answer": "Store an ExceptionDispatchInfo from Capture(ex) and call Throw() on it later, or call ExceptionDispatchInfo.Throw(ex)."
+                }
+            ],
+            "relatedIds": ["12.1.3.1.2", "12.1.3.1.3"]
+        },
+        {
+            "id": "12-iq-3",
+            "question": "How do you decide between throwing an exception, using a Try method, and returning a result type?",
+            "answer": "I start from whether the failure is expected in normal operation. Bugs and violated preconditions, such as a null argument or calling a method in the wrong state, should throw: there's nothing sensible for the caller to do, and the exception gives a stack trace. Infrastructure failures like a database outage also throw, and are handled centrally or by retry policies.\n\nWhen failure is a normal outcome that the caller will branch on, such as parsing user input or a cache miss, I use the Try pattern: bool TryX(..., out T value) with [NotNullWhen(true)]. It's cheap, idiomatic in .NET, and doesn't pollute logs or APM with first-chance exceptions.\n\nFor domain operations with several possible business failures, such as validation with multiple messages or 'insufficient funds', a result type makes the failure part of the signature and forces callers to deal with it. The costs are verbosity, no stack trace, and the need for team-wide conventions. I wouldn't mix the three randomly in one layer.",
+            "keyPoints": [
+                "Bugs and preconditions: throw",
+                "Infrastructure failures: throw, handle centrally or retry",
+                "Expected outcomes: Try pattern with NotNullWhen",
+                "Domain failures: result types in the signature",
+                "Cost and observability; consistent conventions"
+            ],
+            "followUps": [
+                {
+                    "question": "How expensive is a thrown exception on .NET 10?",
+                    "answer": "Microseconds per throw, depending on stack depth, compared with nanoseconds for a return. .NET 9's new exception handling made it several times faster than before, but it's still something to keep off common paths. I'd confirm with dotnet-counters, which reports exceptions thrown per second."
+                }
+            ],
+            "relatedIds": ["12.3.2.1.1", "12.3.2.1.2", "12.3.2.1.3"]
+        },
+        {
+            "id": "12-iq-4",
+            "question": "Design the exception types for a library you're publishing. What do you include and avoid?",
+            "answer": "I'd start with the built-in types for misuse: ArgumentNullException, ArgumentOutOfRangeException and ArgumentException for bad arguments, InvalidOperationException for wrong state, ObjectDisposedException after Dispose, NotSupportedException for operations a type never supports. Callers already know how to read those, and I'd throw them through the ThrowIf helpers.\n\nFor failures that callers handle, I'd add one base exception for the library, such as StorageException, and a few specific subclasses for the cases callers act on differently, like a conflict or a transient failure. Each gets the three standard constructors (none, message, message plus inner) and typed properties for data handlers need, such as an ETag or IsTransient, so nobody has to parse messages.\n\nI'd avoid deep hierarchies, a type per error code, throwing Exception or the runtime-reserved types like NullReferenceException, and the old serialization constructor, which is obsolete since .NET 8. And I'd document which exceptions each public method can throw, because they're part of the API contract.",
+            "keyPoints": [
+                "Built-in types for API misuse",
+                "One library base exception plus a few actionable subclasses",
+                "Standard constructors; typed properties instead of message parsing",
+                "No deep hierarchies, no reserved types, no serialization ctor",
+                "Document thrown exceptions as part of the contract"
+            ],
+            "code": {
+                "title": "A small library exception hierarchy",
+                "language": "csharp",
+                "code": "try\n{\n    throw new StorageConflictException(\"orders/42\", \"etag-7\");\n}\ncatch (StorageException ex) when (ex.IsTransient)\n{\n    Console.WriteLine(\"retry\");\n}\ncatch (StorageConflictException ex)\n{\n    Console.WriteLine($\"{ex.Message} (current ETag {ex.CurrentETag})\");\n    // Output 1: Conflict on orders/42 (current ETag etag-7)\n}\n\ntry\n{\n    throw new StorageUnavailableException(\"timeout\", new TimeoutException());\n}\ncatch (StorageException ex) when (ex.IsTransient)\n{\n    Console.WriteLine($\"retry after: {ex.InnerException?.GetType().Name}\");\n    // Output 2: retry after: TimeoutException\n}\n\npublic class StorageException : Exception\n{\n    public StorageException() { }\n    public StorageException(string message) : base(message) { }\n    public StorageException(string message, Exception? inner) : base(message, inner) { }\n\n    public virtual bool IsTransient => false;\n}\n\npublic sealed class StorageConflictException(string key, string currentETag)\n    : StorageException($\"Conflict on {key}\")\n{\n    public string Key { get; } = key;\n    public string CurrentETag { get; } = currentETag;\n}\n\npublic sealed class StorageUnavailableException(string message, Exception? inner)\n    : StorageException(message, inner)\n{\n    public override bool IsTransient => true;\n}",
+                "expectedOutput": "Conflict on orders/42 (current ETag etag-7)\nretry after: TimeoutException",
+                "runnable": true
+            },
+            "followUps": [],
+            "relatedIds": ["12.2.1.1.1", "12.2.1.1.2", "12.2.1.2.1"]
+        },
+        {
+            "id": "12-iq-5",
+            "question": "Where in a layered application should exceptions be caught, and what should each layer do?",
+            "answer": "My rule is to catch where you can act. Most exceptions should travel up to one boundary per entry point: in ASP.NET Core that's exception-handling middleware, with an IExceptionHandler on .NET 8+, which logs once with request context and returns a consistent ProblemDetails response; in a worker it's the loop that processes each message, which logs, dead-letters or retries; in a desktop app it's the command handler plus the global hooks.\n\nLower layers catch only for a reason: retrying a transient failure (often through a policy library), releasing resources (which finally and using already do), translating a specific exception into something meaningful at that level (a unique-key violation becoming a DuplicateEmail result), or adding context by wrapping. They shouldn't log and rethrow at every level, which produces the same error five times in the logs, or swallow exceptions and return null.\n\nFinally, I treat cancellation separately: OperationCanceledException from a cancelled request is a normal outcome and shouldn't be logged as an error.",
+            "keyPoints": [
+                "Catch where you can act",
+                "One boundary handler per entry point (middleware, message loop)",
+                "Lower layers: retry, translate, add context, clean up",
+                "No log-and-rethrow at every level, no swallowing",
+                "Cancellation is not an error"
+            ],
+            "followUps": [
+                {
+                    "question": "How do you avoid double logging when you wrap and rethrow?",
+                    "answer": "Don't log where you wrap; add context to the new exception (or to a logging scope) and let the boundary log the whole chain once."
+                }
+            ],
+            "relatedIds": ["12.3.3.1.1", "12.3.3.1.2"]
+        },
+        {
+            "id": "12-iq-6",
+            "question": "How do exceptions behave in async code and with tasks? Cover await, blocking waits, WhenAll, async void and fire-and-forget.",
+            "answer": "An async method that throws doesn't throw to its caller; the exception is stored in the returned Task, which becomes Faulted. await rethrows the original exception with its stack trace, using ExceptionDispatchInfo, so try/catch around await works naturally. Blocking with .Wait() or .Result wraps it in an AggregateException, and GetAwaiter().GetResult() throws the original but still blocks.\n\nTask.WhenAll completes when all tasks finish; if several failed, its Task holds all the exceptions in an AggregateException, but await rethrows only one, so to see all of them you keep the WhenAll task and read its Exception.InnerExceptions. Cancellation is separate: a canceled task throws OperationCanceledException (or TaskCanceledException) on await.\n\nAsync void has no Task to store the exception in, so it's raised on the synchronization context or thread pool and crashes the process; I use it only for event handlers, with a try/catch inside. Fire-and-forget Tasks fail silently, since unobserved exceptions don't crash the process anymore; TaskScheduler.UnobservedTaskException is only a late, best-effort signal. I wrap fire-and-forget work in a helper that awaits and logs.",
+            "keyPoints": [
+                "Exception stored in the Task; await rethrows the original",
+                "Wait/Result wrap in AggregateException",
+                "WhenAll: await shows one, Task.Exception has all",
+                "async void crashes the process",
+                "Fire-and-forget fails silently; wrap and log"
+            ],
+            "code": {
+                "title": "Seeing every failure from Task.WhenAll",
+                "language": "csharp",
+                "code": "Task all = Task.WhenAll(FailAsync(\"inventory\"), FailAsync(\"billing\"), Task.CompletedTask);\n\ntry\n{\n    await all;\n}\ncatch (InvalidOperationException first)\n{\n    Console.WriteLine($\"await rethrew one: {first.GetType().Name}\");\n    // Output 1: await rethrew one: InvalidOperationException\n\n    var messages = all.Exception!.InnerExceptions.Select(e => e.Message).Order();\n    Console.WriteLine($\"all failures: {string.Join(\", \", messages)}\");\n    // Output 2: all failures: billing, inventory\n}\n\nstatic async Task FailAsync(string service)\n{\n    await Task.Yield();\n    throw new InvalidOperationException(service);\n}",
+                "expectedOutput": "await rethrew one: InvalidOperationException\nall failures: billing, inventory",
+                "runnable": true
+            },
+            "followUps": [],
+            "relatedIds": ["12.3.3.2.2"]
+        },
+        {
+            "id": "12-iq-7",
+            "question": "Explain checked and unchecked arithmetic in C#. When would you enable overflow checking, and what does it cost?",
+            "answer": "By default, integer arithmetic in C# is unchecked: overflow wraps silently, so int.MaxValue + 1 is int.MinValue. A checked expression or block makes overflow throw OverflowException, and the CheckForOverflowUnderflow project setting turns it on everywhere. Constant expressions are always checked at compile time. checked only applies to the code lexically inside it, not to methods it calls.\n\nOther numeric types behave differently: decimal always throws on overflow, floating-point never throws and produces Infinity or NaN, and integer division by zero always throws DivideByZeroException. LINQ's Sum for int and long is checked internally. Conversions such as (int)someLong also wrap unless checked.\n\nI enable checking where a silent wrap would corrupt data: money in integer cents, counters that feed billing, or sizes used to allocate buffers, where wrapping can even become a security bug. The cost is a few extra instructions per operation, which matters only in tight numeric loops; there I'd keep unchecked code but validate ranges at the boundaries. C# 11 also lets you define checked versions of user-defined operators, which generic math uses.",
+            "keyPoints": [
+                "Unchecked by default: silent wrap",
+                "checked expression/block or project-wide setting; lexical scope only",
+                "decimal always checked; floats produce Infinity/NaN; int / 0 throws",
+                "Enable where wrap corrupts data or affects sizes",
+                "Small per-operation cost; checked user-defined operators (C# 11)"
+            ],
+            "followUps": [],
+            "relatedIds": ["12.3.3.2.1"]
+        },
+        {
+            "id": "12-iq-8",
+            "question": "You get a production bug report with this in the logs: 'Object reference not set to an instance of an object.' How do you find and fix the cause?",
+            "answer": "First I'd get more than the message. If only ex.Message was logged, the logging is the first bug: I'd change it to log the exception object, so the stack trace and inner exceptions are captured, ideally with structured context such as a request ID and the entity being processed. With portable PDBs deployed, stack frames include file and line numbers.\n\nWith a stack trace, I read from the top frame of the innermost exception: that's the line that dereferenced null. Often there are several candidates on one line, so I look at what could be null there, using nullable warnings as a guide; compiling with nullable reference types enabled frequently points straight at it. If I can reproduce locally, I set the debugger to break when NullReferenceException is thrown, which stops at the exact spot even if something catches it later. If I can't reproduce, a memory dump taken on the exception with dotnet-dump, or an exception trace with dotnet-trace, shows the state.\n\nThe fix is usually at the source of the null, not the dereference: validate inputs with guard clauses at the boundary, make the data model express optionality, and fix nullable warnings rather than suppressing them with !. Then I'd add a test for the case that produced the null.",
+            "keyPoints": [
+                "Log the exception object, not just Message; include context",
+                "Read the stack trace top frame; PDBs for line numbers",
+                "Break on first-chance exceptions; dumps and traces in production",
+                "Fix the source of the null with guards and nullable annotations",
+                "Add a regression test"
+            ],
+            "followUps": [
+                {
+                    "question": "What does 'first-chance exception' mean?",
+                    "answer": "It's the notification a debugger gets when an exception is thrown, before any handler runs. Breaking on it stops at the throw site even if the exception is later caught and swallowed."
+                }
+            ],
+            "relatedIds": ["12.3.4.1.1", "12.3.1.1.2"]
+        },
+        {
+            "id": "12-iq-9",
+            "question": "What should a Dispose method or a finally block never do, and how do you handle cleanup that can fail?",
+            "answer": "The main rule is not to let cleanup throw while another exception is in flight: an exception thrown from a finally block, which includes Dispose called by using, replaces the original exception and loses it. You end up debugging a 'connection already closed' error while the real cause, say a constraint violation, is gone.\n\nSo Dispose should be safe to call more than once, never throw for normal conditions, and release resources even if the object is in a bad state. Where cleanup itself can fail, such as flushing a buffer to a network stream or committing a transaction, I move that into an explicit method (CommitAsync, FlushAsync) that callers invoke on the success path, and keep Dispose for best-effort release, catching and logging anything unexpected inside it.\n\nI'd also keep finally blocks short and avoid awaiting complicated operations in them, use using statements with a tight scope for expensive resources, and implement IAsyncDisposable when release is asynchronous so callers can use await using.",
+            "keyPoints": [
+                "Exception from finally/Dispose replaces the original",
+                "Dispose idempotent, no throwing, release even in bad state",
+                "Fallible work in explicit Commit/Flush methods",
+                "Catch and log inside cleanup when it can fail",
+                "Tight using scopes; IAsyncDisposable for async release"
+            ],
+            "code": {
+                "title": "A throwing Dispose hides the real error",
+                "language": "csharp",
+                "code": "try\n{\n    using var transaction = new FlakyTransaction();\n    throw new InvalidOperationException(\"constraint violated\");\n}\ncatch (Exception ex)\n{\n    Console.WriteLine(ex.Message);\n    // Output 1: dispose failed\n}\n\ntry\n{\n    using var transaction = new SafeTransaction();\n    throw new InvalidOperationException(\"constraint violated\");\n}\ncatch (Exception ex)\n{\n    Console.WriteLine(ex.Message);\n    // Output 2: logged: dispose failed\n    // Output 3: constraint violated\n}\n\nsealed class FlakyTransaction : IDisposable\n{\n    public void Dispose() => throw new IOException(\"dispose failed\");\n}\n\nsealed class SafeTransaction : IDisposable\n{\n    public void Dispose()\n    {\n        try\n        {\n            throw new IOException(\"dispose failed\");\n        }\n        catch (IOException ex)\n        {\n            Console.WriteLine($\"logged: {ex.Message}\"); // Log it and let the original exception continue.\n        }\n    }\n}",
+                "expectedOutput": "dispose failed\nlogged: dispose failed\nconstraint violated",
+                "runnable": true
+            },
+            "followUps": [],
+            "relatedIds": ["12.1.2.1.1", "12.1.2.1.2"]
+        },
+        {
+            "id": "12-iq-10",
+            "question": "What do ArgumentNullException.ThrowIfNull and the other ThrowIf helpers give you over hand-written checks, and how do they interact with nullable reference types?",
+            "answer": "The ThrowIf helpers, starting with ArgumentNullException.ThrowIfNull in .NET 6 and expanded in .NET 7 and 8 with ThrowIfNullOrEmpty, ThrowIfNullOrWhiteSpace, ThrowIfNegative, ThrowIfGreaterThan and ObjectDisposedException.ThrowIf, replace three lines of if/throw with one. They use [CallerArgumentExpression], so the parameter name comes from the argument text and stays correct after renames. The throwing code sits in a separate non-inlined helper, which keeps the fast path small and inlinable for the JIT.\n\nThey also carry nullable annotations: after ThrowIfNull(x) the compiler knows x isn't null, so the rest of the method has no warnings. That makes them the natural pairing with nullable reference types, which are compile-time only. I validate at public boundaries, because annotations don't stop a caller with nullable disabled or a ! from passing null, and trust annotations for private code.\n\nOne caveat: the helpers throw the standard exception types with standard messages. If a public API needs domain-specific messages, such as which business rule a value broke, I still write a custom check with an ArgumentException and a clear message.",
+            "keyPoints": [
+                "One-line guards; CallerArgumentExpression for names",
+                "Throw helpers keep the hot path small",
+                "Nullable flow analysis knows the value is non-null afterwards",
+                "NRT is compile-time only: still validate public entry points",
+                "Custom messages when the standard ones aren't enough"
+            ],
+            "followUps": [],
+            "relatedIds": ["12.3.1.1.1", "12.3.1.1.2"]
+        }
+    ],
+    "sources": [
+        {
+            "name": "Handling and throwing exceptions in .NET",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/exceptions/",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Exception-handling statements: throw, try-catch, try-finally",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/statements/exception-handling-statements",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "ExceptionDispatchInfo class (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.runtime.exceptionservices.exceptiondispatchinfo",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Exceptions and performance (design guidelines)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/design-guidelines/exceptions-and-performance",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Exception throwing (design guidelines)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/design-guidelines/exception-throwing",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "How to create user-defined exceptions",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/exceptions/how-to-create-user-defined-exceptions",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Best practices for exceptions",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/exceptions/best-practices-for-exceptions",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Asynchronous programming with async and await",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/asynchronous-programming/",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "checked and unchecked statements",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/statements/checked-and-unchecked",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Implement a Dispose method",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/garbage-collection/implementing-dispose",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "ArgumentNullException.ThrowIfNull method (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.argumentnullexception.throwifnull",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Manage exceptions with the debugger in Visual Studio",
+            "url": "https://learn.microsoft.com/en-us/visualstudio/debugger/managing-exceptions-with-the-debugger",
+            "license": "CC BY 4.0"
+        }
+    ]
+}

@@ -1,0 +1,696 @@
+{
+    "moduleId": "11",
+    "quizzes": [
+        {
+            "id": "11-quiz-1",
+            "title": "Query syntax, element operators and aggregates",
+            "description": "How query syntax translates, what First, Single and friends promise, and how aggregates behave on empty sequences and overflow.",
+            "questions": [
+                {
+                    "id": "11-quiz-1-q1",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "string[] fruit = [\"apple\", \"fig\", \"banana\"];\n\nvar query =\n    from w in fruit\n    let n = w.Length\n    where n > 3\n    orderby n descending\n    select $\"{w}:{n}\";\n\nConsole.WriteLine(string.Join(\",\", query));",
+                    "options": ["apple:5,banana:6", "banana:6,apple:5", "banana:6,apple:5,fig:3", "fig:3,apple:5,banana:6"],
+                    "correct": [1],
+                    "explanation": "let introduces a range variable (the compiler projects into an anonymous type carrying both w and n), where drops fig, and orderby ... descending becomes OrderByDescending. Query syntax is only sugar: the compiler rewrites it into Select, Where and OrderByDescending calls, so anything you can write in one syntax you can write in the other. let is handy when the computed value is used in several clauses.",
+                    "relatedIds": ["11.1.1.2.1"]
+                },
+                {
+                    "id": "11-quiz-1-q2",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "var pairs =\n    from x in new[] { 1, 2 }\n    from y in new[] { 'a', 'b' }\n    select $\"{x}{y}\";\n\nConsole.WriteLine(string.Join(\",\", pairs));",
+                    "options": ["1a,2b", "1a,1b,2a,2b", "1a,2a,1b,2b", "a1,b1,a2,b2"],
+                    "correct": [1],
+                    "explanation": "Two from clauses compile to SelectMany: for each x, the inner sequence is enumerated in full, so you get the cross product with x varying slowest. This is the method-syntax equivalent of a nested foreach. If the inner sequence is expensive (say, a query), it runs once per outer element, so materialise it first or use a join when you're matching by key.",
+                    "relatedIds": ["11.1.1.2.1", "11.2.2.1.3"]
+                },
+                {
+                    "id": "11-quiz-1-q3",
+                    "kind": "single",
+                    "prompt": "An EF Core query looks up a user by email with Single(u => u.Email == email). A teammate suggests First instead 'because it's faster'. What's the real difference?",
+                    "options": [
+                        "There's none; both stop at the first row.",
+                        "Single must prove there is no second match, so the SQL fetches up to two rows and throws if it finds two; First fetches one row. Use Single when a duplicate would be a data bug you want surfaced, and First (with an ORDER BY) when several matches are acceptable.",
+                        "First throws if there are several matches; Single doesn't.",
+                        "Single is translated to SQL but First is evaluated in memory."
+                    ],
+                    "correct": [1],
+                    "explanation": "The operators encode an expectation. Single and SingleOrDefault throw InvalidOperationException when more than one element matches, so providers ask the database for two rows (TOP(2) or LIMIT 2). The extra row rarely matters with an index on Email. First without ordering returns an arbitrary match, so pair it with OrderBy when it matters which one.",
+                    "relatedIds": ["11.1.2.1.1"]
+                },
+                {
+                    "id": "11-quiz-1-q4",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "int[] none = [];\nint?[] noneNullable = [];\n\nConsole.WriteLine(none.Sum());\nConsole.WriteLine(noneNullable.Max() is null);\n\ntry\n{\n    none.Max();\n}\ncatch (InvalidOperationException)\n{\n    Console.WriteLine(\"Max throws\");\n}",
+                    "options": ["0\nTrue\nMax throws", "0\nFalse\n0", "It throws on Sum", "0\nTrue\n0"],
+                    "correct": [0],
+                    "explanation": "Sum of an empty sequence is 0. For nullable element types, Min, Max and Average return null for an empty sequence. For non-nullable value types they throw InvalidOperationException ('Sequence contains no elements'), because there's no sensible value to return. Guard with Any(), use DefaultIfEmpty(), or project to a nullable type (Max(x => (int?)x)) when empty input is legitimate.",
+                    "relatedIds": ["11.1.2.2.1"]
+                },
+                {
+                    "id": "11-quiz-1-q5",
+                    "kind": "output",
+                    "prompt": "The project doesn't enable checked arithmetic. What does the program print?",
+                    "code": "int[] big = [int.MaxValue, 1];\n\ntry\n{\n    Console.WriteLine(big.Sum());\n}\ncatch (OverflowException)\n{\n    Console.WriteLine(\"overflow\");\n}\n\nConsole.WriteLine(big.Sum(x => (long)x));",
+                    "options": [
+                        "-2147483648\n2147483648",
+                        "overflow\n2147483648",
+                        "-2147483648\n-2147483648",
+                        "overflow\noverflow"
+                    ],
+                    "correct": [1],
+                    "explanation": "Enumerable.Sum for int, long and decimal always uses checked arithmetic internally, whatever the project setting, so the int overload throws OverflowException instead of wrapping. A hand-written loop with += would silently wrap to int.MinValue. Summing large values safely means projecting to a wider type, as the second call does with long.",
+                    "relatedIds": ["11.1.2.2.1"]
+                },
+                {
+                    "id": "11-quiz-1-q6",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "string[] letters = [\"a\", \"b\", \"c\"];\n\nstring reversed = letters.Aggregate((acc, s) => s + acc);\nint length = letters.Aggregate(\"\", (acc, s) => acc + s, result => result.Length);\n\nConsole.WriteLine($\"{reversed} {length}\");",
+                    "options": ["abc 3", "cba 3", "cba 0", "abc 0"],
+                    "correct": [1],
+                    "explanation": "The seedless Aggregate starts with the first element as the accumulator and folds the rest, so s + acc builds the string in reverse. The three-argument overload starts from a seed and then applies a result selector to the final accumulator. For string building over large inputs, prefer string.Concat or a StringBuilder seed, because each + allocates a new string.",
+                    "relatedIds": ["11.1.2.2.2"]
+                },
+                {
+                    "id": "11-quiz-1-q7",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "string[] words = [\"bb\", \"dd\", \"a\"];\n\nConsole.WriteLine($\"{words.MaxBy(w => w.Length)} {words.MinBy(w => w.Length)}\");",
+                    "options": ["dd a", "bb a", "bb ccc", "dd ccc"],
+                    "correct": [1],
+                    "explanation": "MaxBy and MinBy (.NET 6) return the element with the largest or smallest key, and on ties they keep the first one found. They're a single O(n) pass, unlike OrderByDescending(...).First(), and they return the element itself, unlike Max(selector), which returns the key. For an empty sequence of a reference type they return null; for value types they throw.",
+                    "relatedIds": ["11.1.2.2.3"]
+                },
+                {
+                    "id": "11-quiz-1-q8",
+                    "kind": "single",
+                    "prompt": "A method receives IEnumerable<Order> that's backed by a lazy stream of millions of records and checks if (orders.Count() > 0). What's the problem?",
+                    "options": [
+                        "None; Count() is O(1) for every sequence.",
+                        "Count() has to enumerate the whole stream when the source isn't a collection, while Any() stops at the first element; use Any(), or TryGetNonEnumeratedCount when you only want a cheap count if one exists.",
+                        "Count() throws for streams.",
+                        "Count() caches its result, so later items are missed."
+                    ],
+                    "correct": [1],
+                    "explanation": "Count() takes a fast path only when the source implements ICollection<T> (or is a LINQ iterator that knows its size); otherwise it walks every element. Any() returns after the first MoveNext. If the source is lazy, the full walk can also repeat expensive work, and a second enumeration may run the whole pipeline again. TryGetNonEnumeratedCount (.NET 6) tells you whether a count is available without enumerating.",
+                    "relatedIds": ["11.1.2.3.1", "11.1.2.2.1"]
+                },
+                {
+                    "id": "11-quiz-1-q9",
+                    "kind": "multiple",
+                    "prompt": "Which of these throw InvalidOperationException?",
+                    "options": [
+                        "First() on an empty int[]",
+                        "Average() on an empty int[]",
+                        "Min() on an empty string[]",
+                        "SingleOrDefault() on an int[] with two elements",
+                        "Max() on an empty int?[]"
+                    ],
+                    "correct": [0, 1, 3],
+                    "explanation": "First and Average throw on empty non-nullable sequences. Min and Max on an empty sequence of a reference or nullable type return null instead. The OrDefault suffix only covers the 'no elements' case: SingleOrDefault still throws when there's more than one element, which surprises people who use it as a 'safe' lookup.",
+                    "relatedIds": ["11.1.2.1.1", "11.1.2.2.1"]
+                }
+            ]
+        },
+        {
+            "id": "11-quiz-2",
+            "title": "Filtering and projecting",
+            "description": "OfType and Cast, Distinct and DistinctBy, Index and positions, anonymous types, and filtering nulls.",
+            "questions": [
+                {
+                    "id": "11-quiz-2-q1",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "object?[] mixed = [1, null, \"a\", 2L, 3];\n\nConsole.Write(string.Join(\",\", mixed.OfType<int>()) + \" \");\n\ntry\n{\n    Console.WriteLine(mixed.Where(o => o is not (null or string)).Cast<int>().Sum());\n}\ncatch (InvalidCastException)\n{\n    Console.WriteLine(\"InvalidCastException\");\n}",
+                    "options": ["1,2,3 6", "1,3 InvalidCastException", "1,3 6", "1,2,3 InvalidCastException"],
+                    "correct": [1],
+                    "explanation": "OfType<int>() keeps only elements whose run-time type is int, so the null, the string and the boxed long are dropped. Cast<int>() unboxes each element, and a boxed long can't be unboxed to int, so it throws InvalidCastException even though the value would fit. Cast doesn't perform numeric conversions; use Select(o => Convert.ToInt32(o)) or a pattern switch for that.",
+                    "relatedIds": ["11.2.1.1.2"]
+                },
+                {
+                    "id": "11-quiz-2-q2",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "int[] numbers = [1, 1, 2, 3, 2];\nstring[] words = [\"a\", \"bb\", \"cc\"];\n\nConsole.WriteLine($\"{string.Join(\",\", numbers.Distinct())} {string.Join(\",\", words.DistinctBy(w => w.Length))}\");",
+                    "options": ["1,2,3 a,bb", "3,2,1 a,cc", "1,2,3 a,cc", "1,1,2,3,2 a,bb,cc"],
+                    "correct": [0],
+                    "explanation": "Distinct and DistinctBy keep the first occurrence of each value or key, in the order they appear. LINQ to Objects implements this with a HashSet as it streams, so the order is predictable even though the docs only promise an unordered sequence. DistinctBy (.NET 6) keeps the whole element, which is why bb survives and cc, with the same length, is dropped.",
+                    "relatedIds": ["11.2.1.1.3"]
+                },
+                {
+                    "id": "11-quiz-2-q3",
+                    "kind": "single",
+                    "prompt": "Customer is a plain class with an Id property and no equality overrides. customers.Distinct() returns every duplicate row from a CSV import. Which fix doesn't work?",
+                    "options": [
+                        "customers.DistinctBy(c => c.Id)",
+                        "Pass an IEqualityComparer<Customer> that compares Id to Distinct.",
+                        "Implement IComparable<Customer> by Id.",
+                        "Make Customer a record whose only equality-relevant property is Id, or override Equals and GetHashCode."
+                    ],
+                    "correct": [2],
+                    "explanation": "Distinct uses equality, through EqualityComparer<T>.Default or the comparer you pass, and for a class without overrides that means reference equality. IComparable is about ordering and is ignored by Distinct. Overriding Equals without GetHashCode doesn't work either, because the hash set checks hash codes first. DistinctBy is the least invasive fix when you just need one key.",
+                    "relatedIds": ["11.2.1.1.3"]
+                },
+                {
+                    "id": "11-quiz-2-q4",
+                    "kind": "output",
+                    "prompt": "Index() is new in .NET 9. What does the program print?",
+                    "code": "string[] letters = [\"a\", \"b\", \"c\", \"d\"];\n\nvar afterFilter = letters.Where(s => s != \"b\").Index().Select(t => $\"{t.Index}{t.Item}\");\nvar beforeFilter = letters.Select((s, i) => $\"{i}{s}\").Where(s => !s.EndsWith('b'));\n\nConsole.WriteLine($\"{string.Join(\",\", afterFilter)} {string.Join(\",\", beforeFilter)}\");",
+                    "options": ["0a,2c,3d 0a,2c,3d", "0a,1c,2d 0a,2c,3d", "0a,1c,2d 0a,1c,2d", "0a,2c,3d 0a,1c,2d"],
+                    "correct": [1],
+                    "explanation": "An index is the position in the sequence at that stage of the pipeline. Index() after Where numbers the filtered elements 0, 1, 2. Select((s, i) => ...) before the filter sees the original positions. Index() returns (int Index, T Item) tuples, which reads better than the Select overload with an index and composes with deconstruction in foreach.",
+                    "relatedIds": ["11.2.2.1.2"]
+                },
+                {
+                    "id": "11-quiz-2-q5",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "var a = new { Id = 1, Name = \"x\" };\nvar b = new { Id = 1, Name = \"x\" };\n\nConsole.WriteLine($\"{a.Equals(b)} {a == b} {a.GetType() == b.GetType()}\");",
+                    "options": ["True True True", "True False True", "False False True", "True False False"],
+                    "correct": [1],
+                    "explanation": "Anonymous types override Equals and GetHashCode to compare all their properties, so Equals is true. They don't overload ==, so == compares references and is false. Within one assembly, anonymous types with the same property names, types and order share a single generated type. That value equality is what makes them work as composite keys in GroupBy, Join and Distinct.",
+                    "relatedIds": ["11.2.2.1.1"]
+                },
+                {
+                    "id": "11-quiz-2-q6",
+                    "kind": "multiple",
+                    "prompt": "Which statements about anonymous types are true?",
+                    "options": [
+                        "Their properties are read-only.",
+                        "A method can only return one as object (or dynamic), because the type has no name you can write.",
+                        "Since C# 10 you can use a with expression to copy one with a changed property.",
+                        "They can implement interfaces if you list them after new."
+                    ],
+                    "correct": [0, 1, 2],
+                    "explanation": "Anonymous types are immutable, compiler-named classes. Because you can't name the type, it can't appear in a method signature, which is why tuples or records are better for results that cross method boundaries. C# 10 extended with to anonymous types. There's no syntax for them to implement interfaces.",
+                    "relatedIds": ["11.2.2.1.1"]
+                },
+                {
+                    "id": "11-quiz-2-q7",
+                    "kind": "single",
+                    "prompt": "With nullable reference types enabled, names is string?[]. Which expression gives you an IEnumerable<string> (no ?) and actually skips the nulls?",
+                    "options": [
+                        "names.Where(n => n != null)",
+                        "names.OfType<string>()",
+                        "names.Cast<string>()",
+                        "names.Select(n => n!)"
+                    ],
+                    "correct": [1],
+                    "explanation": "Where filters the nulls, but the compiler doesn't narrow the element type through a lambda, so the result is still IEnumerable<string?>. OfType<string>() checks each element's type, and null never matches, so it both filters and gives the non-nullable type. Cast<string>() and n! change the static type without removing anything, so nulls flow through and fail later.",
+                    "relatedIds": ["11.2.1.1.2", "11.2.1.1.1"]
+                },
+                {
+                    "id": "11-quiz-2-q8",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "string[] parts = [\"ab\", \"c\"];\n\nConsole.WriteLine($\"{parts.SelectMany(s => s).Count()} {parts.Select(s => s.ToUpper()).Count()}\");",
+                    "options": ["3 2", "2 2", "3 3", "2 3"],
+                    "correct": [0],
+                    "explanation": "SelectMany flattens: a string is an IEnumerable<char>, so the selector s => s yields each character and the result has three chars. Select maps each element to exactly one result, here two strings. Reaching for Select when you need SelectMany gives you a sequence of sequences, which often shows up as an IEnumerable<IEnumerable<T>> or a List<List<T>> where a flat list was expected.",
+                    "relatedIds": ["11.2.2.1.3"]
+                }
+            ]
+        },
+        {
+            "id": "11-quiz-3",
+            "title": "Sorting and partitioning",
+            "description": "OrderBy versus ThenBy, stability, Reverse on .NET 10, the cost of sort-then-take, culture in comparisons, and Take, Skip, Chunk and paging.",
+            "questions": [
+                {
+                    "id": "11-quiz-3-q1",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "string[] words = [\"bb\", \"a\", \"ccc\", \"dd\"];\n\nvar sorted = words.OrderBy(w => w.Length).OrderBy(w => w[0]);\n\nConsole.WriteLine(string.Join(\",\", sorted));",
+                    "options": ["a,bb,dd,ccc", "a,bb,ccc,dd", "ccc,dd,bb,a", "bb,a,ccc,dd"],
+                    "correct": [1],
+                    "explanation": "The second OrderBy starts a new sort by first letter, replacing length as the primary key; it doesn't add a secondary key. Because OrderBy is stable, the length order from the first sort survives only among items with the same first letter, and here every first letter differs. To sort by length and then by letter, use OrderBy(w => w.Length).ThenBy(w => w[0]), which would give a,bb,dd,ccc.",
+                    "relatedIds": ["11.2.3.1.1"]
+                },
+                {
+                    "id": "11-quiz-3-q2",
+                    "kind": "output",
+                    "prompt": "On .NET 10 with C# 14, what does the program print?",
+                    "code": "int[] array = [1, 2, 3];\nList<int> list = [1, 2, 3];\n\narray.Reverse();\nlist.Reverse();\n\nConsole.WriteLine($\"{string.Join(\",\", array)} {string.Join(\",\", list)}\");",
+                    "options": ["3,2,1 3,2,1", "1,2,3 3,2,1", "3,2,1 1,2,3", "1,2,3 1,2,3"],
+                    "correct": [1],
+                    "explanation": "List<T>.Reverse() is an instance method that reverses in place. For an array, array.Reverse() is LINQ's Reverse, which returns a new lazy sequence, so calling it as a statement does nothing. C# 14's implicit span conversions would have bound array.Reverse() to MemoryExtensions.Reverse(Span<T>), which reverses in place, so .NET 10 added an Enumerable.Reverse(T[]) overload to keep the old meaning. If you want an in-place reversal of an array, call Array.Reverse(array) or array.AsSpan().Reverse().",
+                    "relatedIds": ["11.2.3.1.2"]
+                },
+                {
+                    "id": "11-quiz-3-q3",
+                    "kind": "output",
+                    "prompt": "The source changes after the query is built. What does the program print?",
+                    "code": "var source = new List<int> { 3, 1, 2 };\nvar ordered = source.OrderBy(x => x);\n\nsource.Add(0);\n\nConsole.WriteLine(string.Join(\",\", ordered));",
+                    "options": ["1,2,3", "0,1,2,3", "3,1,2,0", "It throws InvalidOperationException"],
+                    "correct": [1],
+                    "explanation": "OrderBy is deferred: building the query only stores the source and the key selector. When the query is enumerated, OrderBy reads the whole source into a buffer and sorts it, so it sees the 0 added afterwards. Once that buffering starts, later changes to the list aren't seen. If you need a snapshot at a particular moment, call ToList() or ToArray() then.",
+                    "relatedIds": ["11.2.3.1.1", "11.4.1.1.1"]
+                },
+                {
+                    "id": "11-quiz-3-q4",
+                    "kind": "single",
+                    "prompt": "You need the cheapest product in a large in-memory list. Which is the best choice on .NET 10, and why?",
+                    "options": [
+                        "products.OrderBy(p => p.Price).First(), because the runtime only finds the minimum.",
+                        "products.MinBy(p => p.Price): one O(n) pass; OrderBy(...).First() buffers and sorts the whole list, which costs O(n log n) comparisons.",
+                        "products.Min(p => p.Price), because it returns the product.",
+                        "products.OrderByDescending(p => p.Price).Last()."
+                    ],
+                    "correct": [1],
+                    "explanation": "MinBy compares each element once and returns the element. Counting comparisons on .NET 10 shows OrderBy(...).First() over 1,000 items doing about 11,000 comparisons (a full sort) against 999 for MinBy. Min(selector) returns the price, not the product. Against a database the trade-off differs: OrderBy(...).First() translates to ORDER BY with TOP 1, which an index makes cheap.",
+                    "relatedIds": ["11.2.3.1.1", "11.1.2.2.3"]
+                },
+                {
+                    "id": "11-quiz-3-q5",
+                    "kind": "single",
+                    "prompt": "An export sorts customer codes with codes.Order() and the order differs between a developer laptop and a Linux container in production. Why, and what's the fix?",
+                    "options": [
+                        "Order() is unstable, so ties come out randomly.",
+                        "The default string comparer is culture-sensitive, so the result depends on the current culture and globalization settings (for example ICU versus invariant mode); pass StringComparer.Ordinal for identifiers.",
+                        "Linux sorts strings in reverse.",
+                        "Order() uses hash codes, which are randomised per process."
+                    ],
+                    "correct": [1],
+                    "explanation": "Comparer<string>.Default compares using the current culture. Machines with different cultures, or containers running with InvariantGlobalization, order mixed-case or accented strings differently. For codes, keys and anything that isn't shown to users as natural-language text, sort with StringComparer.Ordinal (or OrdinalIgnoreCase) to get a deterministic, faster comparison.",
+                    "relatedIds": ["11.2.3.1.2"]
+                },
+                {
+                    "id": "11-quiz-3-q6",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "int[] values = [1, 2, 5, 1, 2];\n\nstring taken = string.Join(\",\", values.TakeWhile(x => x < 3));\nstring skipped = string.Join(\",\", values.SkipWhile(x => x < 3));\nstring lastThree = string.Join(\",\", Enumerable.Range(1, 10).Take(^3..));\n\nConsole.WriteLine($\"{taken}|{skipped}|{lastThree}\");",
+                    "options": ["1,2|5,1,2|8,9,10", "1,2,1,2|5|8,9,10", "1,2|5,1,2|1,2,3", "1,2|5|8,9,10"],
+                    "correct": [0],
+                    "explanation": "TakeWhile stops at the first element that fails the predicate, and SkipWhile skips only that leading run, so the later 1 and 2 stay. That's different from Where, which tests every element. Take with a range (.NET 6) accepts from-the-end indexes, so Take(^3..) gives the last three without computing Count() yourself.",
+                    "relatedIds": ["11.2.4.1.1"]
+                },
+                {
+                    "id": "11-quiz-3-q7",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "string[] words = [\"bb\", \"a\", \"ccc\", \"dd\"];\n\nConsole.WriteLine(string.Join(\"|\", words.Chunk(3).Select(chunk => string.Join(\",\", chunk))));",
+                    "options": ["bb,a,ccc|dd", "bb,a|ccc,dd", "bb,a,ccc|dd,,", "It throws because 4 isn't a multiple of 3"],
+                    "correct": [0],
+                    "explanation": "Chunk(3) (.NET 6) yields arrays of up to three elements; the last chunk holds whatever is left, so it can be shorter, and there's no padding. Each chunk is a new array, which matters when you chunk millions of items. It's the standard way to batch work, for example sending 100 records per API call.",
+                    "relatedIds": ["11.2.4.1.2"]
+                },
+                {
+                    "id": "11-quiz-3-q8",
+                    "kind": "single",
+                    "prompt": "An admin grid pages through 20 million audit rows with OrderBy(a => a.Id).Skip(page * 50).Take(50) in EF Core. Deep pages take seconds. What's the better design?",
+                    "options": [
+                        "Remove the OrderBy, since sorting is the slow part.",
+                        "Use keyset (seek) pagination: remember the last Id shown and query Where(a => a.Id > lastId).OrderBy(a => a.Id).Take(50), which an index answers directly.",
+                        "Load all rows once and page in memory with Chunk.",
+                        "Replace Skip/Take with ElementAt in a loop."
+                    ],
+                    "correct": [1],
+                    "explanation": "OFFSET makes the database walk and discard every skipped row, so page 100,000 reads five million rows. Keyset pagination seeks straight to the position with an index range scan and stays fast at any depth; the trade-off is no jumping to an arbitrary page number. Removing OrderBy is wrong in any case: without it, pages aren't deterministic and rows can repeat or vanish between pages.",
+                    "relatedIds": ["11.2.4.1.2", "11.2.4.1.1"]
+                },
+                {
+                    "id": "11-quiz-3-q9",
+                    "kind": "trueFalse",
+                    "prompt": "OrderBy and ThenBy in LINQ to Objects perform a stable sort: elements with equal keys keep their original relative order.",
+                    "options": ["True", "False"],
+                    "correct": [0],
+                    "explanation": "True. Enumerable.OrderBy is documented as stable, unlike List<T>.Sort and Array.Sort. That's why chaining a second OrderBy keeps the first ordering among ties, and why you can rely on OrderBy when the input order carries meaning. Database providers make no such promise; add explicit tie-breakers in SQL.",
+                    "relatedIds": ["11.2.3.1.1"]
+                }
+            ]
+        },
+        {
+            "id": "11-quiz-4",
+            "title": "Grouping, joins and set operations",
+            "description": "GroupBy, ToLookup, CountBy and AggregateBy, Join, GroupJoin and .NET 10's LeftJoin, Zip, and how set operators treat duplicates.",
+            "questions": [
+                {
+                    "id": "11-quiz-4-q1",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "string[] codes = [\"b1\", \"a1\", \"b2\", \"c1\", \"a2\"];\n\nvar groups = codes.GroupBy(s => s[0]).Select(g => $\"{g.Key}:{string.Join(\"\", g.Select(s => s[1]))}\");\n\nConsole.WriteLine(string.Join(\" \", groups));",
+                    "options": ["a:12 b:12 c:1", "b:12 a:12 c:1", "b:1 a:1 b:2 c:1 a:2", "a:21 b:21 c:1"],
+                    "correct": [1],
+                    "explanation": "LINQ to Objects' GroupBy yields groups in the order their keys first appear, and the elements of each group in their original order. It's not sorted by key; add OrderBy(g => g.Key) if you need that. GroupBy is deferred, but on the first MoveNext it reads the entire source to build all groups, so it can't stream an unbounded sequence.",
+                    "relatedIds": ["11.3.1.1.1"]
+                },
+                {
+                    "id": "11-quiz-4-q2",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "string[] words = [\"bb\", \"a\", \"ccc\", \"dd\"];\n\nvar lookup = words.ToLookup(w => w.Length);\nvar dictionary = words.GroupBy(w => w.Length).ToDictionary(g => g.Key, g => g.ToList());\n\nConsole.Write($\"{lookup[5].Count()} {lookup[2].Count()} \");\n\ntry\n{\n    Console.WriteLine(dictionary[5].Count);\n}\ncatch (KeyNotFoundException)\n{\n    Console.WriteLine(\"KeyNotFoundException\");\n}",
+                    "options": [
+                        "0 2 KeyNotFoundException",
+                        "0 2 0",
+                        "It throws KeyNotFoundException on lookup[5]",
+                        "2 2 KeyNotFoundException"
+                    ],
+                    "correct": [0],
+                    "explanation": "An ILookup returns an empty sequence for a missing key, while a dictionary's indexer throws KeyNotFoundException. ToLookup is also immediate (it executes at once), whereas GroupBy is deferred and re-runs on each enumeration. A lookup is a good fit for a one-to-many index you'll query repeatedly, such as orders by customer ID.",
+                    "relatedIds": ["11.3.1.1.2"]
+                },
+                {
+                    "id": "11-quiz-4-q3",
+                    "kind": "output",
+                    "prompt": "CountBy and AggregateBy are new in .NET 9. What does the program print?",
+                    "code": "string[] events = [\"a\", \"b\", \"a\", \"c\"];\n(string Key, int Amount)[] payments = [(\"x\", 1), (\"y\", 2), (\"x\", 3)];\n\nvar counts = events.CountBy(e => e).Select(kv => $\"{kv.Key}={kv.Value}\");\nvar totals = payments.AggregateBy(p => p.Key, 0, (sum, p) => sum + p.Amount).Select(kv => $\"{kv.Key}{kv.Value}\");\n\nConsole.WriteLine($\"{string.Join(\",\", counts)} {string.Join(\",\", totals)}\");",
+                    "options": ["a=2,b=1,c=1 x4,y2", "a=1,b=1,c=1 x4,y2", "a=2,b=1,c=1 x1,y2,x3", "a=2,b=1,c=1 x3,y2"],
+                    "correct": [0],
+                    "explanation": "CountBy returns key and count pairs, and AggregateBy folds each key's elements into one accumulator, here a running sum, so x gets 1 + 3. Both keep only one value per key instead of the full list of elements that GroupBy builds, which saves a lot of memory on big inputs.",
+                    "relatedIds": ["11.3.1.1.3"]
+                },
+                {
+                    "id": "11-quiz-4-q4",
+                    "kind": "single",
+                    "prompt": "A job counts events per user over a 50-million-row stream with events.GroupBy(e => e.UserId).Select(g => (g.Key, g.Count())). It runs out of memory. What's the best fix on .NET 9 or later?",
+                    "options": [
+                        "Add ToList() before GroupBy.",
+                        "Use events.CountBy(e => e.UserId), which keeps one counter per user instead of buffering every event in its group.",
+                        "Replace GroupBy with ToLookup.",
+                        "Sort the stream by UserId first."
+                    ],
+                    "correct": [1],
+                    "explanation": "GroupBy stores every element in its group before you can count, so memory grows with the number of events, not the number of users. CountBy (or AggregateBy for other aggregates) keeps one accumulator per key. ToList and ToLookup buffer even more. Sorting helps only if you write a streaming group-adjacent operator yourself, and sorting itself buffers.",
+                    "relatedIds": ["11.3.1.1.3", "11.3.1.1.1"]
+                },
+                {
+                    "id": "11-quiz-4-q5",
+                    "kind": "output",
+                    "prompt": "LeftJoin is new in .NET 10. What does the program print?",
+                    "code": "(string Name, string Dept)[] people = [(\"ann\", \"a\"), (\"bob\", \"b\")];\n(string Id, string Title)[] departments = [(\"a\", \"Eng\")];\n\nvar inner = people.Join(departments, p => p.Dept, d => d.Id, (p, d) => $\"{p.Name}:{d.Title}\");\nvar left = people.LeftJoin(departments, p => p.Dept, d => d.Id,\n    (p, d) => $\"{p.Name}:{(d == default ? \"none\" : d.Title)}\");\n\nConsole.WriteLine($\"{string.Join(\",\", inner)}|{string.Join(\",\", left)}\");",
+                    "options": [
+                        "ann:Eng|ann:Eng,bob:none",
+                        "ann:Eng|ann:Eng",
+                        "ann:Eng,bob:none|ann:Eng,bob:none",
+                        "ann:Eng|bob:none"
+                    ],
+                    "correct": [0],
+                    "explanation": "Join is an inner join: bob's department b has no match, so bob disappears. LeftJoin keeps every outer element, passing default for the inner element when nothing matches, here a default tuple, which the result selector turns into none. Before .NET 10 a left join needed GroupJoin plus SelectMany with DefaultIfEmpty, which is hard to read; .NET 10 also added RightJoin.",
+                    "relatedIds": ["11.3.2.1.3", "11.3.2.1.1"]
+                },
+                {
+                    "id": "11-quiz-4-q6",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "string[] customers = [\"a\", \"b\"];\n(string Customer, int OrderId)[] orders = [(\"a\", 1), (\"a\", 2)];\n\nvar counts = customers.GroupJoin(orders, c => c, o => o.Customer, (c, matches) => $\"{c}{matches.Count()}\");\n\nConsole.WriteLine(string.Join(\",\", counts));",
+                    "options": ["a2,b0", "a2", "a1,a2,b0", "a2,b1"],
+                    "correct": [0],
+                    "explanation": "GroupJoin pairs each outer element with the sequence of matching inner elements, which may be empty, so b still appears with a count of 0. That makes it the natural shape for one-to-many results such as a customer with their orders. Inner Join would drop b and return a twice, once per match.",
+                    "relatedIds": ["11.3.2.1.2"]
+                },
+                {
+                    "id": "11-quiz-4-q7",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "int[] numbers = [1, 1, 2, 3, 2];\n\nConsole.WriteLine($\"{string.Join(\",\", numbers.Except([3]))} {string.Join(\",\", numbers.Union([4, 1]))}\");",
+                    "options": ["1,1,2,2 1,1,2,3,2,4,1", "1,2 1,2,3,4", "1,1,2,2 1,2,3,4", "1,2 1,1,2,3,2,4"],
+                    "correct": [1],
+                    "explanation": "Except, Intersect and Union are set operations: their results contain no duplicates, even duplicates that came from the first sequence alone. So Except([3]) turns 1, 1, 2, 3, 2 into 1, 2, and Union keeps each distinct value once, in first-seen order. If you want 'remove these values but keep duplicates', use Where(x => !exclude.Contains(x)) with a HashSet; if you want to append, use Concat.",
+                    "relatedIds": ["11.3.3.1.1", "11.3.3.1.2"]
+                },
+                {
+                    "id": "11-quiz-4-q8",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "int[] ids = [1, 2, 3];\nstring[] names = [\"a\", \"b\"];\nbool[] flags = [true, false, true];\n\nConsole.WriteLine(string.Join(\",\", ids.Zip(names, flags).Select(t => $\"{t.First}{t.Second}{t.Third}\")));",
+                    "options": [
+                        "1aTrue,2bFalse",
+                        "1aTrue,2bFalse,3True",
+                        "1aTrue,2bFalse,3 True",
+                        "It throws because the lengths differ"
+                    ],
+                    "correct": [0],
+                    "explanation": "Zip pairs elements by position and stops when the shortest sequence ends, silently dropping the rest. The three-sequence overload (.NET 6) returns (First, Second, Third) tuples. If the inputs should always have the same length, check it, because Zip won't tell you about a mismatch.",
+                    "relatedIds": ["11.3.2.1.4"]
+                },
+                {
+                    "id": "11-quiz-4-q9",
+                    "kind": "single",
+                    "prompt": "A report matches 50,000 orders to 20,000 customers with orders.Select(o => (o, customers.First(c => c.Id == o.CustomerId))). It's very slow. Why is Join faster?",
+                    "options": [
+                        "Join runs in parallel.",
+                        "Join builds a hash lookup of the inner sequence once and then probes it per outer element, roughly O(n + m); the First-inside-Select version scans customers for every order, O(n × m).",
+                        "Join sorts both sequences first.",
+                        "Join caches results between runs."
+                    ],
+                    "correct": [1],
+                    "explanation": "Enumerable.Join (like GroupJoin, LeftJoin and ToLookup) hashes the inner keys into a lookup, then streams the outer sequence and looks each key up. The nested search does up to a billion comparisons here. A Dictionary built with ToDictionary gives the same benefit when you'd rather keep a loop. Note that Join skips elements whose key is null.",
+                    "relatedIds": ["11.3.2.1.1"]
+                },
+                {
+                    "id": "11-quiz-4-q10",
+                    "kind": "multiple",
+                    "prompt": "Which statements about the set operators are true?",
+                    "options": [
+                        "ExceptBy, IntersectBy and UnionBy (.NET 6) take a key selector, and the second argument of ExceptBy and IntersectBy is a sequence of keys, not of elements.",
+                        "Concat removes duplicates between the two sequences.",
+                        "Union yields each distinct element in the order it's first seen, from the first sequence then the second.",
+                        "Intersect returns an element twice if it appears twice in both sequences."
+                    ],
+                    "correct": [0, 2],
+                    "explanation": "The By variants compare by a key, and ExceptBy and IntersectBy expect keys for the second sequence, for example people.ExceptBy(bannedIds, p => p.Id). Concat simply appends and keeps duplicates. Union and Intersect produce distinct results; Intersect yields each common element once.",
+                    "relatedIds": ["11.3.3.1.1"]
+                }
+            ]
+        },
+        {
+            "id": "11-quiz-5",
+            "title": "Deferred execution, materialising and performance",
+            "description": "When queries run, multiple enumeration, captured variables, conversions to collections, IQueryable boundaries, custom operators and cost.",
+            "questions": [
+                {
+                    "id": "11-quiz-5-q1",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "int[] numbers = [1, 1, 2, 3, 2];\nint threshold = 2;\n\nvar query = numbers.Where(n => n > threshold);\nthreshold = 0;\n\nConsole.WriteLine(query.Count());",
+                    "options": ["1", "2", "5", "3"],
+                    "correct": [2],
+                    "explanation": "The lambda captures the variable threshold, not its value, and Where doesn't run until Count() enumerates. By then threshold is 0, so all five numbers pass. This bites when a query is built in one place and enumerated later, for example inside a loop that changes the captured variable. Materialise with ToList() at the moment you want the values fixed, or copy the value into a local that never changes.",
+                    "relatedIds": ["11.4.1.1.3"]
+                },
+                {
+                    "id": "11-quiz-5-q2",
+                    "kind": "output",
+                    "prompt": "How many times does the selector run?",
+                    "code": "int[] numbers = [1, 1, 2, 3, 2];\nint calls = 0;\n\nvar query = numbers.Select(n =>\n{\n    calls++;\n    return n;\n});\n\nint count = query.Count();\nbool any = query.Any();\nint first = query.First();\n\nConsole.WriteLine(calls);",
+                    "options": ["5", "7", "15", "3"],
+                    "correct": [1],
+                    "explanation": "The query isn't stored; each operator enumerates it again. Count() runs the selector for all five elements, Any() stops after the first, and First() also stops after the first, so 7 calls. If the selector were a database call or an HTTP request, that's 7 calls instead of 5. Materialise once with ToList() when you'll read the results more than once.",
+                    "relatedIds": ["11.4.1.1.2"]
+                },
+                {
+                    "id": "11-quiz-5-q3",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "var query = Enumerable.Range(1, 3).Select(x => 10 / (x - 2));\nConsole.WriteLine(\"built\");\n\ntry\n{\n    Console.WriteLine(query.First());\n    Console.WriteLine(query.ToList().Count);\n}\ncatch (DivideByZeroException)\n{\n    Console.WriteLine(\"dz\");\n}",
+                    "options": ["built\n-10\n3", "built\n-10\ndz", "dz", "built\ndz"],
+                    "correct": [1],
+                    "explanation": "Creating the query evaluates nothing, so built prints first. First() pulls only the first element, 10 / (1 - 2) = -10. ToList() enumerates everything and hits the division by zero for x = 2. With deferred queries, exceptions show up where the query is consumed, which can be a long way from where it was written; stack traces point into the lambda, which helps.",
+                    "relatedIds": ["11.4.1.1.1"]
+                },
+                {
+                    "id": "11-quiz-5-q4",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "var list = new List<int> { 1, 2, 3 };\n\ntry\n{\n    foreach (int x in list.Where(x => x > 1))\n    {\n        list.Add(x);\n    }\n    Console.WriteLine(\"ok\");\n}\ncatch (InvalidOperationException)\n{\n    Console.WriteLine(\"ioe\");\n}",
+                    "options": ["ok", "ioe", "2,3,2,3", "It never ends"],
+                    "correct": [1],
+                    "explanation": "A Where over a List<T> enumerates the list underneath, and adding to the list changes its version, so the next MoveNext throws InvalidOperationException ('Collection was modified'). Deferred queries are live views over their source. Call ToList() on the query first if the loop must change the source, so you iterate a snapshot.",
+                    "relatedIds": ["11.4.1.1.1", "11.4.2.1.1"]
+                },
+                {
+                    "id": "11-quiz-5-q5",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "string[] codes = [\"a\", \"A\", \"b\"];\n\nConsole.Write(codes.ToHashSet(StringComparer.OrdinalIgnoreCase).Count + \" \");\n\ntry\n{\n    codes.ToDictionary(c => c, StringComparer.OrdinalIgnoreCase);\n    Console.WriteLine(\"ok\");\n}\ncatch (ArgumentException)\n{\n    Console.WriteLine(\"ArgumentException\");\n}",
+                    "options": ["3 ok", "2 ArgumentException", "2 ok", "3 ArgumentException"],
+                    "correct": [1],
+                    "explanation": "ToHashSet with a case-insensitive comparer silently drops A as a duplicate of a. ToDictionary calls Add for each element and throws ArgumentException on the duplicate key. If duplicates are expected, decide explicitly: GroupBy then ToDictionary, ToLookup, or DistinctBy before ToDictionary. On .NET 8 and later, ToDictionary also has overloads for sequences of KeyValuePair and tuples.",
+                    "relatedIds": ["11.4.2.1.1"]
+                },
+                {
+                    "id": "11-quiz-5-q6",
+                    "kind": "single",
+                    "prompt": "A repository method is declared IEnumerable<Order> GetOrders() => _db.Orders;. Callers write repo.GetOrders().Where(o => o.Total > 100).Take(10). What happens with EF Core?",
+                    "options": [
+                        "EF translates the Where and Take into SQL, as usual.",
+                        "Because the static type is IEnumerable<Order>, Where and Take bind to Enumerable, so EF sends SELECT * FROM Orders and the filtering and Take happen in memory after streaming every row.",
+                        "It throws because IEnumerable can't be filtered.",
+                        "EF caches the whole table, so it's fast after the first call."
+                    ],
+                    "correct": [1],
+                    "explanation": "Extension methods bind by static type. Returning IEnumerable<T> ends the IQueryable<T> chain, so everything after it runs on the client. Return IQueryable<T> if callers should compose the query, or better, expose methods that take the criteria and return materialised results. Logging EF's generated SQL is the quickest way to spot this.",
+                    "relatedIds": ["11.4.2.2.1"]
+                },
+                {
+                    "id": "11-quiz-5-q7",
+                    "kind": "multiple",
+                    "prompt": "You're writing a LINQ-style extension method. Which are good practice?",
+                    "options": [
+                        "Validate arguments eagerly in a non-iterator method, then return a private iterator.",
+                        "Stream results with yield return instead of building a full list first, when the operation allows it.",
+                        "Enumerate the source only once.",
+                        "Call ToList() on the source at the start to make enumeration safe."
+                    ],
+                    "correct": [0, 1, 2],
+                    "explanation": "Built-in operators throw ArgumentNullException at the call site and stream lazily, and callers expect yours to do the same. Enumerating the source more than once can repeat side effects and fails for one-shot sources. Calling ToList() up front breaks laziness, wastes memory, and never finishes for infinite sequences; only buffer when the algorithm truly needs it, as OrderBy does.",
+                    "relatedIds": ["11.4.3.1.1"]
+                },
+                {
+                    "id": "11-quiz-5-q8",
+                    "kind": "single",
+                    "prompt": "A request handler runs items.Where(i => i.Active).Select(i => i.Id).ToList() over a 10-item list millions of times per minute, and a profile shows it near the top for allocations. What's the right response?",
+                    "options": [
+                        "LINQ never allocates on .NET 10, so the profiler is wrong.",
+                        "Each call allocates iterator objects, possibly a closure and the result list; on a measured hot path, rewrite it as a plain loop (or presize the list) and keep LINQ elsewhere for readability.",
+                        "Switch to PLINQ to make it faster.",
+                        "Add AsEnumerable() to avoid allocations."
+                    ],
+                    "correct": [1],
+                    "explanation": "LINQ to Objects has many fast paths in .NET 9 and 10, but a Where/Select chain still allocates iterator objects and the result, and any lambda that captures state allocates a closure. That's negligible almost everywhere, and LINQ is clearer, so only change code that a profiler shows is hot. PLINQ adds overhead for small inputs, and AsEnumerable changes nothing for an in-memory list.",
+                    "relatedIds": ["11.4.3.1.2"]
+                },
+                {
+                    "id": "11-quiz-5-q9",
+                    "kind": "trueFalse",
+                    "prompt": "Calling Count() on an IEnumerable<T> variable that refers to a List<T> enumerates the whole list.",
+                    "options": ["True", "False"],
+                    "correct": [1],
+                    "explanation": "False. Count() checks whether the source implements ICollection<T> (and a few internal LINQ interfaces) and returns its Count property directly. The same applies to ElementAt and Last on IList<T>. That's why the static type isn't what decides the cost; the run-time type is. For truly lazy sources, it does enumerate everything.",
+                    "relatedIds": ["11.4.3.1.2", "11.1.2.2.1"]
+                }
+            ]
+        }
+    ],
+    "sources": [
+        {
+            "name": "Language Integrated Query (LINQ) overview",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/linq/",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Query keywords (C# reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/keywords/query-keywords",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Enumerable class (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.linq.enumerable",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Enumerable.Single method (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.linq.enumerable.single",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Enumerable.Sum method (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.linq.enumerable.sum",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Enumerable.Aggregate method (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.linq.enumerable.aggregate",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Enumerable.MaxBy method (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.linq.enumerable.maxby",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Enumerable.OfType method (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.linq.enumerable.oftype",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Enumerable.DistinctBy method (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.linq.enumerable.distinctby",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Enumerable.Index method (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.linq.enumerable.index",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Anonymous types",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/programming-guide/classes-and-structs/anonymous-types",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Sorting data",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/linq/standard-query-operators/sorting-data",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Partitioning data",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/linq/standard-query-operators/partitioning-data",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Enumerable.Chunk method (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.linq.enumerable.chunk",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Grouping data",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/linq/standard-query-operators/grouping-data",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Enumerable.CountBy method (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.linq.enumerable.countby",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Enumerable.AggregateBy method (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.linq.enumerable.aggregateby",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Join operations",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/linq/standard-query-operators/join-operations",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Enumerable.LeftJoin method (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.linq.enumerable.leftjoin",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Enumerable.Zip method (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.linq.enumerable.zip",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Set operations",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/linq/standard-query-operators/set-operations",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Deferred execution and lazy evaluation",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/linq/deferred-execution-lazy-evaluation",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Enumerable.ToDictionary method (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.linq.enumerable.todictionary",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "IQueryable<T> interface (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.linq.iqueryable-1",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "What's new in C# 14",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/whats-new/csharp-14",
+            "license": "CC BY 4.0"
+        }
+    ]
+}

@@ -1,0 +1,695 @@
+{
+    "moduleId": "9",
+    "quizzes": [
+        {
+            "id": "9-quiz-1",
+            "title": "Arrays, ranges and List<T> internals",
+            "description": "Slicing semantics, bounds, array shapes, Array helpers, and how List<T> grows, removes and sorts.",
+            "questions": [
+                {
+                    "id": "9-quiz-1-q1",
+                    "kind": "output",
+                    "prompt": "Ranges on an array and on a span look alike. What does the program print?",
+                    "code": "int[] a = [1, 2, 3, 4, 5];\n\nint[] slice = a[1..3];\nslice[0] = 99;\n\nSpan<int> span = a.AsSpan(1..3);\nspan[1] = 42;\n\nConsole.WriteLine(string.Join(\",\", a));",
+                    "options": ["1,99,42,4,5", "1,2,42,4,5", "1,99,3,4,5", "1,2,3,4,5"],
+                    "correct": [1],
+                    "explanation": "Applying a range to an array (a[1..3]) calls RuntimeHelpers.GetSubArray, which allocates a new array and copies the elements, so writing to slice never touches a. AsSpan(1..3) is a view over the same memory, so span[1] writes a[2]. The tempting answer assumes both are views, which is how they behave for Span<T> and Memory<T> but not for arrays or strings. In hot paths, slice with AsSpan or ArraySegment instead of a range on the array to avoid the copy.",
+                    "relatedIds": ["9.1.1.1.3"]
+                },
+                {
+                    "id": "9-quiz-1-q2",
+                    "kind": "multiple",
+                    "prompt": "a is an int[] of length 5. Which of these expressions throw at run time?",
+                    "options": ["a[^0]", "a[5..]", "a[..^5]", "a[3..2]"],
+                    "correct": [0, 3],
+                    "explanation": "^0 means 'one past the last element', so it's valid as the end of a range but indexing with it is out of bounds and throws IndexOutOfRangeException. a[5..] and a[..^5] are empty ranges at the edges and return empty arrays. a[3..2] has a start after its end and throws ArgumentOutOfRangeException. Remember that ranges are half-open: start inclusive, end exclusive, and an empty range is legal as long as start <= end.",
+                    "relatedIds": ["9.1.1.1.3", "9.1.1.1.2"]
+                },
+                {
+                    "id": "9-quiz-1-q3",
+                    "kind": "output",
+                    "prompt": "What does this print on .NET 10?",
+                    "code": "var list = new List<int>();\nConsole.Write(list.Capacity);\n\nlist.Add(1);\nConsole.Write(\" \" + list.Capacity);\n\nfor (int i = 0; i < 4; i++)\n{\n    list.Add(i);\n}\nConsole.Write(\" \" + list.Capacity);\n\nlist.TrimExcess();\nConsole.WriteLine(\" \" + list.Capacity);",
+                    "options": ["0 4 8 5", "0 1 5 5", "4 4 8 8", "0 4 8 8"],
+                    "correct": [0],
+                    "explanation": "A new List<int>() has capacity 0 and shares an empty array. The first Add allocates 4 slots, and each time the list is full the capacity doubles, so five items need 8. TrimExcess only shrinks when Count is below 90% of Capacity; 5 of 8 is well below, so it reallocates to exactly 5. If you know the final size, pass it to the constructor (or call EnsureCapacity) to skip the intermediate arrays and copies.",
+                    "relatedIds": ["9.1.2.1.2"]
+                },
+                {
+                    "id": "9-quiz-1-q4",
+                    "kind": "single",
+                    "prompt": "A List<Order> holds 1,000,000 orders and about half must be removed. A colleague loops from the end and calls RemoveAt(i) for each match. What's the better approach, and why?",
+                    "options": [
+                        "Keep the backward loop: iterating from the end makes each RemoveAt O(1).",
+                        "Call list.RemoveAll(predicate): it compacts the survivors in one O(n) pass instead of shifting the tail on every removal.",
+                        "Convert to a LinkedList<Order> first, because removals from a linked list are O(1).",
+                        "Use list.Where(o => !predicate(o)).ToList() because LINQ removes in place."
+                    ],
+                    "correct": [1],
+                    "explanation": "Looping backward only avoids skipping elements; each RemoveAt(i) still shifts every element after i, so removing k items is O(n·k), which is quadratic here. RemoveAll walks the list once, moving the kept items forward and clearing the tail, so it's O(n) with no extra allocation. A LinkedList conversion allocates a node per item and loses cache locality, and Where(...).ToList() builds a new list rather than modifying this one, which is fine but not in place.",
+                    "relatedIds": ["9.1.2.1.1"]
+                },
+                {
+                    "id": "9-quiz-1-q5",
+                    "kind": "trueFalse",
+                    "prompt": "List<T>.Sort and Array.Sort are stable: elements that compare equal keep their original relative order.",
+                    "options": ["True", "False"],
+                    "correct": [1],
+                    "explanation": "False. Both use an introspective sort (quicksort, heapsort and insertion sort), which is not stable. If equal elements must keep their order, use LINQ's OrderBy/ThenBy, which is documented as stable, or add a tie-breaker such as the original index to the comparison.",
+                    "relatedIds": ["9.1.2.2.2", "9.1.1.3.1"]
+                },
+                {
+                    "id": "9-quiz-1-q6",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "int[,] grid = new int[3, 4];\nint[][] jagged = new int[3][];\n\nConsole.WriteLine($\"{grid.Length} {grid.GetLength(1)} {jagged.Length} {jagged[0] is null}\");",
+                    "options": ["12 4 3 False", "3 4 3 True", "12 4 3 True", "12 3 3 True"],
+                    "correct": [2],
+                    "explanation": "Length on a rectangular array is the total number of elements (3 × 4 = 12), while GetLength(1) is the size of the second dimension. A jagged array is an array of array references, so new int[3][] creates three null slots and you must allocate each row yourself. Jagged arrays usually beat rectangular ones on .NET because the JIT optimises single-dimensional (SZ) array access better, and rows can differ in length.",
+                    "relatedIds": ["9.1.1.2.1", "9.1.1.2.2"]
+                },
+                {
+                    "id": "9-quiz-1-q7",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "int[] a = [1, 2, 3];\nint[] alias = a;\n\nArray.Resize(ref a, 5);\na[0] = 9;\n\nConsole.WriteLine($\"{alias.Length} {alias[0]} {a.Length} {ReferenceEquals(a, alias)}\");",
+                    "options": ["5 9 5 True", "3 1 5 False", "5 1 5 False", "3 9 5 False"],
+                    "correct": [1],
+                    "explanation": "Array.Resize can't grow an array in place, because arrays are fixed-size. It allocates a new array, copies the elements, and assigns the new reference to the variable passed by ref. alias still points to the original three-element array, which is unchanged. In code review, a Resize is a hint that List<T> (or a pooled buffer) is the better fit, and any other references to the old array are now stale.",
+                    "relatedIds": ["9.1.1.3.1"]
+                },
+                {
+                    "id": "9-quiz-1-q8",
+                    "kind": "output",
+                    "prompt": "The value isn't in the array. What does the program print?",
+                    "code": "int[] a = [10, 20, 30, 40];\n\nint i = Array.BinarySearch(a, 25);\n\nConsole.WriteLine($\"{i} {~i}\");",
+                    "options": ["-1 0", "-3 2", "-2 1", "-1 2"],
+                    "correct": [1],
+                    "explanation": "When BinarySearch doesn't find the value it returns the bitwise complement of the index of the next larger element, here ~2, which is -3. Applying ~ again gives the insertion point that keeps the array sorted. Checking only for -1 is a classic bug; test for a negative result instead. The array must already be sorted with the same comparer, or the result is undefined.",
+                    "relatedIds": ["9.1.1.3.1", "9.1.2.2.1"]
+                },
+                {
+                    "id": "9-quiz-1-q9",
+                    "kind": "single",
+                    "prompt": "Point is a mutable struct with a public X field. Which statement about points[0].X = 5 is correct?",
+                    "options": [
+                        "It compiles and updates the element both when points is a Point[] and when it's a List<Point>.",
+                        "It compiles for Point[] and updates the element in place; for List<Point> it's error CS1612, because the indexer returns a copy.",
+                        "It compiles for both, but for List<Point> it silently changes a temporary copy.",
+                        "It's an error for both, because struct elements are read-only."
+                    ],
+                    "correct": [1],
+                    "explanation": "An array element access is a variable, so the assignment writes into the array's storage. List<T>'s indexer is a method that returns the value, so for a struct you'd get a temporary, and the compiler rejects modifying it (CS1612) rather than silently losing the write. To update in place, write back a modified copy (list[0] = p with { X = 5 } for a record struct), or use CollectionsMarshal.AsSpan(list)[0].X = 5 when you own the list and don't change its size meanwhile. Better still, keep structs immutable.",
+                    "relatedIds": ["9.1.2.1.1", "9.1.1.1.2"]
+                }
+            ]
+        },
+        {
+            "id": "9-quiz-2",
+            "title": "Collection expressions, params and Dictionary",
+            "description": "What the compiler generates for [..] and params collections, and how Dictionary<TKey,TValue> handles duplicates, lookups, keys and ordering.",
+            "questions": [
+                {
+                    "id": "9-quiz-2-q1",
+                    "kind": "output",
+                    "prompt": "Both initializers mention the key \"x\" twice. What does the program print?",
+                    "code": "var a = new Dictionary<string, int> { [\"x\"] = 1, [\"x\"] = 2 };\nConsole.WriteLine(a[\"x\"]);\n\ntry\n{\n    var b = new Dictionary<string, int> { { \"x\", 1 }, { \"x\", 2 } };\n}\ncatch (ArgumentException)\n{\n    Console.WriteLine(\"dup\");\n}",
+                    "options": ["2\ndup", "1\ndup", "2\n2", "It throws on the first initializer"],
+                    "correct": [0],
+                    "explanation": "An index initializer (['x'] = 1) compiles to indexer assignments, and the indexer overwrites, so the last value wins. A collection initializer ({ \"x\", 1 }) compiles to Add calls, and Dictionary.Add throws ArgumentException for a duplicate key. Configuration-style code that uses the indexer form can hide accidental duplicates; prefer Add (or TryAdd with a check) when a duplicate means a bug.",
+                    "relatedIds": ["9.2.1.1.1", "9.1.3.1.1"]
+                },
+                {
+                    "id": "9-quiz-2-q2",
+                    "kind": "multiple",
+                    "prompt": "In C# 13, which of these parameter declarations compile?",
+                    "options": [
+                        "params ReadOnlySpan<int> values",
+                        "params IEnumerable<int> values",
+                        "params List<int> values",
+                        "params Stack<int> values"
+                    ],
+                    "correct": [0, 1, 2],
+                    "explanation": "Since C# 13 a params parameter can be any type that a collection expression can target: arrays, Span<T> and ReadOnlySpan<T>, the interfaces IEnumerable<T>, IReadOnlyCollection<T>, IReadOnlyList<T>, ICollection<T> and IList<T>, and concrete types with an accessible constructor plus an Add method (or a CollectionBuilder attribute). Stack<T> has Push but no Add, so it isn't a valid target and the declaration fails to compile (CS0117, no Add method). For new APIs, params ReadOnlySpan<T> is usually the best choice: callers' arguments can live on the stack.",
+                    "relatedIds": ["9.1.3.2.1"]
+                },
+                {
+                    "id": "9-quiz-2-q3",
+                    "kind": "single",
+                    "prompt": "A logging helper has two overloads, Log(params string[] parts) and Log(params ReadOnlySpan<string> parts). What happens with Log(\"a\", \"b\") in C# 13?",
+                    "options": [
+                        "It's ambiguous (CS0121), so you must remove one overload.",
+                        "The array overload wins, because arrays are the traditional params type.",
+                        "The ReadOnlySpan<string> overload wins, and the compiler can pass the arguments without allocating an array on the heap.",
+                        "The span overload wins, but the compiler still allocates a string[] and wraps it."
+                    ],
+                    "correct": [2],
+                    "explanation": "C# 13 added an overload-resolution rule that prefers ReadOnlySpan<T> over T[] for params arguments. The compiler can then build the arguments in an inline array on the stack, so the call doesn't allocate. That's why the BCL added span overloads such as string.Join and Task.WhenAll in .NET 9: recompiling picks them up with no source change. Keep the array overload for older callers and binary compatibility.",
+                    "relatedIds": ["9.1.3.2.1"]
+                },
+                {
+                    "id": "9-quiz-2-q4",
+                    "kind": "single",
+                    "prompt": "A hot loop counts words with if (counts.ContainsKey(w)) counts[w]++; else counts[w] = 1;. What's the most efficient replacement on .NET 6 and later?",
+                    "options": [
+                        "counts[w] = counts.GetValueOrDefault(w) + 1;",
+                        "ref int c = ref CollectionsMarshal.GetValueRefOrAddDefault(counts, w, out _); c++;",
+                        "counts.TryAdd(w, 0); counts[w]++;",
+                        "Use a ConcurrentDictionary and AddOrUpdate."
+                    ],
+                    "correct": [1],
+                    "explanation": "The original does two or three hash lookups per word (ContainsKey, then the indexer's get and set). GetValueOrDefault plus the indexer still hashes twice, and TryAdd plus ++ hashes three times. CollectionsMarshal.GetValueRefOrAddDefault hashes once and returns a ref to the value slot, inserting default if needed, so c++ updates the stored value directly. Don't add or remove entries while holding that ref. ConcurrentDictionary adds locking you don't need on one thread. For readable non-hot code, TryGetValue is the usual one-lookup idiom.",
+                    "relatedIds": ["9.2.1.1.2"]
+                },
+                {
+                    "id": "9-quiz-2-q5",
+                    "kind": "output",
+                    "prompt": "Key is a record class with a settable property. What does the program print?",
+                    "code": "var key = new Key { Id = 1 };\nvar map = new Dictionary<Key, string> { [key] = \"one\" };\n\nkey.Id = 2;\n\nConsole.WriteLine($\"{map.ContainsKey(key)} {map.Count} {ReferenceEquals(map.Keys.First(), key)}\");\n\nrecord Key\n{\n    public int Id { get; set; }\n}",
+                    "options": ["True 1 True", "False 0 False", "False 1 True", "True 1 False"],
+                    "correct": [2],
+                    "explanation": "A record's GetHashCode and Equals use its properties, so changing Id after insertion changes the hash. The entry stays in the bucket chosen for the old hash, and ContainsKey looks in the bucket for the new hash, so the entry is unreachable even though Count is 1 and the same object is still stored as the key. Keys must be immutable for as long as they're in a dictionary or hash set; make records used as keys init-only.",
+                    "relatedIds": ["9.2.1.2.1"]
+                },
+                {
+                    "id": "9-quiz-2-q6",
+                    "kind": "output",
+                    "prompt": "What does the program print on .NET 10?",
+                    "code": "var map = new Dictionary<string, int> { [\"a\"] = 1, [\"b\"] = 2, [\"c\"] = 3 };\n\nmap.Remove(\"a\");\nmap[\"d\"] = 4;\n\nConsole.WriteLine(string.Join(\",\", map.Keys));",
+                    "options": ["b,c,d", "d,b,c", "a,b,c,d", "The order varies between runs"],
+                    "correct": [1],
+                    "explanation": "Dictionary<TKey,TValue> stores entries in an array and keeps removed slots on a free list. The next insertion reuses the slot freed by \"a\", so enumeration, which walks the array, yields d first. This is an implementation detail, not a contract: the docs say the order is undefined. If order matters, use OrderedDictionary<TKey,TValue> (.NET 9) for insertion order or SortedDictionary for key order.",
+                    "relatedIds": ["9.2.1.1.3", "9.2.2.1.2"]
+                },
+                {
+                    "id": "9-quiz-2-q7",
+                    "kind": "single",
+                    "prompt": "User names must be matched case-insensitively as dictionary keys. Which approach is correct and efficient?",
+                    "options": [
+                        "Call ToLowerInvariant() on every key before Add and every lookup.",
+                        "Create the dictionary with StringComparer.OrdinalIgnoreCase.",
+                        "Create it with StringComparer.CurrentCultureIgnoreCase so that users' locales are respected.",
+                        "Override GetHashCode in a wrapper record around string."
+                    ],
+                    "correct": [1],
+                    "explanation": "Passing StringComparer.OrdinalIgnoreCase makes hashing and equality case-insensitive with no extra strings allocated, and the original casing is preserved for display. Lowercasing allocates on every call and is easy to forget on one code path. Culture-sensitive comparers make identifiers behave differently per machine (the Turkish dotted and dotless i is the classic example), which is wrong for identifiers and keys. Use ordinal comparers for anything that isn't text shown to humans.",
+                    "relatedIds": ["9.2.1.2.2"]
+                },
+                {
+                    "id": "9-quiz-2-q8",
+                    "kind": "trueFalse",
+                    "prompt": "On .NET Core 3.0 and later, calling Remove on a Dictionary<TKey,TValue> inside a foreach over that same dictionary throws InvalidOperationException.",
+                    "options": ["True", "False"],
+                    "correct": [1],
+                    "explanation": "False. Since .NET Core 3.0, Remove and Clear don't change the dictionary's version, so enumeration continues safely, and the docs list this as supported. Adding a new key during enumeration still throws. Code written for .NET Framework often copies the keys to a list first; that's unnecessary now for removals, but it's still needed if the loop adds entries.",
+                    "relatedIds": ["9.2.1.1.3", "9.4.2.2.1"]
+                },
+                {
+                    "id": "9-quiz-2-q9",
+                    "kind": "single",
+                    "prompt": "A readonly struct with two int fields is used as a dictionary key without overriding Equals or GetHashCode. What's the practical consequence?",
+                    "options": [
+                        "It doesn't compile, because struct keys must implement IEquatable<T>.",
+                        "It works correctly but falls back to ValueType.Equals and ValueType.GetHashCode, which can box and may use reflection; implement IEquatable<T> or use a record struct.",
+                        "Lookups always fail, because value types are compared by reference.",
+                        "It works and is as fast as a record struct, since the JIT generates equality for all structs."
+                    ],
+                    "correct": [1],
+                    "explanation": "ValueType's default Equals compares fields, using a fast bitwise path only when the struct has no references or padding, and reflection otherwise. Calls through object also box. The default hash may be computed from only part of the struct, which raises collisions. A record struct or a struct that implements IEquatable<T> with a good GetHashCode (HashCode.Combine) avoids all of this, and EqualityComparer<T>.Default will use it without boxing.",
+                    "relatedIds": ["9.2.1.2.1"]
+                }
+            ]
+        },
+        {
+            "id": "9-quiz-3",
+            "title": "Ordered, sorted, read-only and frozen collections",
+            "description": "Choosing between SortedDictionary, SortedList, OrderedDictionary, read-only views, frozen collections and sets.",
+            "questions": [
+                {
+                    "id": "9-quiz-3-q1",
+                    "kind": "single",
+                    "prompt": "A lookup table of 50,000 keys is loaded once from a file that is already sorted by key, then read many times, sometimes by index. Which type fits best?",
+                    "options": [
+                        "SortedDictionary<TKey,TValue>, because its O(log n) inserts are always faster.",
+                        "SortedList<TKey,TValue>: appending keys in sorted order is cheap, it uses less memory than a tree, and it supports access by index.",
+                        "Dictionary<TKey,TValue>, then sort the keys each time they're needed.",
+                        "OrderedDictionary<TKey,TValue>, because it keeps keys sorted."
+                    ],
+                    "correct": [1],
+                    "explanation": "SortedList stores keys and values in two sorted arrays, so a random insert is O(n), but inserting keys that arrive in ascending order just appends. It's compact, cache-friendly, and offers Keys[i] and Values[i]. SortedDictionary is a red-black tree: O(log n) inserts at any position, which pays off when keys arrive unsorted and change often, at the cost of a node allocation per entry. OrderedDictionary keeps insertion order, not sort order.",
+                    "relatedIds": ["9.2.2.1.1"]
+                },
+                {
+                    "id": "9-quiz-3-q2",
+                    "kind": "output",
+                    "prompt": "OrderedDictionary<TKey,TValue> arrived in .NET 9. What does the program print?",
+                    "code": "var od = new OrderedDictionary<string, int> { [\"a\"] = 1, [\"b\"] = 2, [\"c\"] = 3 };\n\nod.Remove(\"a\");\nod[\"d\"] = 4;\nod.Insert(0, \"z\", 26);\n\nConsole.WriteLine($\"{string.Join(\",\", od.Keys)} {od.GetAt(1).Key}\");",
+                    "options": ["z,b,c,d b", "z,d,b,c d", "b,c,d,z c", "z,b,c,d z"],
+                    "correct": [0],
+                    "explanation": "OrderedDictionary<TKey,TValue> keeps entries in insertion order and also supports positions. Remove closes the gap (unlike Dictionary, whose freed slot is reused), the indexer appends a new key at the end, and Insert(0, ...) puts z first. GetAt(1) returns the entry at position 1, which is b. Removing and inserting by position are O(n), because entries are shifted, so it suits small-to-medium ordered maps rather than queues.",
+                    "relatedIds": ["9.2.2.1.2"]
+                },
+                {
+                    "id": "9-quiz-3-q3",
+                    "kind": "single",
+                    "prompt": "A service builds a 2,000-entry routing table at startup and reads it on every request for the life of the process. Why might FrozenDictionary<TKey,TValue> be a good fit, and what's the cost?",
+                    "options": [
+                        "It's faster to build and to read than Dictionary, with no trade-off.",
+                        "Reads are faster because creation analyses the keys and picks an optimised layout and hashing strategy; the cost is a slower, more expensive creation and no mutation afterwards.",
+                        "It saves memory by storing only hashes, so lookups may return false positives.",
+                        "It's the only dictionary that is safe for concurrent readers."
+                    ],
+                    "correct": [1],
+                    "explanation": "ToFrozenDictionary spends extra time up front choosing a strategy for the actual keys (for strings, for example, it can hash only a distinguishing substring), which makes later lookups faster. That pays off only when a collection is built once and read many times. Any Dictionary is safe for concurrent reads as long as nothing writes, so thread safety isn't the reason; immutability and lookup speed are. Measure with your real keys before switching.",
+                    "relatedIds": ["9.2.2.2.2"]
+                },
+                {
+                    "id": "9-quiz-3-q4",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "var map = new Dictionary<string, int> { [\"a\"] = 1 };\n\nvar wrapper = map.AsReadOnly();\nIReadOnlyDictionary<string, int> view = map;\n\nmap[\"b\"] = 2;\n\nConsole.WriteLine($\"{wrapper.Count} {view.Count} {view is Dictionary<string, int>}\");",
+                    "options": ["1 1 False", "2 1 True", "2 2 True", "1 2 True"],
+                    "correct": [2],
+                    "explanation": "AsReadOnly returns a ReadOnlyDictionary, which is a wrapper over the same dictionary, not a copy, so it sees the later insert. Assigning to IReadOnlyDictionary doesn't wrap anything at all: it's the same object seen through an interface, so a caller can cast it back to Dictionary and mutate it. When you expose state, return a wrapper (or a frozen or immutable copy) if callers must not change it, and a copy if they must not see later changes.",
+                    "relatedIds": ["9.2.2.2.1", "9.4.2.1.2"]
+                },
+                {
+                    "id": "9-quiz-3-q5",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "var a = new HashSet<int> { 1, 2, 3, 4 };\nvar b = new HashSet<int> { 3, 4, 5 };\n\na.SymmetricExceptWith(b);\n\nConsole.WriteLine($\"{string.Join(\",\", a.Order())} {a.IsSubsetOf([1, 2, 5, 6])}\");",
+                    "options": ["3,4 False", "1,2,5 True", "1,2,3,4,5 False", "1,2,5 False"],
+                    "correct": [1],
+                    "explanation": "SymmetricExceptWith modifies a in place to keep the elements that are in exactly one of the two sets: 1, 2 and 5. The HashSet<T> set methods (UnionWith, IntersectWith, ExceptWith, SymmetricExceptWith) all mutate the receiver, unlike LINQ's Union and Intersect, which return new lazy sequences. {1, 2, 5} is then a subset of {1, 2, 5, 6}.",
+                    "relatedIds": ["9.2.3.1.2"]
+                },
+                {
+                    "id": "9-quiz-3-q6",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { \"Alpha\", \"ALPHA\", \"beta\" };\n\nConsole.WriteLine($\"{names.Count} {names.Contains(\"BETA\")} {names.First()}\");",
+                    "options": ["3 False Alpha", "2 True ALPHA", "2 True Alpha", "2 False Alpha"],
+                    "correct": [2],
+                    "explanation": "With StringComparer.OrdinalIgnoreCase, \"ALPHA\" equals the \"Alpha\" already in the set, so that Add returns false and the set keeps the first value; it doesn't replace it. Contains(\"BETA\") succeeds for the same reason. If you need the stored casing for a value you looked up, TryGetValue returns the actual element in the set.",
+                    "relatedIds": ["9.2.3.1.1", "9.2.1.2.2"]
+                },
+                {
+                    "id": "9-quiz-3-q7",
+                    "kind": "single",
+                    "prompt": "A SortedSet<DateTime> of event times changes constantly, and a dashboard asks for every event between two timestamps. What's the best way to answer?",
+                    "options": [
+                        "set.Where(t => t >= from && t <= to), which LINQ optimises for sorted sets.",
+                        "set.GetViewBetween(from, to), which finds the range in O(log n) and returns a live view of that subtree.",
+                        "Copy the set to a List and call BinarySearch for both ends on every request.",
+                        "Switch to HashSet<DateTime>, because lookups are O(1)."
+                    ],
+                    "correct": [1],
+                    "explanation": "GetViewBetween uses the tree to locate both ends, so you don't scan elements outside the range, and the view reflects later changes within the range. Where scans the whole set in order; LINQ has no special path for SortedSet. Copying to a list costs O(n) per request. A hash set has no ordering, so range queries are impossible without a full scan.",
+                    "relatedIds": ["9.2.3.2.1"]
+                },
+                {
+                    "id": "9-quiz-3-q8",
+                    "kind": "trueFalse",
+                    "prompt": "ReadOnlySet<T> (.NET 9) wraps an ISet<T>, so changes made later to the underlying set are visible through the wrapper.",
+                    "options": ["True", "False"],
+                    "correct": [0],
+                    "explanation": "True. ReadOnlySet<T> is to sets what ReadOnlyCollection<T> and ReadOnlyDictionary are to lists and dictionaries: a read-only wrapper, not a snapshot. Before .NET 9 there was no BCL read-only wrapper for sets, and IReadOnlySet<T> (.NET 5) is only an interface that HashSet<T> implements directly, so callers could cast back.",
+                    "relatedIds": ["9.2.3.2.2"]
+                },
+                {
+                    "id": "9-quiz-3-q9",
+                    "kind": "multiple",
+                    "prompt": "Which statements about FrozenDictionary<TKey,TValue> and FrozenSet<T> are true?",
+                    "options": [
+                        "Creating one is more expensive than creating the equivalent Dictionary or HashSet.",
+                        "Calling Add through the IDictionary<TKey,TValue> interface throws NotSupportedException.",
+                        "They're safe to read from many threads at once.",
+                        "ToFrozenDictionary preserves insertion order when you enumerate it.",
+                        "They live in the System.Collections.Immutable namespace."
+                    ],
+                    "correct": [0, 1, 2],
+                    "explanation": "Frozen collections do extra analysis at creation so that lookups are fast, and they never change afterwards, which makes concurrent reads safe. They implement the mutable interfaces for compatibility, and the mutating members throw NotSupportedException. Enumeration order is unspecified, so don't depend on it. They ship in the System.Collections.Immutable assembly but live in the System.Collections.Frozen namespace.",
+                    "relatedIds": ["9.2.2.2.2"]
+                }
+            ]
+        },
+        {
+            "id": "9-quiz-4",
+            "title": "Generics, constraints and variance",
+            "description": "How generics behave at run time, what constraints buy you, generic math, and where variance works and fails.",
+            "questions": [
+                {
+                    "id": "9-quiz-4-q1",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "Console.WriteLine($\"{Counter<int>.Next()} {Counter<int>.Next()} {Counter<string>.Next()}\");\n\nstatic class Counter<T>\n{\n    private static int _count;\n\n    public static int Next() => ++_count;\n}",
+                    "options": ["1 2 3", "1 2 1", "1 1 1", "It doesn't compile: static fields aren't allowed in generic types"],
+                    "correct": [1],
+                    "explanation": "Each closed generic type, such as Counter<int> or Counter<string>, is a separate type at run time with its own static fields. That's useful for per-type caches (EqualityComparer<T>.Default works this way), and a surprise when someone expects one shared counter. If you need a value shared across all T, put it in a non-generic class.",
+                    "relatedIds": ["9.3.2.1.1"]
+                },
+                {
+                    "id": "9-quiz-4-q2",
+                    "kind": "single",
+                    "prompt": "Format(IFormattable value) and Format<T>(T value) where T : IFormattable both call value.ToString(\"N2\", null). What changes when you pass a decimal to each?",
+                    "options": [
+                        "Nothing; both box the decimal, because interface calls always need an object.",
+                        "The non-generic version boxes the decimal to pass it as an interface; the generic one is compiled per value type and calls ToString through a constrained call without boxing.",
+                        "The generic version boxes and the non-generic one doesn't.",
+                        "Both avoid boxing, because decimal is a readonly struct."
+                    ],
+                    "correct": [1],
+                    "explanation": "Converting a struct to an interface type allocates a box on the heap. With a type parameter constrained to the interface, the JIT generates specialised code for each value type and uses a constrained call, which invokes the struct's method directly. This is why generic APIs like List<T> and EqualityComparer<T> avoid the boxing that ArrayList and object-based code suffer. In hot paths, prefer a constrained generic over an interface-typed parameter when callers pass structs.",
+                    "relatedIds": ["9.3.1.1.1", "9.3.3.1.2"]
+                },
+                {
+                    "id": "9-quiz-4-q3",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "Console.WriteLine($\"{IsDefault(0)} {IsDefault<string?>(null)} {IsDefault(\"\")} {IsDefault<int?>(null)}\");\n\nstatic bool IsDefault<T>(T value) => EqualityComparer<T>.Default.Equals(value, default);",
+                    "options": ["True True False True", "True False False True", "False True False False", "True True True True"],
+                    "correct": [0],
+                    "explanation": "default(T) is 0 for int, null for string and for int?, and EqualityComparer<T>.Default compares correctly for each without boxing. The empty string isn't null, so it isn't the default. Note that you can't write value == default in an unconstrained generic method, because == isn't defined for every T; EqualityComparer<T>.Default is the idiomatic way.",
+                    "relatedIds": ["9.3.2.2.2"]
+                },
+                {
+                    "id": "9-quiz-4-q4",
+                    "kind": "single",
+                    "prompt": "A generic repository uses where T : new() and calls new T() for every row it reads. In a profile this shows up as surprisingly slow. Why, and what's a common fix?",
+                    "options": [
+                        "new() forces boxing of every T; switch to where T : class.",
+                        "new T() compiles to Activator.CreateInstance<T>(), which is slower than a direct constructor call; accept a Func<T> factory (or use a static abstract Create in an interface) so the caller supplies a direct call.",
+                        "The new() constraint makes T a reference type, so each row allocates.",
+                        "The JIT can't inline generic methods; mark the method AggressiveInlining."
+                    ],
+                    "correct": [1],
+                    "explanation": "The compiler can't know the concrete constructor, so new T() goes through Activator.CreateInstance<T>(). It's been optimised over the years but is still slower than calling a constructor directly. Passing a Func<T> (often a cached lambda like () => new Customer()) or using a static abstract factory member in a constraint interface gives the JIT a direct call. Constructors with parameters can't be expressed with new() at all, which is another reason to prefer a factory.",
+                    "relatedIds": ["9.3.3.1.1"]
+                },
+                {
+                    "id": "9-quiz-4-q5",
+                    "kind": "output",
+                    "prompt": "Sum uses generic math (.NET 7 and later). What does the program print?",
+                    "code": "using System.Numerics;\n\nConsole.WriteLine($\"{Sum([1, 2, 3])} {Sum([0.5, 0.25])} {Sum<byte>([200, 100])}\");\n\nstatic T Sum<T>(ReadOnlySpan<T> values) where T : INumber<T>\n{\n    T total = T.Zero;\n    foreach (T value in values)\n    {\n        total += value;\n    }\n\n    return total;\n}",
+                    "options": ["6 0.75 300", "6 0.75 44", "6 0 44", "It throws OverflowException for the bytes"],
+                    "correct": [1],
+                    "explanation": "INumber<T> gives access to static abstract members such as T.Zero and operator +, so one method works for int, double and byte. Arithmetic is unchecked by default, so 200 + 100 in a byte wraps to 300 - 256 = 44 rather than throwing. Generic math doesn't change overflow rules; use checked or T.CreateChecked when overflow must be detected, or accumulate in a wider type.",
+                    "relatedIds": ["9.3.3.2.1"]
+                },
+                {
+                    "id": "9-quiz-4-q6",
+                    "kind": "multiple",
+                    "prompt": "Which statements about generic constraints are true?",
+                    "options": [
+                        "where T : struct doesn't accept int? as a type argument.",
+                        "where T : unmanaged implies the struct constraint.",
+                        "Two methods with the same name and parameters can overload each other if their constraints differ.",
+                        "where T : allows ref struct (C# 13) lets a type argument such as Span<int> be used, as long as the generic code follows ref struct rules.",
+                        "where T : notnull is enforced as a hard compile error for nullable arguments."
+                    ],
+                    "correct": [0, 1, 3],
+                    "explanation": "The struct constraint means a non-nullable value type, so Nullable<T> is excluded. unmanaged is struct plus 'no references anywhere inside'. Constraints aren't part of the signature, so methods that differ only in constraints are a duplicate definition (CS0111). allows ref struct is an anti-constraint: it widens what T can be, and the compiler then stops you from boxing T or storing it on the heap. notnull only produces nullable warnings, not errors.",
+                    "relatedIds": ["9.3.3.1.1", "9.3.3.2.2"]
+                },
+                {
+                    "id": "9-quiz-4-q7",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "IEnumerable<object> items = new List<string> { \"a\" };\nobject[] array = new string[1];\n\ntry\n{\n    array[0] = 1;\n    Console.Write(\"stored \");\n}\ncatch (ArrayTypeMismatchException)\n{\n    Console.Write(\"mismatch \");\n}\n\nConsole.WriteLine(items is IEnumerable<string>);",
+                    "options": [
+                        "stored True",
+                        "mismatch True",
+                        "mismatch False",
+                        "It doesn't compile: string[] can't be assigned to object[]"
+                    ],
+                    "correct": [1],
+                    "explanation": "Array covariance (from the earliest .NET days) lets a string[] be used as object[], so storing an int has to be checked at run time and throws ArrayTypeMismatchException. That check costs something on every store to an array of a non-sealed reference type. IEnumerable<out T> is covariant safely, because it only returns T, so IEnumerable<object> can refer to a List<string> and the is test sees it's still an IEnumerable<string>.",
+                    "relatedIds": ["9.3.4.1.2", "9.3.4.1.1"]
+                },
+                {
+                    "id": "9-quiz-4-q8",
+                    "kind": "single",
+                    "prompt": "Which assignment compiles?",
+                    "options": [
+                        "List<object> x = new List<string>();",
+                        "IList<object> x = new List<string>();",
+                        "IReadOnlyList<object> x = new List<string>();",
+                        "IEnumerable<object> x = new List<int>();"
+                    ],
+                    "correct": [2],
+                    "explanation": "Variance works only on interfaces and delegates whose type parameters are marked in or out, and only for reference-type arguments. IReadOnlyList<out T> only hands T out, so it's covariant. IList<T> both accepts and returns T (the setter and Add), so it must be invariant, and classes such as List<T> can never be variant. int is a value type, so List<int> isn't an IEnumerable<object> without boxing each element, for example with Cast<object>().",
+                    "relatedIds": ["9.3.4.1.1", "9.3.4.1.2"]
+                },
+                {
+                    "id": "9-quiz-4-q9",
+                    "kind": "trueFalse",
+                    "prompt": "The JIT shares one compiled body of a generic method for all reference-type arguments, but generates separate specialised code for each value-type argument.",
+                    "options": ["True", "False"],
+                    "correct": [0],
+                    "explanation": "True. All reference types have the same size and layout from the JIT's point of view, so List<string> and List<Customer> share code (with a hidden parameter or dictionary for type-specific lookups). Each value type has a different size, so List<int> and List<Guid> get their own native code, which is what lets them avoid boxing. The trade-off is more native code for many struct instantiations.",
+                    "relatedIds": ["9.3.1.1.2", "9.3.2.1.1"]
+                }
+            ]
+        },
+        {
+            "id": "9-quiz-5",
+            "title": "Queues, stacks, interfaces and choosing a collection",
+            "description": "FIFO, LIFO and priority queues, linked lists, iteration rules, iterators, exposing collections, and complexity trade-offs.",
+            "questions": [
+                {
+                    "id": "9-quiz-5-q1",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "var queue = new PriorityQueue<string, int>();\nqueue.Enqueue(\"low\", 5);\nqueue.Enqueue(\"high\", 1);\nqueue.Enqueue(\"mid\", 3);\n\nvar drained = new List<string>();\nstring first = queue.Peek();\n\nwhile (queue.TryDequeue(out string? item, out int priority))\n{\n    drained.Add($\"{item}:{priority}\");\n}\n\nConsole.WriteLine($\"{first} | {string.Join(\" \", drained)}\");",
+                    "options": [
+                        "high | high:1 mid:3 low:5",
+                        "low | low:5 mid:3 high:1",
+                        "high | high:1 low:5 mid:3",
+                        "low | high:1 mid:3 low:5"
+                    ],
+                    "correct": [0],
+                    "explanation": "PriorityQueue<TElement,TPriority> is a min-heap: the smallest priority comes out first, and Peek shows it without removing it. If you want the largest first, pass a reversed comparer such as Comparer<int>.Create((a, b) => b.CompareTo(a)). Enumerating the queue itself (UnorderedItems) does not give priority order, so drain it with TryDequeue.",
+                    "relatedIds": ["9.4.1.1.3"]
+                },
+                {
+                    "id": "9-quiz-5-q2",
+                    "kind": "trueFalse",
+                    "prompt": "PriorityQueue<TElement,TPriority> dequeues elements that have equal priorities in the order they were enqueued.",
+                    "options": ["True", "False"],
+                    "correct": [1],
+                    "explanation": "False. The heap makes no stability guarantee, and equal priorities can come out in any order. If ties must be first-in, first-out, use a composite priority such as (priority, sequenceNumber) with a counter you increment on each Enqueue; tuples compare element by element.",
+                    "relatedIds": ["9.4.1.1.3"]
+                },
+                {
+                    "id": "9-quiz-5-q3",
+                    "kind": "output",
+                    "prompt": "What does the program print?",
+                    "code": "var stack = new Stack<int>([1, 2, 3]);\nvar copy = new Stack<int>(stack);\n\nConsole.WriteLine($\"{stack.Peek()} {string.Join(\",\", stack)} {string.Join(\",\", copy)}\");",
+                    "options": ["3 3,2,1 1,2,3", "1 1,2,3 3,2,1", "3 3,2,1 3,2,1", "3 1,2,3 1,2,3"],
+                    "correct": [0],
+                    "explanation": "The Stack<T>(IEnumerable<T>) constructor pushes the items in order, so 3 ends up on top, and enumerating a stack goes from top to bottom: 3, 2, 1. Building a second stack from the first pushes 3, then 2, then 1, which reverses the order again. That double reversal surprises people who try to copy a stack this way; to clone it with the same order, use new Stack<T>(stack.Reverse()) or copy through ToArray and reverse.",
+                    "relatedIds": ["9.4.1.1.2"]
+                },
+                {
+                    "id": "9-quiz-5-q4",
+                    "kind": "output",
+                    "prompt": "What does the program print on .NET 10?",
+                    "code": "var map = new Dictionary<int, string> { [1] = \"a\", [2] = \"b\", [3] = \"c\" };\nforeach (int key in map.Keys)\n{\n    if (key % 2 == 1)\n    {\n        map.Remove(key);\n    }\n}\nConsole.Write(map.Count + \" \");\n\nvar list = new List<int> { 1, 2, 3 };\ntry\n{\n    foreach (int x in list)\n    {\n        if (x == 1)\n        {\n            list.Remove(x);\n        }\n    }\n    Console.WriteLine(\"ok\");\n}\ncatch (InvalidOperationException)\n{\n    Console.WriteLine(\"throws\");\n}",
+                    "options": ["1 ok", "1 throws", "throws throws", "2 throws"],
+                    "correct": [1],
+                    "explanation": "Since .NET Core 3.0, removing entries from a Dictionary while enumerating it is allowed, so the odd keys go and one entry is left. List<T> still checks its version on every MoveNext, so removing an item mid-loop throws InvalidOperationException ('Collection was modified'). For lists, use RemoveAll, or iterate a copy, or loop backward with an index.",
+                    "relatedIds": ["9.4.2.2.1"]
+                },
+                {
+                    "id": "9-quiz-5-q5",
+                    "kind": "output",
+                    "prompt": "Numbers validates its argument at the top. What does the program print?",
+                    "code": "var numbers = Numbers(-1);\nConsole.Write(\"created \");\n\ntry\n{\n    foreach (int n in numbers)\n    {\n    }\n}\ncatch (ArgumentOutOfRangeException)\n{\n    Console.WriteLine(\"thrown on enumeration\");\n}\n\nstatic IEnumerable<int> Numbers(int count)\n{\n    ArgumentOutOfRangeException.ThrowIfNegative(count);\n\n    for (int i = 0; i < count; i++)\n    {\n        yield return i;\n    }\n}",
+                    "options": ["thrown at the call", "created thrown on enumeration", "created", "thrown at the call created"],
+                    "correct": [1],
+                    "explanation": "A method that contains yield return is compiled into a state machine, and none of its body runs until the first MoveNext. So the argument check runs only when foreach starts, far from the call that passed the bad value. The usual fix is to split it: a public non-iterator method validates eagerly and then returns the result of a private iterator (often a local function).",
+                    "relatedIds": ["9.4.2.2.2"]
+                },
+                {
+                    "id": "9-quiz-5-q6",
+                    "kind": "single",
+                    "prompt": "A class keeps a private List<Item> _items and exposes it as public IReadOnlyList<Item> Items => _items;. What's the risk, and the usual remedy?",
+                    "options": [
+                        "There's no risk; IReadOnlyList<T> prevents all modification.",
+                        "A caller can cast Items back to List<Item> and mutate the internal state; return _items.AsReadOnly() (a ReadOnlyCollection wrapper), or an immutable copy when callers shouldn't see later changes.",
+                        "IReadOnlyList<T> copies the list on every access, which is slow.",
+                        "It breaks foreach, because IReadOnlyList<T> has no enumerator."
+                    ],
+                    "correct": [1],
+                    "explanation": "An interface is only a view of the same object, so (List<Item>)obj.Items succeeds and bypasses your invariants. A ReadOnlyCollection<T> wrapper (cache it in a field) can't be cast back, and it reflects later changes. If callers need a stable snapshot, return ImmutableArray<T> or a copy. Choose based on whether the consumer should see live changes.",
+                    "relatedIds": ["9.4.2.1.2"]
+                },
+                {
+                    "id": "9-quiz-5-q7",
+                    "kind": "multiple",
+                    "prompt": "Which operations are O(1) (average or amortised)?",
+                    "options": [
+                        "List<T>.Add",
+                        "Dictionary<TKey,TValue>.TryGetValue",
+                        "List<T>.Insert(0, item)",
+                        "SortedSet<T>.Add",
+                        "LinkedList<T>.AddFirst"
+                    ],
+                    "correct": [0, 1, 4],
+                    "explanation": "List<T>.Add is amortised O(1): an occasional resize is O(n), but doubling spreads that cost out. Dictionary lookups are O(1) on average with a decent hash. Inserting at the front of a List<T> shifts every element, so it's O(n), and SortedSet<T> is a red-black tree with O(log n) inserts. LinkedList<T>.AddFirst only relinks a few pointers, but each node is a separate heap allocation, so constant time doesn't make it fast in practice.",
+                    "relatedIds": ["9.4.3.1.1"]
+                },
+                {
+                    "id": "9-quiz-5-q8",
+                    "kind": "single",
+                    "prompt": "When is LinkedList<T> genuinely the right choice over List<T> in .NET?",
+                    "options": [
+                        "Whenever you append and iterate a lot, because it never resizes.",
+                        "For an LRU cache, where a Dictionary maps keys to LinkedListNode<T> instances so you can move or remove a node in O(1) without searching.",
+                        "For random access by index, because nodes are linked.",
+                        "For large numeric data, because nodes avoid the large object heap."
+                    ],
+                    "correct": [1],
+                    "explanation": "LinkedList<T> only wins when you already hold a node and need O(1) removal or reinsertion in the middle, which is exactly what an LRU cache does on every hit. For appending and iterating, List<T> is faster thanks to contiguous memory and no per-item allocation, and LinkedList<T> has no indexer at all. Node-per-item storage also adds GC pressure.",
+                    "relatedIds": ["9.4.1.2.1", "9.4.3.1.2"]
+                },
+                {
+                    "id": "9-quiz-5-q9",
+                    "kind": "single",
+                    "prompt": "A background worker processes jobs in arrival order and currently takes the next one with list[0] followed by list.RemoveAt(0). Under load the worker falls behind. What's the fix?",
+                    "options": [
+                        "Use list.Last() and RemoveAt(list.Count - 1) to make removal O(1).",
+                        "Use Queue<T>, a circular buffer where Enqueue and Dequeue are O(1) without shifting elements.",
+                        "Use Stack<T>, because Pop is O(1).",
+                        "Sort the list before each removal."
+                    ],
+                    "correct": [1],
+                    "explanation": "RemoveAt(0) shifts every remaining element, so draining n jobs is O(n²). Queue<T> keeps head and tail indexes into a ring buffer, so it never shifts. Taking from the end would be O(1) but changes the order to LIFO, which Stack<T> also does. If producers and consumers are on different threads, move to Channel<T> or ConcurrentQueue<T> rather than locking a Queue<T>.",
+                    "relatedIds": ["9.4.1.1.1", "9.4.3.1.2"]
+                }
+            ]
+        }
+    ],
+    "sources": [
+        {
+            "name": "Arrays (C# language reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/builtin-types/arrays",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Indices and ranges",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/tutorials/ranges-indexes",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Array class (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.array",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "List<T> class (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.collections.generic.list-1",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Collection expressions (C# language reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/collection-expressions",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Method parameters: the params modifier",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/keywords/method-parameters#params-modifier",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "What's new in C# 13",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/whats-new/csharp-13",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Dictionary<TKey,TValue> class (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.collections.generic.dictionary-2",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "StringComparer class (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.stringcomparer",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "SortedList<TKey,TValue> class (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.collections.generic.sortedlist-2",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "OrderedDictionary<TKey,TValue> class (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.collections.generic.ordereddictionary-2",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "FrozenDictionary<TKey,TValue> class (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.collections.frozen.frozendictionary-2",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "HashSet<T> class (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.collections.generic.hashset-1",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "SortedSet<T> class (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.collections.generic.sortedset-1",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "ReadOnlySet<T> class (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.collections.objectmodel.readonlyset-1",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Generics in .NET",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/generics/",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Constraints on type parameters",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/programming-guide/generics/constraints-on-type-parameters",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Generic math",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/generics/math",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Covariance and contravariance in generics",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/generics/covariance-and-contravariance",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "PriorityQueue<TElement,TPriority> class (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.collections.generic.priorityqueue-2",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Stack<T> class (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.collections.generic.stack-1",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "LinkedList<T> class (API reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.collections.generic.linkedlist-1",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "yield statement (C# language reference)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/statements/yield",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Selecting a collection class",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/collections/selecting-a-collection-class",
+            "license": "CC BY 4.0"
+        }
+    ]
+}
