@@ -10,7 +10,7 @@
 //
 // Before CSharpier, scripts/move-comments.cs puts each comment that explains a line on its own line above it, at the
 // same indent, and leaves output comments ("// Output 1: Hello") at the end of their line, where Options > Code >
-// Comments at the end of a line places them. A comment it cannot place is listed as a warning.
+// Output comments places them. A comment it cannot place is listed as a warning.
 //
 // The content files hold the code at BASE_WIDTH. Options > Code lets the reader pick another width, from MIN_WIDTH to
 // MAX_WIDTH, and the app then shows each snippet as CSharpier prints it at that width. Those versions are written to
