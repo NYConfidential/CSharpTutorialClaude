@@ -24,8 +24,8 @@ export const FACTORY_CODE_LINES: CodeLines = "auto";
  * the app shows them as CSharpier prints them at that width (see scripts/format-csharp.mjs). It changes only how the
  * code is laid out, not the size of the code boxes, which always take the whole width of the lesson column.
  */
-export const CODE_WIDTH_MIN = 60;
-export const CODE_WIDTH_MAX = 140;
+export const CODE_WIDTH_MIN = 50;
+export const CODE_WIDTH_MAX = 150;
 export const CODE_WIDTH_STEP = 10;
 export const FACTORY_CODE_WIDTH = 80;
 

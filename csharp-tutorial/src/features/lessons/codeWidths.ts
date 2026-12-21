@@ -3,9 +3,9 @@ import { FACTORY_CODE_WIDTH } from "../settings/fontSettingsSlice";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 
 /**
- * The C# examples formatted for the code width chosen in Options > Code. The content holds them at the factory width;
- * scripts/format-csharp.mjs writes public/code-widths/<width>.json for each other width, with only the snippets that
- * print differently, keyed by codeKey() of the content's code. A width's file is loaded the first time it is chosen,
+ * The C# examples formatted for a code width: the one chosen in Options > Code, or the one a code box's own scale is
+ * set to. The content holds them at the factory width; scripts/format-csharp.mjs writes public/code-widths/<width>.json
+ * for each other width, with only the snippets that print differently, keyed by codeKey() of the content's code. A width's file is loaded the first time it is chosen,
  * and until it arrives (or if it can't be loaded) the code shows as the content holds it.
  */
 type Variants = Readonly<Record<string, string>>;
@@ -53,16 +53,25 @@ function subscribe(listener: () => void) {
     };
 }
 
-/** The code as it prints at the chosen width. Code that isn't C#, or prints the same, comes back as it is. */
-export function useCodeAtWidth(code: string): string {
-    const width = useAppSelector((state) => state.fontSettings.current.codeWidth);
+/** Starts loading a width's file, so it is likely there by the time the code switches to that width. */
+export function preloadCodeWidth(width: number) {
+    if (width !== FACTORY_CODE_WIDTH) {
+        load(width);
+    }
+}
+
+/** The code width chosen in Options > Code, which every code box starts from. */
+export function useOptionsCodeWidth(): number {
+    return useAppSelector((state) => state.fontSettings.current.codeWidth);
+}
+
+/** The code as it prints at this width. Code that isn't C#, or prints the same, comes back as it is. */
+export function useCodeAtWidth(code: string, width: number): string {
     const variants = useSyncExternalStore(subscribe, () => loaded.get(width));
     const key = useMemo(() => codeKey(code), [code]);
 
     useEffect(() => {
-        if (width !== FACTORY_CODE_WIDTH) {
-            load(width);
-        }
+        preloadCodeWidth(width);
     }, [width]);
 
     return width === FACTORY_CODE_WIDTH ? code : (variants?.[key] ?? code);

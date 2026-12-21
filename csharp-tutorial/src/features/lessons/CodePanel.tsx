@@ -5,7 +5,9 @@ import type { BuiltPrompt, DiscussMode } from "../discuss/prompts";
 import { openOverlay } from "../navigation/history";
 import { CodeFullScreen } from "./CodeFullScreen";
 import { useCodeAtWidth } from "./codeWidths";
+import { CodeWidthScale } from "./CodeWidthScale";
 import { highlightCode } from "./highlight";
+import { useBoxCodeWidth } from "./useBoxCodeWidth";
 import { useCommentsFit } from "./useCommentsFit";
 import { useEffect, useMemo, useRef, useState } from "react";
 
@@ -20,8 +22,12 @@ interface Props {
 }
 
 export function CodePanel({ example: given, label, anchorId, discuss }: Props) {
-    // The code as formatted for the width chosen in Options > Code; Discuss with Claude still sends it as written.
-    const code = useCodeAtWidth(given.code);
+    // Only C# is laid out again for another width, so only a C# box has a scale.
+    const isCSharp = given.language === "csharp" || given.language === "";
+    // The code as formatted for the box's own width, which starts at the one in Options > Code; Discuss with Claude
+    // still sends it as written.
+    const box = useBoxCodeWidth();
+    const code = useCodeAtWidth(given.code, box.width);
     const example = { ...given, code };
     const html = useMemo(() => highlightCode(example.code, example.language), [example.code, example.language]);
     const fullScreenButton = useAppSelector((state) => state.fontSettings.current.codeFullScreen);
@@ -63,7 +69,8 @@ export function CodePanel({ example: given, label, anchorId, discuss }: Props) {
                     {discuss && <DiscussWithClaude build={discuss} kind="example" subject={label} />}
                 </span>
             </figcaption>
-            <CodeBody example={example} html={html} />
+            {isCSharp && <CodeWidthScale label={label} box={box} />}
+            <CodeBody example={example} html={html} pending={box.pending} />
             {fullScreen && (
                 <CodeFullScreen
                     label={label}
@@ -72,7 +79,8 @@ export function CodePanel({ example: given, label, anchorId, discuss }: Props) {
                     opener={openerRef}
                     onDismiss={() => overlayRef.current?.dismiss()}
                 >
-                    <CodeBody example={example} html={html} />
+                    {isCSharp && <CodeWidthScale label={label} box={box} />}
+                    <CodeBody example={example} html={html} pending={box.pending} />
                 </CodeFullScreen>
             )}
         </figure>
@@ -80,13 +88,13 @@ export function CodePanel({ example: given, label, anchorId, discuss }: Props) {
 }
 
 /** The code and, when it has one, its numbered output: in the box on the page and in the full-screen view alike. */
-function CodeBody({ example, html }: { example: CodeExample; html: string | null }) {
+function CodeBody({ example, html, pending }: { example: CodeExample; html: string | null; pending: boolean }) {
     const codeRef = useRef<HTMLPreElement>(null);
     useCommentsFit(codeRef, html);
 
     return (
         <>
-            <pre ref={codeRef} className="code-island">
+            <pre ref={codeRef} className={`code-island${pending ? " code-pending" : ""}`}>
                 {html === null ? (
                     <code className={`language-${example.language}`}>{example.code}</code>
                 ) : (

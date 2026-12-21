@@ -307,7 +307,7 @@ function ContentWidthField() {
 }
 
 /**
- * The width the C# examples are formatted for, from 60 to 140 characters. Only the Code tab has it, so it has no "Same
+ * The width the C# examples are formatted for, from 50 to 150 characters. Only the Code tab has it, so it has no "Same
  * as Application" switch; Reset to defaults sets it back to 80.
  */
 function CodeWidthField() {
