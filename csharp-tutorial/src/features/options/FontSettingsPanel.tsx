@@ -373,21 +373,46 @@ function ScopeHeading({ scope }: { scope: FontScopeId }) {
 }
 
 /**
- * The bottom row of the Options window. Apply keeps the settings on screen, Cancel goes back to the ones last applied
- * and Set as default also opens the app with them every time. Last comes a button for the open tab only: on
- * Application it restores the original fonts on every tab, on the other tabs it makes that tab follow Application
- * again.
+ * The bottom row of the Options window. On the left is a button for the open tab only: on Application it restores the
+ * original fonts on every tab, on the other tabs it makes that tab follow Application again. On the right, Apply keeps
+ * the settings on screen, Cancel goes back to the ones last applied, Set as default also opens the app with them every
+ * time and Close closes the window, the same as the × button.
  */
-export function FontDefaultsButtons({ scope }: { scope: FontScopeId }) {
+export function FontDefaultsButtons({ scope, onClose }: { scope: FontScopeId; onClose: () => void }) {
     const dispatch = useAppDispatch();
     const { current, applied, defaults } = useAppSelector((state) => state.fontSettings);
     const pending = !sameLayers(current, applied);
 
     return (
         <>
+            {scope === "app" ? (
+                <button
+                    type="button"
+                    className="reset-button"
+                    disabled={sameLayers(current, factoryFontLayers)}
+                    title="Shows the original fonts on every tab. Apply or Set as default keeps them; Cancel goes back."
+                    onClick={() => dispatch(factoryRestored())}
+                >
+                    Restore factory settings
+                </button>
+            ) : (
+                <button
+                    type="button"
+                    className="reset-button"
+                    disabled={
+                        !hasOverrides(current[scope]) &&
+                        (scope !== "content" || current.contentWidth === FACTORY_CONTENT_WIDTH) &&
+                        (scope !== "code" || codeOptionsAreFactory(current))
+                    }
+                    title={`The ${SCOPE_LABELS[scope].tab} tab follows the Application settings again`}
+                    onClick={() => dispatch(groupInherited(scope))}
+                >
+                    Reset to defaults
+                </button>
+            )}
             <button
                 type="button"
-                className="reset-button primary"
+                className="reset-button primary footer-push"
                 disabled={!pending}
                 title="Keeps these settings"
                 onClick={() => dispatch(changesApplied())}
@@ -412,31 +437,9 @@ export function FontDefaultsButtons({ scope }: { scope: FontScopeId }) {
             >
                 Set as default
             </button>
-            {scope === "app" ? (
-                <button
-                    type="button"
-                    className="reset-button footer-push"
-                    disabled={sameLayers(current, factoryFontLayers)}
-                    title="Shows the original fonts on every tab. Apply or Set as default keeps them; Cancel goes back."
-                    onClick={() => dispatch(factoryRestored())}
-                >
-                    Restore factory settings
-                </button>
-            ) : (
-                <button
-                    type="button"
-                    className="reset-button footer-push"
-                    disabled={
-                        !hasOverrides(current[scope]) &&
-                        (scope !== "content" || current.contentWidth === FACTORY_CONTENT_WIDTH) &&
-                        (scope !== "code" || codeOptionsAreFactory(current))
-                    }
-                    title={`The ${SCOPE_LABELS[scope].tab} tab follows the Application settings again`}
-                    onClick={() => dispatch(groupInherited(scope))}
-                >
-                    Reset to defaults
-                </button>
-            )}
+            <button type="button" className="reset-button" title="Closes the Options window" onClick={onClose}>
+                Close
+            </button>
         </>
     );
 }
