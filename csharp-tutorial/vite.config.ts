@@ -9,4 +9,9 @@ export default defineConfig({
         apply: "serve",
     },
     plugins: [react(), tailwindcss()],
+    server: {
+        port: 5173,
+        strictPort: true,
+        open: false,
+    },
 });
