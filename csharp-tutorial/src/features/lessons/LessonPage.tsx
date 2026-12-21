@@ -22,7 +22,7 @@ function NodeView({ node }: { node: ContentNode }) {
     return (
         <section className={`node node-${node.level}`} id={node.id}>
             <Heading>
-                <LevelLabel id={node.id} /> {node.title}
+                <LevelLabel id={node.id} reveal /> {node.title}
             </Heading>
             {node.children.map((child) => (
                 <NodeView key={child.id} node={child} />
@@ -95,10 +95,10 @@ export function LessonPage() {
     const title = (
         <>
             <p className="breadcrumb muted">
-                <LevelLabel id={module.id} /> {module.title}
+                <LevelLabel id={module.id} reveal /> {module.title}
             </p>
             <h2>
-                <LevelLabel id={lesson.id} /> {lesson.title}
+                <LevelLabel id={lesson.id} reveal /> {lesson.title}
             </h2>
         </>
     );

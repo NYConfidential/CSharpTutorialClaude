@@ -1,4 +1,4 @@
-import { useAppDispatch } from "../../app/hooks";
+import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import { nodeInView } from "../curriculum/curriculumSlice";
 import { type RefObject, useEffect } from "react";
 
@@ -13,7 +13,8 @@ const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home
  *
  * On desktop the lesson pane scrolls on its own; on phones the whole page does, so the observer's root follows the layout.
  * After a pick in the menu the spy waits for the reader to scroll by hand, so the jump to the picked item never
- * moves the highlight off it (for example when the picked section is too near the end to reach the top).
+ * moves the highlight off it (for example when the picked section is too near the end to reach the top). It waits the
+ * same way after a tap on a level badge shows that item in the menu, which on phones scrolls the page up to the menu.
  */
 export function useScrollSpy(
     pageRef: RefObject<HTMLElement | null>,
@@ -22,6 +23,7 @@ export function useScrollSpy(
     navigationCount: number,
 ) {
     const dispatch = useAppDispatch();
+    const revealCount = useAppSelector((state) => state.curriculum.revealCount);
 
     useEffect(() => {
         const page = pageRef.current;
@@ -139,5 +141,5 @@ export function useScrollSpy(
             window.removeEventListener("keydown", onKey);
             window.removeEventListener("resize", onResize);
         };
-    }, [dispatch, pageRef, lessonId, ready, navigationCount]);
+    }, [dispatch, pageRef, lessonId, ready, navigationCount, revealCount]);
 }

@@ -95,10 +95,10 @@ export function AssessmentPage() {
     return (
         <div className={`assessment-page assessment-${kind}`} ref={pageRef}>
             <p className="breadcrumb muted">
-                <LevelLabel id={module.id} /> {module.title}
+                <LevelLabel id={module.id} reveal /> {module.title}
             </p>
             <h2>
-                <LevelLabel id={id} /> {ASSESSMENT_NAMES[kind]}
+                <LevelLabel id={id} reveal /> {ASSESSMENT_NAMES[kind]}
             </h2>
             {body}
         </div>

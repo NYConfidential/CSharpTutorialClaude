@@ -49,6 +49,11 @@ export function useSidebarWidth() {
 }
 
 function readStoredOpen(): boolean {
+    // On phones the menu sits above the lesson, and a pick hides it, so every visit starts with it open.
+    if (window.matchMedia(STACKED_QUERY).matches) {
+        return true;
+    }
+
     try {
         return localStorage.getItem(OPEN_KEY) !== "false";
     } catch {
@@ -56,7 +61,7 @@ function readStoredOpen(): boolean {
     }
 }
 
-/** Whether the contents menu is shown, kept between visits. */
+/** Whether the contents menu is shown, kept between visits on wider screens. */
 export function useSidebarOpen() {
     const [open, setOpenState] = useState(readStoredOpen);
 
