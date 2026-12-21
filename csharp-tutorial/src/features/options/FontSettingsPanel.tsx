@@ -48,6 +48,7 @@ import {
     scaleChanged,
     weightChanged,
 } from "../settings/fontSettingsSlice";
+import { InstructionsPanel } from "./InstructionsPanel";
 import { type CSSProperties, type KeyboardEvent, useId, useRef } from "react";
 
 const SCOPE_LABELS: Record<FontScopeId, { tab: string; heading: string; hint: string }> = {
@@ -69,6 +70,15 @@ const SCOPE_LABELS: Record<FontScopeId, { tab: string; heading: string; hint: st
     },
 };
 
+/** The tabs of the Options window: one for each part of the app with its own fonts, then the project's instructions. */
+export type OptionsTab = FontScopeId | "instructions";
+
+const OPTIONS_TABS: readonly OptionsTab[] = [...FONT_SCOPE_IDS, "instructions"];
+
+function tabLabel(tab: OptionsTab): string {
+    return tab === "instructions" ? "Instructions" : SCOPE_LABELS[tab].tab;
+}
+
 const FIELD_NAMES: Record<FontField, string> = { font: "font", scale: "size", weight: "weight" };
 
 /** "font and size", "font, size and weight". */
@@ -82,70 +92,79 @@ function ownFields(own: FontOverrides): FontField[] {
 }
 
 interface FontSettingsPanelProps {
-    active: FontScopeId;
-    onActiveChange: (scope: FontScopeId) => void;
+    active: OptionsTab;
+    onActiveChange: (tab: OptionsTab) => void;
 }
 
 export function FontSettingsPanel({ active, onActiveChange }: FontSettingsPanelProps) {
-    const tabRefs = useRef<Partial<Record<FontScopeId, HTMLButtonElement | null>>>({});
+    const tabRefs = useRef<Partial<Record<OptionsTab, HTMLButtonElement | null>>>({});
     const id = useId();
 
     // Arrow keys, Home and End move between the tabs, as in the ARIA tabs pattern.
     function onTabKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
-        const index = FONT_SCOPE_IDS.indexOf(active);
-        const last = FONT_SCOPE_IDS.length - 1;
+        const index = OPTIONS_TABS.indexOf(active);
+        const last = OPTIONS_TABS.length - 1;
         const next = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: last }[event.key];
         if (next === undefined) {
             return;
         }
         event.preventDefault();
-        const scope = FONT_SCOPE_IDS[(next + FONT_SCOPE_IDS.length) % FONT_SCOPE_IDS.length];
-        onActiveChange(scope);
-        tabRefs.current[scope]?.focus();
+        const tab = OPTIONS_TABS[(next + OPTIONS_TABS.length) % OPTIONS_TABS.length];
+        onActiveChange(tab);
+        tabRefs.current[tab]?.focus();
     }
 
     return (
-        <section className="font-settings" aria-labelledby={`${id}-heading`}>
-            <h3 id={`${id}-heading`}>Fonts</h3>
-
-            <div className="font-tabs" role="tablist" aria-label="Part of the app">
-                {FONT_SCOPE_IDS.map((scope) => (
+        <section className="font-settings">
+            <div className="font-tabs" role="tablist" aria-label="Options">
+                {OPTIONS_TABS.map((tab) => (
                     <button
-                        key={scope}
+                        key={tab}
                         ref={(el) => {
-                            tabRefs.current[scope] = el;
+                            tabRefs.current[tab] = el;
                         }}
                         type="button"
                         role="tab"
-                        id={`${id}-tab-${scope}`}
-                        aria-controls={`${id}-panel-${scope}`}
-                        aria-selected={active === scope}
-                        tabIndex={active === scope ? 0 : -1}
-                        className={scope === "app" ? "font-tab-app" : undefined}
-                        onClick={() => onActiveChange(scope)}
+                        id={`${id}-tab-${tab}`}
+                        aria-controls={`${id}-panel-${tab}`}
+                        aria-selected={active === tab}
+                        tabIndex={active === tab ? 0 : -1}
+                        data-label={tabLabel(tab)}
+                        onClick={() => onActiveChange(tab)}
                         onKeyDown={onTabKeyDown}
                     >
-                        {SCOPE_LABELS[scope].tab}
+                        {tabLabel(tab)}
                     </button>
                 ))}
             </div>
 
-            {FONT_SCOPE_IDS.map((scope) => (
+            {OPTIONS_TABS.map((tab) => (
                 <div
-                    key={scope}
+                    key={tab}
                     role="tabpanel"
-                    id={`${id}-panel-${scope}`}
-                    aria-labelledby={`${id}-tab-${scope}`}
-                    hidden={active !== scope}
+                    id={`${id}-panel-${tab}`}
+                    aria-labelledby={`${id}-tab-${tab}`}
+                    hidden={active !== tab}
                     className="font-group"
                 >
-                    {active === scope && (scope === "app" ? <AppFields /> : <GroupFields group={scope} />)}
+                    {active === tab && <TabContent tab={tab} />}
                 </div>
             ))}
 
-            <ScopeNote />
+            {active !== "instructions" && <ScopeNote />}
         </section>
     );
+}
+
+function TabContent({ tab }: { tab: OptionsTab }) {
+    switch (tab) {
+        case "app":
+            return <AppFields />;
+        case "instructions":
+            return <InstructionsPanel />;
+        default:
+            return <GroupFields group={tab} />;
+    }
 }
 
 /** Says what the bottom buttons do, and whether there are changes still to apply. */
@@ -493,14 +512,14 @@ function ScopeHeading({ scope }: { scope: FontScopeId }) {
  * change it waits for Apply. The other tabs have no reset of their own: their "Same as Application" switches make a
  * setting follow Application again.
  */
-export function FontDefaultsButtons({ scope, onClose }: { scope: FontScopeId; onClose: () => void }) {
+export function FontDefaultsButtons({ tab, onClose }: { tab: OptionsTab; onClose: () => void }) {
     const dispatch = useAppDispatch();
     const { current, applied } = useAppSelector((state) => state.fontSettings);
     const pending = !sameLayers(current, applied);
 
     return (
         <>
-            {scope === "app" && (
+            {tab === "app" && (
                 <button
                     type="button"
                     className="reset-button"
