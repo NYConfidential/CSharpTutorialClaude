@@ -96,7 +96,9 @@ foreach (var file in Directory.GetFiles(args[0], "*.cs"))
 
         var codeEnd = line.Start + code.Length;
         edits.Add(new TextChange(new TextSpan(codeEnd, trivia.Span.End - codeEnd), ""));
-        edits.Add(new TextChange(new TextSpan(line.Start, 0), $"{indent}{comment.TrimEnd()}\n"));
+        var above = AboveLine(root, text, line, first);
+        var aboveIndent = above == line ? indent : LeadingWhitespace(above.ToString());
+        edits.Add(new TextChange(new TextSpan(above.Start, 0), $"{aboveIndent}{comment.TrimEnd()}\n"));
         found.Action = "moved";
         report.Add(found);
     }
@@ -115,6 +117,21 @@ foreach (var found in report)
         string.Join('\t', "comment", found.Action, found.File, found.Line, found.Reason ?? "", found.Code, found.Comment));
 }
 return 0;
+
+// The line the comment goes above: its own, or, for the second or later variable of a declaration CSharpier
+// split over lines ("int lo = 0,\n    hi = values.Length; // ..."), the line where the declaration starts.
+static TextLine AboveLine(SyntaxNode root, SourceText text, TextLine line, int first)
+{
+    var declarator = root.FindToken(first).Parent?.AncestorsAndSelf().OfType<VariableDeclaratorSyntax>().FirstOrDefault();
+    if (declarator?.Parent is VariableDeclarationSyntax declaration && declaration.Variables[0] != declarator)
+    {
+        var start = declaration.Parent ?? declaration;
+        return text.Lines.GetLineFromPosition(start.SpanStart);
+    }
+    return line;
+}
+
+static string LeadingWhitespace(string line) => line[..(line.Length - line.TrimStart().Length)];
 
 // Whether a token or a directive such as #pragma, not the middle of a multi-line string or comment, starts here.
 static bool StartsWithToken(SyntaxNode root, int position)
