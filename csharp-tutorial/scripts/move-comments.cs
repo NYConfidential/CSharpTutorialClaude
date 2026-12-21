@@ -118,11 +118,21 @@ foreach (var found in report)
 }
 return 0;
 
-// The line the comment goes above: its own, or, for the second or later variable of a declaration CSharpier
-// split over lines ("int lo = 0,\n    hi = values.Length; // ..."), the line where the declaration starts.
+// The line the comment goes above: its own; for a constructor initializer, a base list or a where clause on a line of
+// its own, the line where the declaration starts; and for the second or later variable of a declaration CSharpier
+// split over lines ("int lo = 0,\n    hi = values.Length; // ..."), the line where that declaration starts.
 static TextLine AboveLine(SyntaxNode root, SourceText text, TextLine line, int first)
 {
-    var declarator = root.FindToken(first).Parent?.AncestorsAndSelf().OfType<VariableDeclaratorSyntax>().FirstOrDefault();
+    var parent = root.FindToken(first).Parent;
+
+    // ": this(0, 0, 0) { } // black" or "where T : struct // ...": the comment is about the whole declaration.
+    if (parent?.AncestorsAndSelf().FirstOrDefault(node =>
+            node is ConstructorInitializerSyntax or TypeParameterConstraintClauseSyntax or BaseListSyntax) is { } header)
+    {
+        return text.Lines.GetLineFromPosition(header.Parent!.SpanStart);
+    }
+
+    var declarator = parent?.AncestorsAndSelf().OfType<VariableDeclaratorSyntax>().FirstOrDefault();
     if (declarator?.Parent is VariableDeclarationSyntax declaration && declaration.Variables[0] != declarator)
     {
         var start = declaration.Parent ?? declaration;
