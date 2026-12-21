@@ -21,7 +21,55 @@ export function highlightCode(code: string, language: string): string | null {
     if (!hljs.getLanguage(name)) {
         return null;
     }
-    return markEndComments(hljs.highlight(code, { language: name, ignoreIllegals: true }).value);
+    const lines = splitLines(hljs.highlight(code, { language: name, ignoreIllegals: true }).value);
+    return lines.map((line, i) => codeLine(markEndComments(line), i < lines.length - 1)).join("");
+}
+
+/**
+ * Splits highlighted HTML into its lines, each with whole tags: a span that runs over a line break, as a block comment
+ * or a verbatim string does, is closed at the end of the line and opened again on the next one.
+ */
+export function splitLines(html: string): string[] {
+    const open: string[] = [];
+    return html.split("\n").map((line) => {
+        const start = open.join("");
+        for (const match of line.matchAll(/<span\b[^>]*>|<\/span>/g)) {
+            if (match[0] === "</span>") {
+                open.pop();
+            } else {
+                open.push(match[0]);
+            }
+        }
+        return start + line + "</span>".repeat(open.length);
+    });
+}
+
+/**
+ * One line of code in a .code-line span that carries its indent, in characters, so that App.css can start each piece
+ * of a wrapped line a little to the right of the line's own indent. A <wbr> after each ".", "(" and "," lets a long
+ * line wrap there, between names, rather than in the middle of one; it adds nothing to the text that is copied. The
+ * line break is in a .code-eol span, which App.css hides where each line is a block of its own, except on a blank line,
+ * so a copy has the code's blank lines and no others.
+ */
+function codeLine(html: string, lineBreak: boolean): string {
+    const indent = /^ */.exec(stripTags(html))![0].length;
+
+    // The text of a string is the program's own, so it gets no extra break points; a {…} inside an interpolated one does.
+    const strings: boolean[] = [];
+
+    const breakable = html.replace(/(<[^>]*>)|([^<]+)/g, (_, tag: string | undefined, text: string | undefined) => {
+        if (tag?.startsWith("</")) {
+            strings.pop();
+        } else if (tag) {
+            strings.push(tag.includes("hljs-string"));
+        }
+
+        return tag ?? (strings.at(-1) ? text! : text!.replace(/([.(,])(?=[^\s\d.(),;])/g, "$1<wbr>"));
+    });
+
+    const blank = stripTags(html).trim() === "" ? " blank" : "";
+
+    return `<span class="code-line${blank}" style="--indent: ${indent}">${breakable}${lineBreak ? '<span class="code-eol">\n</span>' : ""}</span>`;
 }
 
 const COMMENT_OPEN = '<span class="hljs-comment">//';
@@ -56,7 +104,7 @@ export function markEndComments(html: string): string {
             const length = plain.replace(/&[^;]+;/g, "x").length;
             return (
                 `${code}<span class="comment-end" data-length="${length}"><span class="comment-gap">${gap}</span>` +
-                `<span class="comment-break">\n${indent}</span></span>${line.slice(start)}`
+                `<span class="comment-break">\n<span class="comment-indent">${indent}</span></span></span>${line.slice(start)}`
             );
         })
         .join("\n");
