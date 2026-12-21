@@ -6,11 +6,15 @@ import {
     changesCancelled,
     CODE_FALLBACK_FONT,
     CODE_LINES,
+    CODE_WIDTH_MAX,
+    CODE_WIDTH_MIN,
+    CODE_WIDTH_STEP,
     codeFontFromApp,
     codeFullScreenChanged,
     type CodeLines,
     codeLinesChanged,
     codeOptionsAreFactory,
+    codeWidthChanged,
     CONTENT_WIDTH_MAX,
     CONTENT_WIDTH_MIN,
     CONTENT_WIDTH_STEP,
@@ -18,6 +22,7 @@ import {
     defaultsSaved,
     FACTORY_CODE_FULL_SCREEN,
     FACTORY_CODE_LINES,
+    FACTORY_CODE_WIDTH,
     FACTORY_CONTENT_WIDTH,
     factoryFontLayers,
     factoryRestored,
@@ -55,7 +60,7 @@ const SCOPE_LABELS: Record<FontScopeId, { tab: string; heading: string; hint: st
     code: {
         tab: "Code",
         heading: "Code boxes",
-        hint: "Code examples and their output: fonts (only monospace ones), long lines and the Full screen button.",
+        hint: "Code examples and their output: fonts (only monospace ones), the width code is formatted for, long lines and the Full screen button.",
     },
     content: {
         tab: "Content",
@@ -237,6 +242,7 @@ function GroupFields({ group }: { group: FontGroupId }) {
                 }
             />
             {group === "content" && <ContentWidthField />}
+            {group === "code" && <CodeWidthField />}
             {group === "code" && <CodeLinesFields />}
         </>
     );
@@ -290,6 +296,60 @@ function ContentWidthField() {
             <p className="field-note">
                 The lesson column with its text, code boxes and quizzes. 100% keeps text to about 80 characters a line. The column
                 never gets wider than the pane, so on a narrow screen only the narrower settings change it.
+            </p>
+        </div>
+    );
+}
+
+/**
+ * The width the C# examples are formatted for, from 60 to 140 characters. Only the Code tab has it, so it has no "Same
+ * as Application" switch; Reset to defaults sets it back to 80.
+ */
+function CodeWidthField() {
+    const dispatch = useAppDispatch();
+    const width = useAppSelector((state) => state.fontSettings.current.codeWidth);
+    const id = useId();
+    const set = (value: number) => dispatch(codeWidthChanged(value));
+
+    return (
+        <div className="field code-width-field">
+            <div className="field-label-row">
+                <label htmlFor={`${id}-code-width`}>Format code for</label>
+                {width !== FACTORY_CODE_WIDTH && <span className="field-source custom">Custom</span>}
+            </div>
+            <div className="size-control">
+                <button
+                    type="button"
+                    aria-label="Format code for fewer characters a line"
+                    disabled={width <= CODE_WIDTH_MIN}
+                    onClick={() => set(width - CODE_WIDTH_STEP)}
+                >
+                    <span aria-hidden="true">{"\u2212"}</span>
+                </button>
+                <input
+                    id={`${id}-code-width`}
+                    type="range"
+                    min={CODE_WIDTH_MIN}
+                    max={CODE_WIDTH_MAX}
+                    step={CODE_WIDTH_STEP}
+                    value={width}
+                    aria-valuetext={`${width} characters a line`}
+                    onChange={(e) => set(Number(e.target.value))}
+                />
+                <button
+                    type="button"
+                    aria-label="Format code for more characters a line"
+                    disabled={width >= CODE_WIDTH_MAX}
+                    onClick={() => set(width + CODE_WIDTH_STEP)}
+                >
+                    <span aria-hidden="true">+</span>
+                </button>
+                <output htmlFor={`${id}-code-width`}>{width} ch</output>
+            </div>
+            <p className="field-note">
+                Lays out the C# examples, as CSharpier would, for lines of at most this many characters: a smaller width breaks
+                long statements over more lines, a larger one keeps more on each line. The code boxes always take the whole width
+                of the lesson; Long lines below says what happens to a line that is still too long for its box.
             </p>
         </div>
     );

@@ -19,6 +19,16 @@ export type CodeLines = "auto" | "wrap" | "scroll";
 
 export const CODE_LINES: readonly CodeLines[] = ["auto", "wrap", "scroll"];
 export const FACTORY_CODE_LINES: CodeLines = "auto";
+/**
+ * The line width, in characters, the C# examples are formatted for. The content holds them at 80; for any other width
+ * the app shows them as CSharpier prints them at that width (see scripts/format-csharp.mjs). It changes only how the
+ * code is laid out, not the size of the code boxes, which always take the whole width of the lesson column.
+ */
+export const CODE_WIDTH_MIN = 60;
+export const CODE_WIDTH_MAX = 140;
+export const CODE_WIDTH_STEP = 10;
+export const FACTORY_CODE_WIDTH = 80;
+
 /** Whether each code example has a Full screen button. */
 export const FACTORY_CODE_FULL_SCREEN = true;
 
@@ -62,6 +72,8 @@ export interface FontLayers {
     codeLines: CodeLines;
     /** The Full screen button on code examples, on the Code tab alone. */
     codeFullScreen: boolean;
+    /** The width the code is formatted for, on the Code tab alone. */
+    codeWidth: number;
 }
 
 /**
@@ -100,6 +112,7 @@ export const factoryFontLayers: FontLayers = {
     contentWidth: FACTORY_CONTENT_WIDTH,
     codeLines: FACTORY_CODE_LINES,
     codeFullScreen: FACTORY_CODE_FULL_SCREEN,
+    codeWidth: FACTORY_CODE_WIDTH,
 };
 
 export const initialFontSettings: FontSettingsState = {
@@ -128,13 +141,27 @@ export function normaliseCodeLines(raw: unknown): CodeLines {
     return CODE_LINES.find((value) => value === raw) ?? FACTORY_CODE_LINES;
 }
 
+/** A stored code width made valid; a missing or unusable one is the width the content is written at. */
+export function normaliseCodeWidth(raw: unknown): number {
+    const value = Number(raw);
+    if (raw === undefined || raw === null || !Number.isFinite(value)) {
+        return FACTORY_CODE_WIDTH;
+    }
+    const stepped = Math.round(value / CODE_WIDTH_STEP) * CODE_WIDTH_STEP;
+    return Math.min(CODE_WIDTH_MAX, Math.max(CODE_WIDTH_MIN, stepped));
+}
+
 export function normaliseCodeFullScreen(raw: unknown): boolean {
     return typeof raw === "boolean" ? raw : FACTORY_CODE_FULL_SCREEN;
 }
 
 /** Whether the Code tab's own settings, beyond its fonts, are the factory ones. */
 export function codeOptionsAreFactory(layers: FontLayers): boolean {
-    return layers.codeLines === FACTORY_CODE_LINES && layers.codeFullScreen === FACTORY_CODE_FULL_SCREEN;
+    return (
+        layers.codeLines === FACTORY_CODE_LINES &&
+        layers.codeFullScreen === FACTORY_CODE_FULL_SCREEN &&
+        layers.codeWidth === FACTORY_CODE_WIDTH
+    );
 }
 
 /** One field made valid, or undefined when the stored value is missing or unusable. */
@@ -205,6 +232,7 @@ export function sameLayers(a: FontLayers, b: FontLayers): boolean {
         a.contentWidth === b.contentWidth &&
         a.codeLines === b.codeLines &&
         a.codeFullScreen === b.codeFullScreen &&
+        a.codeWidth === b.codeWidth &&
         FONT_SCOPE_IDS.every((scope) => sameSettings(a[scope], b[scope]))
     );
 }
@@ -219,6 +247,7 @@ function copyLayers(layers: FontLayers): FontLayers {
         contentWidth: layers.contentWidth,
         codeLines: layers.codeLines,
         codeFullScreen: layers.codeFullScreen,
+        codeWidth: layers.codeWidth,
     };
 }
 
@@ -263,6 +292,9 @@ const fontSettingsSlice = createSlice({
         codeFullScreenChanged(state, action: PayloadAction<boolean>) {
             state.current.codeFullScreen = action.payload;
         },
+        codeWidthChanged(state, action: PayloadAction<number>) {
+            state.current.codeWidth = normaliseCodeWidth(action.payload);
+        },
         /** Makes one field of a part follow the Application again. */
         fieldInherited(state, action: PayloadAction<FieldPayload>) {
             delete state.current[action.payload.group][action.payload.field];
@@ -273,8 +305,8 @@ const fontSettingsSlice = createSlice({
             setField(state, group, field, resolveGroup(state.current, group)[field]);
         },
         /**
-         * Makes every field of a part follow the Application again, and the Content width and the Code tab's long lines
-         * and Full screen button the factory ones. Its saved defaults are kept.
+         * Makes every field of a part follow the Application again, and the Content width and the Code tab's long lines,
+         * Full screen button and code width the factory ones. Its saved defaults are kept.
          */
         groupInherited(state, action: PayloadAction<FontGroupId>) {
             state.current[action.payload] = {};
@@ -284,6 +316,7 @@ const fontSettingsSlice = createSlice({
             if (action.payload === "code") {
                 state.current.codeLines = FACTORY_CODE_LINES;
                 state.current.codeFullScreen = FACTORY_CODE_FULL_SCREEN;
+                state.current.codeWidth = FACTORY_CODE_WIDTH;
             }
         },
         /** Keeps the settings on screen; Cancel comes back to them from now on. */
@@ -313,6 +346,7 @@ export const {
     contentWidthChanged,
     codeLinesChanged,
     codeFullScreenChanged,
+    codeWidthChanged,
     fieldInherited,
     fieldCustomised,
     groupInherited,

@@ -4,6 +4,7 @@ import { DiscussWithClaude } from "../discuss/DiscussWithClaude";
 import type { BuiltPrompt, DiscussMode } from "../discuss/prompts";
 import { openOverlay } from "../navigation/history";
 import { CodeFullScreen } from "./CodeFullScreen";
+import { useCodeAtWidth } from "./codeWidths";
 import { highlightCode } from "./highlight";
 import { useEffect, useMemo, useRef, useState } from "react";
 
@@ -17,7 +18,10 @@ interface Props {
     discuss?: (mode: DiscussMode) => BuiltPrompt;
 }
 
-export function CodePanel({ example, label, anchorId, discuss }: Props) {
+export function CodePanel({ example: given, label, anchorId, discuss }: Props) {
+    // The code as formatted for the width chosen in Options > Code; Discuss with Claude still sends it as written.
+    const code = useCodeAtWidth(given.code);
+    const example = { ...given, code };
     const html = useMemo(() => highlightCode(example.code, example.language), [example.code, example.language]);
     const fullScreenButton = useAppSelector((state) => state.fontSettings.current.codeFullScreen);
     const [fullScreen, setFullScreen] = useState(false);

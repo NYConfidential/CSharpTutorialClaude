@@ -9,6 +9,7 @@ import {
     normaliseAppSettings,
     normaliseCodeFullScreen,
     normaliseCodeLines,
+    normaliseCodeWidth,
     normaliseContentWidth,
     normaliseOverrides,
 } from "./fontSettingsSlice";
@@ -24,11 +25,12 @@ const V2_STORAGE_KEY = "csharp-tutorial:font-settings:v2";
 /** The first version kept one set of settings for the whole page. */
 const V1_STORAGE_KEY = "csharp-tutorial:font-settings:v1";
 
-/** Settings saved before the Content width or the Code tab's long lines existed lack them; they open at the factory values. */
+/** Settings saved before the Content width or the Code tab's own settings existed lack them; they open at the factory values. */
 type StoredLayers = Partial<Record<"app" | FontGroupId, Partial<FontGroupSettings>>> & {
     contentWidth?: unknown;
     codeLines?: unknown;
     codeFullScreen?: unknown;
+    codeWidth?: unknown;
 };
 
 interface V3FontSettings {
@@ -56,6 +58,7 @@ function parseLayers(raw: StoredLayers | undefined): FontLayers {
         contentWidth: normaliseContentWidth(raw?.contentWidth),
         codeLines: normaliseCodeLines(raw?.codeLines),
         codeFullScreen: normaliseCodeFullScreen(raw?.codeFullScreen),
+        codeWidth: normaliseCodeWidth(raw?.codeWidth),
     };
 }
 
