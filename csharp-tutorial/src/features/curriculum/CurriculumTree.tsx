@@ -1,7 +1,9 @@
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
+import { assessmentNodeId } from "../../types/assessment";
 import type { CurriculumModule } from "../../types/curriculum";
 import { STACKED_QUERY } from "../layout/useSidebarWidth";
 import { fetchModuleContent } from "../lessons/lessonsSlice";
+import { leaveMenuStep } from "../navigation/history";
 import { assessmentSelected, lessonSelected, nodeSelected } from "./curriculumSlice";
 import { LevelLabel } from "./LevelLabel";
 import { buildMenuTree, flattenVisible, type MenuItem, parentId } from "./menuTree";
@@ -9,7 +11,7 @@ import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useSta
 
 interface Props {
     modules: CurriculumModule[];
-    /** Called when the reader picks a lesson, topic or section. */
+    /** Called when the reader picks a lesson, topic, section or subsection. */
     onPick?: () => void;
 }
 
@@ -19,7 +21,7 @@ function ancestorIds(id: string): string[] {
     return parts.slice(1).map((_, i) => parts.slice(0, i + 1).join("."));
 }
 
-/** The menu only goes down to sections, so a subsection shows as its section, and so on up. */
+/** Until a module's content loads the menu lists only its topics, so a section or subsection shows as its topic. */
 function menuIdFor(id: string | null, ids: Set<string>): string | null {
     let current = id;
 
@@ -42,6 +44,14 @@ function collectIds(items: MenuItem[], into = new Set<string>()): Set<string> {
 /** Open flags for the path down to an item, the item included, so a picked topic shows its sections. */
 function pathTo(id: string | null): Record<string, boolean> {
     return id === null ? {} : Object.fromEntries([...ancestorIds(id), id].map((part) => [part, true]));
+}
+
+interface Manual {
+    /** The choices last while this matches the current pathKey or bulkKey. */
+    key: string;
+    /** After Expand all: everything is open but what `expanded` closes, including items whose module loads later. */
+    all?: boolean;
+    expanded: Record<string, boolean>;
 }
 
 /** How long after the reader last touched the menu it stays put while the lesson scrolls. */
@@ -72,7 +82,7 @@ function showFromBadge(row: HTMLElement) {
 }
 
 /**
- * The contents menu: a tree of modules, their lessons, the lessons' topics and the topics' sections.
+ * The contents menu: a tree of modules, their lessons, the lessons' topics, their sections and subsections.
  * It follows the WAI-ARIA tree pattern: arrow keys move, Right and Left open and close, Enter or Space picks.
  */
 export function CurriculumTree({ modules, onPick }: Props) {
@@ -83,7 +93,7 @@ export function CurriculumTree({ modules, onPick }: Props) {
     const navigationCount = useAppSelector((state) => state.curriculum.navigationCount);
     const revealCount = useAppSelector((state) => state.curriculum.revealCount);
     const [seenReveal, setSeenReveal] = useState(revealCount);
-    const [manual, setManual] = useState<{ key: string; expanded: Record<string, boolean> } | null>(null);
+    const [manual, setManual] = useState<Manual | null>(null);
     const [focusedId, setFocusedId] = useState<string | null>(null);
     const treeRef = useRef<HTMLUListElement>(null);
     const lastMenuInput = useRef(0);
@@ -110,12 +120,21 @@ export function CurriculumTree({ modules, onPick }: Props) {
 
         if (manualActive && currentId !== null) {
             setManual({
+                ...manual,
                 key: manual.key === bulkKey ? bulkKey : pathKey,
                 expanded: { ...manual.expanded, ...pathTo(parentId(currentId)) },
             });
         }
     }
-    const expanded = useMemo(() => (manualActive ? manual.expanded : pathTo(currentId)), [manualActive, manual, currentId]);
+
+    const expanded = useMemo(() => {
+        if (!manualActive) {
+            return pathTo(currentId);
+        }
+
+        return manual.all ? { ...Object.fromEntries([...allIds].map((id) => [id, true])), ...manual.expanded } : manual.expanded;
+    }, [manualActive, manual, currentId, allIds]);
+
     const visible = useMemo(() => flattenVisible(items, expanded), [items, expanded]);
     const visibleIds = new Set(visible.map((item) => item.id));
     const tabStopId = [focusedId, currentId].find((id) => id !== null && visibleIds.has(id)) ?? visible[0]?.id ?? null;
@@ -260,16 +279,16 @@ export function CurriculumTree({ modules, onPick }: Props) {
 
         // A toggle after Expand all or Collapse all keeps that choice going.
         const key = manual?.key === bulkKey ? bulkKey : pathKey;
-        setManual({ key, expanded: { ...expanded, [item.id]: open } });
+        setManual({ key, all: manualActive && manual.all, expanded: { ...expanded, [item.id]: open } });
     }
 
     function setAllOpen(open: boolean, button: HTMLElement) {
         if (open) {
-            // Topics list their sections only once their module's content has loaded.
+            // Topics list their sections and subsections only once their module's content has loaded.
             modules.forEach((module) => dispatch(fetchModuleContent(module)));
         }
 
-        setManual({ key: bulkKey, expanded: open ? Object.fromEntries([...allIds].map((id) => [id, true])) : {} });
+        setManual({ key: bulkKey, all: open, expanded: {} });
         bulkFrom.current = button;
     }
 
@@ -298,8 +317,10 @@ export function CurriculumTree({ modules, onPick }: Props) {
         loadContent(item);
 
         if (item.level === "quizzes" || item.level === "interview") {
+            leaveMenuStep(assessmentNodeId(item.module.id, item.level));
             dispatch(assessmentSelected({ moduleId: item.module.id, kind: item.level }));
         } else {
+            leaveMenuStep(item.id);
             dispatch(item.level === "lesson" ? lessonSelected(item.id) : nodeSelected(item.id));
         }
 

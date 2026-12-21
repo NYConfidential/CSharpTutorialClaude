@@ -7,6 +7,7 @@ import { CurriculumTree } from "./features/curriculum/CurriculumTree";
 import { Splitter } from "./features/layout/Splitter";
 import { STACKED_QUERY, useSidebarOpen, useSidebarWidth } from "./features/layout/useSidebarWidth";
 import { LessonPage } from "./features/lessons/LessonPage";
+import { menuClosed } from "./features/navigation/history";
 import { useNavigationHistory } from "./features/navigation/useNavigationHistory";
 import { OptionsDialog } from "./features/options/OptionsDialog";
 import { useApplyFontSettings } from "./features/settings/useApplyFontSettings";
@@ -34,13 +35,22 @@ function App() {
     const revealCount = useAppSelector((state) => state.curriculum.revealCount);
     const [seenReveal, setSeenReveal] = useState(revealCount);
 
-    // A tap on a level badge shows its item in the contents menu, so the menu has to be open.
+    // A tap on a level badge, or Back on a phone, shows an item in the contents menu, so the menu has to be open.
     if (revealCount !== seenReveal) {
         setSeenReveal(revealCount);
 
         if (!sidebarOpen) {
             setSidebarOpen(true);
         }
+    }
+
+    // Back or Forward from the menu to a lesson on a phone hides the menu, as a pick does.
+    const menuLeftCount = useAppSelector((state) => state.curriculum.menuLeftCount);
+    const [seenMenuLeft, setSeenMenuLeft] = useState(menuLeftCount);
+
+    if (menuLeftCount !== seenMenuLeft) {
+        setSeenMenuLeft(menuLeftCount);
+        setSidebarOpen(false);
     }
 
     useApplyFontSettings();
@@ -53,6 +63,10 @@ function App() {
     function toggleSidebar() {
         const opening = !sidebarOpen;
         setSidebarOpen(opening);
+
+        if (!opening) {
+            menuClosed();
+        }
 
         // On phones the menu sits above the lesson, so bring it into view at the current item.
         if (opening && window.matchMedia(STACKED_QUERY).matches) {

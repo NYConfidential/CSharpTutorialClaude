@@ -1,22 +1,22 @@
 /**
- * Builds the contents menu: module → lesson → topic → section. Subsections are left out.
+ * Builds the contents menu: module → lesson → topic → section → subsection.
  * After its lessons, every module lists its Quizzes and Interview Questions pages.
- * Modules, lessons and topics come from curriculum.json; sections come from the module's content file,
+ * Modules, lessons and topics come from curriculum.json; sections and subsections come from the module's content file,
  * which is fetched when the menu first opens that module.
  */
 
 import { type AssessmentKind, assessmentNodeId } from "../../types/assessment";
 import type { CurriculumModule } from "../../types/curriculum";
-import type { ModuleContent } from "../../types/lesson";
+import type { ContentNode, ModuleContent } from "../../types/lesson";
 import { findNode } from "../lessons/lessonsSlice";
 
-export type MenuLevel = "module" | "lesson" | "topic" | "section" | AssessmentKind;
+export type MenuLevel = "module" | "lesson" | "topic" | "section" | "subsection" | AssessmentKind;
 
 export interface MenuItem {
     id: string;
     title: string;
     level: MenuLevel;
-    /** 0 for modules, 3 for sections. */
+    /** 0 for modules, 4 for subsections. */
     depth: number;
     module: CurriculumModule;
     children: MenuItem[];
@@ -39,14 +39,9 @@ export function parentId(id: string): string | null {
     return cut === -1 ? null : id.slice(0, cut);
 }
 
-function sectionsOf(content: ModuleContent, topicId: string): { id: string; title: string }[] {
-    const topic = findNode(content, topicId);
-
-    if (!topic || topic.level === "subsection") {
-        return [];
-    }
-
-    return topic.children.filter((child) => child.level === "section");
+/** The children of a content node at one level, or none when the node is missing. */
+function childrenAt(node: ContentNode | null, level: "section" | "subsection"): ContentNode[] {
+    return !node || node.level === "subsection" ? [] : node.children.filter((child) => child.level === level);
 }
 
 export function buildMenuTree(modules: CurriculumModule[], byModuleId: Record<string, ModuleEntryLike | undefined>): MenuItem[] {
@@ -61,15 +56,27 @@ export function buildMenuTree(modules: CurriculumModule[], byModuleId: Record<st
         const lessons = module.lessons.map((lesson): MenuItem => {
             const topics = lesson.topics.map((topic): MenuItem => {
                 const sections = content
-                    ? sectionsOf(content, topic.id).map((section): MenuItem => ({
-                          ...base,
-                          id: section.id,
-                          title: section.title,
-                          level: "section",
-                          depth: 3,
-                          children: [],
-                          expandable: false,
-                      }))
+                    ? childrenAt(findNode(content, topic.id), "section").map((section): MenuItem => {
+                          const subsections = childrenAt(section, "subsection").map((subsection): MenuItem => ({
+                              ...base,
+                              id: subsection.id,
+                              title: subsection.title,
+                              level: "subsection",
+                              depth: 4,
+                              children: [],
+                              expandable: false,
+                          }));
+
+                          return {
+                              ...base,
+                              id: section.id,
+                              title: section.title,
+                              level: "section",
+                              depth: 3,
+                              children: subsections,
+                              expandable: subsections.length > 0,
+                          };
+                      })
                     : [];
 
                 return {

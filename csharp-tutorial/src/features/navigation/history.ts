@@ -11,6 +11,11 @@
  * Each entry also keeps how far the reader had scrolled, which menu item the scrolling had highlighted, and the state
  * of the page that a reader would expect to come back to: a quiz's chosen answers and result, the Interview Questions
  * filter and opened answers. Back and Forward bring them back; a fresh pick starts the page anew.
+ *
+ * On phones a pick hides the contents menu, so the menu is a step of its own there: a pick from it leaves a menu step
+ * behind. Back to that step opens the menu at the item the reader has scrolled to by now, over the same lesson, rather
+ * than returning to what showed before the pick. Going on reading from there makes a new step, so the next Back finds
+ * the menu again. Where the menu sits beside the lesson, a menu step is a place like any other.
  */
 
 import {
@@ -21,10 +26,12 @@ import {
     lessonSelected,
     locationPath,
     locationRestored,
+    menuRevealRequested,
     nodeSelected,
     quizOpened,
 } from "../curriculum/curriculumSlice";
 import { parseDeepLink } from "../discuss/deepLinks";
+import { STACKED_QUERY } from "../layout/useSidebarWidth";
 import { readScroll, type SavedScroll } from "./scrollPosition";
 import type { Middleware } from "@reduxjs/toolkit";
 
@@ -41,6 +48,10 @@ interface Entry {
     scroll: SavedScroll | null;
     /** Page state kept with this visit, by a key the page chooses, e.g. "quiz:13-quiz-2". */
     data: Record<string, unknown>;
+    /** The contents menu as the reader left it by a pick on a phone. */
+    menu?: boolean;
+    /** Whether the step before this one is the contents menu it was picked from. */
+    fromMenu?: boolean;
 }
 
 const NAVIGATIONS = [lessonSelected, nodeSelected, anchorSelected, assessmentSelected, assessmentAnchorSelected, quizOpened];
@@ -59,12 +70,32 @@ function newEntry(path: string, activeNodeId: string | null): Entry {
     return { [MARK]: true, path, activeNodeId, scroll: null, data: {} };
 }
 
+/** The entry for what the app shows. When Back moves the browser off it, this still tells what the reader just left. */
+let shown: Entry | null = null;
+/** True while the reader is on the menu step that Back opened, until they pick something or go on reading. */
+let atMenu = false;
+
+function replaceEntry(entry: Entry) {
+    shown = entry;
+    window.history.replaceState(entry, "", addressOf(entry.path));
+}
+
+function pushEntry(entry: Entry) {
+    shown = entry;
+    window.history.pushState(entry, "", addressOf(entry.path));
+}
+
 function writeCurrent(changes: Partial<Entry>) {
     const entry = currentEntry();
 
     if (entry) {
-        window.history.replaceState({ ...entry, ...changes }, "");
+        shown = { ...entry, ...changes };
+        window.history.replaceState(shown, "");
     }
+}
+
+function isStacked(): boolean {
+    return window.matchMedia(STACKED_QUERY).matches;
 }
 
 let saveTimer = 0;
@@ -87,7 +118,59 @@ function saveNow() {
 
 function saveSoon() {
     window.clearTimeout(saveTimer);
-    saveTimer = window.setTimeout(saveNow, SAVE_DELAY_MS);
+    saveTimer = window.setTimeout(() => {
+        const scroll = atMenu ? readScroll() : null;
+
+        // Scrolled down from the menu into the lesson: the reader is reading again, so Back should find the menu again.
+        if (scroll && scroll.stacked && scroll.top >= 0) {
+            stepIntoLesson();
+        }
+
+        saveNow();
+    }, SAVE_DELAY_MS);
+}
+
+function stepIntoLesson() {
+    const entry = currentEntry();
+    atMenu = false;
+
+    if (entry) {
+        pushEntry({ ...entry, menu: false, fromMenu: true });
+    }
+}
+
+/**
+ * Call just before a pick from the contents menu. On phones it leaves a menu step for Back to return to, unless the
+ * reader is on one already or is picking again the place they picked from the menu before.
+ */
+export function leaveMenuStep(pickedPath: string) {
+    const entry = currentEntry();
+
+    if (!entry || entry.menu || !isStacked() || (entry.fromMenu && entry.path === pickedPath)) {
+        return;
+    }
+
+    saveNow();
+
+    if (entry.path) {
+        pushEntry({ ...currentEntry()!, menu: true, fromMenu: false });
+    } else {
+        // Nothing was showing but the menu, so this step is the menu already.
+        writeCurrent({ menu: true });
+    }
+}
+
+/** Set while the app runs: goes from a menu step back to its lesson. */
+let returnToLesson: (() => void) | null = null;
+
+/**
+ * Call when the reader closes the menu by hand. If Back had opened it, this returns to the lesson where they left it, as
+ * a new step.
+ */
+export function menuClosed() {
+    if (atMenu) {
+        returnToLesson?.();
+    }
 }
 
 /** Page state kept with the current visit, if the reader is back on it by Back or Forward or a reload. */
@@ -165,11 +248,15 @@ export const historyMiddleware: Middleware<object, { curriculum: CurriculumState
     const path = locationPath(curriculum);
     latestActiveNodeId = curriculum.activeNodeId;
 
-    if (currentEntry()?.path === path) {
+    atMenu = false;
+    const before = currentEntry();
+    const entry = newEntry(path, curriculum.activeNodeId);
+
+    if (before?.path === path && !before.menu) {
         // The same place again: it scrolls back to the item, but Back shouldn't need two presses to leave it.
-        window.history.replaceState(newEntry(path, curriculum.activeNodeId), "", addressOf(path));
+        replaceEntry({ ...entry, fromMenu: before.fromMenu });
     } else {
-        window.history.pushState(newEntry(path, curriculum.activeNodeId), "", addressOf(path));
+        pushEntry({ ...entry, fromMenu: before?.menu });
     }
 
     return result;
@@ -177,7 +264,7 @@ export const historyMiddleware: Middleware<object, { curriculum: CurriculumState
 
 interface HistoryStore {
     getState: () => { curriculum: CurriculumState };
-    dispatch: (action: ReturnType<typeof locationRestored>) => unknown;
+    dispatch: (action: ReturnType<typeof locationRestored | typeof menuRevealRequested>) => unknown;
     subscribe: (listener: () => void) => () => void;
 }
 
@@ -195,6 +282,31 @@ export function startHistory(store: HistoryStore): () => void {
     window.history.scrollRestoration = "manual";
 
     let arrivedAt = "";
+    let loaded = false;
+    shown = null;
+    atMenu = false;
+
+    // Back to a menu step: keep the lesson the reader was in, and open the menu above it at the item they had reached.
+    // The step takes over that place, so its address, a reload and going on reading all match what shows.
+    function arriveAtMenu(left: Entry, activeNodeId: string) {
+        const scroll = readScroll();
+        const inLesson = scroll !== null && scroll.stacked && scroll.top >= 0;
+        replaceEntry({ ...left, scroll: inLesson ? scroll : left.scroll, activeNodeId, menu: true, fromMenu: false });
+        arrivedAt = window.location.href;
+        latestActiveNodeId = activeNodeId;
+        atMenu = true;
+        store.dispatch(menuRevealRequested(activeNodeId));
+    }
+
+    returnToLesson = () => {
+        stepIntoLesson();
+        arrivedAt = window.location.href;
+
+        if (shown) {
+            const { path, activeNodeId, scroll } = shown;
+            store.dispatch(locationRestored({ path, activeNodeId, scroll }));
+        }
+    };
 
     // Show the place the address names. Each entry is stamped once, so it can carry scroll position and page state.
     function arrive() {
@@ -204,13 +316,22 @@ export function startHistory(store: HistoryStore): () => void {
 
         const entry = currentEntry();
         const path = pathInAddress();
+        const active = store.getState().curriculum.activeNodeId;
+
+        if (loaded && entry?.menu && shown?.path && active && isStacked()) {
+            arriveAtMenu(shown, active);
+            return;
+        }
+
+        const leavingMenu = atMenu;
+        atMenu = false;
 
         if (entry && entry.path === path) {
             // Back, Forward, or a reload: put everything back as it was.
-            store.dispatch(locationRestored({ path, activeNodeId: entry.activeNodeId, scroll: entry.scroll }));
+            store.dispatch(locationRestored({ path, activeNodeId: entry.activeNodeId, scroll: entry.scroll, leavingMenu }));
         } else {
             // A new address: a deep link opened cold, or a hash typed or followed while the app runs.
-            window.history.replaceState(newEntry(path, null), "", addressOf(path));
+            replaceEntry(newEntry(path, null));
 
             if (path || locationPath(store.getState().curriculum)) {
                 store.dispatch(locationRestored({ path }));
@@ -218,10 +339,12 @@ export function startHistory(store: HistoryStore): () => void {
         }
 
         latestActiveNodeId = store.getState().curriculum.activeNodeId;
-        writeCurrent({ activeNodeId: latestActiveNodeId });
+        // A reload shows the lesson itself, so a menu step becomes a plain place.
+        writeCurrent({ activeNodeId: latestActiveNodeId, ...(loaded ? {} : { menu: false }) });
+        loaded = true;
     }
 
-    // Scrolling only updates the current entry; it never adds one.
+    // Scrolling only updates the current entry; it never adds one, but for going on reading from a menu step.
     let lastActive = store.getState().curriculum.activeNodeId;
 
     const unsubscribe = store.subscribe(() => {
@@ -255,6 +378,7 @@ export function startHistory(store: HistoryStore): () => void {
 
             if (pathInAddress() === locationPath(store.getState().curriculum)) {
                 arrivedAt = window.location.href;
+                shown = currentEntry();
                 return;
             }
         }
@@ -276,6 +400,7 @@ export function startHistory(store: HistoryStore): () => void {
     window.addEventListener("pagehide", saveNow);
 
     return () => {
+        returnToLesson = null;
         unsubscribe();
         window.clearTimeout(saveTimer);
         window.removeEventListener("popstate", onPopState);

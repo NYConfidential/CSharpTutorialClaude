@@ -11,7 +11,7 @@ export interface CurriculumState {
     status: LoadStatus;
     error: string | null;
     selectedLessonId: string | null;
-    /** The lesson, topic or section picked in the contents menu; the lesson page scrolls to it. */
+    /** The lesson, topic, section or subsection picked in the contents menu; the lesson page scrolls to it. */
     selectedNodeId: string | null;
     /** Goes up on every pick, so picking the same item again scrolls to it again. */
     navigationCount: number;
@@ -25,10 +25,13 @@ export interface CurriculumState {
      */
     restore: SavedScroll | null;
     /**
-     * Goes up each time the reader taps a level badge on the page to find its item in the contents menu. The menu opens
+     * Goes up each time the contents menu has to show an item: the reader taps a level badge on the page, or goes Back to
+     * the menu on a phone. The menu opens
      * the path to the item and scrolls to it. Unlike a pick it isn't a new place, so it adds no history entry.
      */
     revealCount: number;
+    /** Goes up each time Back or Forward leaves the contents menu for a lesson on a phone, which hides the menu like a pick. */
+    menuLeftCount: number;
 }
 
 const initialState: CurriculumState = {
@@ -42,6 +45,7 @@ const initialState: CurriculumState = {
     selectedAssessment: null,
     restore: null,
     revealCount: 0,
+    menuLeftCount: 0,
 };
 
 /** Shows the lesson, topic, section or page element with this dotted ID; `nodeId` is the menu node that holds it. */
@@ -90,7 +94,7 @@ const curriculumSlice = createSlice({
         lessonSelected(state, action: PayloadAction<string>) {
             showAnchor(state, action.payload, action.payload);
         },
-        /** Picks a lesson, topic or section by its dotted ID, e.g. "13.5.2.1", and opens its lesson. */
+        /** Picks a lesson, topic, section or subsection by its dotted ID, e.g. "13.5.2.1", and opens its lesson. */
         nodeSelected(state, action: PayloadAction<string>) {
             showAnchor(state, action.payload, action.payload);
         },
@@ -124,7 +128,12 @@ const curriculumSlice = createSlice({
          */
         locationRestored(
             state,
-            action: PayloadAction<{ path: string; activeNodeId?: string | null; scroll?: SavedScroll | null }>,
+            action: PayloadAction<{
+                path: string;
+                activeNodeId?: string | null;
+                scroll?: SavedScroll | null;
+                leavingMenu?: boolean;
+            }>,
         ) {
             const { path, activeNodeId, scroll } = action.payload;
             const target = parseDeepLink(`#/${path}`);
@@ -143,6 +152,10 @@ const curriculumSlice = createSlice({
                 showAnchor(state, target.anchorId, target.nodeId);
             } else {
                 showAssessment(state, target.moduleId, target.kind, target.anchorId);
+            }
+
+            if (action.payload.leavingMenu) {
+                state.menuLeftCount += 1;
             }
 
             if (activeNodeId) {

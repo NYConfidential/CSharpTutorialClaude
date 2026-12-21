@@ -51,7 +51,7 @@ export function LessonPage() {
         }
     }, [dispatch, selected]);
 
-    // After each pick in the contents menu, show the picked item: a lesson from its top, a topic or section at its heading.
+    // After each pick in the contents menu, show the picked item: a lesson from its top, anything below it at its heading.
     // Back and Forward return to where the reader had scrolled instead.
     useEffect(() => {
         const page = pageRef.current;
