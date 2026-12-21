@@ -1,10 +1,16 @@
 // Formats the C# code examples in public/content with CSharpier, the way Prettier formats the app's own code.
 // Run with: npm run format:csharp        (rewrites the content files and public/code-widths)
 //      or:  npm run format:csharp:check  (exit code 1 when a snippet or a width file is not up to date)
+//      Add --report to list every end-of-line comment that was moved, and the output comments that were judged by
+//      their wording rather than by "Output": npm run format:csharp -- --report
 //
 // Needs the .NET 10 SDK. The first run restores CSharpier from dotnet-tools.json.
 // A snippet is C# when its "language" is "csharp", or when it has no "language" (quiz and interview code is plain C#).
 // An exercise's starter code is C# too. A snippet that does not parse is left as it is and listed as a warning.
+//
+// Before CSharpier, scripts/move-comments.cs puts each comment that explains a line on its own line above it, at the
+// same indent, and leaves output comments ("// Output 1: Hello") at the end of their line, where Options > Code >
+// Comments at the end of a line places them. A comment it cannot place is listed as a warning.
 //
 // The content files hold the code at BASE_WIDTH. Options > Code lets the reader pick another width, from MIN_WIDTH to
 // MAX_WIDTH, and the app then shows each snippet as CSharpier prints it at that width. Those versions are written to
@@ -34,6 +40,7 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const contentDir = path.join(root, "public", "content");
 const widthsDir = path.join(root, "public", "code-widths");
 const check = process.argv.includes("--check");
+const fullReport = process.argv.includes("--report");
 
 function jsonFiles(dir) {
     return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -140,6 +147,48 @@ function formatAll(codes, width) {
     }
 }
 
+/**
+ * Runs scripts/move-comments.cs on every code, which moves the comments that explain a line above it. Returns the
+ * codes, changed or not, and the tool's report: one entry for each end-of-line comment it found.
+ */
+function moveComments(codes) {
+    const work = fs.mkdtempSync(path.join(os.tmpdir(), "move-comments-"));
+    try {
+        codes.forEach((code, i) => fs.writeFileSync(path.join(work, `${i}.cs`), `${code}\n`));
+
+        const result = spawnSync("dotnet", ["run", path.join("scripts", "move-comments.cs"), "--", work], {
+            cwd: root,
+            encoding: "utf8",
+        });
+
+        if (result.error) {
+            throw result.error;
+        }
+        if (result.status !== 0) {
+            throw new Error(`scripts/move-comments.cs failed:\n${result.stdout}${result.stderr}`);
+        }
+
+        const report = result.stdout
+            .split(/\r?\n/)
+            .filter((line) => line.startsWith("comment\t"))
+            .map((line) => {
+                const [, action, file, lineNumber, reason, code, comment] = line.split("\t");
+                return { action, index: Number(file.replace(/\.cs$/, "")), line: Number(lineNumber), reason, code, comment };
+            });
+
+        const moved = codes.map((code, i) =>
+            fs
+                .readFileSync(path.join(work, `${i}.cs`), "utf8")
+                .replace(/\r\n/g, "\n")
+                .replace(/\n$/, ""),
+        );
+
+        return { moved, report };
+    } finally {
+        fs.rmSync(work, { recursive: true, force: true });
+    }
+}
+
 async function prettierJson(file, data) {
     const options = { ...(await prettier.resolveConfig(file)), filepath: file };
     return prettier.format(JSON.stringify(data), options);
@@ -154,11 +203,28 @@ const snippets = files.flatMap((entry) => snippetHolders(entry.data).map((found)
 
 execFileSync("dotnet", ["tool", "restore"], { cwd: root, stdio: "pipe" });
 
-// The content files, at the base width.
-const base = formatAll(
-    snippets.map(({ holder, field }) => holder[field]),
-    BASE_WIDTH,
-);
+// Explanatory comments above their line, then the content files at the base width.
+const comments = moveComments(snippets.map(({ holder, field }) => holder[field]));
+
+const where = (index, line) =>
+    `${path.relative(root, snippets[index].entry.file)}: line ${line} of "${snippets[index].holder[snippets[index].field].split("\n")[0]}"`;
+
+for (const found of comments.report) {
+    if (found.action === "left") {
+        console.warn(`⚠ Comment not moved, ${found.reason}: ${where(found.index, found.line)}: ${found.code} ${found.comment}`);
+    } else if (fullReport && (found.action === "moved" || found.reason !== "")) {
+        const why = found.reason === "" ? "" : ` (${found.reason})`;
+        console.log(
+            `${found.action === "moved" ? "↑ Moved" : "· Kept"}${why}: ${where(found.index, found.line)}: ${found.code} ${found.comment}`,
+        );
+    }
+}
+const movedCount = comments.report.filter((found) => found.action === "moved").length;
+if (movedCount > 0) {
+    console.log(`↑ Moved ${movedCount} explanatory end-of-line comments above their line`);
+}
+
+const base = formatAll(comments.moved, BASE_WIDTH);
 
 for (const i of base.failed) {
     const { entry, holder, field } = snippets[i];
