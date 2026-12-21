@@ -34,7 +34,7 @@
             "code": {
                 "title": "A caching decorator around any repository",
                 "language": "csharp",
-                "code": "IProductRepository repository = new CachingRepository(new SlowRepository());\n\nConsole.WriteLine(repository.GetName(1));\n// Output 1: loading 1\n// Output 2: Product 1\nConsole.WriteLine(repository.GetName(1));\n// Output 3: Product 1\n\ninterface IProductRepository\n{\n    string GetName(int id);\n}\n\nsealed class SlowRepository : IProductRepository\n{\n    public string GetName(int id)\n    {\n        Console.WriteLine($\"loading {id}\");\n        return $\"Product {id}\";\n    }\n}\n\nsealed class CachingRepository(IProductRepository inner) : IProductRepository\n{\n    private readonly Dictionary<int, string> _cache = [];\n\n    public string GetName(int id)\n    {\n        if (!_cache.TryGetValue(id, out string? name))\n        {\n            name = inner.GetName(id);\n            _cache[id] = name;\n        }\n        return name;\n    }\n}",
+                "code": "// The caller sees only the interface\nIProductRepository repository = new CachingRepository(new SlowRepository());\n\nConsole.WriteLine(repository.GetName(1));\n// Output 1: loading 1\n// Output 2: Product 1\nConsole.WriteLine(repository.GetName(1));\n// Output 3: Product 1\n\ninterface IProductRepository\n{\n    string GetName(int id);\n}\n\nsealed class SlowRepository : IProductRepository\n{\n    public string GetName(int id)\n    {\n        Console.WriteLine($\"loading {id}\");\n        return $\"Product {id}\";\n    }\n}\n\n// Wraps another repository and adds a cache\nsealed class CachingRepository(IProductRepository inner) : IProductRepository\n{\n    private readonly Dictionary<int, string> _cache = [];\n\n    public string GetName(int id)\n    {\n        // Ask the inner repository only on a cache miss\n        if (!_cache.TryGetValue(id, out string? name))\n        {\n            name = inner.GetName(id);\n            _cache[id] = name;\n        }\n        return name;\n    }\n}",
                 "expectedOutput": "loading 1\nProduct 1\nProduct 1",
                 "runnable": true
             },
@@ -93,7 +93,7 @@
             "code": {
                 "title": "The Dispose(bool) pattern across a hierarchy",
                 "language": "csharp",
-                "code": "using (var store = new CachedStore())\n{\n    Console.WriteLine(\"working\");\n    // Output 1: working\n}\n// Output 2: CachedStore releases cache\n// Output 3: Store closes connection\n\nclass Store : IDisposable\n{\n    private bool _disposed;\n\n    public void Dispose()\n    {\n        Dispose(disposing: true);\n        GC.SuppressFinalize(this);\n    }\n\n    protected virtual void Dispose(bool disposing)\n    {\n        if (_disposed)\n            return;\n        if (disposing)\n            Console.WriteLine(\"Store closes connection\");\n        _disposed = true;\n    }\n}\n\nsealed class CachedStore : Store\n{\n    protected override void Dispose(bool disposing)\n    {\n        try\n        {\n            if (disposing)\n                Console.WriteLine(\"CachedStore releases cache\");\n        }\n        finally\n        {\n            base.Dispose(disposing);\n        }\n    }\n}",
+                "code": "using (var store = new CachedStore())\n{\n    Console.WriteLine(\"working\");\n    // Output 1: working\n}\n// Output 2: CachedStore releases cache\n// Output 3: Store closes connection\n\nclass Store : IDisposable\n{\n    private bool _disposed;\n\n    // Public Dispose: releases, then skips the finalizer\n    public void Dispose()\n    {\n        Dispose(disposing: true);\n        GC.SuppressFinalize(this);\n    }\n\n    // Derived classes override this to add cleanup\n    protected virtual void Dispose(bool disposing)\n    {\n        if (_disposed)\n            return;\n        if (disposing)\n            Console.WriteLine(\"Store closes connection\");\n        _disposed = true;\n    }\n}\n\nsealed class CachedStore : Store\n{\n    protected override void Dispose(bool disposing)\n    {\n        try\n        {\n            if (disposing)\n                Console.WriteLine(\"CachedStore releases cache\");\n        }\n        finally\n        {\n            // Always let the base class clean up too\n            base.Dispose(disposing);\n        }\n    }\n}",
                 "expectedOutput": "working\nCachedStore releases cache\nStore closes connection",
                 "runnable": true
             },
@@ -120,7 +120,7 @@
             "code": {
                 "title": "A key that becomes unfindable",
                 "language": "csharp",
-                "code": "var key = new Sku { Code = \"A1\" };\nvar stock = new Dictionary<Sku, int> { [key] = 5 };\n\nkey.Code = \"B2\";\nConsole.WriteLine(stock.ContainsKey(key));\n// Output 1: False\nConsole.WriteLine(stock.Count);\n// Output 2: 1\n\nsealed class Sku : IEquatable<Sku>\n{\n    public string Code { get; set; } = \"\";\n\n    public bool Equals(Sku? other) => other is not null && Code == other.Code;\n\n    public override bool Equals(object? obj) => Equals(obj as Sku);\n\n    public override int GetHashCode() => Code.GetHashCode();\n}",
+                "code": "var key = new Sku { Code = \"A1\" };\nvar stock = new Dictionary<Sku, int> { [key] = 5 };\n\n// New hash: the dictionary looks in the wrong place\nkey.Code = \"B2\";\nConsole.WriteLine(stock.ContainsKey(key));\n// Output 1: False\nConsole.WriteLine(stock.Count);\n// Output 2: 1\n\nsealed class Sku : IEquatable<Sku>\n{\n    public string Code { get; set; } = \"\";\n\n    public bool Equals(Sku? other) => other is not null && Code == other.Code;\n\n    public override bool Equals(object? obj) => Equals(obj as Sku);\n\n    // The hash depends on a mutable property\n    public override int GetHashCode() => Code.GetHashCode();\n}",
                 "expectedOutput": "False\n1",
                 "runnable": true
             },
@@ -155,7 +155,7 @@
             "code": {
                 "title": "One parsing helper for any IParsable<T>",
                 "language": "csharp",
-                "code": "Console.WriteLine(ParseAll<int>(\"1,2,3\").Sum());\n// Output 1: 6\nConsole.WriteLine(ParseAll<decimal>(\"0.1,0.2\").Sum());\n// Output 2: 0.3\n\nstatic List<T> ParseAll<T>(string csv)\n    where T : IParsable<T> =>\n    csv.Split(',')\n        .Select(part =>\n            T.Parse(part, System.Globalization.CultureInfo.InvariantCulture)\n        )\n        .ToList();",
+                "code": "Console.WriteLine(ParseAll<int>(\"1,2,3\").Sum());\n// Output 1: 6\nConsole.WriteLine(ParseAll<decimal>(\"0.1,0.2\").Sum());\n// Output 2: 0.3\n\nstatic List<T> ParseAll<T>(string csv)\n    // T must have a static Parse method\n    where T : IParsable<T> =>\n    csv.Split(',')\n        .Select(part =>\n            T.Parse(part, System.Globalization.CultureInfo.InvariantCulture)\n        )\n        .ToList();",
                 "expectedOutput": "6\n0.3",
                 "runnable": true
             },
