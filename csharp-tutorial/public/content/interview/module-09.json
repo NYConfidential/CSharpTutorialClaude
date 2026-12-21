@@ -83,7 +83,7 @@
             "code": {
                 "title": "Safe and unsafe variance side by side",
                 "language": "csharp",
-                "code": "IReadOnlyList<object> safe = new List<string> { \"a\", \"b\" };\nConsole.WriteLine(safe.Count);\n// Output 1: 2\n\nIComparer<object> byText = Comparer<object>.Create(\n    (x, y) =>\n        string.Compare(x.ToString(), y.ToString(), StringComparison.Ordinal)\n);\n// Contravariance: IComparer<in T>.\nIComparer<string> forStrings = byText;\nvar words = new List<string> { \"pear\", \"apple\" };\nwords.Sort(forStrings);\nConsole.WriteLine(string.Join(\",\", words));\n// Output 2: apple,pear\n\nobject[] unsafeArray = new string[1];\ntry\n{\n    // Compiles, fails at run time.\n    unsafeArray[0] = 42;\n}\ncatch (ArrayTypeMismatchException)\n{\n    Console.WriteLine(\"ArrayTypeMismatchException\");\n    // Output 3: ArrayTypeMismatchException\n}",
+                "code": "// Covariance: IReadOnlyList<out T>\nIReadOnlyList<object> safe = new List<string> { \"a\", \"b\" };\nConsole.WriteLine(safe.Count);\n// Output 1: 2\n\nIComparer<object> byText = Comparer<object>.Create(\n    (x, y) =>\n        string.Compare(x.ToString(), y.ToString(), StringComparison.Ordinal)\n);\n// Contravariance: IComparer<in T>.\nIComparer<string> forStrings = byText;\nvar words = new List<string> { \"pear\", \"apple\" };\nwords.Sort(forStrings);\nConsole.WriteLine(string.Join(\",\", words));\n// Output 2: apple,pear\n\n// Arrays are covariant too, but unsafely\nobject[] unsafeArray = new string[1];\ntry\n{\n    // Compiles, fails at run time.\n    unsafeArray[0] = 42;\n}\ncatch (ArrayTypeMismatchException)\n{\n    Console.WriteLine(\"ArrayTypeMismatchException\");\n    // Output 3: ArrayTypeMismatchException\n}",
                 "expectedOutput": "2\napple,pear\nArrayTypeMismatchException",
                 "runnable": true
             },
@@ -128,7 +128,7 @@
             "code": {
                 "title": "One average for every numeric type",
                 "language": "csharp",
-                "code": "using System.Numerics;\n\nConsole.WriteLine(Average<int, double>([1, 2, 4]));\n// Output 1: 2.3333333333333335\nConsole.WriteLine(Average<decimal, decimal>([1.5m, 2.5m]));\n// Output 2: 2.0\n\nstatic TResult Average<T, TResult>(ReadOnlySpan<T> values)\n    where T : INumber<T>\n    where TResult : INumber<TResult>\n{\n    TResult sum = TResult.Zero;\n    foreach (T value in values)\n    {\n        sum += TResult.CreateChecked(value);\n    }\n\n    return sum / TResult.CreateChecked(values.Length);\n}",
+                "code": "using System.Numerics;\n\nConsole.WriteLine(Average<int, double>([1, 2, 4]));\n// Output 1: 2.3333333333333335\nConsole.WriteLine(Average<decimal, decimal>([1.5m, 2.5m]));\n// Output 2: 2.0\n\n// T is the input type, TResult the result type\nstatic TResult Average<T, TResult>(ReadOnlySpan<T> values)\n    where T : INumber<T>\n    where TResult : INumber<TResult>\n{\n    TResult sum = TResult.Zero;\n    foreach (T value in values)\n    {\n        // Convert each value to TResult before adding\n        sum += TResult.CreateChecked(value);\n    }\n\n    return sum / TResult.CreateChecked(values.Length);\n}",
                 "expectedOutput": "2.3333333333333335\n2.0",
                 "runnable": true
             },
@@ -211,7 +211,7 @@
             "code": {
                 "title": "A stable priority queue with a sequence number",
                 "language": "csharp",
-                "code": "var queue = new PriorityQueue<string, (int Urgency, long Sequence)>();\nlong sequence = 0;\n\nvoid Schedule(string job, int urgency) =>\n    queue.Enqueue(job, (urgency, sequence++));\n\nSchedule(\"email\", 2);\nSchedule(\"backup\", 1);\nSchedule(\"report\", 2);\nSchedule(\"alert\", 0);\nSchedule(\"cleanup\", 2);\n\nvar order = new List<string>();\nwhile (queue.TryDequeue(out string? job, out _))\n{\n    order.Add(job);\n}\n\nConsole.WriteLine(string.Join(\" \", order));\n// Output 1: alert backup email report cleanup",
+                "code": "// Ties on urgency are broken by arrival order\nvar queue = new PriorityQueue<string, (int Urgency, long Sequence)>();\nlong sequence = 0;\n\nvoid Schedule(string job, int urgency) =>\n    queue.Enqueue(job, (urgency, sequence++));\n\nSchedule(\"email\", 2);\nSchedule(\"backup\", 1);\nSchedule(\"report\", 2);\nSchedule(\"alert\", 0);\nSchedule(\"cleanup\", 2);\n\nvar order = new List<string>();\n// Lowest (urgency, sequence) comes out first\nwhile (queue.TryDequeue(out string? job, out _))\n{\n    order.Add(job);\n}\n\nConsole.WriteLine(string.Join(\" \", order));\n// Output 1: alert backup email report cleanup",
                 "expectedOutput": "alert backup email report cleanup",
                 "runnable": true
             },
