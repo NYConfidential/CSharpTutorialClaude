@@ -20,6 +20,17 @@ function App() {
     const [sidebarOpen, setSidebarOpen] = useSidebarOpen();
     const showingAssessment = useAppSelector((state) => state.curriculum.selectedAssessment !== null);
     const [optionsOpen, setOptionsOpen] = useState(false);
+    const revealCount = useAppSelector((state) => state.curriculum.revealCount);
+    const [seenReveal, setSeenReveal] = useState(revealCount);
+
+    // A tap on a level badge shows its item in the contents menu, so the menu has to be open.
+    if (revealCount !== seenReveal) {
+        setSeenReveal(revealCount);
+
+        if (!sidebarOpen) {
+            setSidebarOpen(true);
+        }
+    }
 
     useApplyFontSettings();
     useNavigationHistory();
@@ -42,6 +53,15 @@ function App() {
                     window.scrollTo({ top: 0 });
                 }
             });
+        }
+    }
+
+    // On phones the page title takes the reader back to the top of the page, with the contents menu open.
+    function goToTop() {
+        setSidebarOpen(true);
+
+        if (window.matchMedia(STACKED_QUERY).matches) {
+            window.scrollTo({ top: 0 });
         }
     }
 
@@ -69,7 +89,11 @@ function App() {
                 >
                     <span className="sidebar-toggle-icon" aria-hidden="true" />
                 </button>
-                <h1>{data?.title ?? "C# Tutorial"}</h1>
+                <h1>
+                    <button type="button" className="app-title" title="Back to the top, with the contents menu" onClick={goToTop}>
+                        {data?.title ?? "C# Tutorial"}
+                    </button>
+                </h1>
                 <nav className="app-header-links" aria-label="App">
                     <button type="button" className="link-button" aria-haspopup="dialog" onClick={() => setOptionsOpen(true)}>
                         Options

@@ -1,5 +1,6 @@
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import type { CurriculumModule } from "../../types/curriculum";
+import { STACKED_QUERY } from "../layout/useSidebarWidth";
 import { fetchModuleContent } from "../lessons/lessonsSlice";
 import { assessmentSelected, lessonSelected, nodeSelected } from "./curriculumSlice";
 import { LevelLabel } from "./LevelLabel";
@@ -47,6 +48,30 @@ function pathTo(id: string | null): Record<string, boolean> {
 const MENU_IDLE_MS = 1500;
 
 /**
+ * After a tap on a level badge in the lesson. On phones the menu sits above the lesson, so bring the page up: all the way
+ * to the top when the row fits on the first screen, else far enough to center the row. Then give the row the keyboard
+ * focus and ring it briefly so the eye finds it. Where the menu scrolls on its own, the menu scrolls to it instead.
+ */
+function showFromBadge(row: HTMLElement) {
+    if (window.matchMedia(STACKED_QUERY).matches) {
+        const rowBottom = row.getBoundingClientRect().bottom + window.scrollY;
+
+        if (rowBottom < window.innerHeight * 0.85) {
+            window.scrollTo({ top: 0 });
+        } else {
+            row.scrollIntoView({ block: "center" });
+        }
+    }
+
+    row.parentElement?.focus({ preventScroll: true });
+    row.removeAttribute("data-revealed");
+    // Reading the layout restarts the ring when the same row is shown twice in a row.
+    void row.offsetWidth;
+    row.setAttribute("data-revealed", "");
+    row.addEventListener("animationend", () => row.removeAttribute("data-revealed"), { once: true });
+}
+
+/**
  * The contents menu: a tree of modules, their lessons, the lessons' topics and the topics' sections.
  * It follows the WAI-ARIA tree pattern: arrow keys move, Right and Left open and close, Enter or Space picks.
  */
@@ -56,12 +81,15 @@ export function CurriculumTree({ modules, onPick }: Props) {
     const selectedNodeId = useAppSelector((state) => state.curriculum.selectedNodeId);
     const activeNodeId = useAppSelector((state) => state.curriculum.activeNodeId);
     const navigationCount = useAppSelector((state) => state.curriculum.navigationCount);
+    const revealCount = useAppSelector((state) => state.curriculum.revealCount);
+    const [seenReveal, setSeenReveal] = useState(revealCount);
     const [manual, setManual] = useState<{ key: string; expanded: Record<string, boolean> } | null>(null);
     const [focusedId, setFocusedId] = useState<string | null>(null);
     const treeRef = useRef<HTMLUListElement>(null);
     const lastMenuInput = useRef(0);
-    const reveal = useRef<{ picked: boolean } | null>(null);
+    const reveal = useRef<{ picked: boolean; badge?: boolean } | null>(null);
     const lastNavigation = useRef(navigationCount);
+    const lastReveal = useRef(revealCount);
     const lessonTop = useRef<number | null>(null);
     const bulkFrom = useRef<HTMLElement | null>(null);
 
@@ -74,6 +102,19 @@ export function CurriculumTree({ modules, onPick }: Props) {
     const pathKey = `${currentId}|${navigationCount}`;
     const bulkKey = `all|${navigationCount}`;
     const manualActive = manual !== null && (manual.key === pathKey || manual.key === bulkKey);
+
+    // A tap on a level badge in the lesson makes that item current, which opens the path to it. After Expand all or
+    // Collapse all, or a toggle by hand, keep those choices and open just the path on top of them.
+    if (revealCount !== seenReveal) {
+        setSeenReveal(revealCount);
+
+        if (manualActive && currentId !== null) {
+            setManual({
+                key: manual.key === bulkKey ? bulkKey : pathKey,
+                expanded: { ...manual.expanded, ...pathTo(parentId(currentId)) },
+            });
+        }
+    }
     const expanded = useMemo(() => (manualActive ? manual.expanded : pathTo(currentId)), [manualActive, manual, currentId]);
     const visible = useMemo(() => flattenVisible(items, expanded), [items, expanded]);
     const visibleIds = new Set(visible.map((item) => item.id));
@@ -84,9 +125,11 @@ export function CurriculumTree({ modules, onPick }: Props) {
             return;
         }
 
-        reveal.current = { picked: navigationCount !== lastNavigation.current };
+        const badge = revealCount !== lastReveal.current;
+        reveal.current = { picked: badge || navigationCount !== lastNavigation.current, badge };
         lastNavigation.current = navigationCount;
-    }, [currentId, navigationCount]);
+        lastReveal.current = revealCount;
+    }, [currentId, navigationCount, revealCount]);
 
     // On phones the menu sits above the lesson, so opening and closing its rows would shift what the reader is looking
     // at. Browsers with scroll anchoring keep the lesson still on their own; for the rest, make up the difference.
@@ -170,6 +213,10 @@ export function CurriculumTree({ modules, onPick }: Props) {
 
         reveal.current = null;
 
+        if (pending.badge) {
+            showFromBadge(row as HTMLElement);
+        }
+
         if (sidebar.scrollHeight <= sidebar.clientHeight) {
             return;
         }
@@ -180,12 +227,20 @@ export function CurriculumTree({ modules, onPick }: Props) {
 
         const rowBox = row.getBoundingClientRect();
         const sidebarBox = sidebar.getBoundingClientRect();
+        // Expand all and Collapse all stay pinned to the menu's edges, so the room for rows is what lies between them.
+        const pinnedTop = sidebar.querySelector(".tree-actions-top")?.getBoundingClientRect().bottom;
+        const pinnedBottom = sidebar.querySelector(".tree-actions-bottom")?.getBoundingClientRect().top;
+        const top = Math.max(sidebarBox.top, pinnedTop ?? sidebarBox.top);
+        const bottom = Math.min(sidebarBox.bottom, pinnedBottom ?? sidebarBox.bottom);
         let delta = 0;
 
-        if (rowBox.top < sidebarBox.top) {
-            delta = rowBox.top - sidebarBox.top - 8;
-        } else if (rowBox.bottom > sidebarBox.bottom) {
-            delta = rowBox.bottom - sidebarBox.bottom + 8;
+        if (pending.badge && (rowBox.top < top || rowBox.bottom > bottom)) {
+            // A tap on a badge asked for this row, so put it in the middle of the menu.
+            delta = (rowBox.top + rowBox.bottom) / 2 - (top + bottom) / 2;
+        } else if (rowBox.top < top) {
+            delta = rowBox.top - top - 8;
+        } else if (rowBox.bottom > bottom) {
+            delta = rowBox.bottom - bottom + 8;
         }
 
         if (delta !== 0) {

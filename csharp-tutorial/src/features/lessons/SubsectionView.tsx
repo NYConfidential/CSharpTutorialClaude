@@ -22,7 +22,7 @@ export function SubsectionView({ node }: Props) {
         <article className="subsection" id={node.id}>
             <header>
                 <h5>
-                    <LevelLabel id={node.id} /> {node.title}
+                    <LevelLabel id={node.id} reveal /> {node.title}
                 </h5>
                 <label className="choice done-toggle">
                     <input type="checkbox" checked={done} onChange={() => dispatch(completionToggled(node.id))} />

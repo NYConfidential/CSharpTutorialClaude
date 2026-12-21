@@ -24,6 +24,11 @@ export interface CurriculumState {
      * Every other navigation clears it.
      */
     restore: SavedScroll | null;
+    /**
+     * Goes up each time the reader taps a level badge on the page to find its item in the contents menu. The menu opens
+     * the path to the item and scrolls to it. Unlike a pick it isn't a new place, so it adds no history entry.
+     */
+    revealCount: number;
 }
 
 const initialState: CurriculumState = {
@@ -36,6 +41,7 @@ const initialState: CurriculumState = {
     activeNodeId: null,
     selectedAssessment: null,
     restore: null,
+    revealCount: 0,
 };
 
 /** Shows the lesson, topic, section or page element with this dotted ID; `nodeId` is the menu node that holds it. */
@@ -145,6 +151,11 @@ const curriculumSlice = createSlice({
 
             state.restore = scroll ?? null;
         },
+        /** Shows this node in the contents menu and highlights it there, without moving the page. */
+        menuRevealRequested(state, action: PayloadAction<string>) {
+            state.activeNodeId = action.payload;
+            state.revealCount += 1;
+        },
         /** The reader scrolled the lesson to this node. Unlike a pick, it doesn't scroll the lesson. */
         nodeInView(state, action: PayloadAction<string>) {
             state.activeNodeId = action.payload;
@@ -176,6 +187,7 @@ export const {
     assessmentSelected,
     quizOpened,
     locationRestored,
+    menuRevealRequested,
 } = curriculumSlice.actions;
 export default curriculumSlice.reducer;
 
