@@ -9,7 +9,7 @@ import { CodeWidthScale } from "./CodeWidthScale";
 import { highlightCode } from "./highlight";
 import { useBoxCodeWidth } from "./useBoxCodeWidth";
 import { useCommentsFit } from "./useCommentsFit";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 
 interface Props {
     example: CodeExample;
@@ -70,7 +70,7 @@ export function CodePanel({ example: given, label, anchorId, discuss }: Props) {
                 </span>
             </figcaption>
             {isCSharp && <CodeWidthScale label={label} box={box} />}
-            <CodeBody example={example} html={html} pending={box.pending} />
+            <CodeBody example={example} html={html} pending={box.pending} guide={isCSharp ? box.scale : null} />
             {fullScreen && (
                 <CodeFullScreen
                     label={label}
@@ -80,7 +80,7 @@ export function CodePanel({ example: given, label, anchorId, discuss }: Props) {
                     onDismiss={() => overlayRef.current?.dismiss()}
                 >
                     {isCSharp && <CodeWidthScale label={label} box={box} />}
-                    <CodeBody example={example} html={html} pending={box.pending} />
+                    <CodeBody example={example} html={html} pending={box.pending} guide={isCSharp ? box.scale : null} />
                 </CodeFullScreen>
             )}
         </figure>
@@ -88,7 +88,22 @@ export function CodePanel({ example: given, label, anchorId, discuss }: Props) {
 }
 
 /** The code and, when it has one, its numbered output: in the box on the page and in the full-screen view alike. */
-function CodeBody({ example, html, pending }: { example: CodeExample; html: string | null; pending: boolean }) {
+function CodeBody({
+    example,
+    html,
+    pending,
+    guide,
+}: {
+    example: CodeExample;
+    html: string | null;
+    pending: boolean;
+    /** Where the box's width line stands, in characters from the start of a line; null for no line. */
+    guide: number | null;
+}) {
+    const guideClass = guide === null ? "" : " code-guide";
+    // The line is drawn after that many characters of the code font, so it stands where they end, letter spacing too.
+    const guideStyle = guide === null ? undefined : ({ "--code-guide": `"${"0".repeat(guide)}"` } as CSSProperties);
+
     const codeRef = useRef<HTMLPreElement>(null);
     useCommentsFit(codeRef, html);
 
@@ -96,10 +111,16 @@ function CodeBody({ example, html, pending }: { example: CodeExample; html: stri
         <>
             <pre ref={codeRef} className={`code-island${pending ? " code-pending" : ""}`}>
                 {html === null ? (
-                    <code className={`language-${example.language}`}>{example.code}</code>
+                    <code className={`language-${example.language}${guideClass}`} style={guideStyle}>
+                        {example.code}
+                    </code>
                 ) : (
                     // highlight.js escapes the code, so this HTML holds only its own <span> tags.
-                    <code className={`hljs language-${example.language}`} dangerouslySetInnerHTML={{ __html: html }} />
+                    <code
+                        className={`hljs language-${example.language}${guideClass}`}
+                        style={guideStyle}
+                        dangerouslySetInnerHTML={{ __html: html }}
+                    />
                 )}
             </pre>
             {example.expectedOutput && (

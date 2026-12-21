@@ -16,8 +16,8 @@ export interface BoxCodeWidth {
 }
 
 /**
- * One code box's own code width. It starts at the width chosen in Options > Code and follows it until the reader moves
- * the box's scale; a box set back to the Options width follows Options again. The code is laid out for a new position
+ * One code box's own code width. It starts at the width chosen in Options > Code, the default for every box, and a
+ * change there puts every box back on it. The box's scale sets a width for that box alone until then. The code is laid out for a new position
  * of the scale only once the scale has stood still for REFORMAT_DELAY_MS, and that width's file is loaded right away.
  */
 export function useBoxCodeWidth(): BoxCodeWidth {
@@ -25,6 +25,13 @@ export function useBoxCodeWidth(): BoxCodeWidth {
     // The scale's position while the reader moves it, and the width the code is laid out for; null follows Options.
     const [moved, setMoved] = useState<number | null>(null);
     const [own, setOwn] = useState<number | null>(null);
+    // Options > Code sets the width for every box: a change there puts each box back on it, moved or not.
+    const [seenOptionsWidth, setSeenOptionsWidth] = useState(optionsWidth);
+    if (seenOptionsWidth !== optionsWidth) {
+        setSeenOptionsWidth(optionsWidth);
+        setMoved(null);
+        setOwn(null);
+    }
 
     useEffect(() => {
         if (moved === null) {
