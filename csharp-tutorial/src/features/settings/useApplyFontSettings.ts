@@ -29,6 +29,7 @@ export function useApplyFontSettings() {
     const { menu, code, content } = useMemo(() => resolveGroups(layers), [layers]);
     const app = layers.app;
     const contentWidth = layers.contentWidth;
+    const codeLines = layers.codeLines;
 
     useEffect(() => {
         const style = document.documentElement.style;
@@ -48,5 +49,7 @@ export function useApplyFontSettings() {
         apply(style, "menu", findFont(fontsFor("menu"), menu.font), menu);
         style.setProperty("--content-width", String(contentWidth / 100));
         apply(style, "app", findFont(fontsFor("app"), app.font), app);
-    }, [menu, code, content, app, contentWidth]);
+        // App.css wraps or scrolls long code lines by this attribute.
+        document.documentElement.dataset.codeLines = codeLines;
+    }, [menu, code, content, app, contentWidth, codeLines]);
 }

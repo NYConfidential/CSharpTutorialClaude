@@ -7,6 +7,8 @@ import {
     type FontOverrides,
     type FontSettingsState,
     normaliseAppSettings,
+    normaliseCodeFullScreen,
+    normaliseCodeLines,
     normaliseContentWidth,
     normaliseOverrides,
 } from "./fontSettingsSlice";
@@ -22,8 +24,12 @@ const V2_STORAGE_KEY = "csharp-tutorial:font-settings:v2";
 /** The first version kept one set of settings for the whole page. */
 const V1_STORAGE_KEY = "csharp-tutorial:font-settings:v1";
 
-/** Settings saved before the Content width existed have no contentWidth; they open at the factory width. */
-type StoredLayers = Partial<Record<"app" | FontGroupId, Partial<FontGroupSettings>>> & { contentWidth?: unknown };
+/** Settings saved before the Content width or the Code tab's long lines existed lack them; they open at the factory values. */
+type StoredLayers = Partial<Record<"app" | FontGroupId, Partial<FontGroupSettings>>> & {
+    contentWidth?: unknown;
+    codeLines?: unknown;
+    codeFullScreen?: unknown;
+};
 
 interface V3FontSettings {
     current?: StoredLayers;
@@ -48,6 +54,8 @@ function parseLayers(raw: StoredLayers | undefined): FontLayers {
         code: normaliseOverrides("code", raw?.code),
         content: normaliseOverrides("content", raw?.content),
         contentWidth: normaliseContentWidth(raw?.contentWidth),
+        codeLines: normaliseCodeLines(raw?.codeLines),
+        codeFullScreen: normaliseCodeFullScreen(raw?.codeFullScreen),
     };
 }
 

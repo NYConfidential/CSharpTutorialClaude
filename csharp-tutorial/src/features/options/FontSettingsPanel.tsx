@@ -5,12 +5,19 @@ import {
     changesApplied,
     changesCancelled,
     CODE_FALLBACK_FONT,
+    CODE_LINES,
     codeFontFromApp,
+    codeFullScreenChanged,
+    type CodeLines,
+    codeLinesChanged,
+    codeOptionsAreFactory,
     CONTENT_WIDTH_MAX,
     CONTENT_WIDTH_MIN,
     CONTENT_WIDTH_STEP,
     contentWidthChanged,
     defaultsSaved,
+    FACTORY_CODE_FULL_SCREEN,
+    FACTORY_CODE_LINES,
     FACTORY_CONTENT_WIDTH,
     factoryFontLayers,
     factoryRestored,
@@ -45,7 +52,11 @@ const SCOPE_LABELS: Record<FontScopeId, { tab: string; heading: string; hint: st
         hint: "The base font, size and weight for the whole app. Menu, Code and Content follow these unless you give them their own. The header and this Options window use them too.",
     },
     menu: { tab: "Menu", heading: "Contents menu", hint: "The tree of modules and lessons on the left." },
-    code: { tab: "Code", heading: "Code boxes", hint: "Code examples and their output. Only monospace fonts." },
+    code: {
+        tab: "Code",
+        heading: "Code boxes",
+        hint: "Code examples and their output: fonts (only monospace ones), long lines and the Full screen button.",
+    },
     content: {
         tab: "Content",
         heading: "Lesson content",
@@ -226,6 +237,7 @@ function GroupFields({ group }: { group: FontGroupId }) {
                 }
             />
             {group === "content" && <ContentWidthField />}
+            {group === "code" && <CodeLinesFields />}
         </>
     );
 }
@@ -280,6 +292,73 @@ function ContentWidthField() {
                 never gets wider than the pane, so on a narrow screen only the narrower settings change it.
             </p>
         </div>
+    );
+}
+
+const CODE_LINES_LABELS: Record<CodeLines, { label: string; hint: string }> = {
+    auto: {
+        label: "Wrap on narrow screens",
+        hint: "Phones, small tablets and a phone held sideways wrap; wider screens scroll sideways.",
+    },
+    wrap: { label: "Always wrap", hint: "Long lines continue on the next line, so nothing is cut off." },
+    scroll: {
+        label: "Scroll sideways",
+        hint: "Lines keep their exact layout; a shadow at the edge shows there is more.",
+    },
+};
+
+/**
+ * What long code lines do, and whether examples have a Full screen button. Only the Code tab has them, so they have no
+ * "Same as Application" switch; Reset to defaults sets them back to wrapping on narrow screens and showing the button.
+ */
+function CodeLinesFields() {
+    const dispatch = useAppDispatch();
+    const { codeLines, codeFullScreen } = useAppSelector((state) => state.fontSettings.current);
+    const id = useId();
+
+    return (
+        <>
+            <fieldset className="field code-lines-options">
+                <legend>Long lines</legend>
+                {codeLines !== FACTORY_CODE_LINES && (
+                    <div className="weight-source">
+                        <span className="field-source custom">Custom</span>
+                    </div>
+                )}
+                {CODE_LINES.map((value) => (
+                    <label key={value} className="choice">
+                        <input
+                            type="radio"
+                            name={`${id}-lines`}
+                            value={value}
+                            checked={codeLines === value}
+                            onChange={() => dispatch(codeLinesChanged(value))}
+                        />
+                        <span className="code-lines-text">
+                            <span className="code-lines-label">{CODE_LINES_LABELS[value].label}</span>
+                            <span className="code-lines-hint">{CODE_LINES_LABELS[value].hint}</span>
+                        </span>
+                    </label>
+                ))}
+            </fieldset>
+            <div className="field code-fullscreen-field">
+                <div className="field-label-row">
+                    <label className="choice">
+                        <input
+                            type="checkbox"
+                            checked={codeFullScreen}
+                            onChange={(e) => dispatch(codeFullScreenChanged(e.target.checked))}
+                        />
+                        <span>Full screen button on each example</span>
+                    </label>
+                    {codeFullScreen !== FACTORY_CODE_FULL_SCREEN && <span className="field-source custom">Custom</span>}
+                </div>
+                <p className="field-note">
+                    Opens the example and its output over the whole screen, which suits a phone held sideways. Back, Escape or the
+                    × button close it.
+                </p>
+            </div>
+        </>
     );
 }
 
@@ -348,7 +427,9 @@ export function FontDefaultsButtons({ scope }: { scope: FontScopeId }) {
                     type="button"
                     className="reset-button footer-push"
                     disabled={
-                        !hasOverrides(current[scope]) && (scope !== "content" || current.contentWidth === FACTORY_CONTENT_WIDTH)
+                        !hasOverrides(current[scope]) &&
+                        (scope !== "content" || current.contentWidth === FACTORY_CONTENT_WIDTH) &&
+                        (scope !== "code" || codeOptionsAreFactory(current))
                     }
                     title={`The ${SCOPE_LABELS[scope].tab} tab follows the Application settings again`}
                     onClick={() => dispatch(groupInherited(scope))}
@@ -499,7 +580,11 @@ function FontFields({ scope, values, own, fontNote, onFont, onScale, onWeight, o
                 )}
                 {scope === "code" && (
                     <pre className="code-island" style={{ ...previewStyle, fontSize: `calc(15px * ${values.scale / 100})` }}>
-                        <code>{'var greeting = "Hello, C#!";\nConsole.WriteLine(greeting);'}</code>
+                        <code>
+                            {
+                                'var greeting = "Hello, C#!";\nConsole.WriteLine($"{greeting} This line is long, to show how long lines wrap or scroll.");'
+                            }
+                        </code>
                     </pre>
                 )}
                 {scope === "content" && (

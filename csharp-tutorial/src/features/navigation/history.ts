@@ -104,6 +104,52 @@ export function writeVisitData(key: string, value: unknown) {
     }
 }
 
+/** Closes the full-screen view that is open over the page, if one is. */
+let closeOverlay: (() => void) | null = null;
+
+/**
+ * Opens a view over the page, such as a full-screen code example, as a step of its own in the browser's history, so
+ * Back closes it rather than leaving the place. The step keeps the place's address and scroll position. Returns
+ * dismiss, which closes the view by going Back, and release, for when the view goes away by itself.
+ */
+export function openOverlay(close: () => void): { dismiss: () => void; release: () => void } {
+    saveNow();
+    const entry = currentEntry();
+
+    if (entry) {
+        window.history.pushState({ ...entry }, "", window.location.href);
+    }
+
+    let open = true;
+
+    const own = () => {
+        open = false;
+        close();
+    };
+
+    closeOverlay = own;
+
+    return {
+        dismiss: () => {
+            if (!open) {
+                return;
+            }
+            if (entry && closeOverlay === own) {
+                window.history.back();
+            } else {
+                closeOverlay = closeOverlay === own ? null : closeOverlay;
+                own();
+            }
+        },
+        release: () => {
+            open = false;
+            if (closeOverlay === own) {
+                closeOverlay = null;
+            }
+        },
+    };
+}
+
 /**
  * Pushes a history entry after each deliberate move to a new place. Before it, the place being left gets its final
  * scroll position, so Back returns to exactly where the reader was.
@@ -191,12 +237,28 @@ export function startHistory(store: HistoryStore): () => void {
     function onScroll(e: Event) {
         const target = e.target;
 
-        // The menu's own scrolling isn't part of the place.
-        if (target instanceof HTMLElement && target.closest(".app-sidebar")) {
+        // The menu's own scrolling isn't part of the place, nor is a full-screen view's.
+        if (target instanceof HTMLElement && target.closest(".app-sidebar, .code-fullscreen")) {
             return;
         }
 
         saveSoon();
+    }
+
+    // Back from a full-screen view lands on the same place, which is still showing: only the view closes. A jump further
+    // back, from the browser's history list, closes it and goes there too.
+    function onPopState() {
+        if (closeOverlay) {
+            const close = closeOverlay;
+            closeOverlay = null;
+            close();
+
+            if (pathInAddress() === locationPath(store.getState().curriculum)) {
+                arrivedAt = window.location.href;
+                return;
+            }
+        }
+        arrive();
     }
 
     // Browsers send a popstate, and then a hashchange too when the hash differs; act on the first of the two only.
@@ -207,7 +269,7 @@ export function startHistory(store: HistoryStore): () => void {
     }
 
     arrive();
-    window.addEventListener("popstate", arrive);
+    window.addEventListener("popstate", onPopState);
     window.addEventListener("hashchange", onHashChange);
     // Scroll events don't bubble, so listen in the capture phase to hear the lesson pane as well as the page.
     document.addEventListener("scroll", onScroll, { capture: true, passive: true });
@@ -216,7 +278,7 @@ export function startHistory(store: HistoryStore): () => void {
     return () => {
         unsubscribe();
         window.clearTimeout(saveTimer);
-        window.removeEventListener("popstate", arrive);
+        window.removeEventListener("popstate", onPopState);
         window.removeEventListener("hashchange", onHashChange);
         document.removeEventListener("scroll", onScroll, { capture: true });
         window.removeEventListener("pagehide", saveNow);

@@ -1,8 +1,11 @@
+import { useAppSelector } from "../../app/hooks";
 import type { CodeExample } from "../../types/lesson";
 import { DiscussWithClaude } from "../discuss/DiscussWithClaude";
 import type { BuiltPrompt, DiscussMode } from "../discuss/prompts";
+import { openOverlay } from "../navigation/history";
+import { CodeFullScreen } from "./CodeFullScreen";
 import { highlightCode } from "./highlight";
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 interface Props {
     example: CodeExample;
@@ -16,14 +19,65 @@ interface Props {
 
 export function CodePanel({ example, label, anchorId, discuss }: Props) {
     const html = useMemo(() => highlightCode(example.code, example.language), [example.code, example.language]);
+    const fullScreenButton = useAppSelector((state) => state.fontSettings.current.codeFullScreen);
+    const [fullScreen, setFullScreen] = useState(false);
+    const openerRef = useRef<HTMLButtonElement>(null);
+    const overlayRef = useRef<ReturnType<typeof openOverlay> | null>(null);
+
+    // A box that leaves the page with its view open, as on a jump from the browser's history list, lets the step go.
+    useEffect(() => () => overlayRef.current?.release(), []);
+
+    function openFullScreen() {
+        // The view is a step in the browser's history, so Back closes it.
+        overlayRef.current = openOverlay(() => {
+            overlayRef.current = null;
+            setFullScreen(false);
+        });
+        setFullScreen(true);
+    }
 
     return (
         <figure className="code-panel" id={anchorId}>
             <figcaption>
                 <span className="code-label">{label}</span>
                 {example.title && <span className="code-title">{example.title}</span>}
-                {discuss && <DiscussWithClaude build={discuss} kind="example" subject={label} />}
+                <span className="code-actions">
+                    {fullScreenButton && (
+                        <button
+                            ref={openerRef}
+                            type="button"
+                            className="code-action-button"
+                            aria-label={`Show ${label} full screen`}
+                            title="Full screen"
+                            onClick={openFullScreen}
+                        >
+                            <ExpandIcon />
+                            <span>Full screen</span>
+                        </button>
+                    )}
+                    {discuss && <DiscussWithClaude build={discuss} kind="example" subject={label} />}
+                </span>
             </figcaption>
+            <CodeBody example={example} html={html} />
+            {fullScreen && (
+                <CodeFullScreen
+                    label={label}
+                    title={example.title}
+                    discuss={discuss}
+                    opener={openerRef}
+                    onDismiss={() => overlayRef.current?.dismiss()}
+                >
+                    <CodeBody example={example} html={html} />
+                </CodeFullScreen>
+            )}
+        </figure>
+    );
+}
+
+/** The code and, when it has one, its numbered output: in the box on the page and in the full-screen view alike. */
+function CodeBody({ example, html }: { example: CodeExample; html: string | null }) {
+    return (
+        <>
             <pre className="code-island">
                 {html === null ? (
                     <code className={`language-${example.language}`}>{example.code}</code>
@@ -51,6 +105,22 @@ export function CodePanel({ example, label, anchorId, discuss }: Props) {
                     </pre>
                 </div>
             )}
-        </figure>
+        </>
+    );
+}
+
+/** Four corners pointing out. */
+function ExpandIcon() {
+    return (
+        <svg className="code-action-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+            <path
+                d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+            />
+        </svg>
     );
 }
