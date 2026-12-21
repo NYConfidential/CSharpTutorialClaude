@@ -63,14 +63,18 @@ export function CurriculumTree({ modules, onPick }: Props) {
     const reveal = useRef<{ picked: boolean } | null>(null);
     const lastNavigation = useRef(navigationCount);
     const lessonTop = useRef<number | null>(null);
+    const bulkFrom = useRef<HTMLElement | null>(null);
 
     const items = useMemo(() => buildMenuTree(modules, byModuleId), [modules, byModuleId]);
     const allIds = useMemo(() => collectIds(items), [items]);
     // The highlight follows what the lesson shows: the last pick, then wherever the reader scrolls.
     const currentId = menuIdFor(activeNodeId ?? selectedNodeId, allIds);
     // Only the path to the current item is open. A toggle by hand lasts until the current item changes or is picked again.
+    // Expand all and Collapse all last longer: scrolling the lesson leaves them be, and only the next pick undoes them.
     const pathKey = `${currentId}|${navigationCount}`;
-    const expanded = useMemo(() => (manual?.key === pathKey ? manual.expanded : pathTo(currentId)), [manual, pathKey, currentId]);
+    const bulkKey = `all|${navigationCount}`;
+    const manualActive = manual !== null && (manual.key === pathKey || manual.key === bulkKey);
+    const expanded = useMemo(() => (manualActive ? manual.expanded : pathTo(currentId)), [manualActive, manual, currentId]);
     const visible = useMemo(() => flattenVisible(items, expanded), [items, expanded]);
     const visibleIds = new Set(visible.map((item) => item.id));
     const tabStopId = [focusedId, currentId].find((id) => id !== null && visibleIds.has(id)) ?? visible[0]?.id ?? null;
@@ -118,14 +122,20 @@ export function CurriculumTree({ modules, onPick }: Props) {
         const shift = main.getBoundingClientRect().top - before;
 
         // Only for changes from scrolling, and only while the reader is in the lesson rather than looking at the menu.
-        const fromScrolling = navigationCount === lastNavigation.current && manual?.key !== pathKey;
+        const fromScrolling = navigationCount === lastNavigation.current && !manualActive;
 
         if (shift !== 0 && fromScrolling && before < 0) {
             window.scrollBy(0, shift);
         }
 
         lessonTop.current = main.getBoundingClientRect().top;
-    }, [expanded, navigationCount, manual, pathKey]);
+    }, [expanded, navigationCount, manualActive]);
+
+    // After Expand all or Collapse all the menu changes height, so keep the button that was pressed where the reader is.
+    useLayoutEffect(() => {
+        bulkFrom.current?.scrollIntoView({ block: "nearest" });
+        bulkFrom.current = null;
+    }, [expanded]);
 
     // Remember when the reader last used the menu, so scrolling the lesson doesn't pull the menu out from under them.
     useEffect(() => {
@@ -193,7 +203,34 @@ export function CurriculumTree({ modules, onPick }: Props) {
             loadContent(item);
         }
 
-        setManual({ key: pathKey, expanded: { ...expanded, [item.id]: open } });
+        // A toggle after Expand all or Collapse all keeps that choice going.
+        const key = manual?.key === bulkKey ? bulkKey : pathKey;
+        setManual({ key, expanded: { ...expanded, [item.id]: open } });
+    }
+
+    function setAllOpen(open: boolean, button: HTMLElement) {
+        if (open) {
+            // Topics list their sections only once their module's content has loaded.
+            modules.forEach((module) => dispatch(fetchModuleContent(module)));
+        }
+
+        setManual({ key: bulkKey, expanded: open ? Object.fromEntries([...allIds].map((id) => [id, true])) : {} });
+        bulkFrom.current = button;
+    }
+
+    function renderBulkActions(place: "top" | "bottom") {
+        return (
+            <div className={`tree-actions tree-actions-${place}`} role="group" aria-label="Expand or collapse the contents">
+                <button type="button" className="tree-action" onClick={(e) => setAllOpen(true, e.currentTarget)}>
+                    <span className="tree-action-icon expand" aria-hidden="true" />
+                    Expand all
+                </button>
+                <button type="button" className="tree-action" onClick={(e) => setAllOpen(false, e.currentTarget)}>
+                    <span className="tree-action-icon collapse" aria-hidden="true" />
+                    Collapse all
+                </button>
+            </div>
+        );
     }
 
     function select(item: MenuItem) {
@@ -337,9 +374,11 @@ export function CurriculumTree({ modules, onPick }: Props) {
 
     return (
         <nav className="curriculum-tree" aria-label="Contents">
+            {renderBulkActions("top")}
             <ul role="tree" aria-label="Contents" ref={treeRef} onKeyDown={onKeyDown}>
                 {items.map((item, i) => renderItem(item, i, items))}
             </ul>
+            {renderBulkActions("bottom")}
         </nav>
     );
 }
