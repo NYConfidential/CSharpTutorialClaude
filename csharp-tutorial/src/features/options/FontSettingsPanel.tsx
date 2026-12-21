@@ -363,15 +363,19 @@ function CodeWidthField() {
 const CODE_COMMENTS_LABELS: Record<CodeComments, { label: string; hint: string }> = {
     fit: {
         label: "On the line below when the line is too long",
-        hint: "A comment that would run past the edge of the box goes under its line; a short line keeps it beside.",
+        hint: "An output comment that would run past the edge of the box goes under its line; a short line keeps it beside.",
     },
-    below: { label: "Always on the line below", hint: "Each line of code keeps only its code, so it is as short as it can be." },
-    beside: { label: "Beside the code", hint: "The comment stays at the end of its line, as the example is written." },
+    below: {
+        label: "Always on the line below",
+        hint: "Each line that prints keeps only its code, so it is as short as it can be.",
+    },
+    beside: { label: "Beside the code", hint: "The output comment stays at the end of the line that prints it." },
 };
 
 /**
- * Where a comment at the end of a code line, such as "// Output 1: …", shows. Only the Code tab has it, so it has no
- * "Same as Application" switch; Reset to defaults sets it back to the line below when the line is too long.
+ * Where an output comment, such as "// Output 1: …" at the end of a line that prints, shows. Every other comment
+ * explains the code and always sits on its own line above it, so this setting never moves one. Only the Code tab has
+ * it, so it has no "Same as Application" switch; Reset to defaults sets it back to the line below when the line is too long.
  */
 function CodeCommentsField() {
     const dispatch = useAppDispatch();
@@ -380,7 +384,7 @@ function CodeCommentsField() {
 
     return (
         <fieldset className="field code-lines-options">
-            <legend>Comments at the end of a line</legend>
+            <legend>Output comments</legend>
             {codeComments !== FACTORY_CODE_COMMENTS && (
                 <div className="weight-source">
                     <span className="field-source custom">Custom</span>
@@ -401,6 +405,10 @@ function CodeCommentsField() {
                     </span>
                 </label>
             ))}
+            <p className="field-note">
+                For the comment that shows what a line prints, such as <code>// Output 1: Hello</code>. A comment that explains
+                the code is always on its own line above it, whatever is chosen here.
+            </p>
         </fieldset>
     );
 }

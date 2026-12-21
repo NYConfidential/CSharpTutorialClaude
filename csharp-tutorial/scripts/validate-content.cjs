@@ -8,6 +8,8 @@
 //   - subsections missing content fields, quiz questions without a stable ID or with a bad answerIndex
 //   - quiz and interview files (quizFile, interviewFile): see checkQuizFile and checkInterviewFile below; every
 //     question needs a stable ID, a correct answer, an explanation, and relatedIds that exist in the module
+//   - a comment at the end of a line of code in an example that isn't C# (XML, shell, text): a comment that explains
+//     code goes on its own line above it. C# examples are checked by npm run format:csharp:check instead.
 // Warnings:
 //   - modules with no contentFile, quizFile or interviewFile yet, and content files that no module points to
 //   - quiz counts or lengths outside the ranges docs/CONTENT-GUIDE.md recommends
@@ -48,6 +50,28 @@ function checkChildIds(where, parentId, items, seen) {
     });
 }
 
+/**
+ * How a comment at the end of a line looks in each language that isn't C#: "<!-- ... -->" in XML, "# ..." in a shell,
+ * "// ..." in plain text such as a compiler error listing. Only C#'s output comments ("// Output 1: Hello") may sit
+ * at the end of a line; Options > Code > Output comments places those. Every other comment goes above its line.
+ */
+const END_COMMENT = {
+    xml: /^\s*(\S.*?)\s*(<!--(?:(?!-->).)*-->)\s*$/,
+    bash: /^\s*(\S.*?)\s+(#\s.*?)\s*$/,
+    shell: /^\s*(\S.*?)\s+(#\s.*?)\s*$/,
+    text: /^\s*(\S.*?)\s+(\/\/.*?)\s*$/,
+    json: /^\s*(\S.*?)\s+(\/\/.*?)\s*$/,
+};
+
+/** The comment that ends this line of code, or null; a "#" or "//" inside quotes, as in a URL, is not one. */
+function endOfLineComment(line, language) {
+    const match = END_COMMENT[language]?.exec(line);
+    if (!match) return null;
+    const [, code, comment] = match;
+    const openQuote = (code.match(/"/g) || []).length % 2 === 1 || (code.match(/'/g) || []).length % 2 === 1;
+    return openQuote || code.includes("<!--") ? null : comment;
+}
+
 function checkSubsection(file, node, quizIds) {
     const where = `${file} ${node.id}`;
 
@@ -66,7 +90,17 @@ function checkSubsection(file, node, quizIds) {
     (Array.isArray(node.codeExamples) ? node.codeExamples : []).forEach((c, i) => {
         if (typeof c.code !== "string" || typeof c.title !== "string") {
             errors.push(`${where}: codeExamples[${i}] needs a title and code`);
+            return;
         }
+        c.code.split("\n").forEach((line, n) => {
+            const comment = endOfLineComment(line, c.language);
+            if (comment) {
+                errors.push(
+                    `${where}: codeExamples[${i}] line ${n + 1} ends with the comment ${comment}; ` +
+                        "put it on its own line above the code it explains",
+                );
+            }
+        });
     });
 
     (Array.isArray(node.quiz) ? node.quiz : []).forEach((q, i) => {

@@ -30,9 +30,10 @@ export const CODE_WIDTH_STEP = 10;
 export const FACTORY_CODE_WIDTH = 80;
 
 /**
- * Where a comment at the end of a code line, such as "// Output 1: …", shows. "fit" puts it on the line below, at the
- * code's indent, only when the line with its comment is too long for the code box, on any screen; a line that fits keeps
- * its comment beside it. The content keeps every comment beside its code; only the display moves it.
+ * Where an output comment, such as "// Output 1: …" at the end of a line that prints, shows. "fit" puts it on the line
+ * below, at the code's indent, only when the line with its comment is too long for the code box, on any screen; a line
+ * that fits keeps its comment beside it. The content keeps every output comment beside its code; only the display moves
+ * it. Comments that explain code are on their own line above it in the content, so this never moves them.
  */
 export type CodeComments = "fit" | "below" | "beside";
 
@@ -84,7 +85,7 @@ export interface FontLayers {
     codeFullScreen: boolean;
     /** The width the code is formatted for, on the Code tab alone. */
     codeWidth: number;
-    /** Where end-of-line comments show, on the Code tab alone. */
+    /** Where output comments ("// Output 1: …") show, on the Code tab alone; other comments are always above their line. */
     codeComments: CodeComments;
 }
 

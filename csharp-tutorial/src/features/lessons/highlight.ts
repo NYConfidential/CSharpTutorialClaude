@@ -28,10 +28,12 @@ const COMMENT_OPEN = '<span class="hljs-comment">//';
 
 /**
  * Marks each "//" comment that ends a line of code, such as "// Output 1: …", so App.css can show it beside the code
- * or on the line below, at the code's indent, by Options > Code > Comments at the end of a line. The spaces before the
- * comment go in a .comment-gap span, and a .comment-break span holds a line break and the indent; App.css shows one
- * of the two. Both sit in a .comment-end span whose data-length is the length of the whole line, comment and all, in
- * characters, so the page can tell which lines are too long for their box. Comments on a line of their own, and block comments, are left alone.
+ * or on the line below, at the code's indent, by Options > Code > Output comments. The spaces before the comment go in
+ * a .comment-gap span, and a .comment-break span holds a line break and the indent; App.css shows one of the two. Both
+ * sit in a .comment-end span whose data-length is the length of the whole line, comment and all, in characters, so the
+ * page can tell which lines are too long for their box. Only output comments end a line: a comment that explains code
+ * sits on its own line above it (scripts/move-comments.cs and validate-content.cjs see to that), and comments on a
+ * line of their own, and block comments, are left alone.
  */
 export function markEndComments(html: string): string {
     return html
