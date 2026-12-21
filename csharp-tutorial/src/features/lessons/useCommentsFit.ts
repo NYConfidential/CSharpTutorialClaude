@@ -35,7 +35,14 @@ export function useCommentsFit(box: RefObject<HTMLPreElement | null>, html: stri
                 return;
             }
             const style = getComputedStyle(pre!);
-            const inner = pre!.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+            const codeStyle = getComputedStyle(target);
+
+            // Wrapped C# breaks before its box's width line, so the code can be narrower than the box.
+            const inner = Math.min(
+                pre!.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+                target.clientWidth - parseFloat(codeStyle.paddingLeft) - parseFloat(codeStyle.paddingRight),
+            );
+
             const columns = Math.floor(inner / charWidth + 0.01);
             for (const end of ends) {
                 end.classList.toggle("too-long", Number(end.dataset.length) > columns);
@@ -45,6 +52,7 @@ export function useCommentsFit(box: RefObject<HTMLPreElement | null>, html: stri
         measure();
         const observer = new ResizeObserver(measure);
         observer.observe(pre);
+        observer.observe(pre.querySelector("code") ?? pre);
         document.fonts.addEventListener("loadingdone", measure);
         return () => {
             observer.disconnect();

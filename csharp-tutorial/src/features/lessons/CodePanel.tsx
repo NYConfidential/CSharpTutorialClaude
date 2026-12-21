@@ -101,8 +101,7 @@ function CodeBody({
     guide: number | null;
 }) {
     const guideClass = guide === null ? "" : " code-guide";
-    // The line is drawn after that many characters of the code font, so it stands where they end, letter spacing too.
-    const guideStyle = guide === null ? undefined : ({ "--code-guide": `"${"0".repeat(guide)}"` } as CSSProperties);
+    const guideStyle = guide === null ? undefined : ({ "--code-guide-chars": guide } as CSSProperties);
 
     const codeRef = useRef<HTMLPreElement>(null);
     useCommentsFit(codeRef, html);
