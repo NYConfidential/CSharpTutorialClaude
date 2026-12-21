@@ -16,13 +16,11 @@ import {
     codeFullScreenChanged,
     type CodeLines,
     codeLinesChanged,
-    codeOptionsAreFactory,
     codeWidthChanged,
     CONTENT_WIDTH_MAX,
     CONTENT_WIDTH_MIN,
     CONTENT_WIDTH_STEP,
     contentWidthChanged,
-    defaultsSaved,
     FACTORY_CODE_COMMENTS,
     FACTORY_CODE_FULL_SCREEN,
     FACTORY_CODE_LINES,
@@ -45,8 +43,6 @@ import {
     type FontOverrides,
     type FontScopeId,
     fontsFor,
-    groupInherited,
-    hasOverrides,
     resolveGroup,
     sameLayers,
     scaleChanged,
@@ -160,8 +156,8 @@ function ScopeNote() {
     return (
         <p className={`font-defaults-note${pending ? " pending" : ""}`} role="status">
             {pending ? "You have changes that aren\u2019t applied yet. " : ""}
-            Every change shows right away. Apply keeps it for this visit and Cancel goes back to the last applied settings. Set as
-            default also keeps it every time you open the app.
+            Every change shows right away. Apply keeps it, also the next time you open the app, and Cancel goes back to the last
+            applied settings. Reset to defaults, on the Application tab, puts every tab back to the original settings.
         </p>
     );
 }
@@ -230,7 +226,7 @@ function GroupFields({ group }: { group: FontGroupId }) {
                 <span>
                     {custom.length === 0
                         ? "Follows the Application settings."
-                        : `${custom.length === FONT_FIELDS.length ? "Uses its own font, size and weight." : `Own ${listFields(custom)}; the rest follows Application.`} Reset to defaults makes it follow Application again.`}
+                        : `${custom.length === FONT_FIELDS.length ? "Uses its own font, size and weight." : `Own ${listFields(custom)}; the rest follows Application.`} Turn on Same as Application to follow it again.`}
                 </span>
             </div>
             <FontFields
@@ -255,7 +251,7 @@ function GroupFields({ group }: { group: FontGroupId }) {
 
 /**
  * The width of the lesson column: text, headings, code boxes, quizzes and the Quizzes and Interview Questions pages.
- * Only the Content tab has it, so it has no "Same as Application" switch; Reset to defaults sets it back to 100%.
+ * Only the Content tab has it, so it has no "Same as Application" switch; Reset to defaults on the Application tab sets it back to 100%.
  */
 function ContentWidthField() {
     const dispatch = useAppDispatch();
@@ -308,7 +304,7 @@ function ContentWidthField() {
 
 /**
  * The width the C# examples are formatted for, from 50 to 150 characters. Only the Code tab has it, so it has no "Same
- * as Application" switch; Reset to defaults sets it back to 80.
+ * as Application" switch; Reset to defaults on the Application tab sets it back to 80.
  */
 function CodeWidthField() {
     const dispatch = useAppDispatch();
@@ -375,7 +371,7 @@ const CODE_COMMENTS_LABELS: Record<CodeComments, { label: string; hint: string }
 /**
  * Where an output comment, such as "// Output 1: …" at the end of a line that prints, shows. Every other comment
  * explains the code and always sits on its own line above it, so this setting never moves one. Only the Code tab has
- * it, so it has no "Same as Application" switch; Reset to defaults sets it back to the line below when the line is too long.
+ * it, so it has no "Same as Application" switch; Reset to defaults on the Application tab sets it back to the line below when the line is too long.
  */
 function CodeCommentsField() {
     const dispatch = useAppDispatch();
@@ -427,7 +423,7 @@ const CODE_LINES_LABELS: Record<CodeLines, { label: string; hint: string }> = {
 
 /**
  * What long code lines do, and whether examples have a Full screen button. Only the Code tab has them, so they have no
- * "Same as Application" switch; Reset to defaults sets them back to wrapping on narrow screens and showing the button.
+ * "Same as Application" switch; Reset to defaults on the Application tab sets them back to wrapping on narrow screens and showing the button.
  */
 function CodeLinesFields() {
     const dispatch = useAppDispatch();
@@ -491,39 +487,26 @@ function ScopeHeading({ scope }: { scope: FontScopeId }) {
 }
 
 /**
- * The bottom row of the Options window. On the left is a button for the open tab only: on Application it restores the
- * original fonts on every tab, on the other tabs it makes that tab follow Application again. On the right, Apply keeps
- * the settings on screen, Cancel goes back to the ones last applied, Set as default also opens the app with them every
- * time and Close closes the window, the same as the × button.
+ * The bottom row of the Options window: Apply, Cancel and Close on every tab. Apply keeps the settings on screen, for
+ * this visit and every later one, Cancel goes back to the ones last applied and Close closes the window, the same as the
+ * × button. The Application tab also has Reset to defaults, which puts every tab back to the factory settings; like any
+ * change it waits for Apply. The other tabs have no reset of their own: their "Same as Application" switches make a
+ * setting follow Application again.
  */
 export function FontDefaultsButtons({ scope, onClose }: { scope: FontScopeId; onClose: () => void }) {
     const dispatch = useAppDispatch();
-    const { current, applied, defaults } = useAppSelector((state) => state.fontSettings);
+    const { current, applied } = useAppSelector((state) => state.fontSettings);
     const pending = !sameLayers(current, applied);
 
     return (
         <>
-            {scope === "app" ? (
+            {scope === "app" && (
                 <button
                     type="button"
                     className="reset-button"
                     disabled={sameLayers(current, factoryFontLayers)}
-                    title="Shows the original fonts on every tab. Apply or Set as default keeps them; Cancel goes back."
+                    title="Shows the original settings on every tab. Apply keeps them; Cancel goes back."
                     onClick={() => dispatch(factoryRestored())}
-                >
-                    Restore factory settings
-                </button>
-            ) : (
-                <button
-                    type="button"
-                    className="reset-button"
-                    disabled={
-                        !hasOverrides(current[scope]) &&
-                        (scope !== "content" || current.contentWidth === FACTORY_CONTENT_WIDTH) &&
-                        (scope !== "code" || codeOptionsAreFactory(current))
-                    }
-                    title={`The ${SCOPE_LABELS[scope].tab} tab follows the Application settings again`}
-                    onClick={() => dispatch(groupInherited(scope))}
                 >
                     Reset to defaults
                 </button>
@@ -532,7 +515,7 @@ export function FontDefaultsButtons({ scope, onClose }: { scope: FontScopeId; on
                 type="button"
                 className="reset-button primary footer-push"
                 disabled={!pending}
-                title="Keeps these settings"
+                title="Keeps these settings, also the next time you open the app"
                 onClick={() => dispatch(changesApplied())}
             >
                 Apply
@@ -545,15 +528,6 @@ export function FontDefaultsButtons({ scope, onClose }: { scope: FontScopeId; on
                 onClick={() => dispatch(changesCancelled())}
             >
                 Cancel
-            </button>
-            <button
-                type="button"
-                className="reset-button"
-                disabled={!pending && sameLayers(current, defaults)}
-                title="Applies these settings and opens the app with them every time"
-                onClick={() => dispatch(defaultsSaved())}
-            >
-                Set as default
             </button>
             <button type="button" className="reset-button" title="Closes the Options window" onClick={onClose}>
                 Close
