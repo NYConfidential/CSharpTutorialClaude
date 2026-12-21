@@ -219,9 +219,13 @@ for (const found of comments.report) {
         );
     }
 }
-const movedCount = comments.report.filter((found) => found.action === "moved").length;
-if (movedCount > 0) {
-    console.log(`↑ Moved ${movedCount} explanatory end-of-line comments above their line`);
+const moved = comments.report.filter((found) => found.action === "moved");
+const outputsMoved = moved.filter((found) => found.reason.startsWith("an output comment")).length;
+if (moved.length > outputsMoved) {
+    console.log(`↑ Moved ${moved.length - outputsMoved} explanatory end-of-line comments above their line`);
+}
+if (outputsMoved > 0) {
+    console.log(`↑ Moved ${outputsMoved} output comments from a closing brace back to the line that prints`);
 }
 
 const base = formatAll(comments.moved, BASE_WIDTH);

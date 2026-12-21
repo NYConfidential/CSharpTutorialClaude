@@ -64,6 +64,37 @@ foreach (var file in Directory.GetFiles(args[0], "*.cs"))
         var kind = Classify(code, comment, PrintsOnLine(root, text, line));
         found.Reason = kind.Reason;
 
+        if (kind.IsOutput && code.Trim() == "}" && line.LineNumber > 0)
+        {
+            // "Console.WriteLine(x);\n} // Output 2: x": CSharpier split a one-line block and left the output comment
+            // on the closing brace. It goes back to the end of the line that prints, with any "// Output" lines that
+            // continue it.
+            var printer = text.Lines[line.LineNumber - 1];
+            var printerText = printer.ToString();
+            var hasComment = root.FindToken(printer.End - 1).TrailingTrivia.Any(t => t.IsKind(SyntaxKind.SingleLineCommentTrivia))
+                || printerText.TrimStart().StartsWith("//");
+            if (!hasComment && printerText.Trim().Length > 0 && PrintsOnLine(root, text, printer))
+            {
+                var printerIndent = LeadingWhitespace(printerText);
+                var moved = $" {comment.TrimEnd()}";
+                var next = line.LineNumber + 1;
+                while (next < text.Lines.Count && Patterns.OutputLine.IsMatch(text.Lines[next].ToString()))
+                {
+                    var more = text.Lines[next];
+                    moved += $"\n{printerIndent}{more.ToString().Trim()}";
+                    edits.Add(new TextChange(more.SpanIncludingLineBreak, ""));
+                    next++;
+                }
+                var braceCodeEnd = line.Start + code.Length;
+                edits.Add(new TextChange(new TextSpan(braceCodeEnd, trivia.Span.End - braceCodeEnd), ""));
+                edits.Add(new TextChange(new TextSpan(printer.End, 0), moved));
+                found.Action = "moved";
+                found.Reason = "an output comment on a closing brace goes back to the line that prints";
+                report.Add(found);
+                continue;
+            }
+        }
+
         if (kind.IsOutput)
         {
             found.Action = "kept";
@@ -216,6 +247,9 @@ class Found(string file, int line, string code, string comment)
 static class Patterns
 {
     public static readonly Regex Output = new(@"^Output\b", RegexOptions.IgnoreCase);
+
+    // A line that holds only an output comment, or the "// ...and 2 more lines" that stands for several.
+    public static readonly Regex OutputLine = new(@"^\s*//\s*(Output\b|\.\.\.)", RegexOptions.IgnoreCase);
 
     // The name of a method that prints: Write, WriteLine, WriteAsync, Print, PrintAll, Show, ShowTotal, Dump, ...
     public static readonly Regex PrintName = new(@"^(Write(Line)?(Async)?|Print\w*|Show\w*|Dump)$");
