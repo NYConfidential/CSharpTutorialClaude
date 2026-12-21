@@ -36,7 +36,7 @@ store.subscribe(() => {
         saveProgress(progress);
     }
 
-    // A preview alone isn't saved: only Apply and Set as default change what is stored.
+    // A preview alone isn't saved: only Apply changes what is stored.
     if (fontSettings.applied !== lastFontSettings.applied || fontSettings.defaults !== lastFontSettings.defaults) {
         lastFontSettings = fontSettings;
         saveFontSettings(fontSettings);

@@ -90,8 +90,8 @@ export interface FontLayers {
 }
 
 /**
- * Every change shows at once, as a preview. Apply keeps the preview for this visit and Cancel goes back to what was
- * last applied. Set as default also keeps it for every visit, and is what the app opens with.
+ * Every change shows at once, as a preview. Apply keeps the preview, for this visit and every later one, and Cancel
+ * goes back to what was last applied.
  */
 export interface FontSettingsState {
     /** The settings on screen now, applied or not. */
@@ -174,16 +174,6 @@ export function normaliseCodeFullScreen(raw: unknown): boolean {
     return typeof raw === "boolean" ? raw : FACTORY_CODE_FULL_SCREEN;
 }
 
-/** Whether the Code tab's own settings, beyond its fonts, are the factory ones. */
-export function codeOptionsAreFactory(layers: FontLayers): boolean {
-    return (
-        layers.codeLines === FACTORY_CODE_LINES &&
-        layers.codeFullScreen === FACTORY_CODE_FULL_SCREEN &&
-        layers.codeWidth === FACTORY_CODE_WIDTH &&
-        layers.codeComments === FACTORY_CODE_COMMENTS
-    );
-}
-
 /** One field made valid, or undefined when the stored value is missing or unusable. */
 function normaliseField<F extends FontField>(scope: FontScopeId, field: F, raw: unknown): FontGroupSettings[F] | undefined {
     if (field === "font") {
@@ -241,10 +231,6 @@ export function resolveGroups(layers: FontLayers): FontGroups {
 
 export function sameSettings(a: FontOverrides, b: FontOverrides): boolean {
     return FONT_FIELDS.every((field) => a[field] === b[field]);
-}
-
-export function hasOverrides(overrides: FontOverrides): boolean {
-    return FONT_FIELDS.some((field) => overrides[field] !== undefined);
 }
 
 export function sameLayers(a: FontLayers, b: FontLayers): boolean {
@@ -329,36 +315,16 @@ const fontSettingsSlice = createSlice({
             const { group, field } = action.payload;
             setField(state, group, field, resolveGroup(state.current, group)[field]);
         },
-        /**
-         * Makes every field of a part follow the Application again, and the Content width and the Code tab's long lines,
-         * Full screen button, code width and comments the factory ones. Its saved defaults are kept.
-         */
-        groupInherited(state, action: PayloadAction<FontGroupId>) {
-            state.current[action.payload] = {};
-            if (action.payload === "content") {
-                state.current.contentWidth = FACTORY_CONTENT_WIDTH;
-            }
-            if (action.payload === "code") {
-                state.current.codeLines = FACTORY_CODE_LINES;
-                state.current.codeFullScreen = FACTORY_CODE_FULL_SCREEN;
-                state.current.codeWidth = FACTORY_CODE_WIDTH;
-                state.current.codeComments = FACTORY_CODE_COMMENTS;
-            }
-        },
-        /** Keeps the settings on screen; Cancel comes back to them from now on. */
+        /** Keeps the settings on screen and opens the app with them every time; Cancel comes back to them from now on. */
         changesApplied(state) {
             state.applied = copyLayers(state.current);
+            state.defaults = copyLayers(state.current);
         },
         /** Goes back to the settings last applied. */
         changesCancelled(state) {
             state.current = copyLayers(state.applied);
         },
-        /** Applies the settings on screen and makes them the ones the app opens with. */
-        defaultsSaved(state) {
-            state.applied = copyLayers(state.current);
-            state.defaults = copyLayers(state.current);
-        },
-        /** Shows the original fonts on every tab. Like any change, it waits for Apply or Set as default. */
+        /** Shows the factory settings on every tab. Like any change, it waits for Apply; Cancel goes back. */
         factoryRestored(state) {
             state.current = copyLayers(factoryFontLayers);
         },
@@ -376,10 +342,8 @@ export const {
     codeCommentsChanged,
     fieldInherited,
     fieldCustomised,
-    groupInherited,
     changesApplied,
     changesCancelled,
-    defaultsSaved,
     factoryRestored,
 } = fontSettingsSlice.actions;
 export default fontSettingsSlice.reducer;
