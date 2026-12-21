@@ -7,6 +7,7 @@ import {
     type FontOverrides,
     type FontSettingsState,
     normaliseAppSettings,
+    normaliseCodeComments,
     normaliseCodeFullScreen,
     normaliseCodeLines,
     normaliseCodeWidth,
@@ -31,6 +32,7 @@ type StoredLayers = Partial<Record<"app" | FontGroupId, Partial<FontGroupSetting
     codeLines?: unknown;
     codeFullScreen?: unknown;
     codeWidth?: unknown;
+    codeComments?: unknown;
 };
 
 interface V3FontSettings {
@@ -59,6 +61,7 @@ function parseLayers(raw: StoredLayers | undefined): FontLayers {
         codeLines: normaliseCodeLines(raw?.codeLines),
         codeFullScreen: normaliseCodeFullScreen(raw?.codeFullScreen),
         codeWidth: normaliseCodeWidth(raw?.codeWidth),
+        codeComments: normaliseCodeComments(raw?.codeComments),
     };
 }
 

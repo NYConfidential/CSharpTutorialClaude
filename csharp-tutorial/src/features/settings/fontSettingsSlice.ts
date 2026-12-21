@@ -29,6 +29,16 @@ export const CODE_WIDTH_MAX = 140;
 export const CODE_WIDTH_STEP = 10;
 export const FACTORY_CODE_WIDTH = 80;
 
+/**
+ * Where a comment at the end of a code line, such as "// Output 1: …", shows. "fit" puts it on the line below, at the
+ * code's indent, only when the line with its comment is too long for the code box, on any screen; a line that fits keeps
+ * its comment beside it. The content keeps every comment beside its code; only the display moves it.
+ */
+export type CodeComments = "fit" | "below" | "beside";
+
+export const CODE_COMMENTS: readonly CodeComments[] = ["fit", "below", "beside"];
+export const FACTORY_CODE_COMMENTS: CodeComments = "fit";
+
 /** Whether each code example has a Full screen button. */
 export const FACTORY_CODE_FULL_SCREEN = true;
 
@@ -74,6 +84,8 @@ export interface FontLayers {
     codeFullScreen: boolean;
     /** The width the code is formatted for, on the Code tab alone. */
     codeWidth: number;
+    /** Where end-of-line comments show, on the Code tab alone. */
+    codeComments: CodeComments;
 }
 
 /**
@@ -113,6 +125,7 @@ export const factoryFontLayers: FontLayers = {
     codeLines: FACTORY_CODE_LINES,
     codeFullScreen: FACTORY_CODE_FULL_SCREEN,
     codeWidth: FACTORY_CODE_WIDTH,
+    codeComments: FACTORY_CODE_COMMENTS,
 };
 
 export const initialFontSettings: FontSettingsState = {
@@ -141,6 +154,11 @@ export function normaliseCodeLines(raw: unknown): CodeLines {
     return CODE_LINES.find((value) => value === raw) ?? FACTORY_CODE_LINES;
 }
 
+/** A stored comments choice made valid; a missing one moves a comment below when its line is too long, as is new to the page. */
+export function normaliseCodeComments(raw: unknown): CodeComments {
+    return CODE_COMMENTS.find((value) => value === raw) ?? FACTORY_CODE_COMMENTS;
+}
+
 /** A stored code width made valid; a missing or unusable one is the width the content is written at. */
 export function normaliseCodeWidth(raw: unknown): number {
     const value = Number(raw);
@@ -160,7 +178,8 @@ export function codeOptionsAreFactory(layers: FontLayers): boolean {
     return (
         layers.codeLines === FACTORY_CODE_LINES &&
         layers.codeFullScreen === FACTORY_CODE_FULL_SCREEN &&
-        layers.codeWidth === FACTORY_CODE_WIDTH
+        layers.codeWidth === FACTORY_CODE_WIDTH &&
+        layers.codeComments === FACTORY_CODE_COMMENTS
     );
 }
 
@@ -233,6 +252,7 @@ export function sameLayers(a: FontLayers, b: FontLayers): boolean {
         a.codeLines === b.codeLines &&
         a.codeFullScreen === b.codeFullScreen &&
         a.codeWidth === b.codeWidth &&
+        a.codeComments === b.codeComments &&
         FONT_SCOPE_IDS.every((scope) => sameSettings(a[scope], b[scope]))
     );
 }
@@ -248,6 +268,7 @@ function copyLayers(layers: FontLayers): FontLayers {
         codeLines: layers.codeLines,
         codeFullScreen: layers.codeFullScreen,
         codeWidth: layers.codeWidth,
+        codeComments: layers.codeComments,
     };
 }
 
@@ -295,6 +316,9 @@ const fontSettingsSlice = createSlice({
         codeWidthChanged(state, action: PayloadAction<number>) {
             state.current.codeWidth = normaliseCodeWidth(action.payload);
         },
+        codeCommentsChanged(state, action: PayloadAction<CodeComments>) {
+            state.current.codeComments = normaliseCodeComments(action.payload);
+        },
         /** Makes one field of a part follow the Application again. */
         fieldInherited(state, action: PayloadAction<FieldPayload>) {
             delete state.current[action.payload.group][action.payload.field];
@@ -306,7 +330,7 @@ const fontSettingsSlice = createSlice({
         },
         /**
          * Makes every field of a part follow the Application again, and the Content width and the Code tab's long lines,
-         * Full screen button and code width the factory ones. Its saved defaults are kept.
+         * Full screen button, code width and comments the factory ones. Its saved defaults are kept.
          */
         groupInherited(state, action: PayloadAction<FontGroupId>) {
             state.current[action.payload] = {};
@@ -317,6 +341,7 @@ const fontSettingsSlice = createSlice({
                 state.current.codeLines = FACTORY_CODE_LINES;
                 state.current.codeFullScreen = FACTORY_CODE_FULL_SCREEN;
                 state.current.codeWidth = FACTORY_CODE_WIDTH;
+                state.current.codeComments = FACTORY_CODE_COMMENTS;
             }
         },
         /** Keeps the settings on screen; Cancel comes back to them from now on. */
@@ -347,6 +372,7 @@ export const {
     codeLinesChanged,
     codeFullScreenChanged,
     codeWidthChanged,
+    codeCommentsChanged,
     fieldInherited,
     fieldCustomised,
     groupInherited,

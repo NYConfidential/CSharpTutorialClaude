@@ -30,6 +30,7 @@ export function useApplyFontSettings() {
     const app = layers.app;
     const contentWidth = layers.contentWidth;
     const codeLines = layers.codeLines;
+    const codeComments = layers.codeComments;
 
     useEffect(() => {
         const style = document.documentElement.style;
@@ -51,5 +52,7 @@ export function useApplyFontSettings() {
         apply(style, "app", findFont(fontsFor("app"), app.font), app);
         // App.css wraps or scrolls long code lines by this attribute.
         document.documentElement.dataset.codeLines = codeLines;
-    }, [menu, code, content, app, contentWidth, codeLines]);
+        // App.css shows end-of-line comments beside the code or on the line below by this one.
+        document.documentElement.dataset.codeComments = codeComments;
+    }, [menu, code, content, app, contentWidth, codeLines, codeComments]);
 }

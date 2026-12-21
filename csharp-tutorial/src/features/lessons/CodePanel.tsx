@@ -6,6 +6,7 @@ import { openOverlay } from "../navigation/history";
 import { CodeFullScreen } from "./CodeFullScreen";
 import { useCodeAtWidth } from "./codeWidths";
 import { highlightCode } from "./highlight";
+import { useCommentsFit } from "./useCommentsFit";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 interface Props {
@@ -80,9 +81,12 @@ export function CodePanel({ example: given, label, anchorId, discuss }: Props) {
 
 /** The code and, when it has one, its numbered output: in the box on the page and in the full-screen view alike. */
 function CodeBody({ example, html }: { example: CodeExample; html: string | null }) {
+    const codeRef = useRef<HTMLPreElement>(null);
+    useCommentsFit(codeRef, html);
+
     return (
         <>
-            <pre className="code-island">
+            <pre ref={codeRef} className="code-island">
                 {html === null ? (
                     <code className={`language-${example.language}`}>{example.code}</code>
                 ) : (

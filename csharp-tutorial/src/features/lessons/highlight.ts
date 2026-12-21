@@ -21,5 +21,59 @@ export function highlightCode(code: string, language: string): string | null {
     if (!hljs.getLanguage(name)) {
         return null;
     }
-    return hljs.highlight(code, { language: name, ignoreIllegals: true }).value;
+    return markEndComments(hljs.highlight(code, { language: name, ignoreIllegals: true }).value);
+}
+
+const COMMENT_OPEN = '<span class="hljs-comment">//';
+
+/**
+ * Marks each "//" comment that ends a line of code, such as "// Output 1: …", so App.css can show it beside the code
+ * or on the line below, at the code's indent, by Options > Code > Comments at the end of a line. The spaces before the
+ * comment go in a .comment-gap span, and a .comment-break span holds a line break and the indent; App.css shows one
+ * of the two. Both sit in a .comment-end span whose data-length is the length of the whole line, comment and all, in
+ * characters, so the page can tell which lines are too long for their box. Comments on a line of their own, and block comments, are left alone.
+ */
+export function markEndComments(html: string): string {
+    return html
+        .split("\n")
+        .map((line) => {
+            const start = line.lastIndexOf(COMMENT_OPEN);
+            if (start < 0 || !endsWithComment(line.slice(start))) {
+                return line;
+            }
+            const before = line.slice(0, start);
+            const code = before.trimEnd();
+            const text = stripTags(code);
+            if (text.trim() === "") {
+                return line;
+            }
+            const gap = before.slice(code.length);
+            const plain = stripTags(line);
+            const indent = /^[ \t]*/.exec(plain)![0];
+            // Each entity, such as &quot;, is one character on screen.
+            const length = plain.replace(/&[^;]+;/g, "x").length;
+            return (
+                `${code}<span class="comment-end" data-length="${length}"><span class="comment-gap">${gap}</span>` +
+                `<span class="comment-break">\n${indent}</span></span>${line.slice(start)}`
+            );
+        })
+        .join("\n");
+}
+
+/** Whether the text, which starts with the comment's span, is that span alone, closed, and then only closing tags. */
+function endsWithComment(rest: string): boolean {
+    let depth = 0;
+    let i = 0;
+    for (const match of rest.matchAll(/<span\b[^>]*>|<\/span>/g)) {
+        depth += match[0] === "</span>" ? -1 : 1;
+        i = match.index + match[0].length;
+        if (depth === 0) {
+            break;
+        }
+    }
+    return depth === 0 && /^(<\/span>)*$/.test(rest.slice(i));
+}
+
+function stripTags(html: string): string {
+    return html.replace(/<[^>]*>/g, "");
 }

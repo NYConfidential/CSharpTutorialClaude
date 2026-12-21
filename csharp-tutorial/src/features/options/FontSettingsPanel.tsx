@@ -4,11 +4,14 @@ import { findFont, resolveWeight, strongWeight, WEIGHT_NAMES, WEIGHT_STEPS } fro
 import {
     changesApplied,
     changesCancelled,
+    CODE_COMMENTS,
     CODE_FALLBACK_FONT,
     CODE_LINES,
     CODE_WIDTH_MAX,
     CODE_WIDTH_MIN,
     CODE_WIDTH_STEP,
+    type CodeComments,
+    codeCommentsChanged,
     codeFontFromApp,
     codeFullScreenChanged,
     type CodeLines,
@@ -20,6 +23,7 @@ import {
     CONTENT_WIDTH_STEP,
     contentWidthChanged,
     defaultsSaved,
+    FACTORY_CODE_COMMENTS,
     FACTORY_CODE_FULL_SCREEN,
     FACTORY_CODE_LINES,
     FACTORY_CODE_WIDTH,
@@ -243,6 +247,7 @@ function GroupFields({ group }: { group: FontGroupId }) {
             />
             {group === "content" && <ContentWidthField />}
             {group === "code" && <CodeWidthField />}
+            {group === "code" && <CodeCommentsField />}
             {group === "code" && <CodeLinesFields />}
         </>
     );
@@ -352,6 +357,51 @@ function CodeWidthField() {
                 of the lesson; Long lines below says what happens to a line that is still too long for its box.
             </p>
         </div>
+    );
+}
+
+const CODE_COMMENTS_LABELS: Record<CodeComments, { label: string; hint: string }> = {
+    fit: {
+        label: "On the line below when the line is too long",
+        hint: "A comment that would run past the edge of the box goes under its line; a short line keeps it beside.",
+    },
+    below: { label: "Always on the line below", hint: "Each line of code keeps only its code, so it is as short as it can be." },
+    beside: { label: "Beside the code", hint: "The comment stays at the end of its line, as the example is written." },
+};
+
+/**
+ * Where a comment at the end of a code line, such as "// Output 1: …", shows. Only the Code tab has it, so it has no
+ * "Same as Application" switch; Reset to defaults sets it back to the line below when the line is too long.
+ */
+function CodeCommentsField() {
+    const dispatch = useAppDispatch();
+    const codeComments = useAppSelector((state) => state.fontSettings.current.codeComments);
+    const id = useId();
+
+    return (
+        <fieldset className="field code-lines-options">
+            <legend>Comments at the end of a line</legend>
+            {codeComments !== FACTORY_CODE_COMMENTS && (
+                <div className="weight-source">
+                    <span className="field-source custom">Custom</span>
+                </div>
+            )}
+            {CODE_COMMENTS.map((value) => (
+                <label key={value} className="choice">
+                    <input
+                        type="radio"
+                        name={`${id}-comments`}
+                        value={value}
+                        checked={codeComments === value}
+                        onChange={() => dispatch(codeCommentsChanged(value))}
+                    />
+                    <span className="code-lines-text">
+                        <span className="code-lines-label">{CODE_COMMENTS_LABELS[value].label}</span>
+                        <span className="code-lines-hint">{CODE_COMMENTS_LABELS[value].hint}</span>
+                    </span>
+                </label>
+            ))}
+        </fieldset>
     );
 }
 
