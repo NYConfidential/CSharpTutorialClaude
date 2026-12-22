@@ -2,7 +2,502 @@
     "moduleId": "11",
     "questions": [
         {
+            "id": "11-iq-101",
+            "topicId": "11.1.1",
+            "question": "What must a type offer to be queried with LINQ, and what does that imply for performance?",
+            "answer": "LINQ to Objects works on IEnumerable<T>: something that can hand out items one at a time. Operators are built on that pull model, so they work on arrays, database readers and generated sequences alike.\n\nIt also means the baseline cost is a full scan and nothing is indexed. Some operators check for richer interfaces such as ICollection<T> to take shortcuts, but I do not assume random access or a cheap second pass.",
+            "keyPoints": [
+                "IEnumerable<T> pull model",
+                "Linear by default",
+                "Shortcuts for collections",
+                "Second pass may not be free"
+            ],
+            "followUps": [],
+            "relatedIds": ["11.1.1.1.1"]
+        },
+        {
+            "id": "11-iq-3",
+            "topicId": "11.1.1",
+            "question": "How is LINQ to Objects implemented, and what does that tell you about its performance?",
+            "answer": "The operators are extension methods on IEnumerable<T> in System.Linq.Enumerable. Most return iterator objects: Where returns a WhereIterator that holds the source and predicate and implements MoveNext. Chaining operators chains iterators, and each element flows through them on demand. Each step costs an interface call or two per element, plus a delegate call for the lambda.\n\nThe runtime adds many special cases. Operators check for arrays, List<T> and ICollection<T> to use Count or indexing directly, Where followed by Select is fused into one iterator, and newer releases add more fast paths and vectorised Sum, Min and Max for spans of primitives. So Count() on a List is O(1), and Select over an array knows its length when you call ToArray.\n\nThe costs that remain are allocations, an iterator per operator and a closure per capturing lambda, plus delegate calls the JIT usually can't inline. For most code that's irrelevant and LINQ is clearer. On a hot path that a profiler identifies, I replace it with a loop or span-based code, presize collections, and use static lambdas or state overloads to avoid closures.",
+            "keyPoints": [
+                "Extension methods returning iterator objects",
+                "Pipelines pull elements on demand",
+                "Fast paths for arrays, lists, ICollection; fused iterators; vectorised aggregates",
+                "Remaining costs: iterator and closure allocations, delegate calls",
+                "Optimise only measured hot paths"
+            ],
+            "followUps": [],
+            "relatedIds": ["11.1.1.1.2", "11.4.3.1.2"]
+        },
+        {
+            "id": "11-iq-102",
+            "topicId": "11.1.1",
+            "question": "When do you prefer query syntax over method syntax?",
+            "answer": "They compile to the same calls, so it is about readability. Query syntax reads well with several from clauses, joins and let, which in method form need nested anonymous objects. Method syntax covers every operator and chains naturally.\n\nI follow the team's convention and avoid mixing both in one expression unless it is clearly simpler.",
+            "keyPoints": [
+                "Compile to the same methods",
+                "Joins and let favour query syntax",
+                "Method syntax has all operators",
+                "Consistency"
+            ],
+            "followUps": [],
+            "relatedIds": ["11.1.1.2.1"]
+        },
+        {
+            "id": "11-iq-103",
+            "topicId": "11.1.1",
+            "question": "A colleague adds a custom Where extension in a project namespace. What can go wrong?",
+            "answer": "Extension methods are resolved at compile time by namespace and applicability, not by runtime type. A method in a closer namespace can silently take precedence over Enumerable.Where, and an instance method with the same name beats both.\n\nIt can also change which one is picked when the static type is IQueryable, moving work into memory. I give custom operators distinct names.",
+            "keyPoints": ["Compile-time binding", "Instance methods win", "Closer namespace wins", "Use distinct names"],
+            "followUps": [],
+            "relatedIds": ["11.1.1.2.2"]
+        },
+        {
+            "id": "11-iq-104",
+            "topicId": "11.1.1",
+            "question": "How would you make a long LINQ pipeline readable and debuggable?",
+            "answer": "One operator per line, meaningful lambda parameter names, and named intermediate variables where a stage has a meaning of its own. Because queries are deferred, naming a stage costs nothing.\n\nFor debugging I step into lambdas or materialise a stage temporarily. If the logic has side effects or branching, a foreach is usually clearer than forcing it into operators.",
+            "keyPoints": ["Line per operator", "Name stages", "No side effects", "Loop when clearer"],
+            "followUps": [],
+            "relatedIds": ["11.1.1.2.2"]
+        },
+        {
+            "id": "11-iq-6",
+            "topicId": "11.1.2",
+            "question": "When do you use First, FirstOrDefault, Single and SingleOrDefault? What does each one say to a reader of the code?",
+            "answer": "They encode expectations. First says 'there's at least one, and I want the first by some order'. FirstOrDefault says 'zero or more, give me the first or a default'. Single says 'exactly one, and anything else is a bug'. SingleOrDefault says 'zero or one; more than one is a bug'. The OrDefault forms only cover the empty case; SingleOrDefault still throws when there are two matches.\n\nChoosing well turns data problems into early, specific exceptions instead of quiet wrong answers. Looking up by a unique key with Single surfaces a duplicate row immediately, whereas First would return one of them at random. The cost is small: Single has to look for a second match, so in SQL it fetches two rows, and in memory it scans the whole sequence.\n\nTwo practical notes. First without an explicit OrderBy gives an arbitrary element from a database, so order it if it matters. And for value types, FirstOrDefault returns 0 or default(T), which may be a valid value; use the overload with an explicit default (.NET 6), a nullable projection, or TryGetValue-style code to tell 'missing' apart from 'zero'.",
+            "keyPoints": [
+                "First/FirstOrDefault vs Single/SingleOrDefault expectations",
+                "OrDefault covers only the empty case",
+                "Single fetches two rows / scans all to prove uniqueness",
+                "Order before First on databases",
+                "Default values for value types are ambiguous; use the default-value overload"
+            ],
+            "followUps": [
+                {
+                    "question": "Is Find on List<T> or Dictionary lookup better than FirstOrDefault?",
+                    "answer": "For a List<T>, Find is a direct loop without iterator overhead. For lookups by key repeated many times, build a Dictionary or lookup once instead of scanning with FirstOrDefault each time, turning O(n) per lookup into O(1)."
+                }
+            ],
+            "relatedIds": ["11.1.2.1.1"]
+        },
+        {
+            "id": "11-iq-105",
+            "topicId": "11.1.2",
+            "question": "How do the numeric aggregates behave on empty sequences and nulls?",
+            "answer": "Sum of an empty sequence is zero. Min, Max and Average throw for non-nullable value types, but return null for nullable ones and reference types. Nulls in nullable sequences are ignored.\n\nSo for possibly empty data I project to a nullable type, then coalesce, which also works in database providers. Overflow matters too: Sum of int is checked and throws.",
+            "keyPoints": ["Sum is zero", "Min, Max, Average throw", "Cast to nullable", "Sum overflow throws"],
+            "followUps": [],
+            "relatedIds": ["11.1.2.2.1"]
+        },
+        {
+            "id": "11-iq-106",
+            "topicId": "11.1.2",
+            "question": "When would you use Aggregate, and when not?",
+            "answer": "For a reduction no built-in operator covers, such as folding states or building a composite value in one pass. Use the overload with a seed, so empty input works and the accumulator type can differ.\n\nConcatenating strings with it is quadratic, so use string.Join. If the lambda grows branches or side effects, I write a loop.",
+            "keyPoints": ["Custom folds", "Provide a seed", "Quadratic string trap", "Loop for complexity"],
+            "followUps": [],
+            "relatedIds": ["11.1.2.2.2"]
+        },
+        {
+            "id": "11-iq-107",
+            "topicId": "11.1.2",
+            "question": "You need the most expensive product. Compare the ways.",
+            "answer": "OrderByDescending then First reads well and in modern .NET can avoid a full sort, though that is not something to rely on across providers. MaxBy states the intent and makes one pass.\n\nMax of the price returns only the number, so finding the item then means a second scan. MaxBy returns the first of ties, and for empty input returns null for reference types but throws for value types.",
+            "keyPoints": ["MaxBy is one pass", "Max returns the value only", "Ties", "Empty input"],
+            "followUps": [],
+            "relatedIds": ["11.1.2.2.3"]
+        },
+        {
+            "id": "11-iq-108",
+            "topicId": "11.1.2",
+            "question": "Why prefer Any() over Count() > 0?",
+            "answer": "Any stops at the first element; Count may enumerate everything. For a database it becomes EXISTS rather than COUNT, which is usually much cheaper.\n\nFor a concrete List or array the Count or Length property is simply fine. Note All returns true on an empty sequence, which can let a validation pass when there is nothing to validate.",
+            "keyPoints": ["Short-circuits", "EXISTS in SQL", "Property on collections", "All is true when empty"],
+            "followUps": [],
+            "relatedIds": ["11.1.2.3.1"]
+        },
+        {
+            "id": "11-iq-109",
+            "topicId": "11.2.1",
+            "question": "Does the order and structure of Where calls matter?",
+            "answer": "For in-memory sequences, consecutive Where calls are cheap and are combined to some degree. What matters more is putting the most selective and cheapest tests early, and filtering before sorting, projecting or joining.\n\nFor databases the provider merges predicates into one WHERE, so clarity wins. Conditional filters can be added step by step because nothing executes yet.",
+            "keyPoints": ["Filter early", "Cheap selective tests first", "Provider merges predicates", "Compose conditionally"],
+            "followUps": [],
+            "relatedIds": ["11.2.1.1.1"]
+        },
+        {
+            "id": "11-iq-110",
+            "topicId": "11.2.1",
+            "question": "Compare OfType<T>, Cast<T> and Where with a type test.",
+            "answer": "OfType filters to the elements that are a T and skips others, including nulls. Cast converts every element and throws if one does not fit.\n\nI use Cast when a mismatch means a bug and should be loud, and OfType when mixed types are expected. Where with is keeps the original static type, so OfType is usually what you want. Neither applies numeric conversions.",
+            "keyPoints": ["OfType filters", "Cast throws", "Nulls skipped by OfType", "No numeric conversion"],
+            "followUps": [],
+            "relatedIds": ["11.2.1.1.2"]
+        },
+        {
+            "id": "11-iq-9",
+            "topicId": "11.2.1",
+            "question": "Distinct, Union and GroupBy all depend on equality. How do you make them work correctly for your own types?",
+            "answer": "These operators use hashing internally, through EqualityComparer<T>.Default or the IEqualityComparer<T> you pass. For a class without overrides, that's reference equality, so two objects with the same data count as different and Distinct appears to do nothing. Whatever approach you choose, Equals and GetHashCode must agree, or elements land in different buckets and are never compared.\n\nMy options, in order of preference: if I only care about one key, use the By operators (DistinctBy, UnionBy, ExceptBy, IntersectBy, .NET 6), or group by that key. If the type is a value-like entity, make it a record or record struct, which generates value equality. If equality depends on context, like case-insensitive names, pass a custom IEqualityComparer<T>, for example built from a StringComparer.\n\nTwo pitfalls: records compare every property, including collections by reference, which may not be what you want; and mutable properties that participate in the hash mustn't change while the object is in a set or used as a key. Anonymous types and tuples are handy composite keys because they already have value equality.",
+            "keyPoints": [
+                "Hash-based: EqualityComparer<T>.Default or a passed comparer",
+                "Classes default to reference equality",
+                "Equals and GetHashCode must agree",
+                "Prefer the By operators; records for value-like types; custom comparers for context",
+                "Records compare collection properties by reference; keys must not mutate"
+            ],
+            "followUps": [],
+            "relatedIds": ["11.2.1.1.3", "11.3.3.1.1"]
+        },
+        {
+            "id": "11-iq-111",
+            "topicId": "11.2.1",
+            "question": "What does Distinct rely on, and what are its costs?",
+            "answer": "The equality comparer for the element type, so a class without value equality keeps duplicates. It buffers the values it has seen in a hash set as it streams, so memory grows with the number of distinct items.\n\nDistinctBy compares a key and keeps the first item for each. The documentation does not promise the order of Distinct, though in memory it follows first occurrence.",
+            "keyPoints": ["Comparer matters", "Streams with a seen set", "DistinctBy keeps first", "Memory growth"],
+            "followUps": [],
+            "relatedIds": ["11.2.1.1.3"]
+        },
+        {
+            "id": "11-iq-112",
+            "topicId": "11.2.1",
+            "question": "A query over a database uses DistinctBy or a custom comparer. What do you check?",
+            "answer": "Providers cannot send a .NET comparer to the database, and not every operator or version translates. It may throw, which is the good case.\n\nI check the generated SQL, express uniqueness as grouping or an explicit key projection, and remember that case sensitivity follows the database collation, not .NET.",
+            "keyPoints": ["Comparers do not translate", "Inspect SQL", "Group by key", "Collation decides"],
+            "followUps": [],
+            "relatedIds": ["11.2.1.1.3"]
+        },
+        {
+            "id": "11-iq-113",
+            "topicId": "11.2.2",
+            "question": "Why project early when reading from a database?",
+            "answer": "Selecting only the needed columns reduces data transferred and memory, can let an index cover the query, and avoids change tracking when the result is not an entity. It also prevents accidentally exposing fields through an API.\n\nAnonymous types are fine within a method; across boundaries I use records, so the shape has a name.",
+            "keyPoints": ["Fetch fewer columns", "No tracking", "Records across boundaries", "Avoid over-exposure"],
+            "followUps": [],
+            "relatedIds": ["11.2.2.1.1"]
+        },
+        {
+            "id": "11-iq-114",
+            "topicId": "11.2.2",
+            "question": "What should and should not happen inside a Select lambda?",
+            "answer": "It should be a pure mapping. Because execution is deferred, side effects happen when, and as often as, the query is enumerated, so incrementing counters or saving data there gives surprising results. Count may not even run the selector.\n\nFor effects I use foreach. For asynchronous work I select tasks, materialise them once and await Task.WhenAll with a sensible limit.",
+            "keyPoints": ["Pure mapping", "Side effects are unreliable", "foreach for effects", "Materialise async tasks once"],
+            "followUps": [],
+            "relatedIds": ["11.2.2.1.1"]
+        },
+        {
+            "id": "11-iq-115",
+            "topicId": "11.2.2",
+            "question": "How do you get each element's position in a query?",
+            "answer": "Select has an overload that passes the index, and .NET 9 added Index(), which yields index and item tuples that read nicely in foreach.\n\nThe index is the position in the sequence at that stage, so it changes if I filter or sort first. It is computed in memory; database providers generally do not translate it.",
+            "keyPoints": [
+                "Select overload or Index()",
+                "Position at that stage",
+                "Order of operators matters",
+                "Not translatable in general"
+            ],
+            "followUps": [],
+            "relatedIds": ["11.2.2.1.2"]
+        },
+        {
+            "id": "11-iq-116",
+            "topicId": "11.2.2",
+            "question": "Explain SelectMany and where you use it.",
+            "answer": "It maps each element to a sequence and flattens the results into one, such as all lines across all orders. The second overload keeps the parent available, so you can produce pairs.\n\nIt is also what a second from clause compiles to, so it gives cross joins. That multiplies rows, which I watch when both sides are large.",
+            "keyPoints": ["Flatten one-to-many", "Result selector keeps parent", "Multiple from clauses", "Cartesian growth"],
+            "followUps": [],
+            "relatedIds": ["11.2.2.1.3"]
+        },
+        {
+            "id": "11-iq-117",
+            "topicId": "11.2.2",
+            "question": "SelectMany over orders hides orders that have no lines. How do you keep them?",
+            "answer": "An empty inner sequence contributes nothing. DefaultIfEmpty on the inner sequence yields one default value, which keeps the parent, giving left-join behaviour.\n\nThe result selector must then handle a null child. In .NET 10 LeftJoin expresses the common two-source case more directly.",
+            "keyPoints": ["Empty children drop parents", "DefaultIfEmpty", "Handle null", "LeftJoin in .NET 10"],
+            "followUps": [],
+            "relatedIds": ["11.2.2.1.3"]
+        },
+        {
+            "id": "11-iq-8",
+            "topicId": "11.2.3",
+            "question": "Talk me through how sorting works in LINQ: OrderBy versus ThenBy, stability, comparers and performance.",
+            "answer": "OrderBy and OrderByDescending start a sort and return an IOrderedEnumerable<T>; ThenBy and ThenByDescending add secondary keys to it. A second OrderBy doesn't add a key, it starts over, and because LINQ's sort is stable, the earlier order only survives among ties. That's a common bug when someone chains OrderBy twice. .NET 7 added Order() and OrderDescending() for sorting by the elements themselves.\n\nThe sort is deferred, but when it runs, it buffers the whole source, computes all keys once, and sorts: O(n log n) time and O(n) memory. Taking the minimum through OrderBy(...).First() still sorted everything when I counted comparisons on .NET 10, so MinBy or MaxBy is the right tool for a single extreme. Unlike Array.Sort and List<T>.Sort, which are unstable and in place, LINQ's sort is stable and produces a new sequence.\n\nFor strings, the default comparer is culture-sensitive, so results can differ between machines and are slower; for identifiers I pass StringComparer.Ordinal. In a database, ordering is done by the server, stability isn't guaranteed, and I add a unique tie-breaker such as the primary key so paging is deterministic.",
+            "keyPoints": [
+                "ThenBy adds keys; a second OrderBy restarts",
+                "Stable, buffered, O(n log n), keys computed once",
+                "MinBy/MaxBy instead of sort-then-First",
+                "Culture-sensitive default string comparison; use ordinal for identifiers",
+                "Databases: add a unique tie-breaker"
+            ],
+            "followUps": [],
+            "relatedIds": ["11.2.3.1.1", "11.2.3.1.2"]
+        },
+        {
+            "id": "11-iq-118",
+            "topicId": "11.2.3",
+            "question": "What does sorting cost in a query, and when does it matter?",
+            "answer": "OrderBy must read the whole source before yielding anything, so it buffers all elements and costs O(n log n). It breaks streaming and cannot work on endless sequences.\n\nI filter first, sort once with ThenBy rather than calling OrderBy again, and for the top few I consider a PriorityQueue if a profile says so. Against a database, sorting belongs in the query, supported by an index.",
+            "keyPoints": ["Buffers everything", "Filter first", "ThenBy not a second OrderBy", "Index in the database"],
+            "followUps": [],
+            "relatedIds": ["11.2.3.1.1"]
+        },
+        {
+            "id": "11-iq-119",
+            "topicId": "11.2.3",
+            "question": "Is OrderBy stable, and why does that matter?",
+            "answer": "Yes, LINQ to Objects keeps the original order of elements with equal keys, unlike List<T>.Sort. A database gives no such promise.\n\nThat matters for paging: without a unique tie-breaker, rows can repeat or vanish between pages. I always end the ordering with a unique column.",
+            "keyPoints": ["Stable in memory", "List.Sort is not", "No guarantee in SQL", "Unique tie-breaker"],
+            "followUps": [],
+            "relatedIds": ["11.2.3.1.1"]
+        },
+        {
+            "id": "11-iq-120",
+            "topicId": "11.2.3",
+            "question": "How do custom comparers and culture affect sorting strings?",
+            "answer": "The default string comparer is culture sensitive, so order can differ between machines and from ordinal order. For stable technical ordering I pass StringComparer.Ordinal or OrdinalIgnoreCase; for user-visible lists, the user's culture.\n\nFor natural or domain ordering, I supply a comparer or sort by a derived key.",
+            "keyPoints": ["Default is culture based", "Ordinal for technical data", "Pass comparers explicitly", "Derived keys"],
+            "followUps": [],
+            "relatedIds": ["11.2.3.1.2"]
+        },
+        {
+            "id": "11-iq-121",
+            "topicId": "11.2.3",
+            "question": "What is the difference between Reverse and OrderByDescending?",
+            "answer": "Reverse flips whatever order the sequence currently has, with no key, and must buffer. OrderByDescending sorts by a key from high to low and keeps ties in their original order, so it is not the exact mirror of ascending.\n\nAlso note that on a List<T> variable, Reverse() is the in-place instance method returning void, not the LINQ operator.",
+            "keyPoints": ["Position vs key", "Both buffer", "Ties differ", "List<T>.Reverse mutates"],
+            "followUps": [],
+            "relatedIds": ["11.2.3.1.2"]
+        },
+        {
+            "id": "11-iq-122",
+            "topicId": "11.2.4",
+            "question": "Where do TakeWhile and SkipWhile differ from Where?",
+            "answer": "Where tests every element. TakeWhile stops at the first failure and SkipWhile stops skipping there, so they depend on order and suit sorted or segmented data, such as headers followed by a body.\n\nTakeWhile also ends early, which saves work on long or endless sources. Database providers generally do not translate them.",
+            "keyPoints": ["Stop at first failure", "Order dependent", "Early exit", "Limited translation"],
+            "followUps": [],
+            "relatedIds": ["11.2.4.1.1"]
+        },
+        {
+            "id": "11-iq-123",
+            "topicId": "11.2.4",
+            "question": "How do you take the last few items or a slice from the middle of a sequence?",
+            "answer": "TakeLast and SkipLast express it directly, and since .NET 6 Take accepts a range, such as Take(^3..) or Take(10..20). For a source without a known count, TakeLast keeps a buffer of the items it may need.\n\nOn an IQueryable I check support: often it is better to order descending and Take, which the database handles well.",
+            "keyPoints": ["TakeLast and ranges", "Buffering", "Provider support", "Reverse the ordering in SQL"],
+            "followUps": [],
+            "relatedIds": ["11.2.4.1.1"]
+        },
+        {
+            "id": "11-iq-10",
+            "topicId": "11.2.4",
+            "question": "An endpoint that lists orders got slower as data grew. It uses Skip and Take for paging. How would you investigate and redesign it?",
+            "answer": "First I'd check where the time goes. With EF Core logging or a database trace, I'd look at the generated SQL and its execution plan. Typical findings are an OFFSET over a large range, a missing index on the sort column, an ORDER BY on a non-unique column, or Skip and Take running in memory because the query was turned into an IEnumerable before paging.\n\nOFFSET paging costs grow with the page number, because the database reads and discards every skipped row. If the UI allows it, I'd switch to keyset pagination: sort by a unique, indexed key (or a composite such as CreatedAt plus Id), and ask for rows after the last key the client saw. It's fast at any depth and stable when rows are inserted, at the cost of not jumping to page 500 directly. If page numbers are required, I'd at least cap the maximum offset and make sure the sort is on an index.\n\nAlso: always order explicitly before Skip and Take so pages are deterministic, only select the columns the page needs, and avoid a separate Count() over the whole table on every request if the UI can live with 'more results' instead of a total.",
+            "keyPoints": [
+                "Measure first: generated SQL and plan",
+                "OFFSET cost grows with depth",
+                "Keyset pagination with a unique indexed key",
+                "Deterministic ordering with a tie-breaker",
+                "Project only needed columns; avoid expensive totals"
+            ],
+            "followUps": [
+                {
+                    "question": "How would you page in memory, say over a large list from a file?",
+                    "answer": "Chunk(size) for sequential batches, or Skip and Take over a List<T>, which LINQ optimises with indexing. For repeated random access, materialise once and slice with GetRange or spans."
+                }
+            ],
+            "relatedIds": ["11.2.4.1.2", "11.4.2.2.1"]
+        },
+        {
+            "id": "11-iq-124",
+            "topicId": "11.2.4",
+            "question": "Compare offset paging with keyset paging.",
+            "answer": "Skip and Take is simple and allows jumping to any page, but the database still reads and discards the skipped rows, so deep pages get slow, and inserts shift items between pages.\n\nKeyset paging filters on the last seen sort key and takes the next N, using an index, with stable results. It only goes next or previous and needs a unique ordering. I use it for feeds and large tables.",
+            "keyPoints": ["Offset cost grows", "Shifting rows", "Keyset uses index", "Unique ordering"],
+            "followUps": [],
+            "relatedIds": ["11.2.4.1.2"]
+        },
+        {
+            "id": "11-iq-125",
+            "topicId": "11.2.4",
+            "question": "You must process a million items in batches of 500. How?",
+            "answer": "Chunk yields arrays of up to 500, pulling lazily, so only one batch is held if the source streams. It is better than Skip and Take in a loop, which re-enumerates the source and becomes quadratic.\n\nI bound concurrency per batch, decide what a partial failure means and make processing idempotent so a batch can be retried.",
+            "keyPoints": ["Chunk streams", "Avoid Skip loop", "Bounded concurrency", "Retry and idempotency"],
+            "followUps": [],
+            "relatedIds": ["11.2.4.1.2"]
+        },
+        {
+            "id": "11-iq-4",
+            "topicId": "11.3.1",
+            "question": "Compare GroupBy, ToLookup, CountBy and AggregateBy. Which would you use for a large stream?",
+            "answer": "GroupBy is deferred, but the first MoveNext reads the whole source and builds every group with all its elements in memory. If you enumerate the query twice, it groups twice. ToLookup does the same grouping immediately and gives you an ILookup that you can query repeatedly; a missing key returns an empty sequence instead of throwing.\n\nCountBy and AggregateBy (.NET 9) keep one value per key, a count or an accumulator, instead of the elements. For a large stream where you need a per-key summary, they're the right tool: memory grows with the number of distinct keys, not the number of elements. Before .NET 9 you'd write the loop with a Dictionary and CollectionsMarshal.GetValueRefOrAddDefault.\n\nSo: GroupBy when you need the elements of each group once, ToLookup when you'll look groups up many times, CountBy and AggregateBy when you only need aggregates. In a database query, GroupBy with an aggregate translates to SQL GROUP BY, which is better than either, because only the summaries leave the server.",
+            "keyPoints": [
+                "GroupBy deferred but buffers all elements per group",
+                "ToLookup immediate, reusable, empty for missing keys",
+                "CountBy/AggregateBy keep one value per key (.NET 9)",
+                "Memory scales with keys, not elements",
+                "In databases, GROUP BY with aggregates on the server"
+            ],
+            "followUps": [
+                {
+                    "question": "Is the order of groups from GroupBy guaranteed?",
+                    "answer": "In LINQ to Objects, groups come out in the order their keys first appear and elements keep their source order, and the implementation has always done that. Database providers make no such promise, so add OrderBy when order matters."
+                }
+            ],
+            "relatedIds": ["11.3.1.1.1", "11.3.1.1.2", "11.3.1.1.3"]
+        },
+        {
+            "id": "11-iq-126",
+            "topicId": "11.3.1",
+            "question": "How is GroupBy executed in memory, and what follows from that?",
+            "answer": "It is deferred, but on first enumeration it reads the whole source into a lookup, then yields groups in the order their keys first appeared. So memory is proportional to the input and nothing comes out until everything is read.\n\nIf I only need counts or totals per key, CountBy or AggregateBy, or my own dictionary, avoids storing the elements.",
+            "keyPoints": [
+                "Deferred but buffers",
+                "Key order of first appearance",
+                "Memory grows with input",
+                "Aggregate without grouping"
+            ],
+            "followUps": [],
+            "relatedIds": ["11.3.1.1.1"]
+        },
+        {
+            "id": "11-iq-127",
+            "topicId": "11.3.1",
+            "question": "How does grouping differ between in-memory LINQ and a database query?",
+            "answer": "In memory, a group holds the actual elements. SQL GROUP BY returns only keys and aggregates, so a provider translates grouping well when you aggregate, but materialising the groups' rows may fail or need a different query.\n\nI project each group to a key with counts or sums, and if I need the rows, I query them and group in memory on a filtered set.",
+            "keyPoints": [
+                "SQL returns aggregates",
+                "Project keys and totals",
+                "Materialising groups is limited",
+                "Filter before loading"
+            ],
+            "followUps": [],
+            "relatedIds": ["11.3.1.1.1"]
+        },
+        {
+            "id": "11-iq-128",
+            "topicId": "11.3.1",
+            "question": "When would you use ToLookup instead of GroupBy or a dictionary of lists?",
+            "answer": "When I will look up groups by key repeatedly. ToLookup runs immediately, the result is immutable, and a missing key returns an empty sequence instead of throwing.\n\nA dictionary of lists is better if I must keep adding to it. GroupBy suits a single pass over the groups.",
+            "keyPoints": ["Immediate", "Missing key is empty", "Immutable", "Dictionary if mutating"],
+            "followUps": [],
+            "relatedIds": ["11.3.1.1.2"]
+        },
+        {
+            "id": "11-iq-129",
+            "topicId": "11.3.1",
+            "question": "How do you total sales per customer efficiently?",
+            "answer": "In memory on .NET 9 or later, AggregateBy keeps one running total per key in a single pass, instead of building groups and summing them.\n\nIf the data lives in a database, I group and sum in the query so only totals cross the wire. Loading all rows to aggregate in memory is the mistake to catch in review.",
+            "keyPoints": ["AggregateBy", "One accumulator per key", "Aggregate in the database", "Avoid loading all rows"],
+            "followUps": [],
+            "relatedIds": ["11.3.1.1.3"]
+        },
+        {
+            "id": "11-iq-5",
+            "topicId": "11.3.2",
+            "question": "Walk me through the join operators in LINQ, including what's new in .NET 10, and their complexity.",
+            "answer": "Join is an inner join: it builds a hash lookup from the inner sequence's keys, then streams the outer sequence and yields a result for every match. That's roughly O(n + m) time with O(m) memory, compared with O(n × m) for a nested search. Keys use the default equality comparer, or one you pass, and null keys never match. GroupJoin uses the same lookup but yields each outer element once with its (possibly empty) sequence of matches, the natural shape for one-to-many.\n\nA left outer join used to be GroupJoin plus SelectMany with DefaultIfEmpty, which few people could write from memory. .NET 10 added LeftJoin and RightJoin, which keep unmatched elements from one side and pass default for the other, so the result selector has to handle that.\n\nZip isn't a key join; it pairs by position and stops at the shorter sequence. For composite keys I use an anonymous type or a tuple as the key, which compares by value. In EF Core, these operators translate to SQL joins, and navigation properties are usually clearer than explicit joins.",
+            "keyPoints": [
+                "Join: hash lookup of inner, O(n + m)",
+                "GroupJoin: outer element with its matches, possibly none",
+                "LeftJoin/RightJoin in .NET 10; default for missing side",
+                "Zip pairs by position, stops at the shorter",
+                "Composite keys with anonymous types or tuples; null keys don't match"
+            ],
+            "code": {
+                "title": "Inner, grouped and left joins",
+                "language": "csharp",
+                "code": "(int Id, string Name)[] customers = [(1, \"Ann\"), (2, \"Bob\"), (3, \"Cy\")];\n(int CustomerId, decimal Total)[] orders = [(1, 20m), (1, 5m), (3, 7m)];\n\nvar inner = customers.Join(\n    orders,\n    c => c.Id,\n    o => o.CustomerId,\n    (c, o) => $\"{c.Name}:{o.Total}\"\n);\nConsole.WriteLine(string.Join(\" \", inner));\n// Output 1: Ann:20 Ann:5 Cy:7\n\n// GroupJoin keeps customers with no orders\nvar grouped = customers.GroupJoin(\n    orders,\n    c => c.Id,\n    o => o.CustomerId,\n    (c, os) => $\"{c.Name}:{os.Sum(o => o.Total)}\"\n);\nConsole.WriteLine(string.Join(\" \", grouped));\n// Output 2: Ann:25 Bob:0 Cy:7\n\nvar left = customers.LeftJoin(\n    orders,\n    c => c.Id,\n    o => o.CustomerId,\n    // No match gives the default tuple\n    (c, o) => o == default ? $\"{c.Name}:none\" : $\"{c.Name}:{o.Total}\"\n);\nConsole.WriteLine(string.Join(\" \", left));\n// Output 3: Ann:20 Ann:5 Bob:none Cy:7",
+                "expectedOutput": "Ann:20 Ann:5 Cy:7\nAnn:25 Bob:0 Cy:7\nAnn:20 Ann:5 Bob:none Cy:7",
+                "runnable": true
+            },
+            "followUps": [],
+            "relatedIds": ["11.3.2.1.1", "11.3.2.1.2", "11.3.2.1.3", "11.3.2.1.4"]
+        },
+        {
+            "id": "11-iq-130",
+            "topicId": "11.3.2",
+            "question": "How is a LINQ join executed in memory, and why not use nested Where?",
+            "answer": "Join builds a lookup from the inner sequence once, then streams the outer one, so it is roughly linear in the two sizes. A Where inside a Select scans the inner sequence for every outer element, which is quadratic.\n\nSo I put the smaller side inner when memory matters. Null keys never match, and composite keys use anonymous types with matching names.",
+            "keyPoints": ["Hash lookup on inner", "Linear vs quadratic", "Null keys do not match", "Composite keys"],
+            "followUps": [],
+            "relatedIds": ["11.3.2.1.1"]
+        },
+        {
+            "id": "11-iq-131",
+            "topicId": "11.3.2",
+            "question": "When do you want GroupJoin?",
+            "answer": "When each outer element should come once with its collection of matches, including an empty one, for example customers with their orders. That keeps the hierarchy that a flat Join loses and never drops unmatched outers.\n\nFlattening it with SelectMany and DefaultIfEmpty gives the classic left outer join.",
+            "keyPoints": ["One result per outer", "Empty matches kept", "Hierarchy", "Basis of left join"],
+            "followUps": [],
+            "relatedIds": ["11.3.2.1.2"]
+        },
+        {
+            "id": "11-iq-132",
+            "topicId": "11.3.2",
+            "question": "What did LeftJoin in .NET 10 change?",
+            "answer": "Before it, a left outer join meant GroupJoin, SelectMany and DefaultIfEmpty, which is verbose and easy to get wrong. LeftJoin and RightJoin state the intent in one call, with a null on the side that has no match.\n\nThe code must handle that null. With database providers I check the version supports translating it before adopting it.",
+            "keyPoints": ["Replaces three-operator idiom", "Null for unmatched", "Check provider support"],
+            "followUps": [],
+            "relatedIds": ["11.3.2.1.3"]
+        },
+        {
+            "id": "11-iq-133",
+            "topicId": "11.3.2",
+            "question": "What are the risks of pairing data with Zip?",
+            "answer": "Zip matches by position and stops at the shorter sequence, silently ignoring the rest. It also assumes both sources are in the same order, which two separate database queries do not guarantee.\n\nIf there is a key, join on it. Otherwise I check the lengths first when a mismatch would be a bug.",
+            "keyPoints": ["Positional", "Silently truncates", "Order assumptions", "Prefer a key join"],
+            "followUps": [],
+            "relatedIds": ["11.3.2.1.4"]
+        },
+        {
+            "id": "11-iq-134",
+            "topicId": "11.3.3",
+            "question": "How do the set operators work internally and what are the costs?",
+            "answer": "Union, Intersect and Except use a hash set with the element or key comparer, so they are linear but hold items in memory, and their results have no duplicates.\n\nIntersect and Except load the second sequence first, then stream the first. The By variants compare a key but return whole elements from the source.",
+            "keyPoints": ["Hash based", "Removes duplicates", "Second sequence buffered", "By variants"],
+            "followUps": [],
+            "relatedIds": ["11.3.3.1.1"]
+        },
+        {
+            "id": "11-iq-135",
+            "topicId": "11.3.3",
+            "question": "How would you sync a local list of records with one from an API?",
+            "answer": "Index both by a stable ID. ExceptBy gives additions and removals, and a join on ID finds candidates for update, where I compare the content, perhaps through record equality.\n\nI watch for duplicate IDs, which set operators hide, and do the changes in a transaction so a partial sync is not left behind.",
+            "keyPoints": ["Key based diff", "ExceptBy and join", "Record equality for changes", "Duplicates and transactions"],
+            "followUps": [],
+            "relatedIds": ["11.3.3.1.1"]
+        },
+        {
+            "id": "11-iq-136",
+            "topicId": "11.3.3",
+            "question": "Why might Union of two lists of your class return duplicates?",
+            "answer": "The default comparer of a plain class is reference equality, so two instances with the same data are different. I make it a record, implement IEquatable<T> with GetHashCode, pass a comparer, or use UnionBy with a key.\n\nRecords with collection properties still compare those by reference, which is a common second surprise.",
+            "keyPoints": ["Reference equality", "Records or comparer", "UnionBy", "Collections inside records"],
+            "followUps": [],
+            "relatedIds": ["11.3.3.1.1"]
+        },
+        {
+            "id": "11-iq-137",
+            "topicId": "11.3.3",
+            "question": "What does Concat cost, and what happens when it is used in a loop?",
+            "answer": "Concat, Append and Prepend are deferred and copy nothing; each wraps the previous sequence. Building a sequence by repeatedly concatenating creates deep iterator chains, which is slow and in extreme cases can overflow the stack.\n\nFor incremental building use a List<T> with Add or AddRange, or SelectMany over the sources.",
+            "keyPoints": ["Deferred wrappers", "Deep chains", "Use a list to build", "SelectMany"],
+            "followUps": [],
+            "relatedIds": ["11.3.3.1.2"]
+        },
+        {
+            "id": "11-iq-138",
+            "topicId": "11.3.3",
+            "question": "How do Union and Concat translate to SQL, and why care?",
+            "answer": "Concat maps to UNION ALL and Union to UNION. UNION must remove duplicates, which costs a sort or hash on the server.\n\nIf the sources cannot overlap, Concat is cheaper. Both sides need compatible shapes, and ordering should be applied to the combined result.",
+            "keyPoints": ["UNION ALL vs UNION", "Deduplication cost", "Order after combining"],
+            "followUps": [],
+            "relatedIds": ["11.3.3.1.2"]
+        },
+        {
             "id": "11-iq-1",
+            "topicId": "11.4.1",
             "question": "Explain deferred execution in LINQ. What problems does it cause in real code, and when do you materialise?",
             "answer": "Most LINQ operators return an object that describes the query and runs only when it's enumerated. Streaming operators such as Where and Select process one element at a time. Buffering operators such as OrderBy and GroupBy are still deferred, but read the whole source when enumeration starts. Operators that return a single value or a collection, such as Count, First, ToList and ToDictionary, execute immediately.\n\nThe problems come from forgetting that. Every enumeration re-runs the pipeline, so calling Count() and then foreach repeats side effects or database calls. Captured variables are read at enumeration time, not when the query was written. Exceptions surface where the query is consumed. And a query over a List<T> is a live view, so modifying the list during enumeration throws.\n\nI materialise with ToList or ToArray when I'll enumerate more than once, when the data must be a snapshot at a specific time, before leaving a scope such as a DbContext or a using block, or before modifying the source. I keep queries lazy when they're consumed once, when the source is large or infinite, or when a caller will compose more operators.",
             "keyPoints": [
@@ -28,7 +523,86 @@
             "relatedIds": ["11.4.1.1.1", "11.4.1.1.2", "11.4.1.1.3"]
         },
         {
+            "id": "11-iq-139",
+            "topicId": "11.4.1",
+            "question": "Which operators execute immediately, which are deferred, and why does the split matter?",
+            "answer": "Operators returning a sequence are deferred: Where, Select, OrderBy, GroupBy. Those returning a single value or a concrete collection execute at once: Count, First, Sum, ToList.\n\nSome deferred ones are streaming and others must buffer on first use. The split decides when exceptions surface, what data is seen and whether resources such as a database context are still alive.",
+            "keyPoints": [
+                "Sequences are deferred",
+                "Scalars and ToX execute",
+                "Streaming vs buffering",
+                "Exceptions and lifetimes"
+            ],
+            "followUps": [],
+            "relatedIds": ["11.4.1.1.1"]
+        },
+        {
+            "id": "11-iq-140",
+            "topicId": "11.4.1",
+            "question": "Where do exceptions from a deferred query surface, and why does it matter?",
+            "answer": "At enumeration, not where the query is written. A try block around the definition catches nothing, and the failure may appear in a serializer or a view far away, after a transaction or connection has ended.\n\nI materialise inside the scope that owns the resources and error handling, then pass plain collections on.",
+            "keyPoints": [
+                "Thrown at enumeration",
+                "try around definition is useless",
+                "Resource scope",
+                "Materialise at the boundary"
+            ],
+            "followUps": [],
+            "relatedIds": ["11.4.1.1.1"]
+        },
+        {
+            "id": "11-iq-141",
+            "topicId": "11.4.1",
+            "question": "How do you spot and fix multiple enumeration?",
+            "answer": "Look for an IEnumerable<T> used twice: Any then foreach, or Count then ToList. Each use runs the whole pipeline again, which may repeat queries or give different results. Analyzer CA1851 flags it.\n\nMaterialise once at the point where the data should be fixed, or change the parameter type to a collection interface so callers hand over materialised data.",
+            "keyPoints": ["Each use re-runs", "CA1851", "Materialise once", "Accept collection types"],
+            "followUps": [],
+            "relatedIds": ["11.4.1.1.2"]
+        },
+        {
+            "id": "11-iq-142",
+            "topicId": "11.4.1",
+            "question": "What surprises come from captured variables in queries?",
+            "answer": "The lambda reads the variable when the query runs, not when it is written. Changing a threshold after defining the query changes its results, and building several filters in a for loop can make all of them use the last value.\n\nCopy into a local, or materialise before changing it.",
+            "keyPoints": ["Read at execution time", "Loop variable", "Copy the value", "Materialise early"],
+            "followUps": [],
+            "relatedIds": ["11.4.1.1.3"]
+        },
+        {
+            "id": "11-iq-143",
+            "topicId": "11.4.2",
+            "question": "ToList or ToArray, and when to materialise at all?",
+            "answer": "Materialise when I enumerate more than once, need a snapshot, or must run a query before a resource closes. Otherwise staying lazy saves memory.\n\nToArray suits a fixed result and ToList one I will change; performance differences are small and version dependent, so measure if it matters. Returning a lazy query from a data layer invites errors.",
+            "keyPoints": [
+                "Snapshot and resource lifetime",
+                "Mutability decides type",
+                "Measure differences",
+                "Do not leak lazy queries"
+            ],
+            "followUps": [],
+            "relatedIds": ["11.4.2.1.1"]
+        },
+        {
+            "id": "11-iq-144",
+            "topicId": "11.4.2",
+            "question": "What can go wrong with ToDictionary on real data?",
+            "answer": "It throws on duplicate keys and on a null key, often only in production when data changes. If duplicates are legitimate, use ToLookup, or group and pick a winner explicitly.\n\nPass the comparer, such as OrdinalIgnoreCase, when building it, and give a capacity hint through the source being a collection.",
+            "keyPoints": ["Duplicate keys throw", "ToLookup or group", "Comparer", "Null keys"],
+            "followUps": [],
+            "relatedIds": ["11.4.2.1.1"]
+        },
+        {
+            "id": "11-iq-145",
+            "topicId": "11.4.2",
+            "question": "Does ToList give you an independent copy?",
+            "answer": "It copies the sequence of elements into a new list, so adding or removing does not affect the source. For reference types the objects themselves are shared, so mutating one is visible through both.\n\nA deep copy needs explicit projection, for example select new records with a with expression. For shared read-only data I prefer immutable element types.",
+            "keyPoints": ["Shallow copy", "Shared objects", "Project for deep copy", "Immutability"],
+            "followUps": [],
+            "relatedIds": ["11.4.2.1.1"]
+        },
+        {
             "id": "11-iq-2",
+            "topicId": "11.4.2",
             "question": "What's the difference between IEnumerable<T> and IQueryable<T>, and how can the wrong one hurt a production system?",
             "answer": "IEnumerable<T> is in-memory iteration: Enumerable's operators take delegates and run them in your process. IQueryable<T> carries an expression tree and a provider: Queryable's operators take Expression<Func<...>> and append to the tree, and when you enumerate, the provider (EF Core, for example) translates the tree into SQL and runs it on the server.\n\nBecause extension methods bind to the static type, the boundary is easy to cross by accident. A repository that returns IEnumerable<T>, a call to AsEnumerable(), or passing a Func instead of an Expression switches the rest of the chain to in-memory, so Where, OrderBy and Take run after the database has sent every row. The opposite mistake is calling a C# method inside an IQueryable lambda that the provider can't translate; EF Core throws (or, in old versions, silently evaluated on the client).\n\nIn production the first mistake looks like slow endpoints and huge memory under load. I'd confirm it from EF's logged SQL or a database trace showing a query without the expected WHERE or TOP. The design fix is to keep composition on IQueryable inside the data layer and return materialised results or a narrow API to callers.",
             "keyPoints": [
@@ -47,80 +621,17 @@
             "relatedIds": ["11.4.2.2.1"]
         },
         {
-            "id": "11-iq-3",
-            "question": "How is LINQ to Objects implemented, and what does that tell you about its performance?",
-            "answer": "The operators are extension methods on IEnumerable<T> in System.Linq.Enumerable. Most return iterator objects: Where returns a WhereIterator that holds the source and predicate and implements MoveNext. Chaining operators chains iterators, and each element flows through them on demand. Each step costs an interface call or two per element, plus a delegate call for the lambda.\n\nThe runtime adds many special cases. Operators check for arrays, List<T> and ICollection<T> to use Count or indexing directly, Where followed by Select is fused into one iterator, and newer releases add more fast paths and vectorised Sum, Min and Max for spans of primitives. So Count() on a List is O(1), and Select over an array knows its length when you call ToArray.\n\nThe costs that remain are allocations, an iterator per operator and a closure per capturing lambda, plus delegate calls the JIT usually can't inline. For most code that's irrelevant and LINQ is clearer. On a hot path that a profiler identifies, I replace it with a loop or span-based code, presize collections, and use static lambdas or state overloads to avoid closures.",
-            "keyPoints": [
-                "Extension methods returning iterator objects",
-                "Pipelines pull elements on demand",
-                "Fast paths for arrays, lists, ICollection; fused iterators; vectorised aggregates",
-                "Remaining costs: iterator and closure allocations, delegate calls",
-                "Optimise only measured hot paths"
-            ],
+            "id": "11-iq-146",
+            "topicId": "11.4.2",
+            "question": "Where should IQueryable<T> stop in a layered application?",
+            "answer": "Inside the data layer. If it escapes, callers compose queries that may not translate, run them after the context is disposed, or cause unexpected SQL, and the queries become hard to test and tune.\n\nI return materialised results or DTOs from specific methods. A shared IQueryable is acceptable where that flexibility is deliberate and the team owns both sides.",
+            "keyPoints": ["Leaky abstraction", "Context lifetime", "Return materialised DTOs", "Deliberate exceptions"],
             "followUps": [],
-            "relatedIds": ["11.1.1.1.2", "11.4.3.1.2"]
-        },
-        {
-            "id": "11-iq-4",
-            "question": "Compare GroupBy, ToLookup, CountBy and AggregateBy. Which would you use for a large stream?",
-            "answer": "GroupBy is deferred, but the first MoveNext reads the whole source and builds every group with all its elements in memory. If you enumerate the query twice, it groups twice. ToLookup does the same grouping immediately and gives you an ILookup that you can query repeatedly; a missing key returns an empty sequence instead of throwing.\n\nCountBy and AggregateBy (.NET 9) keep one value per key, a count or an accumulator, instead of the elements. For a large stream where you need a per-key summary, they're the right tool: memory grows with the number of distinct keys, not the number of elements. Before .NET 9 you'd write the loop with a Dictionary and CollectionsMarshal.GetValueRefOrAddDefault.\n\nSo: GroupBy when you need the elements of each group once, ToLookup when you'll look groups up many times, CountBy and AggregateBy when you only need aggregates. In a database query, GroupBy with an aggregate translates to SQL GROUP BY, which is better than either, because only the summaries leave the server.",
-            "keyPoints": [
-                "GroupBy deferred but buffers all elements per group",
-                "ToLookup immediate, reusable, empty for missing keys",
-                "CountBy/AggregateBy keep one value per key (.NET 9)",
-                "Memory scales with keys, not elements",
-                "In databases, GROUP BY with aggregates on the server"
-            ],
-            "followUps": [
-                {
-                    "question": "Is the order of groups from GroupBy guaranteed?",
-                    "answer": "In LINQ to Objects, groups come out in the order their keys first appear and elements keep their source order, and the implementation has always done that. Database providers make no such promise, so add OrderBy when order matters."
-                }
-            ],
-            "relatedIds": ["11.3.1.1.1", "11.3.1.1.2", "11.3.1.1.3"]
-        },
-        {
-            "id": "11-iq-5",
-            "question": "Walk me through the join operators in LINQ, including what's new in .NET 10, and their complexity.",
-            "answer": "Join is an inner join: it builds a hash lookup from the inner sequence's keys, then streams the outer sequence and yields a result for every match. That's roughly O(n + m) time with O(m) memory, compared with O(n × m) for a nested search. Keys use the default equality comparer, or one you pass, and null keys never match. GroupJoin uses the same lookup but yields each outer element once with its (possibly empty) sequence of matches, the natural shape for one-to-many.\n\nA left outer join used to be GroupJoin plus SelectMany with DefaultIfEmpty, which few people could write from memory. .NET 10 added LeftJoin and RightJoin, which keep unmatched elements from one side and pass default for the other, so the result selector has to handle that.\n\nZip isn't a key join; it pairs by position and stops at the shorter sequence. For composite keys I use an anonymous type or a tuple as the key, which compares by value. In EF Core, these operators translate to SQL joins, and navigation properties are usually clearer than explicit joins.",
-            "keyPoints": [
-                "Join: hash lookup of inner, O(n + m)",
-                "GroupJoin: outer element with its matches, possibly none",
-                "LeftJoin/RightJoin in .NET 10; default for missing side",
-                "Zip pairs by position, stops at the shorter",
-                "Composite keys with anonymous types or tuples; null keys don't match"
-            ],
-            "code": {
-                "title": "Inner, grouped and left joins",
-                "language": "csharp",
-                "code": "(int Id, string Name)[] customers = [(1, \"Ann\"), (2, \"Bob\"), (3, \"Cy\")];\n(int CustomerId, decimal Total)[] orders = [(1, 20m), (1, 5m), (3, 7m)];\n\nvar inner = customers.Join(\n    orders,\n    c => c.Id,\n    o => o.CustomerId,\n    (c, o) => $\"{c.Name}:{o.Total}\"\n);\nConsole.WriteLine(string.Join(\" \", inner));\n// Output 1: Ann:20 Ann:5 Cy:7\n\n// GroupJoin keeps customers with no orders\nvar grouped = customers.GroupJoin(\n    orders,\n    c => c.Id,\n    o => o.CustomerId,\n    (c, os) => $\"{c.Name}:{os.Sum(o => o.Total)}\"\n);\nConsole.WriteLine(string.Join(\" \", grouped));\n// Output 2: Ann:25 Bob:0 Cy:7\n\nvar left = customers.LeftJoin(\n    orders,\n    c => c.Id,\n    o => o.CustomerId,\n    // No match gives the default tuple\n    (c, o) => o == default ? $\"{c.Name}:none\" : $\"{c.Name}:{o.Total}\"\n);\nConsole.WriteLine(string.Join(\" \", left));\n// Output 3: Ann:20 Ann:5 Bob:none Cy:7",
-                "expectedOutput": "Ann:20 Ann:5 Cy:7\nAnn:25 Bob:0 Cy:7\nAnn:20 Ann:5 Bob:none Cy:7",
-                "runnable": true
-            },
-            "followUps": [],
-            "relatedIds": ["11.3.2.1.1", "11.3.2.1.2", "11.3.2.1.3", "11.3.2.1.4"]
-        },
-        {
-            "id": "11-iq-6",
-            "question": "When do you use First, FirstOrDefault, Single and SingleOrDefault? What does each one say to a reader of the code?",
-            "answer": "They encode expectations. First says 'there's at least one, and I want the first by some order'. FirstOrDefault says 'zero or more, give me the first or a default'. Single says 'exactly one, and anything else is a bug'. SingleOrDefault says 'zero or one; more than one is a bug'. The OrDefault forms only cover the empty case; SingleOrDefault still throws when there are two matches.\n\nChoosing well turns data problems into early, specific exceptions instead of quiet wrong answers. Looking up by a unique key with Single surfaces a duplicate row immediately, whereas First would return one of them at random. The cost is small: Single has to look for a second match, so in SQL it fetches two rows, and in memory it scans the whole sequence.\n\nTwo practical notes. First without an explicit OrderBy gives an arbitrary element from a database, so order it if it matters. And for value types, FirstOrDefault returns 0 or default(T), which may be a valid value; use the overload with an explicit default (.NET 6), a nullable projection, or TryGetValue-style code to tell 'missing' apart from 'zero'.",
-            "keyPoints": [
-                "First/FirstOrDefault vs Single/SingleOrDefault expectations",
-                "OrDefault covers only the empty case",
-                "Single fetches two rows / scans all to prove uniqueness",
-                "Order before First on databases",
-                "Default values for value types are ambiguous; use the default-value overload"
-            ],
-            "followUps": [
-                {
-                    "question": "Is Find on List<T> or Dictionary lookup better than FirstOrDefault?",
-                    "answer": "For a List<T>, Find is a direct loop without iterator overhead. For lookups by key repeated many times, build a Dictionary or lookup once instead of scanning with FirstOrDefault each time, turning O(n) per lookup into O(1)."
-                }
-            ],
-            "relatedIds": ["11.1.2.1.1"]
+            "relatedIds": ["11.4.2.2.1"]
         },
         {
             "id": "11-iq-7",
+            "topicId": "11.4.3",
             "question": "Write a custom LINQ operator, for example one that yields sliding windows, and explain the design rules it should follow.",
             "answer": "A custom operator should behave like the built-in ones: an extension method on IEnumerable<T>, eager argument validation so errors appear at the call site, lazy streaming with yield return so it works on large or infinite sources, a single enumeration of the source, and correct disposal, which foreach and yield give you for free.\n\nThe standard shape is a public non-iterator method that validates and then returns a call to a private iterator, usually a local function. Inside, I keep only the state the algorithm needs, here a queue of the last size elements, and yield a fresh array for each window so callers can keep them safely.\n\nI'd also think about whether to add fast paths (if the source is an IList<T>, index directly), whether the operator has to buffer (document it if it does), and naming that matches the BCL's conventions. And I'd test it with an empty source, a source shorter than the window, an infinite source with Take, and a source that throws, to check that the error appears at the right moment.",
             "keyPoints": [
@@ -141,51 +652,40 @@
             "relatedIds": ["11.4.3.1.1"]
         },
         {
-            "id": "11-iq-8",
-            "question": "Talk me through how sorting works in LINQ: OrderBy versus ThenBy, stability, comparers and performance.",
-            "answer": "OrderBy and OrderByDescending start a sort and return an IOrderedEnumerable<T>; ThenBy and ThenByDescending add secondary keys to it. A second OrderBy doesn't add a key, it starts over, and because LINQ's sort is stable, the earlier order only survives among ties. That's a common bug when someone chains OrderBy twice. .NET 7 added Order() and OrderDescending() for sorting by the elements themselves.\n\nThe sort is deferred, but when it runs, it buffers the whole source, computes all keys once, and sorts: O(n log n) time and O(n) memory. Taking the minimum through OrderBy(...).First() still sorted everything when I counted comparisons on .NET 10, so MinBy or MaxBy is the right tool for a single extreme. Unlike Array.Sort and List<T>.Sort, which are unstable and in place, LINQ's sort is stable and produces a new sequence.\n\nFor strings, the default comparer is culture-sensitive, so results can differ between machines and are slower; for identifiers I pass StringComparer.Ordinal. In a database, ordering is done by the server, stability isn't guaranteed, and I add a unique tie-breaker such as the primary key so paging is deterministic.",
-            "keyPoints": [
-                "ThenBy adds keys; a second OrderBy restarts",
-                "Stable, buffered, O(n log n), keys computed once",
-                "MinBy/MaxBy instead of sort-then-First",
-                "Culture-sensitive default string comparison; use ordinal for identifiers",
-                "Databases: add a unique tie-breaker"
-            ],
+            "id": "11-iq-147",
+            "topicId": "11.4.3",
+            "question": "Why should a custom operator validate arguments separately from iterating?",
+            "answer": "A method containing yield return runs nothing until enumeration, so a null argument is reported far from the call. The public method should check arguments and then return a private iterator.\n\nThe same structure lets me document whether it streams or buffers, which callers need to know.",
+            "keyPoints": ["Deferred iterator", "Eager validation", "Private iterator", "Document buffering"],
             "followUps": [],
-            "relatedIds": ["11.2.3.1.1", "11.2.3.1.2"]
+            "relatedIds": ["11.4.3.1.1"]
         },
         {
-            "id": "11-iq-9",
-            "question": "Distinct, Union and GroupBy all depend on equality. How do you make them work correctly for your own types?",
-            "answer": "These operators use hashing internally, through EqualityComparer<T>.Default or the IEqualityComparer<T> you pass. For a class without overrides, that's reference equality, so two objects with the same data count as different and Distinct appears to do nothing. Whatever approach you choose, Equals and GetHashCode must agree, or elements land in different buckets and are never compared.\n\nMy options, in order of preference: if I only care about one key, use the By operators (DistinctBy, UnionBy, ExceptBy, IntersectBy, .NET 6), or group by that key. If the type is a value-like entity, make it a record or record struct, which generates value equality. If equality depends on context, like case-insensitive names, pass a custom IEqualityComparer<T>, for example built from a StringComparer.\n\nTwo pitfalls: records compare every property, including collections by reference, which may not be what you want; and mutable properties that participate in the hash mustn't change while the object is in a set or used as a key. Anonymous types and tuples are handy composite keys because they already have value equality.",
-            "keyPoints": [
-                "Hash-based: EqualityComparer<T>.Default or a passed comparer",
-                "Classes default to reference equality",
-                "Equals and GetHashCode must agree",
-                "Prefer the By operators; records for value-like types; custom comparers for context",
-                "Records compare collection properties by reference; keys must not mutate"
-            ],
+            "id": "11-iq-148",
+            "topicId": "11.4.3",
+            "question": "What rules do you follow so a custom operator behaves like a built-in one?",
+            "answer": "Stay deferred, enumerate the source once, dispose the enumerator, do not mutate the input and accept a comparer where equality matters. Stream unless the operation truly needs all the data.\n\nName it so it does not collide with framework operators, and test empty, single and endless sources.",
+            "keyPoints": ["Deferred", "Single enumeration", "Stream where possible", "Edge case tests"],
             "followUps": [],
-            "relatedIds": ["11.2.1.1.3", "11.3.3.1.1"]
+            "relatedIds": ["11.4.3.1.1"]
         },
         {
-            "id": "11-iq-10",
-            "question": "An endpoint that lists orders got slower as data grew. It uses Skip and Take for paging. How would you investigate and redesign it?",
-            "answer": "First I'd check where the time goes. With EF Core logging or a database trace, I'd look at the generated SQL and its execution plan. Typical findings are an OFFSET over a large range, a missing index on the sort column, an ORDER BY on a non-unique column, or Skip and Take running in memory because the query was turned into an IEnumerable before paging.\n\nOFFSET paging costs grow with the page number, because the database reads and discards every skipped row. If the UI allows it, I'd switch to keyset pagination: sort by a unique, indexed key (or a composite such as CreatedAt plus Id), and ask for rows after the last key the client saw. It's fast at any depth and stable when rows are inserted, at the cost of not jumping to page 500 directly. If page numbers are required, I'd at least cap the maximum offset and make sure the sort is on an index.\n\nAlso: always order explicitly before Skip and Take so pages are deterministic, only select the columns the page needs, and avoid a separate Count() over the whole table on every request if the UI can live with 'more results' instead of a total.",
-            "keyPoints": [
-                "Measure first: generated SQL and plan",
-                "OFFSET cost grows with depth",
-                "Keyset pagination with a unique indexed key",
-                "Deterministic ordering with a tie-breaker",
-                "Project only needed columns; avoid expensive totals"
-            ],
-            "followUps": [
-                {
-                    "question": "How would you page in memory, say over a large list from a file?",
-                    "answer": "Chunk(size) for sequential batches, or Skip and Take over a List<T>, which LINQ optimises with indexing. For repeated random access, materialise once and slice with GetRange or spans."
-                }
-            ],
-            "relatedIds": ["11.2.4.1.2", "11.4.2.2.1"]
+            "id": "11-iq-149",
+            "topicId": "11.4.3",
+            "question": "Your profiler points at LINQ. What do you look for?",
+            "answer": "Repeated enumeration, linear Contains or First inside loops, sorting just to take one item, unnecessary ToList between stages and capturing lambdas on a hot path.\n\nUsually fixing the algorithm, such as building a lookup, matters more than replacing LINQ. Only then do I write loops, and I verify with a benchmark.",
+            "keyPoints": ["Algorithmic fixes first", "Lookups", "Needless materialisation", "Benchmark"],
+            "followUps": [],
+            "relatedIds": ["11.4.3.1.2"]
+        },
+        {
+            "id": "11-iq-150",
+            "topicId": "11.4.3",
+            "question": "Would you use PLINQ to speed up a slow query?",
+            "answer": "Only for CPU-bound work over enough data that the gain exceeds partitioning and merge overhead. It does not help I/O and can hurt a server already busy with requests.\n\nOrder is not preserved without AsOrdered, lambdas must be thread-safe and exceptions arrive as AggregateException. I measure against the sequential version.",
+            "keyPoints": ["CPU-bound only", "Overhead", "Ordering and thread safety", "Measure"],
+            "followUps": [],
+            "relatedIds": ["11.4.3.1.2"]
         }
     ],
     "sources": [
