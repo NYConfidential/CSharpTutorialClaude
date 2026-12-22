@@ -2,7 +2,145 @@
     "moduleId": "1",
     "questions": [
         {
+            "id": "1-iq-4",
+            "topicId": "1.1.1",
+            "question": ".NET 8, 9 and 10 are all around. How do you decide what to target, and how do target framework and C# language version relate?",
+            "answer": "Even-numbered releases are LTS with three years of support, odd ones are STS, which since .NET 9 means 24 months. Right now (late 2026) .NET 8 and 9 have just reached end of support together, so production services should be on .NET 10, the LTS supported until November 2028. Libraries are different: I multi-target, for example net8.0 and net10.0 or netstandard2.0, to cover consumers who haven't moved yet.\n\nThe target framework decides which APIs and runtime features are available and, through the SDK, the default language version: C# 12 for net8.0, 13 for net9.0, 14 for net10.0. Overriding LangVersion upward on an older target compiles for many features, but some need runtime or library support, and it's not a supported configuration, so I upgrade the TFM instead.\n\nFor an upgrade I read the breaking changes list for each version in between, bump the TFM and SDK together, fix new analyzer warnings, run the full test suite and a load test, and roll out gradually, because behaviour changes (globalization, GC, defaults) don't always show up in unit tests.",
+            "keyPoints": [
+                "LTS 3 years, STS 24 months since .NET 9",
+                ".NET 10 is the current LTS for services",
+                "TFM drives API surface and default LangVersion",
+                "Don't raise LangVersion on old TFMs",
+                "Multi-target libraries; read breaking changes and load-test upgrades"
+            ],
+            "followUps": [
+                {
+                    "question": "When would you pick an STS release for a service?",
+                    "answer": "When a feature or performance gain in it matters now and the team reliably upgrades every year; the 24-month window makes that easier than it used to be."
+                }
+            ],
+            "relatedIds": ["1.1.1.2.1", "1.1.1.2.2"]
+        },
+        {
+            "id": "1-iq-101",
+            "topicId": "1.1.1",
+            "question": "Explain what the CLR, the base class library, the SDK and IL are, and how they fit together.",
+            "answer": "The C# compiler turns source into IL plus metadata inside assemblies. The CLR loads those assemblies, compiles methods to machine code with the JIT, and provides the garbage collector, type safety and exceptions. The base class library is the set of types the code calls: collections, IO, networking and so on.\n\nThe SDK is the development side: the dotnet CLI, the compiler and MSBuild. A production machine needs only a runtime, or nothing if the app is self-contained.",
+            "keyPoints": [
+                "compiler produces IL and metadata",
+                "CLR: JIT, GC, type safety",
+                "BCL is the library",
+                "SDK builds, runtime runs"
+            ],
+            "followUps": [],
+            "relatedIds": ["1.1.1.1.2"]
+        },
+        {
+            "id": "1-iq-102",
+            "topicId": "1.1.1",
+            "question": "You inherit a .NET Framework 4.8 application. How do you decide whether to move it to modern .NET?",
+            "answer": "I start with what blocks a move: Web Forms, WCF hosting, AppDomains, remoting or Windows-only dependencies without a modern equivalent. Then I weigh the gain: performance, cross-platform hosting, new language and library features and faster fixes, against the rewrite cost. Framework 4.8 is still supported with Windows, so a stable app with no new work can stay.\n\nIf we move, I go in steps: libraries first, multi-targeting or netstandard2.0 while both worlds need them, then the app, with tests around behaviour that differs, such as globalization and configuration.",
+            "keyPoints": [
+                "identify unsupported technologies",
+                "cost against benefit",
+                "incremental migration",
+                "tests for behaviour differences"
+            ],
+            "followUps": [
+                {
+                    "question": "Why netstandard2.0 during the migration?",
+                    "answer": "Both .NET Framework 4.6.2+ and modern .NET can reference it, so shared libraries need one build until the last Framework consumer is gone."
+                }
+            ],
+            "relatedIds": ["1.1.1.1.3"]
+        },
+        {
+            "id": "1-iq-103",
+            "topicId": "1.1.1",
+            "question": "How do you keep the .NET version of a fleet of services supported and patched?",
+            "answer": "I treat the version as a dependency with a calendar: LTS releases get three years, STS two, and only the latest patch of a version is supported. I pin the major version per repository, take monthly patches automatically through rebuilt base images or runtime updates, and schedule the next major upgrade well before end of support.\n\nSelf-contained apps need care, because their runtime ships inside them: a runtime patch reaches them only when we rebuild and redeploy.",
+            "keyPoints": [
+                "know support windows",
+                "patches must be applied",
+                "plan major upgrades",
+                "self-contained needs republish"
+            ],
+            "followUps": [],
+            "relatedIds": ["1.1.1.2.1"]
+        },
+        {
+            "id": "1-iq-104",
+            "topicId": "1.1.1",
+            "question": "A colleague sets LangVersion to latest on a project that targets .NET 8. What do you say in review?",
+            "answer": "Each target framework has a default C# version, and a newer one is not supported on it. Some features are pure compiler work and happen to run, while others need runtime or library types and fail to compile or need hand-written polyfills. latest also changes meaning with the SDK on each machine.\n\nI would remove it and, if we want the newer features, move the target framework to one whose default has them.",
+            "keyPoints": [
+                "TFM decides the default",
+                "newer versions unsupported on old TFM",
+                "latest is not reproducible",
+                "upgrade the TFM instead"
+            ],
+            "followUps": [],
+            "relatedIds": ["1.1.1.2.2"]
+        },
+        {
+            "id": "1-iq-3",
+            "topicId": "1.1.2",
+            "question": "How do you make sure every developer and the CI pipeline build a repository with the same SDK, and what's the difference between that and which runtime the app runs on?",
+            "answer": "SDK choice is controlled by global.json at the repository root. I pin a version and pick a rollForward policy: latestFeature or latestMinor is a good balance, so a CI image with a slightly newer feature band still works, while allowPrerelease false keeps previews out. Without global.json, the newest installed SDK wins, previews included, which is how builds drift apart: a newer SDK brings newer analyzers, and with warnings as errors that alone can break the build.\n\nThe runtime is a separate decision made when the app starts. A framework-dependent app's runtimeconfig.json names its target framework, and the host rolls forward to the latest patch of that major.minor by default; it won't move to a new major unless RollForward says Major or LatestMajor. Self-contained and AOT apps carry their runtime, so they run exactly what they were built with.\n\nIn practice: commit global.json, build CI from the official SDK image with the same version, and treat target framework and runtime image upgrades as explicit changes with their own tests.",
+            "keyPoints": [
+                "global.json with version and rollForward",
+                "Default latestPatch stays inside a feature band",
+                "No global.json means newest SDK including previews",
+                "Runtime roll-forward is separate: patch by default, major only on opt-in",
+                "Self-contained and AOT carry their own runtime"
+            ],
+            "followUps": [
+                {
+                    "question": "Would you ever set RollForward to LatestMajor in production?",
+                    "answer": "Rarely. It's handy for tools that should run on whatever runtime a machine has, but for services I'd rather test and ship a deliberate upgrade, because major versions can contain breaking changes."
+                }
+            ],
+            "relatedIds": ["1.1.2.1.3", "1.1.2.1.1"]
+        },
+        {
+            "id": "1-iq-105",
+            "topicId": "1.1.2",
+            "question": "A container runs your app, but dotnet build fails inside it with no SDKs found. Explain, and say how you structure images.",
+            "answer": "The image holds only a runtime, which can run apps but has no compiler or MSBuild. That is intended for production images: they are smaller and carry less to attack.\n\nI use a multi-stage build: an SDK image restores, tests and publishes, and the final stage copies the publish output onto the runtime or aspnet image that matches the app.",
+            "keyPoints": ["runtime cannot build", "multi-stage build", "smaller attack surface", "match aspnet or plain runtime"],
+            "followUps": [],
+            "relatedIds": ["1.1.2.1.1"]
+        },
+        {
+            "id": "1-iq-106",
+            "topicId": "1.1.2",
+            "question": "A new developer says \"it works on your machine but not mine\". What do you check about their .NET setup first?",
+            "answer": "I compare dotnet --info on both: SDK and runtime versions, architecture, OS, and which global.json applies. Common causes are a missing SDK band, an x64 and Arm64 mix, a second installation from another package source earlier on the PATH, or a terminal opened before installation.\n\nThen I make the repository state its needs, with global.json and a documented setup or dev container, so the next person doesn't hit it.",
+            "keyPoints": ["dotnet --info", "global.json", "PATH and multiple installs", "encode requirements in the repo"],
+            "followUps": [],
+            "relatedIds": ["1.1.2.1.2"]
+        },
+        {
+            "id": "1-iq-107",
+            "topicId": "1.1.2",
+            "question": "Your team uses Visual Studio, VS Code and Rider. How do you keep that from causing inconsistent code?",
+            "answer": "The build and the rules must live in the repository, not in an editor: MSBuild project files, .editorconfig for style and analyzer severity, global.json for the SDK and Directory.Build.props for shared settings. All three editors honour them.\n\nCI then runs dotnet build and dotnet format --verify-no-changes, so the command line is the judge and editor choice stays personal.",
+            "keyPoints": ["rules in the repo", ".editorconfig", "CI with the CLI", "editor is a preference"],
+            "followUps": [],
+            "relatedIds": ["1.1.2.2.1"]
+        },
+        {
+            "id": "1-iq-108",
+            "topicId": "1.1.2",
+            "question": "Why should every build step be possible from the command line, even if the team lives in an IDE?",
+            "answer": "CI servers, containers and scripts have no IDE, so a step that only exists as a click can't be automated or reviewed. IDEs call the same SDK and MSBuild targets, so dotnet build, test and publish reproduce what they do.\n\nIn practice I move custom steps into MSBuild targets or scripts, and when an IDE build differs I capture a binary log with -bl and compare.",
+            "keyPoints": ["CI has no IDE", "same MSBuild targets", "no hidden manual steps", "binary logs to compare"],
+            "followUps": [],
+            "relatedIds": ["1.1.2.2.2"]
+        },
+        {
             "id": "1-iq-1",
+            "topicId": "1.1.3",
             "question": "Walk me through what happens between running dotnet build on a C# project and your code executing at full speed in production.",
             "answer": "dotnet build runs MSBuild: it restores packages (writing project.assets.json in obj), then calls the Roslyn compiler, which emits an assembly containing IL and metadata, plus a portable PDB. Nothing machine-specific is in it unless I opt into ReadyToRun or Native AOT.\n\nAt run time the host (dotnet or the app's apphost) reads runtimeconfig.json, resolves a compatible shared runtime by the roll-forward rules, and loads the assemblies. Each method is JIT-compiled on first call. With tiered compilation the first version is a fast, lightly optimized tier-0 body with call counters; methods called often enough are recompiled at tier 1 in the background, and dynamic PGO uses the profile gathered at tier 0 to devirtualize, inline and lay out hot paths. Long-running loops jump to optimized code through on-stack replacement.\n\nSo \"full speed\" arrives after warm-up. If that warm-up hurts, the options are ReadyToRun to skip most startup JIT work, a warm-up step before taking traffic, or Native AOT for the fastest startup at the cost of dynamic features and PGO. I'd measure startup and steady state separately before picking one.",
             "keyPoints": [
@@ -27,6 +165,7 @@
         },
         {
             "id": "1-iq-2",
+            "topicId": "1.1.3",
             "question": "Compare framework-dependent, self-contained, single-file and Native AOT deployment. Which would you choose for a containerized web API, an internal CLI tool, and a serverless function?",
             "answer": "Framework-dependent ships only the app and relies on a shared runtime: smallest output, and the runtime gets patched independently. Self-contained bundles the runtime for one RID, so nothing has to be installed, but it's bigger and every runtime patch means a redeploy. Single-file packs either of those into one executable for easier distribution. Native AOT compiles to native code ahead of time: tiny startup and memory, no runtime needed, but no runtime code generation, mandatory trimming, and per-RID builds.\n\nFor a containerized web API I'd usually go framework-dependent on the official aspnet image: the image layer with the runtime is shared and patched by rebuilding the image, and the JIT with dynamic PGO gives the best steady-state throughput. If cold start or density matters (scale-to-zero, many small services), AOT on a chiseled image is worth measuring, provided the stack is AOT-compatible. Minimal APIs with the JSON source generator are; MVC and some ORMs still have gaps.\n\nFor an internal CLI tool, self-contained single-file or AOT avoids \"install .NET first\". For a serverless function where cold starts are billed and visible, Native AOT is often the best fit. In every case I'd let the trimming and AOT analyzers run in CI so incompatibilities show up as warnings at build time, not as missing members in production.",
             "keyPoints": [
@@ -45,45 +184,50 @@
             "relatedIds": ["1.1.3.2.1", "1.1.3.2.2"]
         },
         {
-            "id": "1-iq-3",
-            "question": "How do you make sure every developer and the CI pipeline build a repository with the same SDK, and what's the difference between that and which runtime the app runs on?",
-            "answer": "SDK choice is controlled by global.json at the repository root. I pin a version and pick a rollForward policy: latestFeature or latestMinor is a good balance, so a CI image with a slightly newer feature band still works, while allowPrerelease false keeps previews out. Without global.json, the newest installed SDK wins, previews included, which is how builds drift apart: a newer SDK brings newer analyzers, and with warnings as errors that alone can break the build.\n\nThe runtime is a separate decision made when the app starts. A framework-dependent app's runtimeconfig.json names its target framework, and the host rolls forward to the latest patch of that major.minor by default; it won't move to a new major unless RollForward says Major or LatestMajor. Self-contained and AOT apps carry their runtime, so they run exactly what they were built with.\n\nIn practice: commit global.json, build CI from the official SDK image with the same version, and treat target framework and runtime image upgrades as explicit changes with their own tests.",
+            "id": "1-iq-109",
+            "topicId": "1.1.3",
+            "question": "What does managed code guarantee, and what is still your responsibility?",
+            "answer": "The runtime gives memory safety for ordinary code: bounds and type checks, no dangling references, and a garbage collector for memory. Failures surface as exceptions instead of corrupting memory.\n\nIt does not manage other resources promptly: files, sockets and connections need Dispose. It also does not stop logical leaks, where objects stay reachable through static collections or event handlers, or races between threads.",
             "keyPoints": [
-                "global.json with version and rollForward",
-                "Default latestPatch stays inside a feature band",
-                "No global.json means newest SDK including previews",
-                "Runtime roll-forward is separate: patch by default, major only on opt-in",
-                "Self-contained and AOT carry their own runtime"
+                "bounds and type safety",
+                "GC handles memory only",
+                "Dispose other resources",
+                "leaks and races remain"
             ],
-            "followUps": [
-                {
-                    "question": "Would you ever set RollForward to LatestMajor in production?",
-                    "answer": "Rarely. It's handy for tools that should run on whatever runtime a machine has, but for services I'd rather test and ship a deliberate upgrade, because major versions can contain breaking changes."
-                }
-            ],
-            "relatedIds": ["1.1.2.1.3", "1.1.2.1.1"]
+            "followUps": [],
+            "relatedIds": ["1.1.3.1.2"]
         },
         {
-            "id": "1-iq-4",
-            "question": ".NET 8, 9 and 10 are all around. How do you decide what to target, and how do target framework and C# language version relate?",
-            "answer": "Even-numbered releases are LTS with three years of support, odd ones are STS, which since .NET 9 means 24 months. Right now (late 2026) .NET 8 and 9 have just reached end of support together, so production services should be on .NET 10, the LTS supported until November 2028. Libraries are different: I multi-target, for example net8.0 and net10.0 or netstandard2.0, to cover consumers who haven't moved yet.\n\nThe target framework decides which APIs and runtime features are available and, through the SDK, the default language version: C# 12 for net8.0, 13 for net9.0, 14 for net10.0. Overriding LangVersion upward on an older target compiles for many features, but some need runtime or library support, and it's not a supported configuration, so I upgrade the TFM instead.\n\nFor an upgrade I read the breaking changes list for each version in between, bump the TFM and SDK together, fix new analyzer warnings, run the full test suite and a load test, and roll out gradually, because behaviour changes (globalization, GC, defaults) don't always show up in unit tests.",
+            "id": "1-iq-110",
+            "topicId": "1.1.3",
+            "question": "A security patch for the .NET runtime ships today. What has to happen to your deployed apps?",
+            "answer": "Framework-dependent apps pick up the patch when the runtime on the host or in the base image is updated, then restarted. Container services usually need the image rebuilt on the new base and redeployed.\n\nSelf-contained and Native AOT apps carry the runtime code inside them, so each one must be rebuilt with the patched SDK and redeployed. That is why I keep an inventory of which apps are published which way.",
             "keyPoints": [
-                "LTS 3 years, STS 24 months since .NET 9",
-                ".NET 10 is the current LTS for services",
-                "TFM drives API surface and default LangVersion",
-                "Don't raise LangVersion on old TFMs",
-                "Multi-target libraries; read breaking changes and load-test upgrades"
+                "framework-dependent: update runtime",
+                "rebuild container images",
+                "self-contained and AOT: republish",
+                "keep an inventory"
             ],
-            "followUps": [
-                {
-                    "question": "When would you pick an STS release for a service?",
-                    "answer": "When a feature or performance gain in it matters now and the team reliably upgrades every year; the 24-month window makes that easier than it used to be."
-                }
+            "followUps": [],
+            "relatedIds": ["1.1.3.2.1"]
+        },
+        {
+            "id": "1-iq-111",
+            "topicId": "1.1.3",
+            "question": "A team wants Native AOT for an existing service. How do you evaluate it?",
+            "answer": "I first check that startup time or memory is really the problem. Then I publish with AOT analyzers on and read the trim and AOT warnings: reflection-based serialization, dynamic code generation and plug-in loading are the usual blockers, and some libraries don't support it.\n\nIf warnings can be fixed, for example with source generators, I test the published binary itself and measure startup, memory and steady-state throughput, which can be lower than with the JIT's runtime optimizations.",
+            "keyPoints": [
+                "justify with a measured need",
+                "trim and AOT warnings",
+                "reflection and dynamic code",
+                "test and measure the published binary"
             ],
-            "relatedIds": ["1.1.1.2.1", "1.1.1.2.2"]
+            "followUps": [],
+            "relatedIds": ["1.1.3.2.2"]
         },
         {
             "id": "1-iq-5",
+            "topicId": "1.2.1",
             "question": "What do top-level statements actually compile to, and are there situations where you'd still write an explicit Main?",
             "answer": "The compiler generates a Program class with an entry point method. The statements become its body, args is the implicit parameter, a return with a value makes it return int, and an await makes it async, returning Task or Task<int>. Local variables and local functions are method-scoped, and types declared in the same file must come after the statements. Only one file per project can have top-level statements. It's purely syntax: no runtime cost or difference.\n\nThe generated Program is internal, which matters for integration tests: WebApplicationFactory<Program> needs access, so you either declare public partial class Program { } or use InternalsVisibleTo (in .NET 10, ASP.NET Core ships a source generator that adds the public partial declaration for you).\n\nI'd still use an explicit Main when the entry point needs attributes, like [STAThread] for WinForms or WPF, when I want a specific namespace and class name, or simply when a large team prefers the explicit structure. For services and tools, top-level statements with a short Program.cs that wires things up and delegates to real types is my default.",
             "keyPoints": [
@@ -110,6 +254,7 @@
         },
         {
             "id": "1-iq-6",
+            "topicId": "1.2.1",
             "question": "In .NET 10 you can run a single .cs file with dotnet run. Where would you use file-based apps on a team, and where wouldn't you?",
             "answer": "A file-based app is real compiled C#, not a scripting dialect: the SDK builds a virtual project from the file, with #: directives for packages, SDKs, MSBuild properties and project references at the top, caches the build, and runs it. It defaults to net10.0, implicit usings, nullable enabled and, notably, PublishAot=true when you publish. With a shebang line it can run directly on Unix.\n\nThat makes it a good replacement for PowerShell or Bash scripts that grew logic: repository maintenance tasks, data migrations, quick reproductions for bug reports, and samples. The code is type-checked and can use the same libraries as the main codebase, and dotnet project convert turns it into a normal project once it needs more than one file or tests.\n\nI wouldn't use it where the host has no SDK (it compiles at run time; publish it instead), for anything that needs multiple files or a test project, or for production services. And because publish defaults to AOT, reflection-heavy packages need either source-generator alternatives or #:property PublishAot=false.",
             "keyPoints": [
@@ -128,7 +273,210 @@
             "relatedIds": ["1.2.1.2.1", "1.2.1.2.2"]
         },
         {
+            "id": "1-iq-112",
+            "topicId": "1.2.1",
+            "question": "What is in a freshly created console project, and what would you change before using it for real work?",
+            "answer": "A small SDK-style project file that sets the output type, target framework, implicit usings and nullable, and a Program.cs with a top-level statement. Source files are included automatically.\n\nFor real work I add shared settings in Directory.Build.props, treat warnings as errors, add .editorconfig and a test project, and pin the SDK with global.json.",
+            "keyPoints": [
+                "SDK-style csproj and Program.cs",
+                "files included by default",
+                "warnings and style rules",
+                "tests and pinned SDK"
+            ],
+            "followUps": [],
+            "relatedIds": ["1.2.1.1.1"]
+        },
+        {
+            "id": "1-iq-113",
+            "topicId": "1.2.1",
+            "question": "When a program has a Main method, what are the valid shapes, and what do the return type and args give you?",
+            "answer": "Main is static and can return void, int, Task or Task<int>, with or without a string[] parameter. An int sets the process exit code, which scripts and CI use to detect failure. args holds the command-line arguments without the program name.\n\nThe async forms let you await; the compiler generates the synchronous entry point. An async void Main is not a valid entry point because nothing could await it.",
+            "keyPoints": ["static Main", "void, int, Task, Task<int>", "exit code", "args excludes program name"],
+            "followUps": [],
+            "relatedIds": ["1.2.1.1.3"]
+        },
+        {
+            "id": "1-iq-114",
+            "topicId": "1.2.1",
+            "question": "A file-based script has grown to 300 lines and uses three packages. What do you do?",
+            "answer": "I convert it with dotnet project convert, which creates a project and turns the #: directives into project properties and package references. Then I can split files, add tests and have CI build it like other code.\n\nBefore that I check behaviour that changes with the conversion, such as paths relative to the script and settings that file-based apps turn on by default, for example AOT publishing.",
+            "keyPoints": [
+                "dotnet project convert",
+                "directives become project items",
+                "tests and multiple files",
+                "check defaults and paths"
+            ],
+            "followUps": [],
+            "relatedIds": ["1.2.1.2.2"]
+        },
+        {
+            "id": "1-iq-10",
+            "topicId": "1.2.2",
+            "question": "Implicit usings and global usings: what problems have you seen with them, and how do you keep them under control?",
+            "answer": "Implicit usings add a set of global using directives based on the SDK, for a console app System, System.IO, System.Collections.Generic, System.Linq, System.Net.Http, System.Threading and System.Threading.Tasks, plus more for web projects. The compiler sees them through a generated GlobalUsings.g.cs in obj. That's convenient, but it means a file's dependencies aren't visible at the top of the file.\n\nThe problems I've hit are ambiguous names: a domain type called Task, Timer, Monitor or Thread colliding with an imported namespace, giving CS0104; and changes in behaviour when an extension method from an imported namespace suddenly applies. The fixes are a using alias, a fully qualified name, or removing that namespace from the implicit set with <Using Remove=\"...\"/> in the project file.\n\nTo keep it under control, I put any project-wide global usings in one GlobalUsings.cs (or as <Using Include> items in the project file), never scattered across files, and I keep the list short: only namespaces nearly every file uses.",
+            "keyPoints": [
+                "What the SDK imports and where (obj GlobalUsings.g.cs)",
+                "Ambiguity CS0104 and extension-method surprises",
+                "Fixes: alias, qualify, <Using Remove>",
+                "Keep global usings in one place and minimal"
+            ],
+            "followUps": [],
+            "relatedIds": ["1.2.2.2.3", "1.2.2.2.2"]
+        },
+        {
+            "id": "1-iq-115",
+            "topicId": "1.2.2",
+            "question": "What is the difference between a statement and an expression, and why does C# keep gaining expression forms?",
+            "answer": "An expression produces a value; a statement performs an action, and some expressions such as calls and assignments can stand as statements. Switch expressions, conditional expressions, with expressions and expression-bodied members let you say what a value is instead of assigning it across several branches.\n\nThat removes half-initialized variables and lets the compiler check that all cases produce a value. I still use statements when there are side effects or the expression would be hard to read.",
+            "keyPoints": ["expression has a value", "switch expression and friends", "definite assignment", "readability limit"],
+            "followUps": [],
+            "relatedIds": ["1.2.2.1.1"]
+        },
+        {
+            "id": "1-iq-116",
+            "topicId": "1.2.2",
+            "question": "What belongs in a comment, and where do XML documentation comments earn their cost?",
+            "answer": "A comment should carry what the code can't: why this approach, what constraint forces it, what would break if changed. Restating the code adds text that goes stale.\n\nXML comments pay off on public APIs that others consume, because tools show them and the compiler can check parameter names and missing docs when documentation output is on. On private code, clear names usually do more.",
+            "keyPoints": ["why, not what", "stale comments mislead", "public API docs", "compiler checks"],
+            "followUps": [],
+            "relatedIds": ["1.2.2.1.2"]
+        },
+        {
+            "id": "1-iq-117",
+            "topicId": "1.2.2",
+            "question": "What naming conventions do you enforce in C#, and how?",
+            "answer": "PascalCase for types, methods and properties, camelCase for locals and parameters, an I prefix for interfaces, and usually _camelCase for private fields. Async methods end in Async. The value is that the shape of a name tells readers what it is.\n\nI encode them in .editorconfig naming rules with a warning severity, so review time isn't spent on them.",
+            "keyPoints": [
+                "PascalCase and camelCase",
+                "I prefix, Async suffix",
+                "editorconfig naming rules",
+                "consistency over taste"
+            ],
+            "followUps": [],
+            "relatedIds": ["1.2.2.2.1"]
+        },
+        {
+            "id": "1-iq-118",
+            "topicId": "1.2.3",
+            "question": "How should a command-line tool use standard output and standard error?",
+            "answer": "Results go to standard output and diagnostics, progress and errors to standard error, so that a pipe or redirect captures clean data. The exit code says whether it worked: zero for success, non-zero for failure.\n\nI also avoid colour codes and interactive prompts when output or input is redirected.",
+            "keyPoints": ["data to stdout", "errors to stderr", "exit codes", "respect redirection"],
+            "followUps": [],
+            "relatedIds": ["1.2.3.1.1"]
+        },
+        {
+            "id": "1-iq-119",
+            "topicId": "1.2.3",
+            "question": "A report that parses fine on your machine breaks on a German server. What happened and how do you prevent it?",
+            "answer": "Formatting and parsing use the current culture by default, so decimal separators, dates and currency symbols change between machines. A file written with 1,5 on one server can be read as 15 on another.\n\nFor machine-readable data I pass CultureInfo.InvariantCulture to every format and parse call, or use a serializer that does. Culture-specific formatting is only for text people read. CA1305 helps find the calls that rely on the default.",
+            "keyPoints": ["current culture by default", "invariant for data", "culture only for display", "analyzer CA1305"],
+            "followUps": [],
+            "relatedIds": ["1.2.3.1.2"]
+        },
+        {
+            "id": "1-iq-120",
+            "topicId": "1.2.3",
+            "question": "How do you read user or piped input robustly?",
+            "answer": "ReadLine returns null at end of input, so I check for it and stop instead of looping forever. I trim, use TryParse with an explicit culture, and report bad input with a clear message.\n\nI test both ways of running it: typed at a terminal and piped from a file, because end of input only shows up naturally in the second.",
+            "keyPoints": ["null means end of input", "TryParse", "clear error message", "test piped input"],
+            "followUps": [],
+            "relatedIds": ["1.2.3.2.1"]
+        },
+        {
+            "id": "1-iq-121",
+            "topicId": "1.2.3",
+            "question": "You're adding options and arguments to an internal tool. Do you parse args yourself?",
+            "answer": "For one or two positional arguments, reading args directly with good validation and a usage message is fine. Once there are named options, defaults or subcommands, I use a parsing library such as System.CommandLine, which gives help text, validation and consistent errors.\n\nEither way, the tool should work without prompting, so it can run in scripts.",
+            "keyPoints": ["args for trivial cases", "library for options", "help and validation", "non-interactive use"],
+            "followUps": [],
+            "relatedIds": ["1.2.3.2.2"]
+        },
+        {
+            "id": "1-iq-9",
+            "topicId": "1.2.4",
+            "question": "A team wants to turn on nullable reference types and treat warnings as errors in a 200,000-line codebase. How would you roll that out?",
+            "answer": "Both settings are worth having, but flipping them on globally gives thousands of errors and stalls everyone. I'd turn Nullable on per project, starting with leaf libraries that have few dependencies, or per file with #nullable enable while a project is in transition, and keep TreatWarningsAsErrors on where the code is already clean. For the rest, WarningsAsErrors with an explicit list, or per-rule severities in .editorconfig, gives a ratchet: the exceptions list can only shrink, and CI enforces it.\n\nThe work itself is mostly annotating public APIs honestly: marking what can be null, using attributes like NotNullWhen on Try methods, and adding real null checks at boundaries such as deserialization and database reads, because annotations aren't enforced at run time. The null-forgiving operator is allowed only with a comment saying why it's safe.\n\nI'd track the warning count per project on a dashboard and give each area an owner. It's usually done in weeks, not a big-bang change, and the payoff shows up as fewer NullReferenceExceptions in production logs.",
+            "keyPoints": [
+                "Incremental: per project or #nullable per file",
+                "Ratchet with WarningsAsErrors or .editorconfig severities",
+                "Annotate APIs honestly, attributes like NotNullWhen",
+                "Annotations aren't runtime checks; validate at boundaries",
+                "Limit the ! operator; track progress"
+            ],
+            "followUps": [
+                {
+                    "question": "What do you do about third-party libraries without annotations?",
+                    "answer": "Their APIs are null-oblivious, so the compiler won't warn either way. Wrap them at the boundary with your own annotated adapters and validate values there."
+                }
+            ],
+            "relatedIds": ["1.2.4.1.1", "1.3.1.1.2"]
+        },
+        {
+            "id": "1-iq-122",
+            "topicId": "1.2.4",
+            "question": "The build shows 40 errors after a merge. How do you work through them?",
+            "answer": "I start with the first error in the first project that failed, because later ones are often consequences: a missing brace or reference cascades. Projects that depend on a failed one add noise.\n\nI read the error ID and message rather than accepting the first quick fix, since a cast or ! can turn a compile error into a run-time one. After each fix I rebuild.",
+            "keyPoints": ["fix the first error first", "errors cascade", "don't silence with casts or !", "rebuild often"],
+            "followUps": [],
+            "relatedIds": ["1.2.4.1.2"]
+        },
+        {
+            "id": "1-iq-123",
+            "topicId": "1.2.4",
+            "question": "How do you check that an answer you found online applies to your codebase?",
+            "answer": "I check which .NET version and project style it was written for, since much old advice targets .NET Framework. The API page on Microsoft Learn shows which versions have a member and whether it is obsolete.\n\nThen I try it in a small program or a test before putting it in the product, and check the licence if I copy code.",
+            "keyPoints": ["version and framework", "official API docs", "verify with a small test", "licence"],
+            "followUps": [],
+            "relatedIds": ["1.2.4.2.1"]
+        },
+        {
+            "id": "1-iq-124",
+            "topicId": "1.2.4",
+            "question": "A bug happens once in thousands of requests. How do you use the debugger and other tools?",
+            "answer": "Stepping by hand won't find it. I narrow it with structured logs and correlation IDs, then use a conditional breakpoint or tracepoint in a reproduction, or capture a dump when the bad state occurs.\n\nOnce I can trigger it, I write a failing test first, so the fix is proven and stays fixed.",
+            "keyPoints": ["logs to narrow", "conditional breakpoints and tracepoints", "dumps", "failing test first"],
+            "followUps": [],
+            "relatedIds": ["1.2.4.2.2"]
+        },
+        {
+            "id": "1-iq-125",
+            "topicId": "1.3.1",
+            "question": "How does an SDK-style project file stay so short, and how do you see what it really does?",
+            "answer": "The Sdk attribute imports props and targets that supply defaults, including globbing all .cs files. The project only states what differs.\n\nTo see the result I use dotnet msbuild -preprocess to get the fully imported file, -getProperty or -getItem to query values, or a binary log to see what ran and why.",
+            "keyPoints": ["SDK imports props and targets", "default globs", "preprocess or getProperty", "binary log"],
+            "followUps": [],
+            "relatedIds": ["1.3.1.1.1"]
+        },
+        {
+            "id": "1-iq-126",
+            "topicId": "1.3.1",
+            "question": "When would you multi-target a library, and what does it cost?",
+            "answer": "When consumers are on different frameworks, or when newer targets can use faster or richer APIs while older ones still need support. TargetFrameworks builds one assembly per target and NuGet picks the best match.\n\nThe cost is build time, #if branches and testing each target. If nothing differs, I target only the lowest framework I must support.",
+            "keyPoints": ["different consumers", "TargetFrameworks", "#if and testing cost", "don't without need"],
+            "followUps": [],
+            "relatedIds": ["1.3.1.1.2"]
+        },
+        {
+            "id": "1-iq-127",
+            "topicId": "1.3.1",
+            "question": "A build behaves differently locally and in CI, and a clean clone fixes it. What do you suspect?",
+            "answer": "Stale files in obj or bin: old generated sources, an outdated project.assets.json, or output copied earlier that the project no longer produces. dotnet clean does not remove everything, so deleting both folders is the reliable reset.\n\nIf it recurs, I look for a custom target that writes outside its declared inputs and outputs, or files that are read from the output folder without being part of the project.",
+            "keyPoints": ["stale obj and bin", "delete folders", "incremental build inputs and outputs", "undeclared files"],
+            "followUps": [],
+            "relatedIds": ["1.3.1.1.3"]
+        },
+        {
+            "id": "1-iq-128",
+            "topicId": "1.3.1",
+            "question": "Where do you put settings shared by all projects, and how do you handle a project that needs something different?",
+            "answer": "Properties go in Directory.Build.props at the repository root, targets in Directory.Build.targets, package versions in Directory.Packages.props. A project can override a property because its own file is read after the props file.\n\nIf a folder such as tests needs extra defaults, its own Directory.Build.props must import the parent explicitly, because MSBuild only picks up the nearest one.",
+            "keyPoints": ["props at the root", "csproj overrides", "nearest file only", "import the parent"],
+            "followUps": [],
+            "relatedIds": ["1.3.1.2.1"]
+        },
+        {
             "id": "1-iq-7",
+            "topicId": "1.3.2",
             "question": "You're setting up a new repository with about 20 projects. How do you organize the build so it's consistent and reproducible?",
             "answer": "I start with a global.json pinning the SDK, a .slnx solution, and a Directory.Build.props at the root for shared properties: target framework, Nullable enable, ImplicitUsings, LangVersion left at the default, TreatWarningsAsErrors, deterministic and CI build settings, and analyzer configuration. Package versions go in Directory.Packages.props with Central Package Management, so each project lists packages without versions.\n\nFor reproducibility I enable lock files and restore in CI with --locked-mode, avoid floating versions, and set ContinuousIntegrationBuild in CI so paths are normalized. Code style lives in .editorconfig, enforced by dotnet format --verify-no-changes and EnforceCodeStyleInBuild. NuGet audit is on, so vulnerable packages show up as warnings.\n\nTwo MSBuild details trip people up: only the nearest Directory.Build.props is imported, so nested ones must import the parent explicitly; and props are imported before the project body, so anything that must react to a project's final values goes in Directory.Build.targets.",
             "keyPoints": [
@@ -148,10 +496,47 @@
                     "answer": "dotnet nuget why <project> <package> shows the dependency paths, and dotnet list package --include-transitive lists the resolved versions."
                 }
             ],
-            "relatedIds": ["1.3.1.2.1", "1.3.2.2.2", "1.3.2.1.1"]
+            "relatedIds": ["1.3.2.2.2", "1.3.1.2.1"]
+        },
+        {
+            "id": "1-iq-129",
+            "topicId": "1.3.2",
+            "question": "What is a solution file for, and does the build need it?",
+            "answer": "It lists the projects you work on together, so IDEs and commands such as dotnet build and test can act on all of them. Dependencies and build order come from project references, not from the solution.\n\nThe .slnx format is short XML, which merges far better than the old .sln text.",
+            "keyPoints": ["groups projects", "order from references", "slnx merges better"],
+            "followUps": [],
+            "relatedIds": ["1.3.2.1.1"]
+        },
+        {
+            "id": "1-iq-130",
+            "topicId": "1.3.2",
+            "question": "How do you decide whether something is a separate class library?",
+            "answer": "I split when there is a real boundary: code shared by several apps, a dependency I want to keep out of the core, a separate deployment or ownership. A project reference also enforces direction, because cycles are not allowed.\n\nSplitting by folder taste alone slows builds and spreads changes. A namespace is often enough.",
+            "keyPoints": ["real reuse or boundary", "dependency direction", "no cycles", "cost of many projects"],
+            "followUps": [],
+            "relatedIds": ["1.3.2.1.2"]
+        },
+        {
+            "id": "1-iq-131",
+            "topicId": "1.3.2",
+            "question": "What do you check before adding a NuGet package, and how do you keep packages healthy afterwards?",
+            "answer": "Licence, maintenance activity, download and release history, the transitive dependencies it brings, and whether the base library already does the job.\n\nAfterwards I manage versions centrally, run dotnet list package --vulnerable in CI, restore with a lock file or explicit versions, and update regularly in small steps.",
+            "keyPoints": ["licence and maintenance", "transitive dependencies", "central versions", "vulnerability audit"],
+            "followUps": [],
+            "relatedIds": ["1.3.2.2.1"]
+        },
+        {
+            "id": "1-iq-132",
+            "topicId": "1.3.2",
+            "question": "What makes a restore reproducible?",
+            "answer": "Exact direct versions are not enough, because transitive versions are resolved at restore time. A packages.lock.json records the whole graph, and locked mode in CI fails when it would change.\n\nI also fix the package sources in a nuget.config in the repository, with source mapping when there is a private feed, so a public package can't stand in for an internal one.",
+            "keyPoints": ["transitive resolution", "lock file and locked mode", "fixed sources", "source mapping"],
+            "followUps": [],
+            "relatedIds": ["1.3.2.2.2"]
         },
         {
             "id": "1-iq-8",
+            "topicId": "1.3.3",
             "question": "What are the differences between Debug and Release builds that have actually caused bugs or confusion for you, and how do you guard against them?",
             "answer": "The obvious one is optimization. Release sets Optimize=true and the JIT optimizes fully, so locals can vanish in the debugger and timing differs. Benchmarks in Debug are meaningless; I use BenchmarkDotNet in Release.\n\nThe more dangerous ones are compile-time differences. DEBUG is defined only in Debug, so #if DEBUG blocks and every call to a [Conditional(\"DEBUG\")] method, such as Debug.Assert and Debug.WriteLine, are removed in Release, including the expressions in their arguments. Code like Debug.Assert(queue.TryDequeue(out var item)) works in Debug and silently stops dequeuing in Release. Trace calls survive because TRACE is defined in both.\n\nGuards: never put side effects in conditional calls or #if DEBUG blocks, run at least the integration tests against the Release build in CI, and keep configuration-specific behaviour in configuration (environment, options) rather than compilation symbols, so the binary you test is the binary you ship.",
             "keyPoints": [
@@ -177,36 +562,31 @@
             "relatedIds": ["1.3.3.1.2", "1.2.4.2.2"]
         },
         {
-            "id": "1-iq-9",
-            "question": "A team wants to turn on nullable reference types and treat warnings as errors in a 200,000-line codebase. How would you roll that out?",
-            "answer": "Both settings are worth having, but flipping them on globally gives thousands of errors and stalls everyone. I'd turn Nullable on per project, starting with leaf libraries that have few dependencies, or per file with #nullable enable while a project is in transition, and keep TreatWarningsAsErrors on where the code is already clean. For the rest, WarningsAsErrors with an explicit list, or per-rule severities in .editorconfig, gives a ratchet: the exceptions list can only shrink, and CI enforces it.\n\nThe work itself is mostly annotating public APIs honestly: marking what can be null, using attributes like NotNullWhen on Try methods, and adding real null checks at boundaries such as deserialization and database reads, because annotations aren't enforced at run time. The null-forgiving operator is allowed only with a comment saying why it's safe.\n\nI'd track the warning count per project on a dashboard and give each area an owner. It's usually done in weeks, not a big-bang change, and the payoff shows up as fewer NullReferenceExceptions in production logs.",
-            "keyPoints": [
-                "Incremental: per project or #nullable per file",
-                "Ratchet with WarningsAsErrors or .editorconfig severities",
-                "Annotate APIs honestly, attributes like NotNullWhen",
-                "Annotations aren't runtime checks; validate at boundaries",
-                "Limit the ! operator; track progress"
-            ],
-            "followUps": [
-                {
-                    "question": "What do you do about third-party libraries without annotations?",
-                    "answer": "Their APIs are null-oblivious, so the compiler won't warn either way. Wrap them at the boundary with your own annotated adapters and validate values there."
-                }
-            ],
-            "relatedIds": ["1.2.4.1.1", "1.3.1.1.2"]
+            "id": "1-iq-133",
+            "topicId": "1.3.3",
+            "question": "What do you run to build, test and ship in CI, and what mistakes do you avoid?",
+            "answer": "Restore, then build in Release without restoring again, then test and publish that same build where possible. The publish output is what gets deployed, not the bin folder.\n\nI avoid testing one configuration and shipping another, and pass --no-restore or --no-build deliberately so a later step can't silently change what was tested.",
+            "keyPoints": ["Release configuration", "publish output", "test what you ship", "no-restore and no-build"],
+            "followUps": [],
+            "relatedIds": ["1.3.3.1.1"]
         },
         {
-            "id": "1-iq-10",
-            "question": "Implicit usings and global usings: what problems have you seen with them, and how do you keep them under control?",
-            "answer": "Implicit usings add a set of global using directives based on the SDK, for a console app System, System.IO, System.Collections.Generic, System.Linq, System.Net.Http, System.Threading and System.Threading.Tasks, plus more for web projects. The compiler sees them through a generated GlobalUsings.g.cs in obj. That's convenient, but it means a file's dependencies aren't visible at the top of the file.\n\nThe problems I've hit are ambiguous names: a domain type called Task, Timer, Monitor or Thread colliding with an imported namespace, giving CS0104; and changes in behaviour when an extension method from an imported namespace suddenly applies. The fixes are a using alias, a fully qualified name, or removing that namespace from the implicit set with <Using Remove=\"...\"/> in the project file.\n\nTo keep it under control, I put any project-wide global usings in one GlobalUsings.cs (or as <Using Include> items in the project file), never scattered across files, and I keep the list short: only namespaces nearly every file uses.",
-            "keyPoints": [
-                "What the SDK imports and where (obj GlobalUsings.g.cs)",
-                "Ambiguity CS0104 and extension-method surprises",
-                "Fixes: alias, qualify, <Using Remove>",
-                "Keep global usings in one place and minimal"
-            ],
+            "id": "1-iq-134",
+            "topicId": "1.3.3",
+            "question": "Where does hot reload help, and when do you distrust it?",
+            "answer": "It shortens the loop for changes to method bodies, UI and markup while keeping application state. dotnet watch restarts when an edit can't be applied.\n\nI distrust it when startup code, dependency registration or type shapes change, because code that already ran doesn't run again. Before calling a fix done, I restart and run the tests.",
+            "keyPoints": ["keeps state", "rude edits restart", "startup code not rerun", "verify with a clean run"],
             "followUps": [],
-            "relatedIds": ["1.2.2.2.3", "1.2.2.2.2"]
+            "relatedIds": ["1.3.3.2.1"]
+        },
+        {
+            "id": "1-iq-135",
+            "topicId": "1.3.3",
+            "question": "How do you introduce formatting and style rules to an existing codebase without drowning reviews?",
+            "answer": "I agree the rules in .editorconfig, apply formatting in one commit that does nothing else, and list it in .git-blame-ignore-revs so history stays useful. Then CI runs dotnet format --verify-no-changes.\n\nAnalyzer rules that need code changes I raise to warnings gradually, a few at a time.",
+            "keyPoints": [".editorconfig", "one format-only commit", "CI verification", "gradual analyzers"],
+            "followUps": [],
+            "relatedIds": ["1.3.3.2.2"]
         }
     ],
     "sources": [
