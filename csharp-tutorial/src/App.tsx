@@ -135,7 +135,7 @@ function App() {
                     {data && <CurriculumTree modules={data.modules} onPick={onPick} />}
                 </aside>
                 {sidebarOpen && <Splitter width={sidebarWidth} onResize={setSidebarWidth} controls="app-sidebar" />}
-                <main className="app-main">{showingAssessment ? <AssessmentPage /> : <LessonPage />}</main>
+                <main className="app-main">{showingAssessment ? <AssessmentPage /> : <LessonPage onPick={onPick} />}</main>
             </div>
         </div>
     );

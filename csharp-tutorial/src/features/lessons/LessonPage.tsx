@@ -6,6 +6,7 @@ import { LevelLabel } from "../curriculum/LevelLabel";
 import { levelPath } from "../curriculum/levelLabels";
 import { showDeepLinkTarget } from "../discuss/deepLinks";
 import { restoreScroll } from "../navigation/scrollPosition";
+import { LessonNav } from "./LessonNav";
 import { fetchModuleContent, findNode, selectModuleEntry } from "./lessonsSlice";
 import { SubsectionView } from "./SubsectionView";
 import { useKeepPlace } from "./useKeepPlace";
@@ -31,7 +32,7 @@ function NodeView({ node }: { node: ContentNode }) {
     );
 }
 
-export function LessonPage() {
+export function LessonPage({ onPick }: { onPick: () => void }) {
     const dispatch = useAppDispatch();
     const selected = useAppSelector(selectSelectedLesson);
     const entry = useAppSelector((state) => (selected ? selectModuleEntry(state, selected.module.id) : undefined));
@@ -107,6 +108,7 @@ export function LessonPage() {
             <div className="lesson-page" ref={pageRef}>
                 {title}
                 <StatusMessage>This module's content hasn't been written yet.</StatusMessage>
+                <LessonNav current={selected} onPick={onPick} />
             </div>
         );
     }
@@ -135,6 +137,7 @@ export function LessonPage() {
             {node.children.map((child) => (
                 <NodeView key={child.id} node={child} />
             ))}
+            <LessonNav current={selected} onPick={onPick} />
             <div className="lesson-end" aria-hidden="true" />
         </div>
     );
