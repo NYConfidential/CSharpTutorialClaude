@@ -6,7 +6,7 @@ import { LevelLabel } from "../curriculum/LevelLabel";
 import { levelPath } from "../curriculum/levelLabels";
 import { showDeepLinkTarget } from "../discuss/deepLinks";
 import { restoreScroll } from "../navigation/scrollPosition";
-import { collectSubsectionIds, fetchModuleContent, findNode, selectModuleEntry } from "./lessonsSlice";
+import { fetchModuleContent, findNode, selectModuleEntry } from "./lessonsSlice";
 import { SubsectionView } from "./SubsectionView";
 import { useKeepPlace } from "./useKeepPlace";
 import { useScrollSpy } from "./useScrollSpy";
@@ -35,7 +35,6 @@ export function LessonPage() {
     const dispatch = useAppDispatch();
     const selected = useAppSelector(selectSelectedLesson);
     const entry = useAppSelector((state) => (selected ? selectModuleEntry(state, selected.module.id) : undefined));
-    const completed = useAppSelector((state) => state.progress.completed);
     const selectedNodeId = useAppSelector((state) => state.curriculum.selectedNodeId);
     const navigationCount = useAppSelector((state) => state.curriculum.navigationCount);
     const restore = useAppSelector((state) => state.curriculum.restore);
@@ -130,15 +129,9 @@ export function LessonPage() {
         );
     }
 
-    const subsectionIds = collectSubsectionIds(node);
-    const doneCount = subsectionIds.filter((id) => completed[id]).length;
-
     return (
         <div className="lesson-page" ref={pageRef}>
             {title}
-            <p className="muted">
-                {doneCount} of {subsectionIds.length} subsections done
-            </p>
             {node.children.map((child) => (
                 <NodeView key={child.id} node={child} />
             ))}

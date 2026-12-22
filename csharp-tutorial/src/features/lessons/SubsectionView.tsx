@@ -1,10 +1,8 @@
-import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import type { SubsectionNode } from "../../types/lesson";
 import { LevelLabel } from "../curriculum/LevelLabel";
 import { deepLinkUrl, exampleAnchorId } from "../discuss/deepLinks";
 import { buildExamplePrompt } from "../discuss/prompts";
 import { usePromptContext } from "../discuss/usePromptContext";
-import { completionToggled } from "../progress/progressSlice";
 import { Quiz } from "../quiz/Quiz";
 import { CodePanel } from "./CodePanel";
 
@@ -13,8 +11,6 @@ interface Props {
 }
 
 export function SubsectionView({ node }: Props) {
-    const dispatch = useAppDispatch();
-    const done = useAppSelector((state) => Boolean(state.progress.completed[node.id]));
     const hasContent = node.explanation.trim().length > 0;
     const promptContext = usePromptContext(node.id);
 
@@ -24,10 +20,6 @@ export function SubsectionView({ node }: Props) {
                 <h5>
                     <LevelLabel id={node.id} reveal /> {node.title}
                 </h5>
-                <label className="choice done-toggle">
-                    <input type="checkbox" checked={done} onChange={() => dispatch(completionToggled(node.id))} />
-                    <span>Done</span>
-                </label>
             </header>
 
             {hasContent ? <p className="explanation">{node.explanation}</p> : <p className="muted">Content coming soon.</p>}

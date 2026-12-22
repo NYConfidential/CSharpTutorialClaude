@@ -9,7 +9,7 @@ export type ContentLevel = "module" | "lesson" | "topic" | "section" | "subsecti
 export type BranchLevel = Exclude<ContentLevel, "subsection">;
 
 interface NodeBase {
-    /** Dotted, stable ID that shows the node's place, e.g. "13.1.1.1.1". Progress is saved by it. */
+    /** Dotted, stable ID that shows the node's place, e.g. "13.1.1.1.1". Links depend on it. */
     id: string;
     title: string;
     /** ID of the enclosing node; null only for the module root. */

@@ -1,7 +1,7 @@
 import { fetchJson, type LoadStatus } from "../../app/content";
 import type { RootState } from "../../app/store";
 import type { CurriculumModule } from "../../types/curriculum";
-import { type BranchNode, type ContentNode, isSubsection, type ModuleContent } from "../../types/lesson";
+import { type ContentNode, isSubsection, type ModuleContent } from "../../types/lesson";
 import { createAsyncThunk, createSlice } from "@reduxjs/toolkit";
 
 interface ModuleEntry {
@@ -87,8 +87,4 @@ export function findNode(root: ContentNode, id: string): ContentNode | null {
     }
 
     return null;
-}
-
-export function collectSubsectionIds(node: ContentNode): string[] {
-    return isSubsection(node) ? [node.id] : (node as BranchNode).children.flatMap(collectSubsectionIds);
 }

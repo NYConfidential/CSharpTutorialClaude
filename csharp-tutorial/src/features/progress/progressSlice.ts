@@ -10,8 +10,6 @@ export interface QuizScore {
 export type InterviewRating = "known" | "review";
 
 export interface ProgressState {
-    /** IDs of finished subsections. A map rather than an array so lookups are cheap and it serialises cleanly. */
-    completed: Record<string, true>;
     /** Best score per quiz ID. */
     quizBest: Record<string, QuizScore>;
     /** Self-rating per interview question ID. */
@@ -19,7 +17,6 @@ export interface ProgressState {
 }
 
 export const initialProgressState: ProgressState = {
-    completed: {},
     quizBest: {},
     interviewRatings: {},
 };
@@ -32,13 +29,6 @@ const progressSlice = createSlice({
     name: "progress",
     initialState: initialProgressState,
     reducers: {
-        completionToggled(state, action: PayloadAction<string>) {
-            if (state.completed[action.payload]) {
-                delete state.completed[action.payload];
-            } else {
-                state.completed[action.payload] = true;
-            }
-        },
         /** A finished attempt; it is kept only if it beats the best so far. */
         quizAttempted(state, action: PayloadAction<{ quizId: string; score: QuizScore }>) {
             const { quizId, score } = action.payload;
@@ -64,5 +54,5 @@ const progressSlice = createSlice({
     },
 });
 
-export const { completionToggled, quizAttempted, interviewRated, progressReset } = progressSlice.actions;
+export const { quizAttempted, interviewRated, progressReset } = progressSlice.actions;
 export default progressSlice.reducer;

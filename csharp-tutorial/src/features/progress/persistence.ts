@@ -14,7 +14,6 @@ export function loadProgress(): ProgressState {
 
         // Fields added after v1 shipped are filled in, so older saves keep working.
         return {
-            completed: parsed.completed ?? {},
             quizBest: parsed.quizBest ?? {},
             interviewRatings: parsed.interviewRatings ?? {},
         };
