@@ -27,6 +27,7 @@ import {
     locationRestored,
     menuRevealRequested,
     nodeSelected,
+    panelClosed,
     quizOpened,
 } from "../curriculum/curriculumSlice";
 import { parseDeepLink } from "../discuss/deepLinks";
@@ -51,6 +52,8 @@ interface Entry {
     menu?: boolean;
     /** Whether the step before this one is the contents menu it was picked from. */
     fromMenu?: boolean;
+    /** The path of the step before this one, when the app pushed this one. */
+    under?: string;
 }
 
 const NAVIGATIONS = [nodeSelected, anchorSelected, assessmentSelected, assessmentAnchorSelected, quizOpened];
@@ -186,6 +189,29 @@ export function writeVisitData(key: string, value: unknown) {
     }
 }
 
+/** A path inside a topic's Quiz or Interview Questions panel. */
+const PANEL_PATH = /\.(quizzes|interview)(\/|$)/;
+
+/**
+ * Closes a topic's panel. When the step before is the same page without it, this goes Back there, so Back never has a
+ * closed panel to open again; else, as after a pick from the menu or a deep link, the current step becomes the page.
+ */
+export function closePanel(pageId: string, dispatch: (action: ReturnType<typeof panelClosed>) => unknown) {
+    const entry = currentEntry();
+    const under = entry?.under;
+
+    if (under && !entry.fromMenu && !PANEL_PATH.test(under) && (under === pageId || under.startsWith(`${pageId}.`))) {
+        window.history.back();
+        return;
+    }
+
+    dispatch(panelClosed());
+
+    if (entry) {
+        replaceEntry({ ...entry, path: pageId });
+    }
+}
+
 /** Closes the full-screen view that is open over the page, if one is. */
 let closeOverlay: (() => void) | null = null;
 
@@ -253,9 +279,9 @@ export const historyMiddleware: Middleware<object, { curriculum: CurriculumState
 
     if (before?.path === path && !before.menu) {
         // The same place again: it scrolls back to the item, but Back shouldn't need two presses to leave it.
-        replaceEntry({ ...entry, fromMenu: before.fromMenu });
+        replaceEntry({ ...entry, fromMenu: before.fromMenu, under: before.under });
     } else {
-        pushEntry({ ...entry, fromMenu: before?.menu });
+        pushEntry({ ...entry, fromMenu: before?.menu, under: before?.path });
     }
 
     return result;
@@ -360,7 +386,7 @@ export function startHistory(store: HistoryStore): () => void {
         const target = e.target;
 
         // The menu's own scrolling isn't part of the place, nor is a full-screen view's.
-        if (target instanceof HTMLElement && target.closest(".app-sidebar, .code-fullscreen")) {
+        if (target instanceof HTMLElement && target.closest(".app-sidebar, .code-fullscreen, .practice-panel")) {
             return;
         }
 

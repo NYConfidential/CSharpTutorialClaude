@@ -16,15 +16,16 @@ import type { CodeExample, Source } from "./lesson";
  * single: one right option, shown as radios. multiple: one or more right options, shown as checkboxes; the reader must
  * pick exactly the right set. trueFalse: options are ["True", "False"]. output: "what does this print?", with the
  * program in code and one right option.
+ * bug: "spot the bug", with the faulty code in code and one right option.
  */
-export type QuestionKind = "single" | "multiple" | "trueFalse" | "output";
+export type QuestionKind = "single" | "multiple" | "trueFalse" | "output" | "bug";
 
 export interface AssessmentQuestion {
     /** Stable ID, e.g. "13-quiz-2-q4". Never reuse or renumber one: scores are saved by quiz ID. */
     id: string;
     kind: QuestionKind;
     prompt: string;
-    /** Code shown under the prompt; required for kind "output". */
+    /** Code shown under the prompt; required for kinds "output" and "bug". */
     code?: string;
     /** The code's language, e.g. "sql"; the tutorial's codeLanguage when left out. */
     language?: string;

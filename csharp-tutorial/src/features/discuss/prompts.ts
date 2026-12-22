@@ -115,6 +115,7 @@ const KIND_NAMES: Record<QuestionKind, string> = {
     multiple: "pick every answer that applies",
     trueFalse: "true or false",
     output: "pick the exact output",
+    bug: "spot the bug",
 };
 
 export interface PromptContext {

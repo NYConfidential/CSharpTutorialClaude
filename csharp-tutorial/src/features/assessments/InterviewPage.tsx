@@ -7,7 +7,9 @@ import { buildInterviewPrompt, type DiscussMode, INTERVIEW_MODES } from "../disc
 import { CodePanel } from "../lessons/CodePanel";
 import { readVisitData, writeVisitData } from "../navigation/history";
 import { interviewRated, type InterviewRating } from "../progress/progressSlice";
+import { CoveredTag } from "./CoveredTag";
 import { assessmentPromptContext } from "./promptContext";
+import { isAbout } from "./related";
 import { RelatedLinks } from "./RelatedLinks";
 import { Sources } from "./Sources";
 import { useEffect, useState } from "react";
@@ -137,9 +139,18 @@ export function TopicInterview({ module, topicId, questions }: TopicProps) {
         writeVisitData(viewKey, { filter: null, revealed } satisfies View);
     }, [viewKey, revealed]);
 
+    const allOpen = questions.every((q) => revealed[q.id]);
+
     return (
         <>
             <p className="muted">Answer each question out loud before you open the model answer, then rate yourself.</p>
+            <button
+                type="button"
+                className="button"
+                onClick={() => setRevealed(Object.fromEntries(questions.map((q) => [q.id, !allOpen])))}
+            >
+                {allOpen ? "Hide all answers" : "Show all answers"}
+            </button>
             <ol className="interview-list">
                 {questions.map((question, i) => (
                     <InterviewCard
@@ -175,6 +186,8 @@ function InterviewCard({ module, topicId, question, number, open, onToggle }: Ca
     const [openFollowUps, setOpenFollowUps] = useState<Record<number, boolean>>({});
     const content = useAppSelector((state) => state.lessons.byModuleId[module.id]?.content ?? null);
     const answerId = `${question.id}-answer`;
+    const from = useAppSelector((state) => state.curriculum.practiceFrom);
+    const marked = topicId !== undefined && from !== null && isAbout(question.relatedIds, from);
 
     function buildPrompt(mode: DiscussMode) {
         const context = assessmentPromptContext(module, "interview", content, "", question.relatedIds, topicId);
@@ -185,7 +198,8 @@ function InterviewCard({ module, topicId, question, number, open, onToggle }: Ca
     }
 
     return (
-        <li className={`interview-card${rating ? ` rated-${rating}` : ""}`} id={question.id}>
+        <li className={`interview-card${rating ? ` rated-${rating}` : ""}${marked ? " from-part" : ""}`} id={question.id}>
+            {topicId && <CoveredTag id={question.relatedIds[0]} questionId={question.id} />}
             <div className="interview-card-head">
                 <Title>
                     <span className="quiz-number">Q{number}</span> {question.question}
@@ -244,7 +258,7 @@ function InterviewCard({ module, topicId, question, number, open, onToggle }: Ca
                                 </ul>
                             </>
                         )}
-                        <RelatedLinks module={module} ids={question.relatedIds} />
+                        {!topicId && <RelatedLinks module={module} ids={question.relatedIds} />}
                         <div className="rating-row" role="group" aria-label="Rate your answer">
                             <span className="muted">How did you do?</span>
                             {(["known", "review"] as const).map((value) => (

@@ -102,7 +102,7 @@ export function useScrollSpy(
 
         // Scrolling by hand anywhere but the menu or a dialog counts; a drag on the lesson pane's scrollbar does too.
         function outsideMenu(e: Event) {
-            return !(e.target as HTMLElement).closest?.(".app-sidebar, [role=dialog]");
+            return !(e.target as HTMLElement).closest?.(".app-sidebar, [role=dialog], dialog");
         }
 
         function onScrollInput(e: Event) {
@@ -129,7 +129,7 @@ export function useScrollSpy(
         observe();
         window.addEventListener("wheel", onScrollInput, { passive: true });
         window.addEventListener("touchmove", onScrollInput, { passive: true });
-        pane.addEventListener("pointerdown", resume);
+        pane.addEventListener("pointerdown", onScrollInput);
         window.addEventListener("keydown", onKey);
         window.addEventListener("resize", onResize);
 
@@ -137,7 +137,7 @@ export function useScrollSpy(
             observers.forEach((o) => o.disconnect());
             window.removeEventListener("wheel", onScrollInput);
             window.removeEventListener("touchmove", onScrollInput);
-            pane.removeEventListener("pointerdown", resume);
+            pane.removeEventListener("pointerdown", onScrollInput);
             window.removeEventListener("keydown", onKey);
             window.removeEventListener("resize", onResize);
         };

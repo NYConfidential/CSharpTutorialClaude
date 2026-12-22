@@ -1,5 +1,6 @@
 import { tutorial } from "../../app/tutorials";
 import type { SubsectionNode } from "../../types/lesson";
+import { SectionPractice } from "../assessments/SectionPractice";
 import { LevelLabel } from "../curriculum/LevelLabel";
 import { exampleAnchorId } from "../discuss/deepLinks";
 import { buildExamplePrompt } from "../discuss/prompts";
@@ -81,6 +82,7 @@ export function SubsectionView({ node }: Props) {
                     ))}
                 </footer>
             )}
+            <SectionPractice id={node.id} />
         </article>
     );
 }

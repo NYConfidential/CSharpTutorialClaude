@@ -8,7 +8,9 @@ import { buildAssessmentQuestionPrompt, DISCUSS_MODES, type DiscussMode, UNSCORE
 import { CodePanel } from "../lessons/CodePanel";
 import { readVisitData, writeVisitData } from "../navigation/history";
 import { quizAttempted, type QuizScore } from "../progress/progressSlice";
+import { CoveredTag } from "./CoveredTag";
 import { assessmentPromptContext } from "./promptContext";
+import { isAbout } from "./related";
 import { RelatedLinks } from "./RelatedLinks";
 import { formatScore, isAnsweredCorrectly, percent } from "./scoring";
 import { useEffect, useRef, useState } from "react";
@@ -37,6 +39,15 @@ const KIND_HINTS: Record<AssessmentQuestion["kind"], string> = {
     multiple: "Pick every answer that applies.",
     trueFalse: "True or false?",
     output: "Pick the exact output.",
+    bug: "Pick what is wrong.",
+};
+
+const KIND_NAMES: Record<AssessmentQuestion["kind"], string> = {
+    single: "Multiple choice",
+    multiple: "Choose all that apply",
+    trueFalse: "True or false",
+    output: "Predict the output",
+    bug: "Spot the bug",
 };
 
 interface Draft {
@@ -219,6 +230,8 @@ interface QuestionProps {
 
 function QuestionView({ module, quiz, quizNumber, topicId, question, number, chosen, submitted, onChoose }: QuestionProps) {
     const content = useAppSelector((state) => state.lessons.byModuleId[module.id]?.content ?? null);
+    const from = useAppSelector((state) => state.curriculum.practiceFrom);
+    const marked = topicId !== undefined && from !== null && isAbout(question.relatedIds, from);
     const right = isAnsweredCorrectly(question, chosen);
     const inputType = question.kind === "multiple" ? "checkbox" : "radio";
 
@@ -242,7 +255,13 @@ function QuestionView({ module, quiz, quizNumber, topicId, question, number, cho
     }
 
     return (
-        <li className="quiz-question" id={question.id}>
+        <li className={`quiz-question${marked ? " from-part" : ""}`} id={question.id}>
+            {topicId && (
+                <div className="question-head">
+                    <CoveredTag id={question.relatedIds[0]} questionId={question.id} />
+                    <span className="kind-chip">{KIND_NAMES[question.kind]}</span>
+                </div>
+            )}
             <fieldset className="quiz">
                 <legend>
                     <span className="quiz-question-number">{number}.</span> {question.prompt}
@@ -306,7 +325,7 @@ function QuestionView({ module, quiz, quizNumber, topicId, question, number, cho
                                 <strong>{right ? "Correct." : chosen.length === 0 ? "Not answered." : "Not quite."}</strong>{" "}
                                 <span className="explanation">{question.explanation}</span>
                             </p>
-                            {!right && <RelatedLinks module={module} ids={question.relatedIds} />}
+                            {!right && !topicId && <RelatedLinks module={module} ids={question.relatedIds} />}
                         </div>
                     </div>
                 )}

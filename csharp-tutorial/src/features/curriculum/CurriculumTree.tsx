@@ -4,7 +4,7 @@ import type { CurriculumModule } from "../../types/curriculum";
 import { STACKED_QUERY } from "../layout/useSidebarWidth";
 import { fetchModuleContent } from "../lessons/lessonsSlice";
 import { leaveMenuStep } from "../navigation/history";
-import { assessmentSelected, nodeSelected } from "./curriculumSlice";
+import { assessmentSelected, nodeSelected, practiceFromSet } from "./curriculumSlice";
 import { LevelLabel } from "./LevelLabel";
 import { buildMenuTree, flattenVisible, type MenuItem, parentId } from "./menuTree";
 import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -322,6 +322,7 @@ export function CurriculumTree({ modules, onPick }: Props) {
         if ((item.level === "quizzes" || item.level === "interview") && item.depth === 1) {
             dispatch(assessmentSelected({ moduleId: item.module.id, kind: item.level }));
         } else {
+            dispatch(practiceFromSet(null));
             dispatch(nodeSelected(item.id));
         }
 

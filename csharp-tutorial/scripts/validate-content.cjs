@@ -134,7 +134,7 @@ function checkSubsection(file, node, quizIds) {
     });
 }
 
-const QUESTION_KINDS = ["single", "multiple", "trueFalse", "output"];
+const QUESTION_KINDS = ["single", "multiple", "trueFalse", "output", "bug"];
 const assessmentIds = new Set();
 /** Modules still waiting for a quizFile or interviewFile, reported as one warning each rather than one per module. */
 let missingAssessments = { quizFile: [], interviewFile: [] };
@@ -160,6 +160,32 @@ function checkTopicIds(file, entries, what, nodes) {
 
     for (const id of topics) {
         if (!entries.some((entry) => entry.topicId === id)) errors.push(`${file}: topic ${id} has no ${what}`);
+    }
+}
+
+/**
+ * A topic's questions name a section or subsection of that topic first, since the page shows their buttons there; and
+ * each subsection needs quiz questions of its own.
+ */
+function checkPlaces(file, entries, nodes, perSubsection) {
+    if (!nodes || !topicPractice) return;
+
+    for (const { topicId, question } of entries) {
+        const [first] = question.relatedIds ?? [];
+
+        if (typeof first !== "string" || !first.startsWith(`${topicId}.`)) {
+            errors.push(`${file} ${question.id}: relatedIds must start with a section or subsection of topic ${topicId}`);
+        }
+    }
+
+    if (!perSubsection) return;
+
+    for (const node of nodes.values()) {
+        if (node.level !== "subsection") continue;
+
+        const count = entries.filter(({ question }) => question.relatedIds?.[0] === node.id).length;
+
+        if (count < perSubsection) warnings.push(`${file}: subsection ${node.id} has ${count} of ${perSubsection} questions`);
     }
 }
 
@@ -225,7 +251,7 @@ function checkQuestion(where, q, nodes) {
     if (q.code !== undefined && !nonEmptyString(q.code)) errors.push(`${where}: code, when present, must be a non-empty string`);
     if (q.language !== undefined && !nonEmptyString(q.language))
         errors.push(`${where}: language, when present, must be a non-empty string`);
-    if (q.kind === "output" && !nonEmptyString(q.code)) errors.push(`${where}: an output question needs code`);
+    if ((q.kind === "output" || q.kind === "bug") && !nonEmptyString(q.code)) errors.push(`${where}: this kind needs code`);
 
     const options = Array.isArray(q.options) ? q.options : [];
 
@@ -289,7 +315,7 @@ function checkQuizFile(file, data, mod, nodes) {
             return;
         }
 
-        const [min, max] = topicPractice ? [3, 6] : [8, 12];
+        const [min, max] = topicPractice ? [6, 20] : [8, 12];
 
         if (quiz.questions.length < min || quiz.questions.length > max) {
             warnings.push(`${where} ${quiz.id}: has ${quiz.questions.length} questions; the guide asks for ${min} to ${max}`);
@@ -303,6 +329,12 @@ function checkQuizFile(file, data, mod, nodes) {
         });
     });
 
+    checkPlaces(
+        file,
+        data.quizzes.flatMap((quiz) => (quiz.questions ?? []).map((question) => ({ topicId: quiz.topicId, question }))),
+        nodes,
+        2,
+    );
     checkSources(file, data.sources);
 }
 
@@ -321,7 +353,7 @@ function checkInterviewFile(file, data, mod, nodes) {
 
     for (const q of data.questions) perPage.set(q.topicId, (perPage.get(q.topicId) ?? 0) + 1);
 
-    const most = topicPractice ? 4 : 10;
+    const most = topicPractice ? 6 : 10;
 
     for (const [topicId, count] of perPage) {
         if (count > most) {
@@ -358,6 +390,12 @@ function checkInterviewFile(file, data, mod, nodes) {
         checkRelatedIds(where, q.relatedIds, nodes);
     });
 
+    checkPlaces(
+        file,
+        data.questions.map((question) => ({ topicId: question.topicId, question })),
+        nodes,
+        0,
+    );
     checkSources(file, data.sources);
 }
 

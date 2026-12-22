@@ -17,13 +17,18 @@ A lesson has an overview page, showing its `goal` (one plain sentence in the les
 
 ## Per-topic quizzes and interview questions
 
-A tutorial with `"topicPractice": true` in `tutorials.json` (React) shows each topic's own quiz and interview questions at the end of the topic's page, instead of the module's two pages. The files, their wiring in `curriculum.json` and their fields are the ones described below, one `quizzes/module-NN.json` and one `interview/module-NN.json` per module, with these differences:
+A tutorial with `"topicPractice": true` in `tutorials.json` (React) gives each topic its own quiz and interview questions, instead of the module's two pages: a card for each at the end of the topic's page opens it in a panel. The files, their wiring in `curriculum.json` and their fields are the ones described below, one `quizzes/module-NN.json` and one `interview/module-NN.json` per module, with these differences:
 
 - Every quiz and every interview question has a `topicId` such as `"2.1.3"`.
 - Every topic of the module needs at least one quiz and one interview question, so add a module's file only when it covers all its topics.
-- One quiz per topic, with 3 to 6 questions. 2 or 3 interview questions per topic, at most 4.
-- IDs keep the module's pattern (`2-quiz-7`, `2-iq-12`), numbered through the file in topic order.
-- `relatedIds` point at sections or subsections of that topic.
+- One quiz per topic, with 2 questions for each subsection and at least 6 in all.
+- 5 interview questions per topic, at most 6, each with a short model answer (one or two short paragraphs).
+- The quiz goes beyond the quick question under each subsection: don't repeat it.
+- Mix the kinds: `single` (shown as "Multiple choice"), `output` ("Predict the output") and `bug` ("Spot the bug": the faulty code in `code`, the options say what is wrong), with an occasional `multiple`.
+- The first entry of `relatedIds` is the subsection (or section) of the topic that the question tests. It is the label above the question, and it puts the "Quiz" and "Interview" buttons under that part of the page.
+- IDs keep the module's pattern (`1-quiz-3`, `1-quiz-3-q2`, `1-iq-12`), numbered through the file in topic order.
+- Copy `public/content/react/quizzes/module-01.json` and `interview/module-01.json`.
+- Check every `output` program by rendering it, and every `bug` by type-checking or running it.
 
 ## Audience and level
 

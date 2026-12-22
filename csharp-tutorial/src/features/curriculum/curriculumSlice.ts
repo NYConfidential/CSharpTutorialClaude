@@ -26,6 +26,12 @@ export interface CurriculumState {
      * Every other navigation clears it.
      */
     restore: SavedScroll | null;
+    /** The navigationCount at which the reader closed a topic's panel: the page stays where it is then. */
+    keptAt: number | null;
+    /** The section or subsection whose button opened the topic's panel: the panel marks its questions and leads back. */
+    practiceFrom: string | null;
+    /** The question whose section label was last tapped, so that section's button returns to it. */
+    practiceSpot: string | null;
     /**
      * Goes up each time the contents menu has to show an item: the reader taps a level badge on the page, or goes Back to
      * the menu on a phone. The menu opens
@@ -46,6 +52,9 @@ const initialState: CurriculumState = {
     activeNodeId: null,
     selectedAssessment: null,
     restore: null,
+    keptAt: null,
+    practiceFrom: null,
+    practiceSpot: null,
     revealCount: 0,
     menuLeftCount: 0,
 };
@@ -99,6 +108,18 @@ const curriculumSlice = createSlice({
          */
         nodeSelected(state, action: PayloadAction<string>) {
             showAnchor(state, action.payload, action.payload);
+        },
+        practiceFromSet(state, action: PayloadAction<string | null>) {
+            state.practiceFrom = action.payload;
+        },
+        practiceSpotSet(state, action: PayloadAction<string>) {
+            state.practiceSpot = action.payload;
+        },
+        /** The reader closed a topic's Quiz or Interview Questions panel: the place is the topic's page again. */
+        panelClosed(state) {
+            state.selectedNodeId = state.selectedPageId;
+            state.restore = null;
+            state.keptAt = state.navigationCount;
         },
         /**
          * Opens a deep link to one element of a lesson page, such as a code example ("13.5.2.1.1-example-2"), and
@@ -196,6 +217,9 @@ const curriculumSlice = createSlice({
 export const {
     nodeSelected,
     anchorSelected,
+    panelClosed,
+    practiceFromSet,
+    practiceSpotSet,
     assessmentAnchorSelected,
     nodeInView,
     assessmentSelected,

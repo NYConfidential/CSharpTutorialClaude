@@ -2,6 +2,7 @@ import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import { tutorial } from "../../app/tutorials";
 import { StatusMessage } from "../../components/StatusMessage";
 import type { ContentNode } from "../../types/lesson";
+import { SectionPractice } from "../assessments/SectionPractice";
 import { TopicPractice } from "../assessments/TopicPractice";
 import { useTopicPractice } from "../assessments/useTopicPractice";
 import { selectSelectedPage } from "../curriculum/curriculumSlice";
@@ -30,6 +31,7 @@ function NodeView({ node }: { node: ContentNode }) {
             {node.children.map((child) => (
                 <NodeView key={child.id} node={child} />
             ))}
+            {node.level === "section" && <SectionPractice id={node.id} />}
         </section>
     );
 }
@@ -42,6 +44,7 @@ export function LessonPage({ onPick }: { onPick: () => void }) {
     const selectedNodeId = useAppSelector((state) => state.curriculum.selectedNodeId);
     const navigationCount = useAppSelector((state) => state.curriculum.navigationCount);
     const restore = useAppSelector((state) => state.curriculum.restore);
+    const keptAt = useAppSelector((state) => state.curriculum.keptAt);
     const pageRef = useRef<HTMLDivElement>(null);
     const ready = selected?.module.contentFile === null || entry?.status === "succeeded";
     const practice = useTopicPractice(tutorial.topicPractice && selected?.topic ? selected.module : null);
@@ -62,7 +65,7 @@ export function LessonPage({ onPick }: { onPick: () => void }) {
     useEffect(() => {
         const page = pageRef.current;
 
-        if (!ready || waiting || !page || !selectedNodeId) {
+        if (!ready || waiting || !page || !selectedNodeId || keptAt === navigationCount) {
             return;
         }
 
@@ -90,7 +93,7 @@ export function LessonPage({ onPick }: { onPick: () => void }) {
                 main?.scrollTo({ top: 0 });
             }
         }
-    }, [ready, waiting, selected, selectedNodeId, navigationCount, restore]);
+    }, [ready, waiting, selected, selectedNodeId, navigationCount, restore, keptAt]);
 
     if (!selected) {
         return <StatusMessage>Pick a lesson from the list to start.</StatusMessage>;
@@ -150,7 +153,9 @@ export function LessonPage({ onPick }: { onPick: () => void }) {
                     {node.children.map((child) => (
                         <NodeView key={child.id} node={child} />
                     ))}
-                    {tutorial.topicPractice && <TopicPractice key={id} module={module} topicId={id} />}
+                    {tutorial.topicPractice && (
+                        <TopicPractice key={id} module={module} topicId={id} topicTitle={selected.title} />
+                    )}
                 </>
             ) : (
                 <LessonOverview lesson={lesson} goal={node.goal} onPick={onPick} />

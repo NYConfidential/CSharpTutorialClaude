@@ -1,81 +1,181 @@
 import "./assessments.css";
-import { useAppSelector } from "../../app/hooks";
+import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import { StatusMessage } from "../../components/StatusMessage";
 import { type AssessmentKind, assessmentNodeId, type InterviewFile, type QuizFile } from "../../types/assessment";
 import type { CurriculumModule } from "../../types/curriculum";
+import { nodeSelected, practiceFromSet } from "../curriculum/curriculumSlice";
 import { LevelLabel } from "../curriculum/LevelLabel";
 import { ASSESSMENT_NAMES } from "../curriculum/levelLabels";
+import { findNode } from "../lessons/lessonsSlice";
+import { closePanel } from "../navigation/history";
 import { TopicInterview } from "./InterviewPage";
+import { PracticePanel } from "./PracticePanel";
 import { QuizRunner } from "./QuizRunner";
+import { formatScore } from "./scoring";
 import { Sources } from "./Sources";
 import { useTopicPractice } from "./useTopicPractice";
+import { useState } from "react";
 
 interface Props {
     module: CurriculumModule;
     topicId: string;
+    topicTitle: string;
 }
 
-/** A topic's own quiz and interview questions, at the end of its page. */
-export function TopicPractice({ module, topicId }: Props) {
-    const files = useTopicPractice(module);
-    const restoring = useAppSelector((state) => state.curriculum.restore !== null);
+const KINDS: AssessmentKind[] = ["quizzes", "interview"];
+const NAMES: Record<AssessmentKind, string> = { quizzes: "Quiz", interview: ASSESSMENT_NAMES.interview };
 
-    function renderPart(kind: AssessmentKind) {
-        const id = assessmentNodeId(topicId, kind);
+function count(n: number, word: string): string {
+    return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+
+/**
+ * A topic's own quiz and interview questions: at the end of its page, a card for each with a button that opens it in a
+ * panel. The panel is a place of its own ("2.1.1.quizzes"), so the menu, deep links and Back open and close it.
+ */
+export function TopicPractice({ module, topicId, topicTitle }: Props) {
+    const dispatch = useAppDispatch();
+    const files = useTopicPractice(module);
+    const content = useAppSelector((state) => state.lessons.byModuleId[module.id]?.content ?? null);
+    const practiceFrom = useAppSelector((state) => state.curriculum.practiceFrom);
+    const from = practiceFrom?.startsWith(`${topicId}.`) ? practiceFrom : null;
+    const restoring = useAppSelector((state) => state.curriculum.restore !== null);
+    const selectedNodeId = useAppSelector((state) => state.curriculum.selectedNodeId);
+    const best = useAppSelector((state) => state.progress.quizBest);
+    const ratings = useAppSelector((state) => state.progress.interviewRatings);
+
+    const openKind =
+        KINDS.find((kind) => {
+            const id = assessmentNodeId(topicId, kind);
+            return selectedNodeId === id || selectedNodeId?.startsWith(`${id}/`);
+        }) ?? null;
+
+    // A panel stays filled once opened, so closing and opening it again keeps the answers while the page is open.
+    const [opened, setOpened] = useState<Partial<Record<AssessmentKind, true>>>({});
+
+    if (openKind && !opened[openKind]) {
+        setOpened({ ...opened, [openKind]: true });
+    }
+
+    const quizzes = (files.quizzes?.data as QuizFile | null | undefined)?.quizzes.filter((quiz) => quiz.topicId === topicId);
+
+    const questions = (files.interview?.data as InterviewFile | null | undefined)?.questions.filter(
+        (question) => question.topicId === topicId,
+    );
+
+    /** What the card says under its heading, and whether there is anything to open. */
+    function summary(kind: AssessmentKind): { text: string; written: boolean } {
         const file = kind === "quizzes" ? module.quizFile : module.interviewFile;
         const entry = files[kind];
-        const name = ASSESSMENT_NAMES[kind].toLowerCase();
-        const soon = <StatusMessage>This topic's {name} haven't been written yet.</StatusMessage>;
-        let body;
 
-        if (!file) {
-            body = soon;
-        } else if (!entry || entry.status === "idle" || entry.status === "loading") {
-            body = <StatusMessage>Loading {name}…</StatusMessage>;
-        } else if (entry.status === "failed" || !entry.data) {
-            body = <StatusMessage tone="error">{entry.error}</StatusMessage>;
-        } else if (kind === "quizzes") {
-            const data = entry.data as QuizFile;
-            const quizzes = data.quizzes.filter((quiz) => quiz.topicId === topicId);
+        if (file && (!entry || entry.status === "idle" || entry.status === "loading")) {
+            return { text: "Loading…", written: false };
+        }
 
-            body = quizzes.length ? (
+        if (entry?.status === "failed") {
+            return { text: entry.error ?? "Could not load", written: false };
+        }
+
+        if (kind === "quizzes" && quizzes?.length) {
+            const total = quizzes.reduce((sum, quiz) => sum + quiz.questions.length, 0);
+            const scores = quizzes.flatMap((quiz) => (best[quiz.id] ? [formatScore(best[quiz.id])] : []));
+            return { text: [count(total, "question"), ...scores.map((s) => `Best: ${s}`)].join(" · "), written: true };
+        }
+
+        if (kind === "interview" && questions?.length) {
+            const rated = (value: string) => questions.filter((q) => ratings[q.id] === value).length;
+            const known = rated("known");
+            const review = rated("review");
+            const parts = [count(questions.length, "question")];
+
+            if (known) {
+                parts.push(`${known} known`);
+            }
+            if (review) {
+                parts.push(`${review} to review`);
+            }
+
+            return { text: parts.join(" · "), written: true };
+        }
+
+        return { text: "Not written yet.", written: false };
+    }
+
+    function panelBody(kind: AssessmentKind) {
+        if (kind === "quizzes" && quizzes?.length) {
+            return (
                 <>
                     {quizzes.map((quiz) => (
                         <QuizRunner key={quiz.id} module={module} quiz={quiz} topicId={topicId} restoring={restoring} />
                     ))}
-                    <Sources sources={data.sources} />
+                    <Sources sources={(files.quizzes!.data as QuizFile).sources} />
                 </>
-            ) : (
-                soon
-            );
-        } else {
-            const data = entry.data as InterviewFile;
-            const questions = data.questions.filter((question) => question.topicId === topicId);
-
-            body = questions.length ? (
-                <>
-                    <TopicInterview module={module} topicId={topicId} questions={questions} />
-                    <Sources sources={data.sources} />
-                </>
-            ) : (
-                soon
             );
         }
 
-        return (
-            <section className="node node-practice" id={id}>
-                <h3>
-                    <LevelLabel id={id} reveal /> {ASSESSMENT_NAMES[kind]}
-                </h3>
-                {body}
-            </section>
-        );
+        if (kind === "interview" && questions?.length) {
+            return (
+                <>
+                    <TopicInterview module={module} topicId={topicId} questions={questions} />
+                    <Sources sources={(files.interview!.data as InterviewFile).sources} />
+                </>
+            );
+        }
+
+        return <StatusMessage>{summary(kind).text}</StatusMessage>;
     }
 
     return (
         <div className="practice">
-            {renderPart("quizzes")}
-            {renderPart("interview")}
+            {KINDS.map((kind) => {
+                const id = assessmentNodeId(topicId, kind);
+                const { text, written } = summary(kind);
+
+                return (
+                    <section key={kind} className="node node-practice" id={id}>
+                        <h3>
+                            <LevelLabel id={id} reveal /> {NAMES[kind]}
+                        </h3>
+                        <p className="muted">{text}</p>
+                        {written && (
+                            <button
+                                type="button"
+                                className="button primary"
+                                aria-haspopup="dialog"
+                                onClick={() => {
+                                    dispatch(practiceFromSet(null));
+                                    dispatch(nodeSelected(id));
+                                }}
+                            >
+                                Open
+                                <span className="visually-hidden"> {NAMES[kind].toLowerCase()}</span>
+                            </button>
+                        )}
+                        {opened[kind] && (
+                            <PracticePanel
+                                open={openKind === kind}
+                                title={`${NAMES[kind]}: ${topicTitle}`}
+                                fromTop={selectedNodeId === id && !from}
+                                back={
+                                    from && (
+                                        <>
+                                            <LevelLabel id={from} />
+                                            <span>{content && findNode(content, from)?.title}</span>
+                                        </>
+                                    )
+                                }
+                                onClose={() => {
+                                    if (openKind === kind) {
+                                        closePanel(topicId, dispatch);
+                                    }
+                                }}
+                            >
+                                {panelBody(kind)}
+                            </PracticePanel>
+                        )}
+                    </section>
+                );
+            })}
         </div>
     );
 }

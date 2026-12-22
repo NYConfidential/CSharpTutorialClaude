@@ -50,7 +50,8 @@ function childrenAt(node: ContentNode | null, level: "section" | "subsection"): 
 function practiceItems(module: CurriculumModule, ownerId: string, depth: number): MenuItem[] {
     return (["quizzes", "interview"] as const).map((kind) => ({
         id: assessmentNodeId(ownerId, kind),
-        title: ASSESSMENT_NAMES[kind],
+        // A topic has one quiz of its own, a module several.
+        title: depth > 1 && kind === "quizzes" ? "Quiz" : ASSESSMENT_NAMES[kind],
         level: kind,
         depth,
         module,

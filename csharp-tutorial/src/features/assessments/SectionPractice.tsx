@@ -1,0 +1,68 @@
+import "./assessments.css";
+import { useAppDispatch, useAppSelector } from "../../app/hooks";
+import { tutorial } from "../../app/tutorials";
+import { type AssessmentKind, assessmentNodeId, type InterviewFile, type QuizFile } from "../../types/assessment";
+import { nodeSelected, practiceFromSet } from "../curriculum/curriculumSlice";
+import { levelLabel } from "../curriculum/levelLabels";
+import { pageIdOf } from "../curriculum/pages";
+import { isAbout } from "./related";
+
+const NAMES: Record<AssessmentKind, string> = { quizzes: "Quiz", interview: "Interview" };
+
+/**
+ * Under a section's or subsection's content: a button for its quiz questions and one for its interview questions, when
+ * the topic has any about it. Each opens the topic's panel, holding all of them, at this part's first one, or at the one
+ * the reader left to come and read it. The panel's Back button returns here.
+ */
+export function SectionPractice({ id }: { id: string }) {
+    const dispatch = useAppDispatch();
+    const topicId = pageIdOf(id);
+    const module = useAppSelector((state) => state.curriculum.data?.modules.find((m) => m.id === id.split(".")[0]));
+    const quizData = useAppSelector((state) => (module?.quizFile ? state.assessments.byFile[module.quizFile]?.data : undefined));
+
+    const interviewData = useAppSelector((state) =>
+        module?.interviewFile ? state.assessments.byFile[module.interviewFile]?.data : undefined,
+    );
+
+    const spot = useAppSelector((state) => state.curriculum.practiceSpot);
+
+    if (!tutorial.topicPractice) {
+        return null;
+    }
+
+    const questions: Record<AssessmentKind, { id: string; relatedIds: string[] }[]> = {
+        quizzes:
+            (quizData as QuizFile | undefined)?.quizzes
+                .filter((quiz) => quiz.topicId === topicId)
+                .flatMap((quiz) => quiz.questions) ?? [],
+        interview: (interviewData as InterviewFile | undefined)?.questions.filter((q) => q.topicId === topicId) ?? [],
+    };
+
+    const buttons = (["quizzes", "interview"] as const).flatMap((kind) => {
+        const about = questions[kind].filter((q) => isAbout(q.relatedIds, id));
+
+        if (about.length === 0) {
+            return [];
+        }
+
+        const target = about.find((q) => q.id === spot) ?? about[0];
+
+        return (
+            <button
+                key={kind}
+                type="button"
+                className="part-button"
+                aria-haspopup="dialog"
+                onClick={() => {
+                    dispatch(practiceFromSet(id));
+                    dispatch(nodeSelected(`${assessmentNodeId(topicId, kind)}/${target.id}`));
+                }}
+            >
+                {NAMES[kind]} on {levelLabel(id)}
+                <span className="part-count">{about.length}</span>
+            </button>
+        );
+    });
+
+    return buttons.length ? <div className="part-practice">{buttons}</div> : null;
+}
