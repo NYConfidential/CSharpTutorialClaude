@@ -3,6 +3,7 @@
     "questions": [
         {
             "id": "10-iq-1",
+            "topicId": "10.1.1",
             "question": "What actually is a delegate in .NET? Walk me through what happens when you write Func<int, int> f = x => x + 1; and call it.",
             "answer": "A delegate type is a sealed class the compiler generates, deriving from MulticastDelegate, with Invoke, and on .NET Framework BeginInvoke and EndInvoke. An instance holds a target object and a method pointer, plus an invocation list when it's multicast. Delegates are immutable: Combine and Remove return new instances.\n\nFor x => x + 1, which captures nothing, the compiler emits an instance method on a singleton class and caches the delegate in a static field on first use, so there's no allocation after the first call. If the lambda captured a local, the compiler would create a closure class holding that variable, allocate it when the variable's scope begins, and create a new delegate pointing at a method on the closure. Calling f(5) is an indirect call to that method, similar in cost to an interface call; the JIT can't inline it in general, though dynamic PGO can sometimes guess the target.\n\nSo in performance work I look at delegate and closure allocations, which show up in a memory profiler, more than at the call itself.",
             "keyPoints": [
@@ -21,139 +22,67 @@
             "relatedIds": ["10.1.1.1.1", "10.1.1.1.2"]
         },
         {
-            "id": "10-iq-2",
-            "question": "Explain closures in C#: how capture is implemented, what it costs, and the bugs it causes.",
-            "answer": "When a lambda or local function uses a local variable or parameter from its enclosing scope, the compiler moves that variable into a generated class (a display class) and rewrites every use, inside and outside the lambda, to go through a field on that object. So the lambda captures the variable, not its value: changes after the lambda is created are visible, and the variable lives as long as any delegate referencing the closure.\n\nThe costs are an allocation for the closure, created when the captured variable's scope is entered (for parameters, at method entry, even on paths that never create the lambda), plus a delegate allocation. Long-lived delegates such as event handlers or cached callbacks also extend the lifetime of everything in the closure, which can retain large objects.\n\nThe classic bugs are capturing a for loop variable, which is one variable for the whole loop (foreach has had a fresh variable per iteration since C# 5), and unintentionally capturing this, which keeps the whole object alive. To avoid them on hot paths, I use static lambdas with APIs that take a state argument, or move the lambda into a separate method so the allocation only happens when needed.",
+            "id": "10-iq-101",
+            "topicId": "10.1.1",
+            "question": "When do you declare your own delegate type instead of using Func or Action?",
+            "answer": "Func and Action cover most cases and compose with libraries. I declare a named delegate when the name carries meaning, when parameters need names or documentation, or when the signature needs ref, out, ref struct or params, which the generic ones cannot express.\n\nTwo delegate types with identical signatures are still different types, so a public choice is hard to change. I weigh readability at the call site against interoperability.",
             "keyPoints": [
-                "Captured variables are hoisted into a display class",
-                "Captures the variable, not the value",
-                "Closure allocated when the scope is entered, even on unused paths",
-                "for loop variable shared; foreach fresh per iteration since C# 5",
-                "static lambdas plus state overloads avoid allocations"
-            ],
-            "code": {
-                "title": "A closure allocated before the early return",
-                "language": "csharp",
-                "code": "using System.Collections.Concurrent;\n\nvar cache = new ConcurrentDictionary<int, string>();\ncache[1] = \"cached\";\n\nMeasure(\"capturing lambda\", () => GetCapturing(1, \"p\"));\n// Output 1: capturing lambda: allocates\nMeasure(\"static lambda with state\", () => GetWithState(1, \"p\"));\n// Output 2: static lambda with state: no allocation\n\nstring GetCapturing(int key, string prefix)\n{\n    if (cache.TryGetValue(key, out string? value))\n    {\n        return value;\n    }\n\n    // prefix is captured, so the closure is created at method entry\n    return cache.GetOrAdd(key, k => prefix + k);\n}\n\nstring GetWithState(int key, string prefix)\n{\n    if (cache.TryGetValue(key, out string? value))\n    {\n        return value;\n    }\n\n    // static lambda: prefix comes in as state\n    return cache.GetOrAdd(key, static (k, p) => p + k, prefix);\n}\n\nstatic void Measure(string label, Func<string> action)\n{\n    // Warm up first, so only steady-state calls count\n    action();\n    long before = GC.GetAllocatedBytesForCurrentThread();\n    for (int i = 0; i < 1_000; i++)\n    {\n        action();\n    }\n\n    long bytes = GC.GetAllocatedBytesForCurrentThread() - before;\n    Console.WriteLine(\n        $\"{label}: {(bytes > 0 ? \"allocates\" : \"no allocation\")}\"\n    );\n}",
-                "expectedOutput": "capturing lambda: allocates\nstatic lambda with state: no allocation",
-                "runnable": true
-            },
-            "followUps": [
-                {
-                    "question": "How would you confirm that a closure allocates in a hot path?",
-                    "answer": "Use BenchmarkDotNet with MemoryDiagnoser, or measure GC.GetAllocatedBytesForCurrentThread around a loop, or look for <>c__DisplayClass types in a memory profiler. A decompiler such as ILSpy shows the generated closure class."
-                }
-            ],
-            "relatedIds": ["10.2.2.1.1", "10.2.2.1.2", "10.2.2.2.1"]
-        },
-        {
-            "id": "10-iq-3",
-            "question": "Local functions or lambdas: how do you decide, and what are the performance differences?",
-            "answer": "If the helper is only called inside the method, I use a local function. It's a real method: it can be generic, recursive, an iterator or async, take ref and out parameters, and be declared at the bottom after the main logic, which reads well. If it captures variables and is only called directly, the compiler passes them in a struct by reference, so there's no heap allocation and no delegate.\n\nI use a lambda when I need a delegate value: passing it to LINQ, an event, a callback parameter, or storing it. Converting a local function to a delegate has the same cost as a lambda, so the difference only exists while it stays a direct call.\n\nTwo more details: a static local function (C# 8) guarantees it captures nothing, like a static lambda; and the common iterator pattern, a public method that validates arguments and returns a local iterator function, uses local functions precisely to get eager validation with lazy enumeration.",
-            "keyPoints": [
-                "Local function: named, generic, recursive, iterator/async, ref/out",
-                "No delegate; struct closure when only called directly",
-                "Lambda when a delegate value is needed",
-                "Converting to a delegate brings the allocation back",
-                "static local functions; validate-then-iterate pattern"
+                "Func and Action by default",
+                "Names and documentation",
+                "ref and out signatures",
+                "Types are not interchangeable"
             ],
             "followUps": [],
-            "relatedIds": ["10.2.3.1.1"]
+            "relatedIds": ["10.1.1.1.1"]
         },
         {
-            "id": "10-iq-4",
-            "question": "Compare events, plain delegate callbacks, IObservable<T> and Channel<T> for notifying other components. When would you use each?",
-            "answer": "A delegate parameter or property is right for one consumer that the caller provides, like a progress callback or a strategy. An event is for zero or more subscribers that the publisher doesn't know about, with the standard sender and args pattern; it's synchronous, so handlers run on the raising thread and their exceptions come back to the raiser.\n\nIObservable<T> fits when the stream has a beginning and an end: it adds completion and error, Subscribe returns an IDisposable so unsubscribing is easy, and with Rx you can compose operators like Throttle or Buffer. It's more machinery and a dependency, so I use it when composition is the point.\n\nWhen the producer and consumer should be decoupled in time or across threads, especially with back-pressure, I use Channel<T> or IAsyncEnumerable<T>: the producer writes, the consumer reads asynchronously at its own pace, and a bounded channel slows the producer down. Events can't express back-pressure at all, and async void handlers are a trap there.",
-            "keyPoints": [
-                "Delegate callback: one known consumer",
-                "Event: many unknown subscribers, synchronous, raiser sees exceptions",
-                "IObservable<T>: completion/error, IDisposable subscription, composition",
-                "Channel<T>/IAsyncEnumerable<T>: async decoupling, back-pressure",
-                "Choose by number of consumers, threading and lifetime"
-            ],
-            "followUps": [
-                {
-                    "question": "Why are async void event handlers dangerous?",
-                    "answer": "The raiser can't await them, so it continues before they finish, and an exception escapes to the synchronization context or thread pool, which crashes the process by default. Catch everything inside the handler, or design an async event with Func<..., Task> handlers that the raiser awaits."
-                }
-            ],
-            "relatedIds": ["10.3.3.1.1", "10.3.1.1.1", "10.1.2.2.1"]
-        },
-        {
-            "id": "10-iq-5",
-            "question": "Our desktop app's memory grows every time a user opens and closes a window. How would you check whether event subscriptions are the cause, and how would you fix it?",
-            "answer": "I'd take two memory snapshots, before and after opening and closing the window several times, with dotMemory, the Visual Studio diagnostic tools, or dotnet-gcdump, and compare the counts of the window or ViewModel types. If closed instances survive a forced GC, I'd look at their retention paths. An event leak shows a path from a long-lived root, typically a static event, a singleton service or a timer, through a delegate's _target field to the window.\n\nThe fix depends on ownership. The subscriber should unsubscribe when it's done, in Dispose or the window's Closed handler, using the same delegate instance it subscribed with, which means storing lambdas in a field. If the publisher is long-lived and subscribers don't have a clear end, a weak event pattern (WeakEventManager in WPF, or a ConditionalWeakTable-based helper) avoids the strong reference. A subscription API that returns IDisposable makes the right behaviour the easy one.\n\nAfterwards I'd add a regression test that opens and closes the window, forces a GC, and asserts that a WeakReference to it is dead.",
-            "keyPoints": [
-                "Compare heap snapshots; count surviving instances",
-                "Retention path from a long-lived publisher via delegate target",
-                "Unsubscribe with the same delegate instance in Dispose/Closed",
-                "Weak event pattern when lifetimes are unclear",
-                "Regression test with WeakReference and GC.Collect"
-            ],
-            "followUps": [
-                {
-                    "question": "Does the publisher holding a short-lived subscriber matter if the publisher itself is short-lived?",
-                    "answer": "No. If the publisher becomes unreachable, its delegate list goes with it. The leak only happens when the publisher outlives the subscriber, so check publisher lifetime first."
-                }
-            ],
-            "relatedIds": ["10.3.2.2.1", "10.3.2.1.2"]
-        },
-        {
-            "id": "10-iq-6",
-            "question": "How would you raise an event so that one misbehaving subscriber can't stop the others, and what changes if handlers are asynchronous?",
-            "answer": "A normal raise is a multicast invocation: handlers run in order on the raising thread, and the first exception stops the rest and propagates to whoever raised the event. If subscribers are untrusted (plug-ins, other teams' modules), I take one snapshot of the delegate, loop over GetInvocationList(), and call each handler in its own try/catch, logging failures and optionally throwing an AggregateException at the end so they aren't silently swallowed.\n\nFor asynchronous work, an EventHandler with async void handlers is unsafe: the raiser can't await them, and their exceptions crash the process. Instead I define a delegate that returns Task, such as Func<object, TArgs, Task>, raise it by invoking each handler and awaiting them one by one or with Task.WhenAll, and handle exceptions there. Libraries like Microsoft.VisualStudio.Threading offer an AsyncEventHandler for this.\n\nI'd also document whether handlers run sequentially or concurrently and on which thread, because subscribers will depend on it.",
-            "keyPoints": [
-                "Default: sequential, first exception stops the rest",
-                "Snapshot, iterate GetInvocationList, try/catch per handler",
-                "Aggregate or log failures; don't swallow silently",
-                "Async: Task-returning handler delegate, await each or WhenAll",
-                "Document ordering and threading guarantees"
-            ],
-            "code": {
-                "title": "Isolating handler failures",
-                "language": "csharp",
-                "code": "var bus = new Bus();\nbus.Message += (s, text) => Console.WriteLine($\"logger: {text}\");\nbus.Message += (s, text) =>\n    throw new InvalidOperationException(\"broken plug-in\");\nbus.Message += (s, text) => Console.WriteLine($\"metrics: {text}\");\n\ntry\n{\n    bus.Publish(\"order placed\");\n}\ncatch (AggregateException ex)\n{\n    Console.WriteLine(\n        $\"{ex.InnerExceptions.Count} handler failed: {ex.InnerExceptions[0].Message}\"\n    );\n}\n\n// Output 1: logger: order placed\n// Output 2: metrics: order placed\n// Output 3: 1 handler failed: broken plug-in\n\nclass Bus\n{\n    public event EventHandler<string>? Message;\n\n    public void Publish(string text)\n    {\n        // One snapshot.\n        EventHandler<string>? handlers = Message;\n        if (handlers is null)\n        {\n            return;\n        }\n\n        List<Exception>? failures = null;\n        foreach (\n            EventHandler<string> handler in handlers\n                .GetInvocationList()\n                .Cast<EventHandler<string>>()\n        )\n        {\n            try\n            {\n                handler(this, text);\n            }\n            catch (Exception ex)\n            {\n                // Collect the failure and keep going\n                (failures ??= []).Add(ex);\n            }\n        }\n\n        if (failures is not null)\n        {\n            // Report every failure at once\n            throw new AggregateException(failures);\n        }\n    }\n}",
-                "expectedOutput": "logger: order placed\nmetrics: order placed\n1 handler failed: broken plug-in",
-                "runnable": true
-            },
+            "id": "10-iq-102",
+            "topicId": "10.1.1",
+            "question": "What does a method group conversion produce, and what does it cost?",
+            "answer": "Writing Handle where a delegate is expected creates a delegate instance bound to the target and method. For an instance method it holds a reference to the object, which keeps it alive. Since C# 11 the compiler caches delegates for static method groups; instance ones may still allocate per conversion.\n\nIn hot loops I store the delegate once. For invocation I use handler?.Invoke, which reads the field once and skips when null.",
+            "keyPoints": ["Delegate captures target", "Static method groups cached", "Cache in hot paths", "?.Invoke"],
             "followUps": [],
-            "relatedIds": ["10.3.2.2.2", "10.1.1.2.2"]
+            "relatedIds": ["10.1.1.1.2"]
         },
         {
-            "id": "10-iq-7",
-            "question": "What are expression trees, how does IQueryable<T> use them, and when would you build or compile one yourself?",
-            "answer": "When a lambda is assigned to Expression<TDelegate>, the compiler emits code that builds a tree of Expression objects describing it, such as a parameter, a member access and a binary operator, instead of compiling it to IL. Code can inspect that tree. That's what IQueryable<T> providers like EF Core do: Queryable.Where takes an Expression<Func<T, bool>>, the provider walks the tree and translates it to SQL. A Func overload would run in memory instead, which is the classic bug where a whole table is loaded.\n\nI'd build trees by hand with the Expression factory methods for dynamic filters, for example combining user-selected criteria into one predicate that EF can translate, or for fast accessors: compile a getter for a property once and reuse it instead of reflection.\n\nCompile() is expensive, since it generates IL (or uses an interpreter on platforms without JIT), so compiled delegates must be cached. Not all C# can go into a tree: no statement bodies, no ?., no pattern matching, which also shapes how query code is written.",
-            "keyPoints": [
-                "Lambda to Expression<T>: data describing code, not IL",
-                "IQueryable providers translate trees (e.g., to SQL)",
-                "Func vs Expression overload: in-memory vs server-side",
-                "Hand-built trees: dynamic predicates, fast accessors",
-                "Compile is costly: cache; language subset only"
-            ],
-            "followUps": [
-                {
-                    "question": "How would you combine two Expression<Func<T, bool>> predicates with AND?",
-                    "answer": "Create a new parameter, replace each body's parameter with it using an ExpressionVisitor, then build Expression.Lambda(Expression.AndAlso(left, right), parameter). Using Expression.Invoke instead is simpler but some providers can't translate it."
-                }
-            ],
-            "relatedIds": ["10.2.3.1.2"]
-        },
-        {
-            "id": "10-iq-8",
-            "question": "Is subscribing to and raising events thread-safe in C#? What guarantees do you actually get?",
-            "answer": "For a field-like event, the compiler-generated add and remove accessors use an Interlocked.CompareExchange loop, so concurrent += and -= don't lose subscriptions. Raising isn't covered by that: if (E != null) E(this, args) reads the field twice and can throw NullReferenceException when the last handler is removed in between. E?.Invoke(this, args) reads it once, and since delegates are immutable, that snapshot is stable.\n\nThe snapshot creates a different issue: a handler removed on another thread can still be called once more, because the raiser already holds the old list. Handlers that unsubscribe during Dispose must tolerate being called after disposal, or the class must synchronise disposal with raising.\n\nAlso, handlers run on the raising thread, so a UI subscriber may need to marshal to the UI thread, and handlers that touch shared state need their own synchronisation. Custom add and remove accessors lose the compiler's thread safety unless you add a lock.",
-            "keyPoints": [
-                "Generated accessors are lock-free with CompareExchange",
-                "Raise with ?.Invoke: single read of an immutable delegate",
-                "Handlers may run after unsubscription",
-                "Handlers run on the raising thread",
-                "Custom accessors need their own synchronisation"
-            ],
+            "id": "10-iq-103",
+            "topicId": "10.1.1",
+            "question": "How does combining delegates work?",
+            "answer": "Delegates are immutable. + returns a new delegate whose invocation list is the two lists joined, and - returns a new one with the last matching occurrence removed, or the original if nothing matches. Matching compares target and method.\n\nThat immutability is why copying a delegate to a local before invoking is safe. Removing a combined list only works if it appears as a contiguous sequence, which surprises people.",
+            "keyPoints": ["Immutable", "New instance on + and -", "Last match removed", "Safe snapshot"],
             "followUps": [],
-            "relatedIds": ["10.3.1.1.3", "10.3.1.2.1"]
+            "relatedIds": ["10.1.1.2.1"]
+        },
+        {
+            "id": "10-iq-104",
+            "topicId": "10.1.1",
+            "question": "You invoke a multicast Func<bool> used for validation. What result do you get, and how would you fix the design?",
+            "answer": "Only the last target's return value; earlier results are discarded. If one throws, the later ones never run. So a validation hook built this way silently ignores most validators.\n\nI would iterate GetInvocationList and combine results deliberately, or better, model validators as a list of interface implementations so ordering, short-circuiting and error handling are explicit.",
+            "keyPoints": ["Last return wins", "Exception stops the chain", "GetInvocationList", "Explicit collection"],
+            "followUps": [],
+            "relatedIds": ["10.1.1.2.2"]
+        },
+        {
+            "id": "10-iq-105",
+            "topicId": "10.1.2",
+            "question": "Compare passing a Func with injecting an interface.",
+            "answer": "A Func is ideal for one operation: little ceremony and easy to fake in tests. An interface gives a name, can group related operations, carries documentation and is straightforward to register and decorate in a container.\n\nI move to an interface when I find myself passing several delegates together or when a parameter like Func<int, int, bool> no longer says what it means.",
+            "keyPoints": ["One operation vs several", "Naming and discoverability", "Container registration", "Testing ease"],
+            "followUps": [],
+            "relatedIds": ["10.1.2.1.1"]
+        },
+        {
+            "id": "10-iq-106",
+            "topicId": "10.1.2",
+            "question": "Why does a Predicate<T> not convert to Func<T, bool>, and what do you do about it?",
+            "answer": "Delegate types are nominal: identical signatures do not make them convertible. You can wrap one, for example new Func<T, bool>(predicate), which adds a second delegate call.\n\nThe duplication is historical, from before Func existed. In new APIs I use Func<T, bool> so it works with LINQ, and accept the older types only where List<T> and Array methods require them.",
+            "keyPoints": ["Nominal typing", "Wrap to convert", "Prefer Func in new APIs"],
+            "followUps": [],
+            "relatedIds": ["10.1.2.1.2"]
         },
         {
             "id": "10-iq-9",
+            "topicId": "10.1.2",
             "question": "A teammate writes items.ForEach(async item => await SaveAsync(item)); and says it saves everything. What's wrong, and how would you fix it?",
             "answer": "List<T>.ForEach takes an Action<T>, so the async lambda becomes async void. ForEach calls it for each item, each call runs until its first await and returns, and ForEach finishes while the saves are still in flight. Nothing awaits them, so the caller can't know when they're done, and if one throws, the exception goes to the synchronization context or thread pool, which by default crashes the process. In a test it may look fine because the saves complete before the process exits.\n\nThe fix depends on the concurrency we want. Sequential: foreach (var item in items) await SaveAsync(item);. Concurrent with a limit: await Parallel.ForEachAsync(items, new ParallelOptions { MaxDegreeOfParallelism = 4 }, async (item, ct) => await SaveAsync(item, ct));. Unbounded: await Task.WhenAll(items.Select(SaveAsync)), which I'd only use for small sets.\n\nIn code review I watch for async lambdas passed to Action parameters; analyzers such as VSTHRD101 or the async-void rule in Roslynator flag them.",
             "keyPoints": [
@@ -179,7 +108,40 @@
             "relatedIds": ["10.1.2.2.1", "10.2.1.1.1"]
         },
         {
+            "id": "10-iq-107",
+            "topicId": "10.1.2",
+            "question": "How would you implement a strategy pattern in modern C#?",
+            "answer": "If each strategy is a single behaviour, a delegate is enough: a dictionary from key to Func, chosen at run time, with no class per case.\n\nWhen strategies need dependencies, several methods or their own tests and lifetimes, I use an interface and keyed services in DI. In both cases the point is that the caller does not branch on the type; I avoid introducing the pattern for two cases that a switch expresses clearly.",
+            "keyPoints": [
+                "Delegates for single behaviour",
+                "Interfaces for dependencies",
+                "Keyed lookup",
+                "Avoid over-engineering"
+            ],
+            "followUps": [],
+            "relatedIds": ["10.1.2.2.1"]
+        },
+        {
+            "id": "10-iq-108",
+            "topicId": "10.1.2",
+            "question": "Explain delegate variance with a practical example.",
+            "answer": "A method returning Cat can be used as Func<Animal>, and a handler accepting Animal can be used as Action<Cat>. Outputs are covariant and inputs contravariant, so a general logger of Animal can be subscribed wherever a Cat handler is wanted.\n\nIt works for reference types only, since value types would need boxing. One trap: combining delegates that were converted by variance can fail at run time because their actual types differ.",
+            "keyPoints": ["Covariant results", "Contravariant parameters", "Reference types only", "Combine can throw"],
+            "followUps": [],
+            "relatedIds": ["10.1.2.2.2"]
+        },
+        {
+            "id": "10-iq-109",
+            "topicId": "10.2.1",
+            "question": "What is the difference between an expression lambda and a statement lambda in practice?",
+            "answer": "An expression lambda has a single expression whose value is returned; a statement lambda has a block with explicit returns. Both compile to the same kind of method.\n\nThe differences are that only expression lambdas convert to expression trees, and that long statement lambdas hide logic and give unhelpful names in stack traces. Past a few lines I extract a named method.",
+            "keyPoints": ["Expression vs block", "Only expressions form trees", "Extract long bodies"],
+            "followUps": [],
+            "relatedIds": ["10.2.1.1.1"]
+        },
+        {
             "id": "10-iq-10",
+            "topicId": "10.2.1",
             "question": "Which lambda features from C# 10 to C# 14 matter in day-to-day code, and how do they affect API design?",
             "answer": "C# 10 gave lambdas and method groups a natural type, so var f = (int x) => x * 2; works and a lambda can be passed where a parameter is just Delegate. It also added explicit return types (object (bool b) => ...) and attributes on lambdas and their parameters. Together these enabled ASP.NET Core minimal APIs, which inspect a lambda's parameters and attributes to bind requests.\n\nC# 12 added default parameter values and params arrays in lambdas; since Func can't carry those, the compiler synthesises an anonymous delegate type. C# 14 lets you put modifiers like out, ref or scoped on implicitly typed lambda parameters, so (text, out result) => int.TryParse(text, out result) works without spelling out types. static lambdas (C# 9) and the rule that two _ parameters are discards are smaller but useful in reviews.\n\nFor API design: accept Func and Action, or a specific delegate when you need ref or out; offer overloads that take a state argument so callers can use static lambdas without closures; and since .NET 9, Func and Action allow ref struct arguments, so span-based callbacks no longer need custom delegate types.",
             "keyPoints": [
@@ -191,6 +153,332 @@
             ],
             "followUps": [],
             "relatedIds": ["10.2.1.1.2", "10.2.1.1.3", "10.2.1.2.1"]
+        },
+        {
+            "id": "10-iq-110",
+            "topicId": "10.2.1",
+            "question": "How do lambdas interact with async, and what is the classic mistake?",
+            "answer": "An async lambda returns a Task when the target delegate does. When the target is an Action it becomes async void: the caller cannot await it, and an exception is raised on the synchronisation context or thread pool, usually crashing the process.\n\nSo I accept Func<Task> in my APIs, and I check calls such as ForEach or timer callbacks for this.",
+            "keyPoints": [
+                "Func<Task> vs Action",
+                "async void cannot be awaited",
+                "Unhandled exceptions",
+                "Review library callbacks"
+            ],
+            "followUps": [],
+            "relatedIds": ["10.2.1.1.3"]
+        },
+        {
+            "id": "10-iq-111",
+            "topicId": "10.2.1",
+            "question": "What do static lambdas buy you?",
+            "answer": "static on a lambda forbids capturing locals or this, so the compiler rejects accidental captures. That guarantees no closure object and lets the delegate be cached.\n\nWhen state is needed I prefer APIs that accept a state argument, such as GetOrAdd with a factory argument, so the lambda can stay static. I use it on hot paths and as documentation of intent.",
+            "keyPoints": ["Compile-time capture check", "No closure allocation", "State arguments"],
+            "followUps": [],
+            "relatedIds": ["10.2.1.2.1"]
+        },
+        {
+            "id": "10-iq-2",
+            "topicId": "10.2.2",
+            "question": "Explain closures in C#: how capture is implemented, what it costs, and the bugs it causes.",
+            "answer": "When a lambda or local function uses a local variable or parameter from its enclosing scope, the compiler moves that variable into a generated class (a display class) and rewrites every use, inside and outside the lambda, to go through a field on that object. So the lambda captures the variable, not its value: changes after the lambda is created are visible, and the variable lives as long as any delegate referencing the closure.\n\nThe costs are an allocation for the closure, created when the captured variable's scope is entered (for parameters, at method entry, even on paths that never create the lambda), plus a delegate allocation. Long-lived delegates such as event handlers or cached callbacks also extend the lifetime of everything in the closure, which can retain large objects.\n\nThe classic bugs are capturing a for loop variable, which is one variable for the whole loop (foreach has had a fresh variable per iteration since C# 5), and unintentionally capturing this, which keeps the whole object alive. To avoid them on hot paths, I use static lambdas with APIs that take a state argument, or move the lambda into a separate method so the allocation only happens when needed.",
+            "keyPoints": [
+                "Captured variables are hoisted into a display class",
+                "Captures the variable, not the value",
+                "Closure allocated when the scope is entered, even on unused paths",
+                "for loop variable shared; foreach fresh per iteration since C# 5",
+                "static lambdas plus state overloads avoid allocations"
+            ],
+            "code": {
+                "title": "A closure allocated before the early return",
+                "language": "csharp",
+                "code": "using System.Collections.Concurrent;\n\nvar cache = new ConcurrentDictionary<int, string>();\ncache[1] = \"cached\";\n\nMeasure(\"capturing lambda\", () => GetCapturing(1, \"p\"));\n// Output 1: capturing lambda: allocates\nMeasure(\"static lambda with state\", () => GetWithState(1, \"p\"));\n// Output 2: static lambda with state: no allocation\n\nstring GetCapturing(int key, string prefix)\n{\n    if (cache.TryGetValue(key, out string? value))\n    {\n        return value;\n    }\n\n    // prefix is captured, so the closure is created at method entry\n    return cache.GetOrAdd(key, k => prefix + k);\n}\n\nstring GetWithState(int key, string prefix)\n{\n    if (cache.TryGetValue(key, out string? value))\n    {\n        return value;\n    }\n\n    // static lambda: prefix comes in as state\n    return cache.GetOrAdd(key, static (k, p) => p + k, prefix);\n}\n\nstatic void Measure(string label, Func<string> action)\n{\n    // Warm up first, so only steady-state calls count\n    action();\n    long before = GC.GetAllocatedBytesForCurrentThread();\n    for (int i = 0; i < 1_000; i++)\n    {\n        action();\n    }\n\n    long bytes = GC.GetAllocatedBytesForCurrentThread() - before;\n    Console.WriteLine(\n        $\"{label}: {(bytes > 0 ? \"allocates\" : \"no allocation\")}\"\n    );\n}",
+                "expectedOutput": "capturing lambda: allocates\nstatic lambda with state: no allocation",
+                "runnable": true
+            },
+            "followUps": [
+                {
+                    "question": "How would you confirm that a closure allocates in a hot path?",
+                    "answer": "Use BenchmarkDotNet with MemoryDiagnoser, or measure GC.GetAllocatedBytesForCurrentThread around a loop, or look for <>c__DisplayClass types in a memory profiler. A decompiler such as ILSpy shows the generated closure class."
+                }
+            ],
+            "relatedIds": ["10.2.2.1.1", "10.2.2.1.2", "10.2.2.2.1"]
+        },
+        {
+            "id": "10-iq-112",
+            "topicId": "10.2.2",
+            "question": "What exactly does a closure capture: values or variables?",
+            "answer": "Variables. The compiler moves captured locals into a generated class shared by the enclosing method and the lambdas, so a change made after creating the lambda is visible when it runs, and changes inside it are visible outside.\n\nIf I want the value at that moment, I copy it into a new local in the narrowest scope. This also explains why captured state can be shared across threads and needs synchronisation.",
+            "keyPoints": ["Captures variables", "Compiler-generated class", "Copy for a snapshot", "Shared state and threads"],
+            "followUps": [],
+            "relatedIds": ["10.2.2.1.1"]
+        },
+        {
+            "id": "10-iq-113",
+            "topicId": "10.2.2",
+            "question": "Explain the loop-variable capture pitfall and which loops have it.",
+            "answer": "In a for loop there is one variable for the whole loop, so lambdas created in it all see its final value when run later. Since C# 5, foreach declares a fresh variable per iteration, so it no longer has the problem.\n\nThe fix in for and while loops is a local copy inside the body. It shows up with deferred work: tasks, event handlers and lazy LINQ queries.",
+            "keyPoints": ["for shares one variable", "foreach is per iteration", "Local copy", "Deferred execution"],
+            "followUps": [],
+            "relatedIds": ["10.2.2.1.2"]
+        },
+        {
+            "id": "10-iq-114",
+            "topicId": "10.2.2",
+            "question": "How can closures cause excess allocation or retention, and how do you find it?",
+            "answer": "A capturing lambda allocates a closure object and usually a delegate each time its scope runs. Lambdas in the same scope can share one closure, so a long-lived delegate may keep a large object alive that only a short-lived lambda used.\n\nI find it with an allocation or memory profiler, looking for DisplayClass types. Fixes include static lambdas, passing state explicitly or splitting scopes.",
+            "keyPoints": [
+                "Allocation per scope",
+                "Shared closure extends lifetimes",
+                "DisplayClass in profiler",
+                "Static and state arguments"
+            ],
+            "followUps": [],
+            "relatedIds": ["10.2.2.2.1"]
+        },
+        {
+            "id": "10-iq-3",
+            "topicId": "10.2.3",
+            "question": "Local functions or lambdas: how do you decide, and what are the performance differences?",
+            "answer": "If the helper is only called inside the method, I use a local function. It's a real method: it can be generic, recursive, an iterator or async, take ref and out parameters, and be declared at the bottom after the main logic, which reads well. If it captures variables and is only called directly, the compiler passes them in a struct by reference, so there's no heap allocation and no delegate.\n\nI use a lambda when I need a delegate value: passing it to LINQ, an event, a callback parameter, or storing it. Converting a local function to a delegate has the same cost as a lambda, so the difference only exists while it stays a direct call.\n\nTwo more details: a static local function (C# 8) guarantees it captures nothing, like a static lambda; and the common iterator pattern, a public method that validates arguments and returns a local iterator function, uses local functions precisely to get eager validation with lazy enumeration.",
+            "keyPoints": [
+                "Local function: named, generic, recursive, iterator/async, ref/out",
+                "No delegate; struct closure when only called directly",
+                "Lambda when a delegate value is needed",
+                "Converting to a delegate brings the allocation back",
+                "static local functions; validate-then-iterate pattern"
+            ],
+            "followUps": [],
+            "relatedIds": ["10.2.3.1.1"]
+        },
+        {
+            "id": "10-iq-115",
+            "topicId": "10.2.3",
+            "question": "How do local functions help with argument checks in iterators and async methods?",
+            "answer": "An iterator body does not run until enumeration, so a validation inside it fires late and far from the bad call. I make the public method a normal one that validates eagerly and returns the result of a local iterator function.\n\nThe same shape works for async when the exception should be thrown at the call rather than stored in the task. A static local function avoids accidental captures.",
+            "keyPoints": ["Deferred iterator body", "Validate in outer method", "Same for async", "static local functions"],
+            "followUps": [],
+            "relatedIds": ["10.2.3.1.1"]
+        },
+        {
+            "id": "10-iq-7",
+            "topicId": "10.2.3",
+            "question": "What are expression trees, how does IQueryable<T> use them, and when would you build or compile one yourself?",
+            "answer": "When a lambda is assigned to Expression<TDelegate>, the compiler emits code that builds a tree of Expression objects describing it, such as a parameter, a member access and a binary operator, instead of compiling it to IL. Code can inspect that tree. That's what IQueryable<T> providers like EF Core do: Queryable.Where takes an Expression<Func<T, bool>>, the provider walks the tree and translates it to SQL. A Func overload would run in memory instead, which is the classic bug where a whole table is loaded.\n\nI'd build trees by hand with the Expression factory methods for dynamic filters, for example combining user-selected criteria into one predicate that EF can translate, or for fast accessors: compile a getter for a property once and reuse it instead of reflection.\n\nCompile() is expensive, since it generates IL (or uses an interpreter on platforms without JIT), so compiled delegates must be cached. Not all C# can go into a tree: no statement bodies, no ?., no pattern matching, which also shapes how query code is written.",
+            "keyPoints": [
+                "Lambda to Expression<T>: data describing code, not IL",
+                "IQueryable providers translate trees (e.g., to SQL)",
+                "Func vs Expression overload: in-memory vs server-side",
+                "Hand-built trees: dynamic predicates, fast accessors",
+                "Compile is costly: cache; language subset only"
+            ],
+            "followUps": [
+                {
+                    "question": "How would you combine two Expression<Func<T, bool>> predicates with AND?",
+                    "answer": "Create a new parameter, replace each body's parameter with it using an ExpressionVisitor, then build Expression.Lambda(Expression.AndAlso(left, right), parameter). Using Expression.Invoke instead is simpler but some providers can't translate it."
+                }
+            ],
+            "relatedIds": ["10.2.3.1.2"]
+        },
+        {
+            "id": "10-iq-116",
+            "topicId": "10.2.3",
+            "question": "When would you compile an expression tree yourself, and what are the costs?",
+            "answer": "To generate fast accessors or predicates from run-time information, such as a dynamic filter builder or a mapper. Compile turns the tree into a delegate that runs close to hand-written code.\n\nCompile is expensive, so I cache the delegate. Under ahead-of-time compilation it falls back to interpretation. Where types are known at build time, a source generator is often better.",
+            "keyPoints": [
+                "Dynamic filters and mappers",
+                "Cache compiled delegates",
+                "AOT limitations",
+                "Source generator alternative"
+            ],
+            "followUps": [],
+            "relatedIds": ["10.2.3.1.2"]
+        },
+        {
+            "id": "10-iq-117",
+            "topicId": "10.2.3",
+            "question": "Why can a LINQ query against a database fail or run slowly when you call your own method inside the predicate?",
+            "answer": "With IQueryable the lambda is data, an expression tree, that the provider translates to SQL. It cannot translate arbitrary C# methods, so it throws, or the code forces evaluation in memory after loading far more rows.\n\nI express the logic as operators the provider understands, or reusable Expression<Func<T, bool>> values, and check the generated SQL in logs.",
+            "keyPoints": ["Trees are translated", "Unknown methods fail", "Client-side evaluation risk", "Inspect SQL"],
+            "followUps": [],
+            "relatedIds": ["10.2.3.1.2"]
+        },
+        {
+            "id": "10-iq-118",
+            "topicId": "10.3.1",
+            "question": "What does the event keyword add over a public delegate field?",
+            "answer": "It restricts outside code to += and -=. Others cannot replace the whole invocation list with =, invoke the event, or read who is subscribed. Interfaces can declare events, and accessors can be customised.\n\nSo the publisher stays in control of when it is raised. A settable delegate property is still right for a single replaceable callback.",
+            "keyPoints": [
+                "Only add and remove outside",
+                "Only the owner raises",
+                "Can be on interfaces",
+                "Callback property for one consumer"
+            ],
+            "followUps": [],
+            "relatedIds": ["10.3.1.1.1"]
+        },
+        {
+            "id": "10-iq-119",
+            "topicId": "10.3.1",
+            "question": "Describe the standard .NET event pattern and why it is shaped that way.",
+            "answer": "The delegate is EventHandler or EventHandler<TEventArgs>, receiving the sender and an args object. Passing sender lets one handler serve many publishers, and an args type lets you add data later without breaking subscribers.\n\nI make args immutable unless handlers must reply, as with Cancel. The pattern is synchronous with no return value, which is a limit when handlers are asynchronous.",
+            "keyPoints": ["sender and args", "Extensible without breaking", "Immutable args", "Synchronous"],
+            "followUps": [],
+            "relatedIds": ["10.3.1.1.2"]
+        },
+        {
+            "id": "10-iq-8",
+            "topicId": "10.3.1",
+            "question": "Is subscribing to and raising events thread-safe in C#? What guarantees do you actually get?",
+            "answer": "For a field-like event, the compiler-generated add and remove accessors use an Interlocked.CompareExchange loop, so concurrent += and -= don't lose subscriptions. Raising isn't covered by that: if (E != null) E(this, args) reads the field twice and can throw NullReferenceException when the last handler is removed in between. E?.Invoke(this, args) reads it once, and since delegates are immutable, that snapshot is stable.\n\nThe snapshot creates a different issue: a handler removed on another thread can still be called once more, because the raiser already holds the old list. Handlers that unsubscribe during Dispose must tolerate being called after disposal, or the class must synchronise disposal with raising.\n\nAlso, handlers run on the raising thread, so a UI subscriber may need to marshal to the UI thread, and handlers that touch shared state need their own synchronisation. Custom add and remove accessors lose the compiler's thread safety unless you add a lock.",
+            "keyPoints": [
+                "Generated accessors are lock-free with CompareExchange",
+                "Raise with ?.Invoke: single read of an immutable delegate",
+                "Handlers may run after unsubscription",
+                "Handlers run on the raising thread",
+                "Custom accessors need their own synchronisation"
+            ],
+            "followUps": [],
+            "relatedIds": ["10.3.1.1.3", "10.3.1.2.1"]
+        },
+        {
+            "id": "10-iq-120",
+            "topicId": "10.3.1",
+            "question": "When would you write custom add and remove accessors?",
+            "answer": "To store handlers somewhere else: forwarding to another object's event, keeping many rarely used events in a dictionary to save memory, or building weak subscriptions.\n\nOnce I write them, the compiler's thread-safe implementation is gone, so I must combine delegates under a lock or with Interlocked, and raise from my own storage.",
+            "keyPoints": ["Forwarding or sparse storage", "Weak events", "Own thread safety", "Raise from backing store"],
+            "followUps": [],
+            "relatedIds": ["10.3.1.2.1"]
+        },
+        {
+            "id": "10-iq-121",
+            "topicId": "10.3.2",
+            "question": "Who should be responsible for unsubscribing?",
+            "answer": "The subscriber, because it knows its own lifetime. If the publisher lives as long or longer than the subscriber, it must unsubscribe, typically in Dispose. When the publisher dies first or with it, nothing is needed.\n\nI make the subscription explicit and symmetrical, and be wary of static events, which live for the whole process.",
+            "keyPoints": ["Subscriber owns it", "Compare lifetimes", "Dispose", "Static events"],
+            "followUps": [],
+            "relatedIds": ["10.3.2.1.1"]
+        },
+        {
+            "id": "10-iq-122",
+            "topicId": "10.3.2",
+            "question": "Why does unsubscribing with a lambda often do nothing?",
+            "answer": "-= looks for a delegate with equal target and method. A second lambda expression with the same text compiles to a different method, so it does not match, and no error is raised.\n\nI keep the delegate in a field or variable and remove that, or use a named method or local function. Wrapping subscription in an IDisposable that holds the reference makes it hard to get wrong.",
+            "keyPoints": ["Equality by target and method", "Silent no-op", "Keep the reference", "IDisposable wrapper"],
+            "followUps": [],
+            "relatedIds": ["10.3.2.1.2"]
+        },
+        {
+            "id": "10-iq-5",
+            "topicId": "10.3.2",
+            "question": "Our desktop app's memory grows every time a user opens and closes a window. How would you check whether event subscriptions are the cause, and how would you fix it?",
+            "answer": "I'd take two memory snapshots, before and after opening and closing the window several times, with dotMemory, the Visual Studio diagnostic tools, or dotnet-gcdump, and compare the counts of the window or ViewModel types. If closed instances survive a forced GC, I'd look at their retention paths. An event leak shows a path from a long-lived root, typically a static event, a singleton service or a timer, through a delegate's _target field to the window.\n\nThe fix depends on ownership. The subscriber should unsubscribe when it's done, in Dispose or the window's Closed handler, using the same delegate instance it subscribed with, which means storing lambdas in a field. If the publisher is long-lived and subscribers don't have a clear end, a weak event pattern (WeakEventManager in WPF, or a ConditionalWeakTable-based helper) avoids the strong reference. A subscription API that returns IDisposable makes the right behaviour the easy one.\n\nAfterwards I'd add a regression test that opens and closes the window, forces a GC, and asserts that a WeakReference to it is dead.",
+            "keyPoints": [
+                "Compare heap snapshots; count surviving instances",
+                "Retention path from a long-lived publisher via delegate target",
+                "Unsubscribe with the same delegate instance in Dispose/Closed",
+                "Weak event pattern when lifetimes are unclear",
+                "Regression test with WeakReference and GC.Collect"
+            ],
+            "followUps": [
+                {
+                    "question": "Does the publisher holding a short-lived subscriber matter if the publisher itself is short-lived?",
+                    "answer": "No. If the publisher becomes unreachable, its delegate list goes with it. The leak only happens when the publisher outlives the subscriber, so check publisher lifetime first."
+                }
+            ],
+            "relatedIds": ["10.3.2.2.1", "10.3.2.1.2"]
+        },
+        {
+            "id": "10-iq-6",
+            "topicId": "10.3.2",
+            "question": "How would you raise an event so that one misbehaving subscriber can't stop the others, and what changes if handlers are asynchronous?",
+            "answer": "A normal raise is a multicast invocation: handlers run in order on the raising thread, and the first exception stops the rest and propagates to whoever raised the event. If subscribers are untrusted (plug-ins, other teams' modules), I take one snapshot of the delegate, loop over GetInvocationList(), and call each handler in its own try/catch, logging failures and optionally throwing an AggregateException at the end so they aren't silently swallowed.\n\nFor asynchronous work, an EventHandler with async void handlers is unsafe: the raiser can't await them, and their exceptions crash the process. Instead I define a delegate that returns Task, such as Func<object, TArgs, Task>, raise it by invoking each handler and awaiting them one by one or with Task.WhenAll, and handle exceptions there. Libraries like Microsoft.VisualStudio.Threading offer an AsyncEventHandler for this.\n\nI'd also document whether handlers run sequentially or concurrently and on which thread, because subscribers will depend on it.",
+            "keyPoints": [
+                "Default: sequential, first exception stops the rest",
+                "Snapshot, iterate GetInvocationList, try/catch per handler",
+                "Aggregate or log failures; don't swallow silently",
+                "Async: Task-returning handler delegate, await each or WhenAll",
+                "Document ordering and threading guarantees"
+            ],
+            "code": {
+                "title": "Isolating handler failures",
+                "language": "csharp",
+                "code": "var bus = new Bus();\nbus.Message += (s, text) => Console.WriteLine($\"logger: {text}\");\nbus.Message += (s, text) =>\n    throw new InvalidOperationException(\"broken plug-in\");\nbus.Message += (s, text) => Console.WriteLine($\"metrics: {text}\");\n\ntry\n{\n    bus.Publish(\"order placed\");\n}\ncatch (AggregateException ex)\n{\n    Console.WriteLine(\n        $\"{ex.InnerExceptions.Count} handler failed: {ex.InnerExceptions[0].Message}\"\n    );\n}\n\n// Output 1: logger: order placed\n// Output 2: metrics: order placed\n// Output 3: 1 handler failed: broken plug-in\n\nclass Bus\n{\n    public event EventHandler<string>? Message;\n\n    public void Publish(string text)\n    {\n        // One snapshot.\n        EventHandler<string>? handlers = Message;\n        if (handlers is null)\n        {\n            return;\n        }\n\n        List<Exception>? failures = null;\n        foreach (\n            EventHandler<string> handler in handlers\n                .GetInvocationList()\n                .Cast<EventHandler<string>>()\n        )\n        {\n            try\n            {\n                handler(this, text);\n            }\n            catch (Exception ex)\n            {\n                // Collect the failure and keep going\n                (failures ??= []).Add(ex);\n            }\n        }\n\n        if (failures is not null)\n        {\n            // Report every failure at once\n            throw new AggregateException(failures);\n        }\n    }\n}",
+                "expectedOutput": "logger: order placed\nmetrics: order placed\n1 handler failed: broken plug-in",
+                "runnable": true
+            },
+            "followUps": [],
+            "relatedIds": ["10.3.2.2.2", "10.1.1.2.2"]
+        },
+        {
+            "id": "10-iq-123",
+            "topicId": "10.3.2",
+            "question": "An event handler must do async work. What are your options?",
+            "answer": "With the standard pattern it has to be async void, so the publisher cannot know when it finishes and an escaping exception can crash the process. At minimum I catch everything inside.\n\nIf the publisher needs completion or errors, I replace the event with a Func<CancellationToken, Task> callback list and await them, or push the work to a Channel and process it elsewhere.",
+            "keyPoints": ["async void risks", "Catch inside", "Task-returning callbacks", "Queue the work"],
+            "followUps": [],
+            "relatedIds": ["10.3.2.2.2"]
+        },
+        {
+            "id": "10-iq-4",
+            "topicId": "10.3.3",
+            "question": "Compare events, plain delegate callbacks, IObservable<T> and Channel<T> for notifying other components. When would you use each?",
+            "answer": "A delegate parameter or property is right for one consumer that the caller provides, like a progress callback or a strategy. An event is for zero or more subscribers that the publisher doesn't know about, with the standard sender and args pattern; it's synchronous, so handlers run on the raising thread and their exceptions come back to the raiser.\n\nIObservable<T> fits when the stream has a beginning and an end: it adds completion and error, Subscribe returns an IDisposable so unsubscribing is easy, and with Rx you can compose operators like Throttle or Buffer. It's more machinery and a dependency, so I use it when composition is the point.\n\nWhen the producer and consumer should be decoupled in time or across threads, especially with back-pressure, I use Channel<T> or IAsyncEnumerable<T>: the producer writes, the consumer reads asynchronously at its own pace, and a bounded channel slows the producer down. Events can't express back-pressure at all, and async void handlers are a trap there.",
+            "keyPoints": [
+                "Delegate callback: one known consumer",
+                "Event: many unknown subscribers, synchronous, raiser sees exceptions",
+                "IObservable<T>: completion/error, IDisposable subscription, composition",
+                "Channel<T>/IAsyncEnumerable<T>: async decoupling, back-pressure",
+                "Choose by number of consumers, threading and lifetime"
+            ],
+            "followUps": [
+                {
+                    "question": "Why are async void event handlers dangerous?",
+                    "answer": "The raiser can't await them, so it continues before they finish, and an exception escapes to the synchronization context or thread pool, which crashes the process by default. Catch everything inside the handler, or design an async event with Func<..., Task> handlers that the raiser awaits."
+                }
+            ],
+            "relatedIds": ["10.3.3.1.1", "10.3.1.1.1", "10.1.2.2.1"]
+        },
+        {
+            "id": "10-iq-124",
+            "topicId": "10.3.3",
+            "question": "When would you choose IObservable<T> or a channel over an event?",
+            "answer": "IObservable<T> suits streams that are composed: filtering, throttling, combining, with completion and errors and disposal as the unsubscribe. It usually brings in Reactive Extensions.\n\nChannels and IAsyncEnumerable suit pipelines where the consumer pulls at its own pace and backpressure matters. Events fit simple notifications from one object to whoever cares.",
+            "keyPoints": [
+                "Composition of streams",
+                "Disposal and completion",
+                "Backpressure favours channels",
+                "Events for simple notification"
+            ],
+            "followUps": [],
+            "relatedIds": ["10.3.3.1.1"]
+        },
+        {
+            "id": "10-iq-125",
+            "topicId": "10.3.3",
+            "question": "How would you design a thread-safe publisher for many subscribers?",
+            "answer": "Keep an immutable array of subscribers and swap it under a lock on subscribe and unsubscribe; publishing reads the current snapshot without locking. Never call subscriber code while holding a lock, since it can deadlock or re-enter.\n\nThen decide the policy for slow or failing subscribers: isolate exceptions, and if needed give each its own bounded queue.",
+            "keyPoints": ["Snapshot of subscribers", "No callbacks under lock", "Isolate failures", "Per-subscriber queues"],
+            "followUps": [],
+            "relatedIds": ["10.3.3.1.1"]
+        },
+        {
+            "id": "10-iq-126",
+            "topicId": "10.3.3",
+            "question": "How does the observer pattern differ from a message broker?",
+            "answer": "The observer pattern is in process: the publisher holds references to subscribers and calls them, so delivery is immediate and lost if the process dies.\n\nA broker decouples producer and consumer in time and deployment, with persistence, retries and possible duplicates, so consumers must be idempotent. I do not reach for one unless that decoupling or durability is needed.",
+            "keyPoints": ["In process and synchronous", "No durability", "Broker adds retries and duplicates", "Idempotency"],
+            "followUps": [],
+            "relatedIds": ["10.3.3.1.1"]
+        },
+        {
+            "id": "10-iq-127",
+            "topicId": "10.3.3",
+            "question": "How do you test code that raises or consumes events?",
+            "answer": "For a publisher I subscribe in the test, trigger the behaviour and assert on what was received, including order and arguments. For a consumer, I raise the event through a fake implementing the publisher's interface, then verify it unsubscribes on disposal.\n\nAsynchronous delivery needs a TaskCompletionSource with a timeout rather than sleeps.",
+            "keyPoints": ["Record received events", "Fake publisher", "Verify unsubscribe", "No sleeps"],
+            "followUps": [],
+            "relatedIds": ["10.3.3.1.1"]
         }
     ],
     "sources": [
