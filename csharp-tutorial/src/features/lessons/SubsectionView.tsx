@@ -1,5 +1,6 @@
 import { tutorial } from "../../app/tutorials";
 import type { SubsectionNode } from "../../types/lesson";
+import { useHasTopicPractice } from "../assessments/hasTopicPractice";
 import { SectionPractice } from "../assessments/SectionPractice";
 import { LevelLabel } from "../curriculum/LevelLabel";
 import { exampleAnchorId } from "../discuss/deepLinks";
@@ -15,6 +16,7 @@ interface Props {
 
 export function SubsectionView({ node }: Props) {
     const hasContent = node.explanation.trim().length > 0;
+    const practice = useHasTopicPractice(node.id);
     const promptContext = usePromptContext(node.id);
 
     return (
@@ -68,8 +70,8 @@ export function SubsectionView({ node }: Props) {
                 </section>
             )}
 
-            {/* A tutorial with a quiz for each topic has no quick ones under its subsections. */}
-            {node.quiz.length > 0 && !tutorial.topicPractice && <Quiz questions={node.quiz} promptContext={promptContext} />}
+            {/* A module with a quiz for each topic has no quick ones under its subsections. */}
+            {node.quiz.length > 0 && !practice && <Quiz questions={node.quiz} promptContext={promptContext} />}
 
             {node.sources.length > 0 && (
                 <footer className="sources">

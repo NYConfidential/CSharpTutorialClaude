@@ -141,6 +141,8 @@ let missingAssessments = { quizFile: [], interviewFile: [] };
 
 /** Whether the tutorial being checked gives each topic its own quiz and interview questions. */
 let topicPractice = false;
+/** Whether all of its modules do; a single module can be marked topicPractice in curriculum.json instead. */
+let tutorialPractice = false;
 
 /** Each entry names its topic, and every topic of the module has at least one; or no entry names a topic. */
 function checkTopicIds(file, entries, what, nodes) {
@@ -538,6 +540,7 @@ function main() {
             if (node.level === "lesson" && !nonEmptyString(node.goal)) errors.push(`${file}: lesson ${node.id} has no goal`);
         }
 
+        topicPractice = tutorialPractice || mod.topicPractice === true;
         checkAssessments(mod, nodes, referencedFiles);
 
         const subsections = [...nodes.values()].filter((node) => node.level === "subsection");
@@ -592,7 +595,8 @@ function main() {
 }
 
 for (const { id, topicPractice: perTopic } of tutorials) {
-    topicPractice = perTopic === true;
+    tutorialPractice = perTopic === true;
+    topicPractice = tutorialPractice;
     contentDir = path.join(contentRoot, id);
     assessmentIds.clear();
     missingAssessments = { quizFile: [], interviewFile: [] };

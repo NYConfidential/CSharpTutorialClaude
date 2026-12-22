@@ -68,6 +68,7 @@ export function buildMenuTree(
     topicPractice = false,
 ): MenuItem[] {
     return modules.map((module) => {
+        const perTopic = topicPractice || module.topicPractice === true;
         const entry = byModuleId[module.id];
         const content = entry?.content ?? null;
         const hasContent = module.contentFile !== null;
@@ -79,15 +80,17 @@ export function buildMenuTree(
             const topics = lesson.topics.map((topic): MenuItem => {
                 const sections = content
                     ? childrenAt(findNode(content, topic.id), "section").map((section): MenuItem => {
-                          const subsections = childrenAt(section, "subsection").map((subsection): MenuItem => ({
-                              ...base,
-                              id: subsection.id,
-                              title: subsection.title,
-                              level: "subsection",
-                              depth: 4,
-                              children: [],
-                              expandable: false,
-                          }));
+                          const subsections = childrenAt(section, "subsection").map(
+                              (subsection): MenuItem => ({
+                                  ...base,
+                                  id: subsection.id,
+                                  title: subsection.title,
+                                  level: "subsection",
+                                  depth: 4,
+                                  children: [],
+                                  expandable: false,
+                              }),
+                          );
 
                           return {
                               ...base,
@@ -102,7 +105,7 @@ export function buildMenuTree(
                     : [];
 
                 // They wait for the sections they follow.
-                const children = topicPractice && !pending ? [...sections, ...practiceItems(module, topic.id, 3)] : sections;
+                const children = perTopic && !pending ? [...sections, ...practiceItems(module, topic.id, 3)] : sections;
 
                 return {
                     ...base,
@@ -127,7 +130,7 @@ export function buildMenuTree(
             };
         });
 
-        const children = topicPractice ? lessons : [...lessons, ...practiceItems(module, module.id, 1)];
+        const children = perTopic ? lessons : [...lessons, ...practiceItems(module, module.id, 1)];
 
         return {
             ...base,

@@ -17,7 +17,7 @@ A lesson has an overview page, showing its `goal` (one plain sentence in the les
 
 ## Per-topic quizzes and interview questions
 
-A tutorial with `"topicPractice": true` in `tutorials.json` (React) gives each topic its own quiz and interview questions, instead of the module's two pages: buttons under the topic's title and cards at its end open it in a panel, and buttons under each section's and subsection's heading open it at that part. The files, their wiring in `curriculum.json` and their fields are the ones described below, one `quizzes/module-NN.json` and one `interview/module-NN.json` per module, with these differences:
+A tutorial with `"topicPractice": true` in `tutorials.json` (React) gives each topic its own quiz and interview questions, instead of the module's two pages: buttons under the topic's title and cards at its end open it in a panel, and buttons under each section's and subsection's heading open it at that part. A single module can switch first, with `"topicPractice": true` on it in `curriculum.json`. The files, their wiring in `curriculum.json` and their fields are the ones described below, one `quizzes/module-NN.json` and one `interview/module-NN.json` per module, with these differences:
 
 - Every quiz and every interview question has a `topicId` such as `"2.1.3"`.
 - Every topic of the module needs at least one quiz and one interview question, so add a module's file only when it covers all its topics.

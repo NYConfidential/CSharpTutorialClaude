@@ -1,7 +1,7 @@
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
-import { tutorial } from "../../app/tutorials";
 import { StatusMessage } from "../../components/StatusMessage";
 import type { ContentNode } from "../../types/lesson";
+import { hasTopicPractice } from "../assessments/hasTopicPractice";
 import { SectionPractice } from "../assessments/SectionPractice";
 import { TopicPractice } from "../assessments/TopicPractice";
 import { useTopicPractice } from "../assessments/useTopicPractice";
@@ -48,7 +48,7 @@ export function LessonPage({ onPick }: { onPick: () => void }) {
     const keptAt = useAppSelector((state) => state.curriculum.keptAt);
     const pageRef = useRef<HTMLDivElement>(null);
     const ready = selected?.module.contentFile === null || entry?.status === "succeeded";
-    const practice = useTopicPractice(tutorial.topicPractice && selected?.topic ? selected.module : null);
+    const practice = useTopicPractice(selected?.topic && hasTopicPractice(selected.module) ? selected.module : null);
     // A place inside the quizzes or interview questions, or the way back to one, has to wait for their files.
     const waiting = !practice.settled && (restore !== null || /quizzes|interview/.test(selectedNodeId ?? ""));
 
@@ -156,7 +156,7 @@ export function LessonPage({ onPick }: { onPick: () => void }) {
                         <NodeView key={child.id} node={child} />
                     ))}
                     <BackToTop id={id} />
-                    {tutorial.topicPractice && (
+                    {hasTopicPractice(module) && (
                         <TopicPractice key={id} module={module} topicId={id} topicTitle={selected.title} />
                     )}
                 </>

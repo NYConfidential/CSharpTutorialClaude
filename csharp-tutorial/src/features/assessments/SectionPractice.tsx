@@ -1,10 +1,10 @@
 import "./assessments.css";
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
-import { tutorial } from "../../app/tutorials";
 import { type AssessmentKind, assessmentNodeId, type InterviewFile, type QuizFile } from "../../types/assessment";
 import { nodeSelected, practiceFromSet } from "../curriculum/curriculumSlice";
 import { levelLabel } from "../curriculum/levelLabels";
 import { pageIdOf } from "../curriculum/pages";
+import { hasTopicPractice } from "./hasTopicPractice";
 import { isAbout } from "./related";
 
 const NAMES: Record<AssessmentKind, string> = { quizzes: "Quiz", interview: "Interview" };
@@ -28,7 +28,7 @@ export function SectionPractice({ id }: { id: string }) {
 
     const spot = useAppSelector((state) => state.curriculum.practiceSpot);
 
-    if (!tutorial.topicPractice) {
+    if (!hasTopicPractice(module)) {
         return null;
     }
 

@@ -31,6 +31,8 @@ export interface CurriculumModule {
     quizFile?: string | null;
     /** Path relative to the tutorial's content folder of the module's interview questions, e.g. "interview/module-13.json"; null or absent until written. */
     interviewFile?: string | null;
+    /** Gives this module's topics their own quizzes and interview questions before the whole tutorial is marked topicPractice. */
+    topicPractice?: boolean;
     /** The content file holds titles only so far: the menu shows all of its levels, and marks the module "soon". */
     outlineOnly?: boolean;
     lessons: CurriculumLesson[];

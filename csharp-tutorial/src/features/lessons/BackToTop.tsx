@@ -1,9 +1,9 @@
-import { tutorial } from "../../app/tutorials";
+import { useHasTopicPractice } from "../assessments/hasTopicPractice";
 import { levelLabel } from "../curriculum/levelLabels";
 
 /** At the end of a topic, section or subsection: back up to its heading. */
 export function BackToTop({ id }: { id: string }) {
-    if (!tutorial.topicPractice) {
+    if (!useHasTopicPractice(id)) {
         return null;
     }
 
