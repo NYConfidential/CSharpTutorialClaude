@@ -55,13 +55,14 @@ export function SectionPractice({ id }: { id: string }) {
                 type="button"
                 className="part-button"
                 aria-haspopup="dialog"
+                aria-label={`${NAMES[kind]} on ${levelLabel(id)}, ${about.length} questions`}
                 onClick={() => {
                     const panel = assessmentNodeId(topicId, kind);
                     dispatch(practiceFromSet(whole ? null : id));
                     dispatch(nodeSelected(whole ? panel : `${panel}/${target.id}`));
                 }}
             >
-                {NAMES[kind]} on {levelLabel(id)}
+                {NAMES[kind]}
                 <span className="part-count">{about.length}</span>
             </button>
         );
