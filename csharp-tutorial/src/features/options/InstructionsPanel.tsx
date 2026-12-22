@@ -1,4 +1,5 @@
 import projectSettings from "../../../docs/project-settings.json";
+import { CopyButton } from "./CopyButton";
 
 type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 
@@ -17,6 +18,9 @@ function headingFor(key: string): string {
     return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/** The whole file, version included, as JSON that can be pasted into another project. */
+const INSTRUCTIONS_TEXT = JSON.stringify(projectSettings, null, 4);
+
 /**
  * The project's instructions, read-only. docs/project-settings.json is built into the app, so this always shows the
  * file as it was in that version, and anything added to the file shows here without a change to this code.
@@ -27,6 +31,7 @@ export function InstructionsPanel() {
     return (
         <div className="instructions">
             <h4 className="font-group-heading">Instructions</h4>
+            <CopyButton label="Copy instructions" text={INSTRUCTIONS_TEXT} />
             <p className="font-group-hint">
                 How Claude works on this project. Read-only, from docs/project-settings.json, version {version}.
             </p>
