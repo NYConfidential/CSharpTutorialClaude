@@ -17,13 +17,13 @@ A lesson has an overview page, showing its `goal` (one plain sentence in the les
 
 ## Per-topic quizzes and interview questions
 
-A tutorial with `"topicPractice": true` in `tutorials.json` (React) gives each topic its own quiz and interview questions, instead of the module's two pages: a card for each at the end of the topic's page opens it in a panel. The files, their wiring in `curriculum.json` and their fields are the ones described below, one `quizzes/module-NN.json` and one `interview/module-NN.json` per module, with these differences:
+A tutorial with `"topicPractice": true` in `tutorials.json` (React) gives each topic its own quiz and interview questions, instead of the module's two pages: buttons under the topic's title and cards at its end open it in a panel, and buttons under each section's and subsection's heading open it at that part. The files, their wiring in `curriculum.json` and their fields are the ones described below, one `quizzes/module-NN.json` and one `interview/module-NN.json` per module, with these differences:
 
 - Every quiz and every interview question has a `topicId` such as `"2.1.3"`.
 - Every topic of the module needs at least one quiz and one interview question, so add a module's file only when it covers all its topics.
 - One quiz per topic, with 2 questions for each subsection and at least 6 in all.
 - 5 interview questions per topic, at most 6, each with a short model answer (one or two short paragraphs).
-- The quiz goes beyond the quick question under each subsection: don't repeat it.
+- The quick questions in a subsection's `quiz` array are not shown in this tutorial. When you write a module's topic quizzes, move the good ones that aren't already covered into them (with new IDs and `"kind": "single"`) and leave the arrays empty.
 - Mix the kinds: `single` (shown as "Multiple choice"), `output` ("Predict the output") and `bug` ("Spot the bug": the faulty code in `code`, the options say what is wrong), with an occasional `multiple`.
 - The first entry of `relatedIds` is the subsection (or section) of the topic that the question tests. It is the label above the question, and it puts the "Quiz" and "Interview" buttons under that part of the page.
 - IDs keep the module's pattern (`1-quiz-3`, `1-quiz-3-q2`, `1-iq-12`), numbered through the file in topic order.

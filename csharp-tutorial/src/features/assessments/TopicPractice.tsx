@@ -5,8 +5,7 @@ import { type AssessmentKind, assessmentNodeId, type InterviewFile, type QuizFil
 import type { CurriculumModule } from "../../types/curriculum";
 import { nodeSelected, practiceFromSet } from "../curriculum/curriculumSlice";
 import { LevelLabel } from "../curriculum/LevelLabel";
-import { ASSESSMENT_NAMES } from "../curriculum/levelLabels";
-import { findNode } from "../lessons/lessonsSlice";
+import { ASSESSMENT_NAMES, levelLabel } from "../curriculum/levelLabels";
 import { closePanel } from "../navigation/history";
 import { TopicInterview } from "./InterviewPage";
 import { PracticePanel } from "./PracticePanel";
@@ -36,7 +35,6 @@ function count(n: number, word: string): string {
 export function TopicPractice({ module, topicId, topicTitle }: Props) {
     const dispatch = useAppDispatch();
     const files = useTopicPractice(module);
-    const content = useAppSelector((state) => state.lessons.byModuleId[module.id]?.content ?? null);
     const practiceFrom = useAppSelector((state) => state.curriculum.practiceFrom);
     const from = practiceFrom?.startsWith(`${topicId}.`) ? practiceFrom : null;
     const restoring = useAppSelector((state) => state.curriculum.restore !== null);
@@ -156,14 +154,7 @@ export function TopicPractice({ module, topicId, topicTitle }: Props) {
                                 open={openKind === kind}
                                 title={`${NAMES[kind]}: ${topicTitle}`}
                                 fromTop={selectedNodeId === id && !from}
-                                back={
-                                    from && (
-                                        <>
-                                            <LevelLabel id={from} />
-                                            <span>{content && findNode(content, from)?.title}</span>
-                                        </>
-                                    )
-                                }
+                                backTo={levelLabel(from ?? topicId)}
                                 onClose={() => {
                                     if (openKind === kind) {
                                         closePanel(topicId, dispatch);

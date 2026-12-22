@@ -5,8 +5,8 @@ interface Props {
     title: string;
     onClose: () => void;
     children: ReactNode;
-    /** Set when a section's button opened the panel: a bar that leads back to it. */
-    back?: ReactNode;
+    /** The badge of what Back returns to: the section or subsection whose button opened the panel, else the topic. */
+    backTo: string;
     /** Opened by the topic's own button: start at the first question. */
     fromTop?: boolean;
 }
@@ -16,7 +16,7 @@ interface Props {
  * sits inside the lesson, so it follows the lesson's font settings, and keeps its content while closed. A modal
  * <dialog>: it traps focus, and closes on Escape, on the × button and on a click beside it.
  */
-export function PracticePanel({ open, title, onClose, children, back, fromTop = false }: Props) {
+export function PracticePanel({ open, title, onClose, children, backTo, fromTop = false }: Props) {
     const ref = useRef<HTMLDialogElement>(null);
     const titleId = useId();
 
@@ -59,13 +59,15 @@ export function PracticePanel({ open, title, onClose, children, back, fromTop = 
                         ×
                     </button>
                 </header>
-                {back && (
-                    <button type="button" className="panel-back" onClick={onClose}>
-                        <span className="panel-back-words">← Back to</span>
-                        {back}
+                <button type="button" className="panel-back" onClick={onClose}>
+                    ← Back to {backTo}
+                </button>
+                <div className="practice-panel-body">
+                    {children}
+                    <button type="button" className="panel-back panel-back-end" onClick={onClose}>
+                        ← Back to {backTo}
                     </button>
-                )}
-                <div className="practice-panel-body">{children}</div>
+                </div>
             </div>
         </dialog>
     );

@@ -315,7 +315,7 @@ function checkQuizFile(file, data, mod, nodes) {
             return;
         }
 
-        const [min, max] = topicPractice ? [6, 20] : [8, 12];
+        const [min, max] = topicPractice ? [6, 30] : [8, 12];
 
         if (quiz.questions.length < min || quiz.questions.length > max) {
             warnings.push(`${where} ${quiz.id}: has ${quiz.questions.length} questions; the guide asks for ${min} to ${max}`);

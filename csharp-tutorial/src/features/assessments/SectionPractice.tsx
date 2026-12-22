@@ -10,13 +10,15 @@ import { isAbout } from "./related";
 const NAMES: Record<AssessmentKind, string> = { quizzes: "Quiz", interview: "Interview" };
 
 /**
- * Under a section's or subsection's content: a button for its quiz questions and one for its interview questions, when
+ * Under the heading of a topic, section or subsection: a button for its quiz questions and one for its interview questions, when
  * the topic has any about it. Each opens the topic's panel, holding all of them, at this part's first one, or at the one
  * the reader left to come and read it. The panel's Back button returns here.
  */
 export function SectionPractice({ id }: { id: string }) {
     const dispatch = useAppDispatch();
     const topicId = pageIdOf(id);
+    // Under the topic's own title the buttons open everything from the top, as the cards at its end do.
+    const whole = id === topicId;
     const module = useAppSelector((state) => state.curriculum.data?.modules.find((m) => m.id === id.split(".")[0]));
     const quizData = useAppSelector((state) => (module?.quizFile ? state.assessments.byFile[module.quizFile]?.data : undefined));
 
@@ -54,8 +56,9 @@ export function SectionPractice({ id }: { id: string }) {
                 className="part-button"
                 aria-haspopup="dialog"
                 onClick={() => {
-                    dispatch(practiceFromSet(id));
-                    dispatch(nodeSelected(`${assessmentNodeId(topicId, kind)}/${target.id}`));
+                    const panel = assessmentNodeId(topicId, kind);
+                    dispatch(practiceFromSet(whole ? null : id));
+                    dispatch(nodeSelected(whole ? panel : `${panel}/${target.id}`));
                 }}
             >
                 {NAMES[kind]} on {levelLabel(id)}

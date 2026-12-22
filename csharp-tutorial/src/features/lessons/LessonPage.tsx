@@ -10,6 +10,7 @@ import { LevelLabel } from "../curriculum/LevelLabel";
 import { levelPath } from "../curriculum/levelLabels";
 import { anchorElementId, showDeepLinkTarget } from "../discuss/deepLinks";
 import { restoreScroll } from "../navigation/scrollPosition";
+import { BackToTop } from "./BackToTop";
 import { LessonOverview } from "./LessonOverview";
 import { fetchModuleContent, findNode, selectModuleEntry } from "./lessonsSlice";
 import { PageNav } from "./PageNav";
@@ -28,10 +29,11 @@ function NodeView({ node }: { node: ContentNode }) {
             <h3>
                 <LevelLabel id={node.id} reveal /> {node.title}
             </h3>
+            {node.level === "section" && <SectionPractice id={node.id} />}
             {node.children.map((child) => (
                 <NodeView key={child.id} node={child} />
             ))}
-            {node.level === "section" && <SectionPractice id={node.id} />}
+            {node.level === "section" && <BackToTop id={node.id} />}
         </section>
     );
 }
@@ -150,9 +152,11 @@ export function LessonPage({ onPick }: { onPick: () => void }) {
             {title}
             {topic ? (
                 <>
+                    <SectionPractice id={id} />
                     {node.children.map((child) => (
                         <NodeView key={child.id} node={child} />
                     ))}
+                    <BackToTop id={id} />
                     {tutorial.topicPractice && (
                         <TopicPractice key={id} module={module} topicId={id} topicTitle={selected.title} />
                     )}

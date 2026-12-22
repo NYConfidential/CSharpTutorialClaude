@@ -6,6 +6,7 @@ import { exampleAnchorId } from "../discuss/deepLinks";
 import { buildExamplePrompt } from "../discuss/prompts";
 import { usePromptContext } from "../discuss/usePromptContext";
 import { Quiz } from "../quiz/Quiz";
+import { BackToTop } from "./BackToTop";
 import { CodePanel } from "./CodePanel";
 
 interface Props {
@@ -22,6 +23,7 @@ export function SubsectionView({ node }: Props) {
                 <h4>
                     <LevelLabel id={node.id} reveal /> {node.title}
                 </h4>
+                <SectionPractice id={node.id} />
             </header>
 
             {hasContent ? <p className="explanation">{node.explanation}</p> : <p className="muted">Content coming soon.</p>}
@@ -66,7 +68,8 @@ export function SubsectionView({ node }: Props) {
                 </section>
             )}
 
-            {node.quiz.length > 0 && <Quiz questions={node.quiz} promptContext={promptContext} />}
+            {/* A tutorial with a quiz for each topic has no quick ones under its subsections. */}
+            {node.quiz.length > 0 && !tutorial.topicPractice && <Quiz questions={node.quiz} promptContext={promptContext} />}
 
             {node.sources.length > 0 && (
                 <footer className="sources">
@@ -82,7 +85,7 @@ export function SubsectionView({ node }: Props) {
                     ))}
                 </footer>
             )}
-            <SectionPractice id={node.id} />
+            <BackToTop id={node.id} />
         </article>
     );
 }
