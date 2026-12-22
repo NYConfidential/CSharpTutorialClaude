@@ -24,10 +24,6 @@ export interface Tutorial {
         stack: string;
         /** What to weigh in a trade-off, as in "the alternatives, their performance and failure modes". */
         costs: string;
-        /** What goes on underneath, as in "how the compiler and the .NET runtime handle it". */
-        internals: string;
-        /** As in "anything that changed in recent C# versions". */
-        recent: string;
     };
 }
 

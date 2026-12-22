@@ -1,8 +1,9 @@
 /**
  * Builds the prompt that "Discuss with Claude" puts into a new claude.ai chat.
  *
- * The prompt holds only lesson content (titles, code, output, question) and a link back to the app. Nothing about the
- * reader, such as their progress, answers or settings, goes into it.
+ * A prompt about a code example is a short question and the code. A prompt about a quiz or interview question also holds
+ * its place in the tutorial and a link back to the app. Nothing about the reader, such as their progress, answers or
+ * settings, goes into it.
  */
 
 import { tutorial } from "../../app/tutorials";
@@ -50,22 +51,13 @@ export const CLAUDE_NEW_CHAT_URL = "https://claude.ai/new";
 /** Longest link we build. claude.ai cuts q at about 14,000 characters; a much shorter link is safe in every browser. */
 export const MAX_URL_LENGTH = 8000;
 
-const { audience: AUDIENCE, subject, stack, costs, internals, recent } = tutorial.prompts;
+const { audience: AUDIENCE, subject, stack, costs } = tutorial.prompts;
 
-const EXAMPLE_INSTRUCTIONS: Record<DiscussMode, string> = {
-    explain:
-        `Explain this example in depth: what each part does and why, ${internals}, ` +
-        "and how it produces the output shown. Point out the idioms and details an interviewer would expect a senior " +
-        `engineer to know, and anything that changed in ${recent}.`,
-    tradeoffs:
-        `Discuss the design trade-offs in this example: the alternatives ${stack} offer, their ` +
-        `${costs}. ` +
-        "Say when you'd choose each " +
-        "approach in production code, and how I should defend that choice in an interview.",
-    quiz:
-        "Quiz me on this example like a senior-level technical interviewer. Ask one question at a time, from the " +
-        "fundamentals up to tricky edge cases, and wait for my answer. After each answer, give feedback and the ideal " +
-        "answer before asking the next question.",
+/** Short on purpose: the chat's message box shows this and the code, and nothing else. */
+const EXAMPLE_QUESTIONS: Record<DiscussMode, string> = {
+    explain: "Explain this example:",
+    tradeoffs: "What are the trade-offs in this example, and what are the alternatives?",
+    quiz: "Quiz me on this example, one question at a time:",
 };
 
 const QUESTION_INSTRUCTIONS: Record<DiscussMode, string> = {
@@ -147,20 +139,9 @@ function where(context: PromptContext, item: string): string {
     return [`Where it is: ${context.path}, ${item}`, ...context.trail.map((t) => `- ${t}`)].join("\n");
 }
 
-function examplePrompt(mode: DiscussMode, example: CodeExample, label: string, context: PromptContext, code: string): string {
-    const parts = [
-        AUDIENCE,
-        EXAMPLE_INSTRUCTIONS[mode],
-        where(context, example.title ? `${label}: ${example.title}` : label),
-        `Code:\n${fence(code, example.language)}`,
-    ];
-
-    if (example.expectedOutput) {
-        parts.push(`Expected output (line N matches the "// Output N:" comments):\n${fence(example.expectedOutput)}`);
-    }
-
-    parts.push(`Return to example: ${context.returnUrl}`);
-    return parts.join("\n\n");
+/** The code goes in as it is, without a Markdown fence, which the message box would show as backticks. */
+function examplePrompt(mode: DiscussMode, code: string): string {
+    return `${EXAMPLE_QUESTIONS[mode]}\n\n${code}`;
 }
 
 export interface BuiltPrompt {
@@ -175,9 +156,12 @@ function chatUrl(prompt: string): string {
     return `${CLAUDE_NEW_CHAT_URL}?q=${encodeURIComponent(prompt)}`;
 }
 
-/** A prompt about one code example. When the link would be too long, code lines are cut from the end until it fits. */
-export function buildExamplePrompt(mode: DiscussMode, example: CodeExample, label: string, context: PromptContext): BuiltPrompt {
-    const full = examplePrompt(mode, example, label, context, example.code);
+/**
+ * A short question about one code example, then its code. When the link would be too long, code lines are cut from the
+ * end until it fits.
+ */
+export function buildExamplePrompt(mode: DiscussMode, example: CodeExample): BuiltPrompt {
+    const full = examplePrompt(mode, example.code);
     let url = chatUrl(full);
 
     if (url.length <= MAX_URL_LENGTH) {
@@ -189,13 +173,8 @@ export function buildExamplePrompt(mode: DiscussMode, example: CodeExample, labe
 
     do {
         keep = Math.floor(keep * 0.8);
-        url = chatUrl(examplePrompt(mode, example, label, context, [...lines.slice(0, keep), CODE_SHORTENED].join("\n")));
+        url = chatUrl(examplePrompt(mode, [...lines.slice(0, keep), CODE_SHORTENED].join("\n")));
     } while (url.length > MAX_URL_LENGTH && keep > 0);
-
-    if (url.length > MAX_URL_LENGTH) {
-        // Even without code it doesn't fit (a very long output); the link then just asks to paste the full prompt.
-        url = chatUrl(`${AUDIENCE}\n\n${EXAMPLE_INSTRUCTIONS[mode]}\n\n(Paste the full example from the clipboard here.)`);
-    }
 
     return { full, url, shortened: true };
 }

@@ -1,7 +1,7 @@
 import { tutorial } from "../../app/tutorials";
 import type { SubsectionNode } from "../../types/lesson";
 import { LevelLabel } from "../curriculum/LevelLabel";
-import { deepLinkUrl, exampleAnchorId } from "../discuss/deepLinks";
+import { exampleAnchorId } from "../discuss/deepLinks";
 import { buildExamplePrompt } from "../discuss/prompts";
 import { usePromptContext } from "../discuss/usePromptContext";
 import { Quiz } from "../quiz/Quiz";
@@ -26,20 +26,13 @@ export function SubsectionView({ node }: Props) {
             {hasContent ? <p className="explanation">{node.explanation}</p> : <p className="muted">Content coming soon.</p>}
 
             {node.codeExamples.map((example, i) => {
-                const label = `Example ${i + 1}`;
-                const anchorId = exampleAnchorId(node.id, i + 1);
                 return (
                     <CodePanel
                         key={example.title}
                         example={example}
-                        label={label}
-                        anchorId={anchorId}
-                        discuss={(mode) =>
-                            buildExamplePrompt(mode, example, label, {
-                                ...promptContext,
-                                returnUrl: deepLinkUrl(anchorId),
-                            })
-                        }
+                        label={`Example ${i + 1}`}
+                        anchorId={exampleAnchorId(node.id, i + 1)}
+                        discuss={(mode) => buildExamplePrompt(mode, example)}
                     />
                 );
             })}
