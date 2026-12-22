@@ -1,16 +1,30 @@
 import hljs from "highlight.js/lib/core";
 import bash from "highlight.js/lib/languages/bash";
 import csharp from "highlight.js/lib/languages/csharp";
+import css from "highlight.js/lib/languages/css";
 import json from "highlight.js/lib/languages/json";
+import typescript from "highlight.js/lib/languages/typescript";
 import xml from "highlight.js/lib/languages/xml";
+import yaml from "highlight.js/lib/languages/yaml";
 
 hljs.registerLanguage("csharp", csharp);
 hljs.registerLanguage("xml", xml);
 hljs.registerLanguage("bash", bash);
 hljs.registerLanguage("json", json);
+hljs.registerLanguage("css", css);
+// TypeScript's grammar also reads JSX and plain JavaScript, so it serves every script language here.
+hljs.registerLanguage("typescript", typescript);
+hljs.registerLanguage("yaml", yaml);
 
 /** Content language names that map to another registered grammar. */
-const ALIASES: Record<string, string> = { shell: "bash" };
+const ALIASES: Record<string, string> = {
+    shell: "bash",
+    ts: "typescript",
+    tsx: "typescript",
+    js: "typescript",
+    jsx: "typescript",
+    html: "xml",
+};
 
 /**
  * Returns the code as highlighted HTML, or null when the language has no grammar (the caller then shows plain text).
