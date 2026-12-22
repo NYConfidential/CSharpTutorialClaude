@@ -10,7 +10,7 @@ import { isAbout } from "./related";
 const NAMES: Record<AssessmentKind, string> = { quizzes: "Quiz", interview: "Interview" };
 
 /**
- * Under the heading of a topic, section or subsection: a button for its quiz questions and one for its interview questions, when
+ * Under the title of a topic or the heading of a subsection: a button for its quiz questions and one for its interview questions, when
  * the topic has any about it. Each opens the topic's panel, holding all of them, at this part's first one, or at the one
  * the reader left to come and read it. The panel's Back button returns here.
  */

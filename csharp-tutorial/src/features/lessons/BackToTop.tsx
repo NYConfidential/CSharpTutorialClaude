@@ -1,7 +1,7 @@
 import { tutorial } from "../../app/tutorials";
 import { levelLabel } from "../curriculum/levelLabels";
 
-/** At the end of a topic, section or subsection: back up to its heading, where its quiz and interview buttons are. */
+/** At the end of a topic, section or subsection: back up to its heading. */
 export function BackToTop({ id }: { id: string }) {
     if (!tutorial.topicPractice) {
         return null;

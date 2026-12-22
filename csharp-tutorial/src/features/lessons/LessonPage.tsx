@@ -29,7 +29,6 @@ function NodeView({ node }: { node: ContentNode }) {
             <h3>
                 <LevelLabel id={node.id} reveal /> {node.title}
             </h3>
-            {node.level === "section" && <SectionPractice id={node.id} />}
             {node.children.map((child) => (
                 <NodeView key={child.id} node={child} />
             ))}
