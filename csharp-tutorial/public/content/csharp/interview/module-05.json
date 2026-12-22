@@ -3,6 +3,7 @@
     "questions": [
         {
             "id": "5-iq-1",
+            "topicId": "5.1.1",
             "question": "A colleague says \"in C#, objects are passed by reference.\" How would you correct that precisely, and when would you put ref on a reference-type parameter?",
             "answer": "By default every argument is passed by value. For a reference type the value is the reference, so the method gets a copy of the pointer: it can mutate the shared object, but assigning a new object to the parameter only changes its own copy. With ref, out or in the parameter is an alias for the caller's variable, so assignment is visible to the caller.\n\nFor reference types I only use ref when the method must replace the caller's variable: lazy initialization (LazyInitializer.EnsureInitialized(ref _field)), atomic swaps (Interlocked.Exchange(ref _current, next)), or a helper that grows or reallocates a buffer the caller holds. It never saves a copy of the object, because the object was never copied.\n\nFor structs the distinction matters for performance: by value copies the whole struct, so large structs on hot paths are candidates for in or ref readonly, but small ones are cheaper by value.",
             "keyPoints": [
@@ -28,7 +29,106 @@
             "relatedIds": ["5.1.1.2.1", "5.2.1.1.2"]
         },
         {
+            "id": "5-iq-10",
+            "topicId": "5.1.1",
+            "question": "Explain the difference between C# methods declared in top-level statements and methods declared in a class. When has this bitten teams?",
+            "answer": "With top-level statements the compiler generates an entry point, and any method you write among the statements becomes a local function inside it. So those helpers can't be overloaded, can't have access modifiers, can't be called from other files or tests, and, unless they're static, they can capture the top-level locals.\n\nIt bites when a prototype grows: someone adds a second Format overload and gets a duplicate-name error, or tries to unit-test a helper that isn't a member of any type, or a helper silently reads a top-level variable instead of a parameter. Once a program has real logic I move it into classes and keep Program.cs as composition only. Marking the helpers static is a cheap guard in the meantime.",
+            "keyPoints": [
+                "Generated entry point; helpers are local functions",
+                "No overloading or access modifiers",
+                "Not visible to other files or tests",
+                "Non-static helpers can capture top-level locals",
+                "Move logic into types as the program grows"
+            ],
+            "followUps": [],
+            "relatedIds": ["5.1.1.2.2", "5.4.1.1.1"]
+        },
+        {
+            "id": "5-iq-101",
+            "topicId": "5.1.1",
+            "question": "What exactly is copied when you pass a struct, a class instance and a string to a method?",
+            "answer": "A struct passed by value copies all its fields, so changes stay local, although a reference field inside it still points at the same object. A class instance copies only the reference, so mutations are visible to the caller and reassignment isn't.\n\nstring is a reference type that is immutable, so it behaves like a value from the caller's point of view.",
+            "keyPoints": ["Struct fields are copied", "Reference is copied", "Shallow copy", "String immutability"],
+            "followUps": [],
+            "relatedIds": ["5.1.1.2.1"]
+        },
+        {
+            "id": "5-iq-102",
+            "topicId": "5.1.1",
+            "question": "When should a method be static rather than an instance method?",
+            "answer": "When it needs no instance state. Static says so in the signature, prevents accidental coupling and is directly callable; pure helpers and factories fit well.\n\nThe cost is substitutability: a static call to something with I/O or time is hard to fake in tests, so there I use an instance behind an interface or inject TimeProvider. Mutable static state is shared by all threads and tests.",
+            "keyPoints": ["No instance state", "Hard to substitute", "Avoid mutable statics"],
+            "followUps": [],
+            "relatedIds": ["5.1.1.1.2"]
+        },
+        {
+            "id": "5-iq-103",
+            "topicId": "5.1.1",
+            "question": "What makes a method signature easy to call correctly?",
+            "answer": "A name that says what it does, few parameters, types that rule out mistakes such as an enum instead of a bool or a small type instead of a bare int id, and a return type that expresses absence or failure honestly with nullable annotations or a Try pattern.\n\nI accept the most general input I actually need and return a specific enough type to be useful.",
+            "keyPoints": ["Few, well-typed parameters", "Honest return types", "Nullability", "General input"],
+            "followUps": [],
+            "relatedIds": ["5.1.1.1.1"]
+        },
+        {
+            "id": "5-iq-7",
+            "topicId": "5.1.2",
+            "question": "A method needs to return several values. Compare out parameters, tuples, and a custom record or struct. Which do you pick and when?",
+            "answer": "out parameters fit the Try pattern, where the bool return drives control flow and the out value is only meaningful on success; they also work well with nullable annotations like [NotNullWhen(true)]. They don't work in async methods, iterators or lambdas, and they compose poorly in expressions.\n\nValue tuples are great for private and internal helpers: no allocation, deconstruction at the call site, no extra type. But the element names are compile-time only, assignment is positional, and in a public API (int, int) says little about meaning.\n\nFor anything public, long-lived or with more than two or three values, I define a named type: a record class for convenience and value equality, or a readonly record struct when it's small and on a hot path. It documents the meaning, can grow members without breaking deconstruction callers, and works with async.",
+            "keyPoints": [
+                "out for Try patterns; not in async or iterators",
+                "Tuples: cheap, local, names are compile-time only",
+                "Records for public or growing shapes",
+                "readonly record struct for small hot-path results",
+                "Nullable attributes such as NotNullWhen"
+            ],
+            "followUps": [
+                {
+                    "question": "Why does Dictionary.TryGetValue use out instead of returning a tuple?",
+                    "answer": "It predates tuples, and the Try pattern is still the idiom for \"maybe a value\" in synchronous code: it reads naturally in an if, avoids constructing a pair, and the attributes make nullability flow correctly into the if branch."
+                }
+            ],
+            "relatedIds": ["5.1.2.2.1", "5.2.1.2.1"]
+        },
+        {
+            "id": "5-iq-104",
+            "topicId": "5.1.2",
+            "question": "How should a method report that it has no result: null, an exception, a Try method or a result type?",
+            "answer": "If absence is normal, return a nullable or use TryX so the caller must deal with it cheaply. If it breaks the method's contract, throw. A result type helps when there are several expected failures the caller handles differently.\n\nI avoid magic values such as -1 in new APIs and avoid exceptions for ordinary control flow because they're costly.",
+            "keyPoints": ["Expected versus exceptional", "Try pattern", "Result types for several failures", "No magic values"],
+            "followUps": [],
+            "relatedIds": ["5.1.2.1.1"]
+        },
+        {
+            "id": "5-iq-105",
+            "topicId": "5.1.2",
+            "question": "A method returns a Task and uses try/finally or using, but no await. What can go wrong with return task; directly?",
+            "answer": "Without async the method exits as soon as it returns the task, so finally runs and using disposes before the operation finishes. Exceptions thrown later also bypass a surrounding catch.\n\nEliding await is only safe for a pure pass-through. Otherwise I write return await.",
+            "keyPoints": ["Early disposal", "catch is bypassed", "Elide only for pass-through"],
+            "followUps": [],
+            "relatedIds": ["5.1.2.1.1"]
+        },
+        {
+            "id": "5-iq-106",
+            "topicId": "5.1.2",
+            "question": "Where do you draw the line for expression-bodied members?",
+            "answer": "One expression that reads at a glance: property-like helpers, forwarding methods, a switch expression mapping values. Once it needs chaining across many lines or a breakpoint in the middle, I use a block.\n\nIt's purely style, the IL is the same, so it belongs in .editorconfig.",
+            "keyPoints": ["Readability", "Debuggability", "Same IL", "Team convention"],
+            "followUps": [],
+            "relatedIds": ["5.1.2.1.2"]
+        },
+        {
+            "id": "5-iq-107",
+            "topicId": "5.1.2",
+            "question": "What is the difference between validating arguments and checking business rules at the top of a method?",
+            "answer": "Argument checks find programming errors, so they throw ArgumentException types and callers shouldn't catch them. A rule such as insufficient funds is an expected outcome, so it's better returned as a result or a domain-specific exception.\n\nMixing them makes error handling guess. I also validate before any side effect so a rejected call leaves no partial state.",
+            "keyPoints": ["Programming error versus expected outcome", "Exception types", "Validate before side effects"],
+            "followUps": [],
+            "relatedIds": ["5.1.2.2.2"]
+        },
+        {
             "id": "5-iq-2",
+            "topicId": "5.1.3",
             "question": "You maintain a NuGet library. What are the versioning risks of optional parameters in public APIs, and how do you evolve a method's parameter list without breaking consumers?",
             "answer": "The compiler copies an optional parameter's default into each call site when the caller is compiled. So changing a default doesn't affect consumers until they recompile, and different consumers can run with different defaults against the same DLL. Adding a new optional parameter changes the method's metadata signature, so binaries compiled against the old version fail with MissingMethodException, even though source still compiles.\n\nTo evolve safely I keep the old signature and add an overload with the new parameter, with the shorter overload forwarding to the longer one, so defaults live inside my assembly. If the parameter list keeps growing I switch to an options type, which can gain properties without breaking anyone. I treat parameter names as public too, since renames break named-argument callers.\n\nI'd verify with the .NET SDK's package validation (EnablePackageValidation plus PackageValidationBaselineVersion set to the last release), which fails the pack when the public surface has a binary breaking change.",
             "keyPoints": [
@@ -48,7 +148,96 @@
             "relatedIds": ["5.1.3.1.2", "5.3.1.1.2"]
         },
         {
+            "id": "5-iq-9",
+            "topicId": "5.1.3",
+            "question": "You're reviewing a public method with nine parameters, three of them bools. How do you refactor it, and what do named arguments solve or not solve?",
+            "answer": "Call sites like Export(path, true, false, true) are unreadable and easy to get wrong, and the method is likely doing several jobs. Named arguments improve readability at the call site immediately and cost nothing, so I'd start there, but they don't fix the API: the compiler still accepts swapped bools if names are omitted, and every new option is another parameter.\n\nThe refactor depends on what the flags mean. Mutually exclusive modes become an enum. Independent switches become a [Flags] enum or an options record with init-only properties and sensible defaults. If some flags pick entirely different behaviour, the method should split into separate methods. An options type also versions well: adding a property doesn't break existing callers.\n\nI'd keep the old signature as an obsolete forwarding overload for a release if the method is public, so consumers can migrate.",
+            "keyPoints": [
+                "Boolean parameters hurt call-site readability",
+                "Named arguments help, but are not enforced",
+                "Enums or a [Flags] enum for modes",
+                "Options record with defaults; versions well",
+                "Split methods that do several jobs",
+                "Obsolete forwarding overload for migration"
+            ],
+            "followUps": [],
+            "relatedIds": ["5.1.3.2.1", "5.1.1.1.1"]
+        },
+        {
+            "id": "5-iq-108",
+            "topicId": "5.1.3",
+            "question": "You need a default value that isn't a compile-time constant, such as the current time or an empty list. What do you do?",
+            "answer": "Use default or null in the signature and fill it in the body with ??=, documenting what null means. Or offer an overload that supplies the value.\n\nFor time, I'd rather inject TimeProvider so tests control it. For a CancellationToken, = default is conventional, though some teams require it explicitly so it can't be forgotten.",
+            "keyPoints": ["null or default sentinel", "Overload", "TimeProvider", "CancellationToken convention"],
+            "followUps": [],
+            "relatedIds": ["5.1.3.1.1"]
+        },
+        {
+            "id": "5-iq-109",
+            "topicId": "5.1.3",
+            "question": "Are named arguments worth requiring in a code base?",
+            "answer": "I ask for them where a literal's meaning isn't visible, such as true, null or two adjacent values of the same type. Requiring them everywhere adds noise.\n\nThey tie callers to parameter names, so renaming public parameters becomes a source break. A bool that always needs a name is a hint that an enum or two methods would be better.",
+            "keyPoints": ["Clarify literals", "Renames break callers", "Consider enum or separate methods"],
+            "followUps": [],
+            "relatedIds": ["5.1.3.2.2"]
+        },
+        {
+            "id": "5-iq-110",
+            "topicId": "5.1.3",
+            "question": "A virtual method and its override declare different default values. What happens, and what rule do you set?",
+            "answer": "The compiler picks the default from the static type of the receiver, while virtual dispatch picks the body from the run-time type. So a call can run the override with the base default.\n\nDefaults should be declared once, preferably replaced by overloads on the base type, and analyzers can flag mismatches.",
+            "keyPoints": ["Default from static type", "Body from run-time type", "Declare once"],
+            "followUps": [],
+            "relatedIds": ["5.1.3.1.2"]
+        },
+        {
+            "id": "5-iq-111",
+            "topicId": "5.2.1",
+            "question": "What are the legitimate uses of ref parameters, and what do they cost in a design?",
+            "answer": "Swapping or updating a caller's variable, updating a large mutable struct in place, and APIs such as Interlocked that need the storage location.\n\nIn application code, ref makes data flow harder to follow, and it can't be used by async methods or iterators, or captured in lambdas. Returning a new value is usually clearer.",
+            "keyPoints": ["In-place update", "Interlocked", "Not allowed in async or lambdas", "Prefer returning"],
+            "followUps": [],
+            "relatedIds": ["5.2.1.1.1"]
+        },
+        {
+            "id": "5-iq-112",
+            "topicId": "5.2.1",
+            "question": "Why does interlocked code pass fields by ref?",
+            "answer": "Interlocked.CompareExchange and Exchange must operate on the actual memory location, so they take ref. Passing a property or a copy wouldn't be atomic, and properties can't be passed by ref at all.\n\nThe usual lazy swap is CompareExchange(ref _field, created, null), then use whatever ended up in the field.",
+            "keyPoints": ["Operates on the storage location", "Properties can't be passed", "CompareExchange pattern"],
+            "followUps": [],
+            "relatedIds": ["5.2.1.1.2"]
+        },
+        {
+            "id": "5-iq-113",
+            "topicId": "5.2.1",
+            "question": "How would you design a TryXxx method well?",
+            "answer": "Return bool, give the value through an out parameter, never throw for the expected failure, and annotate with NotNullWhen(true) so nullable analysis knows the result is set.\n\nIt can still throw for programming errors such as a null argument. For async methods, out isn't available, so return a nullable or a tuple.",
+            "keyPoints": ["bool plus out", "NotNullWhen", "Throws only for misuse", "No out in async"],
+            "followUps": [],
+            "relatedIds": ["5.2.1.2.1"]
+        },
+        {
+            "id": "5-iq-114",
+            "topicId": "5.2.1",
+            "question": "What can a caller assume about an out argument when the method throws?",
+            "answer": "Nothing reliable. Definite assignment is only required on normal return, so the variable may hold the old value, a partial result or a new one if the method assigned before failing.\n\nCode should treat it as unusable in the catch block, and methods should assign outputs late, when they know they will succeed.",
+            "keyPoints": ["Only guaranteed on normal return", "May be partially updated", "Assign late"],
+            "followUps": [],
+            "relatedIds": ["5.2.1.2.1"]
+        },
+        {
+            "id": "5-iq-115",
+            "topicId": "5.2.1",
+            "question": "When is discarding a return value or an out value a warning sign?",
+            "answer": "Discarding is fine when only the success flag or only the value matters. It's risky when it hides failure, such as ignoring TryAdd's result, or an unawaited task assigned to _, whose exceptions nobody observes.\n\nI ask for a comment or explicit handling in those cases.",
+            "keyPoints": ["Explicit intent", "Ignored failure", "Discarded tasks lose exceptions"],
+            "followUps": [],
+            "relatedIds": ["5.2.1.2.2"]
+        },
+        {
             "id": "5-iq-3",
+            "topicId": "5.2.2",
             "question": "Compare passing a struct by value, by in, and by ref readonly. What is a defensive copy, and how do you avoid it?",
             "answer": "By value copies the struct, which is cheap and JIT-friendly for small types but costly for large ones. in passes a read-only reference: no copy at the call, but every access is an indirection, and the caller may pass a temporary such as a literal or a property result. ref readonly (C# 12) is also a read-only reference, but it signals that the method wants a real variable: passing an rvalue or omitting the modifier gives a warning. It exists mainly so APIs that used ref only to avoid copies can say they don't write.\n\nA defensive copy happens when you call a member that isn't readonly on a read-only reference: the compiler can't prove the call won't mutate, so it copies the struct and calls the member on the copy. That silently loses mutations and reintroduces the cost in was meant to remove. The fix is to declare the struct readonly struct, or mark individual members readonly, so the compiler can call them in place.\n\nMy default is by value for structs up to about 16 bytes, readonly struct plus in for large ones on measured hot paths, and I'd confirm with BenchmarkDotNet and a look at the JIT output rather than guess.",
             "keyPoints": [
@@ -74,90 +263,8 @@
             "relatedIds": ["5.2.2.1.1", "5.2.2.1.2"]
         },
         {
-            "id": "5-iq-4",
-            "question": "Walk me through how the compiler picks an overload. What did params collections and OverloadResolutionPriority in C# 13 change for library authors?",
-            "answer": "The compiler gathers the candidate methods by name, keeps the applicable ones (each argument converts to its parameter, in normal or expanded params form), then picks the one whose conversions are better for every argument: identity beats implicit, a more specific type beats a less specific one, and a numeric conversion to a type that converts to the other wins (int goes to long before double). If nothing is better for all arguments, tie-breakers apply: non-generic over generic, non-expanded over expanded params, and no defaulted parameters over defaulted ones. If still tied, it's CS0121.\n\nParams collections let params take Span<T>, ReadOnlySpan<T>, IEnumerable<T> and other collection types. Spans are preferred over arrays, so adding a params ReadOnlySpan<T> overload lets existing calls rebind on recompile and stop allocating an array. OverloadResolutionPriority lets the author state which overload should win among those in the same type, which is how you introduce a better overload that would otherwise be ambiguous with an existing one, or demote one you want to retire without deleting it.\n\nThe pitfalls I watch for when adding overloads are null and default arguments becoming ambiguous, lambdas binding to a different delegate type, and generic overloads capturing calls meant for object.",
-            "keyPoints": [
-                "Applicable candidates, then better conversion per argument",
-                "Tie-breakers: non-generic, non-expanded, no defaults",
-                "Spans preferred for params; no array allocation",
-                "Priority attribute works within one type",
-                "Adding overloads can be source breaking"
-            ],
-            "followUps": [
-                {
-                    "question": "Can OverloadResolutionPriority make an extension method beat an instance method?",
-                    "answer": "No. Instance methods are considered before extension methods, and priority only compares candidates declared in the same type, so it can't reorder those groups."
-                }
-            ],
-            "relatedIds": ["5.3.2.1", "5.3.2.2.2", "5.2.3.1.2"]
-        },
-        {
-            "id": "5-iq-5",
-            "question": "When do you choose a local function over a lambda or a private method? Include the performance angle.",
-            "answer": "A local function is my default for a helper used by only one method: it keeps the helper next to its only caller, keeps it out of the type's surface and IntelliSense, and can capture the enclosing method's locals instead of taking six parameters. It can be generic, recursive and an iterator, which lambdas can't.\n\nPerformance-wise, a local function that captures state and is only called directly gets its captures in a struct passed by ref, so there's no allocation, whereas a capturing lambda allocates a closure object and a delegate. Once you convert a local function to a delegate, it allocates like a lambda. Marking it static forbids captures altogether, which I do when the helper is pure, so a later edit can't add a capture by accident.\n\nI use a lambda when I need a delegate to hand to an API, such as LINQ or an event, and a private method when more than one member needs the logic or it deserves its own tests.",
-            "keyPoints": [
-                "Scope: helper used by one method",
-                "Generic, recursive, iterator: lambdas can't",
-                "Direct calls use a struct closure, no allocation",
-                "Delegate conversion allocates",
-                "static local functions prevent captures"
-            ],
-            "followUps": [
-                {
-                    "question": "How would you confirm the allocation difference?",
-                    "answer": "BenchmarkDotNet with [MemoryDiagnoser] on both versions, or look at the lowered code in a decompiler such as ILSpy or SharpLab to see a struct display class versus a class."
-                }
-            ],
-            "relatedIds": ["5.4.1.1.2", "5.4.1.2.1", "5.4.2.2.1"]
-        },
-        {
-            "id": "5-iq-6",
-            "question": "Argument validation in an iterator or an async method often doesn't behave the way people expect. Explain why, and show the fix.",
-            "answer": "Both kinds of method are rewritten into state machines. For an iterator, the call only creates the enumerable; nothing in the body runs, including the guard clause, until the first MoveNext. For an async method the body runs synchronously up to the first await, but any exception is caught and stored in the returned task, so the caller sees a Faulted task instead of an exception at the call site. Either way, the error surfaces later and somewhere else, or not at all for a fire-and-forget task.\n\nThe fix is to split the method: a public, non-iterator, non-async method that validates arguments and then returns the result of a local iterator or async function that does the real work. That's how LINQ operators throw ArgumentNullException immediately even though they're lazy.",
-            "keyPoints": [
-                "State machine rewrite",
-                "Iterator body starts at first MoveNext",
-                "Async exceptions are stored in the task",
-                "Wrapper validates, local function does the work",
-                "Same pattern as LINQ's operators"
-            ],
-            "code": {
-                "title": "Eager validation with a local iterator",
-                "language": "csharp",
-                "code": "try\n{\n    // Throws here, before anything is enumerated\n    IEnumerable<int> chunks = Chunks(-1);\n    Console.WriteLine(\"not reached\");\n}\ncatch (ArgumentOutOfRangeException ex)\n{\n    Console.WriteLine($\"thrown at the call: {ex.ParamName}\");\n    // Output 1: thrown at the call: size\n}\n\nConsole.WriteLine(string.Join(\",\", Chunks(3)));\n// Output 2: 0,3,6,9\n\nstatic IEnumerable<int> Chunks(int size)\n{\n    // runs at the call\n    ArgumentOutOfRangeException.ThrowIfNegativeOrZero(size);\n\n    return Iterate();\n\n    IEnumerable<int> Iterate()\n    {\n        // Runs lazily, only when enumerated\n        for (int start = 0; start < 10; start += size)\n        {\n            yield return start;\n        }\n    }\n}",
-                "expectedOutput": "thrown at the call: size\n0,3,6,9",
-                "runnable": true
-            },
-            "followUps": [
-                {
-                    "question": "Would you apply the same split to every async method?",
-                    "answer": "No. For most application code a faulted task is fine because the caller awaits right away. I use the split in libraries and in methods whose tasks are stored or started early, where failing at the call site saves real debugging time."
-                }
-            ],
-            "relatedIds": ["5.4.2.1.2"]
-        },
-        {
-            "id": "5-iq-7",
-            "question": "A method needs to return several values. Compare out parameters, tuples, and a custom record or struct. Which do you pick and when?",
-            "answer": "out parameters fit the Try pattern, where the bool return drives control flow and the out value is only meaningful on success; they also work well with nullable annotations like [NotNullWhen(true)]. They don't work in async methods, iterators or lambdas, and they compose poorly in expressions.\n\nValue tuples are great for private and internal helpers: no allocation, deconstruction at the call site, no extra type. But the element names are compile-time only, assignment is positional, and in a public API (int, int) says little about meaning.\n\nFor anything public, long-lived or with more than two or three values, I define a named type: a record class for convenience and value equality, or a readonly record struct when it's small and on a hot path. It documents the meaning, can grow members without breaking deconstruction callers, and works with async.",
-            "keyPoints": [
-                "out for Try patterns; not in async or iterators",
-                "Tuples: cheap, local, names are compile-time only",
-                "Records for public or growing shapes",
-                "readonly record struct for small hot-path results",
-                "Nullable attributes such as NotNullWhen"
-            ],
-            "followUps": [
-                {
-                    "question": "Why does Dictionary.TryGetValue use out instead of returning a tuple?",
-                    "answer": "It predates tuples, and the Try pattern is still the idiom for \"maybe a value\" in synchronous code: it reads naturally in an if, avoids constructing a pair, and the attributes make nullability flow correctly into the if branch."
-                }
-            ],
-            "relatedIds": ["5.1.2.2.1", "5.2.1.2.1"]
-        },
-        {
             "id": "5-iq-8",
+            "topicId": "5.2.2",
             "question": "What are ref returns and ref locals good for in real code, and what stops them from being unsafe?",
             "answer": "They let a method hand out an alias to storage instead of a copy, so the caller can read or write a large struct element in place. Real uses are indexers on Span<T> and custom buffers, finding an element in an array of structs and updating it, and CollectionsMarshal.GetValueRefOrAddDefault, which gives you a ref into a dictionary's value slot so an update is one hash lookup instead of two.\n\nSafety comes from the compiler's ref-safety rules: you can only return a ref to something that outlives the method, such as an array element, a field of a reference-type object, or something passed in by ref, never to a local (CS8168). For collection internals the remaining risk is mutation: a ref into a dictionary or a List<T> via CollectionsMarshal becomes stale if the collection resizes, so you must not add or remove entries while holding it.",
             "keyPoints": [
@@ -183,33 +290,306 @@
             "relatedIds": ["5.2.2.2.1"]
         },
         {
-            "id": "5-iq-9",
-            "question": "You're reviewing a public method with nine parameters, three of them bools. How do you refactor it, and what do named arguments solve or not solve?",
-            "answer": "Call sites like Export(path, true, false, true) are unreadable and easy to get wrong, and the method is likely doing several jobs. Named arguments improve readability at the call site immediately and cost nothing, so I'd start there, but they don't fix the API: the compiler still accepts swapped bools if names are omitted, and every new option is another parameter.\n\nThe refactor depends on what the flags mean. Mutually exclusive modes become an enum. Independent switches become a [Flags] enum or an options record with init-only properties and sensible defaults. If some flags pick entirely different behaviour, the method should split into separate methods. An options type also versions well: adding a property doesn't break existing callers.\n\nI'd keep the old signature as an obsolete forwarding overload for a release if the method is public, so consumers can migrate.",
-            "keyPoints": [
-                "Boolean parameters hurt call-site readability",
-                "Named arguments help, but are not enforced",
-                "Enums or a [Flags] enum for modes",
-                "Options record with defaults; versions well",
-                "Split methods that do several jobs",
-                "Obsolete forwarding overload for migration"
-            ],
+            "id": "5-iq-116",
+            "topicId": "5.2.2",
+            "question": "How do you decide whether adding in to a parameter is a win?",
+            "answer": "Only for large readonly structs on hot paths. For a few machine words, a reference costs as much as the copy and adds indirection that can block optimizations; for a non-readonly struct, defensive copies can make it slower.\n\nI measure with BenchmarkDotNet, including allocations and several struct sizes, and check the calls aren't simply inlined anyway.",
+            "keyPoints": ["Large readonly structs", "Indirection cost", "Defensive copies", "Benchmark"],
             "followUps": [],
-            "relatedIds": ["5.1.3.2.1", "5.1.1.1.1"]
+            "relatedIds": ["5.2.2.1.1"]
         },
         {
-            "id": "5-iq-10",
-            "question": "Explain the difference between C# methods declared in top-level statements and methods declared in a class. When has this bitten teams?",
-            "answer": "With top-level statements the compiler generates an entry point, and any method you write among the statements becomes a local function inside it. So those helpers can't be overloaded, can't have access modifiers, can't be called from other files or tests, and, unless they're static, they can capture the top-level locals.\n\nIt bites when a prototype grows: someone adds a second Format overload and gets a duplicate-name error, or tries to unit-test a helper that isn't a member of any type, or a helper silently reads a top-level variable instead of a parameter. Once a program has real logic I move it into classes and keep Program.cs as composition only. Marking the helpers static is a cheap guard in the meantime.",
+            "id": "5-iq-117",
+            "topicId": "5.2.2",
+            "question": "Why was ref readonly added when in already existed?",
+            "answer": "Some APIs need a real variable's location, such as Unsafe or Volatile-style methods, but must not write to it. in silently accepts a temporary, which would be a bug there.\n\nref readonly warns when you pass a value rather than a variable, and lets a library move from ref without breaking callers.",
+            "keyPoints": ["Needs an addressable variable", "in allows temporaries", "Compatible migration from ref"],
+            "followUps": [],
+            "relatedIds": ["5.2.2.1.2"]
+        },
+        {
+            "id": "5-iq-118",
+            "topicId": "5.2.2",
+            "question": "What can invalidate a ref you hold into a collection?",
+            "answer": "A ref to an array element stays valid as long as you hold it. A ref into a List<T> through CollectionsMarshal.AsSpan, or into a dictionary value through CollectionsMarshal.GetValueRefOrNullRef, points at storage that is replaced on resize.\n\nSo don't add or remove items while holding one, and keep its lifetime short.",
+            "keyPoints": ["Array refs are stable", "Resize replaces storage", "No mutation while held"],
+            "followUps": [],
+            "relatedIds": ["5.2.2.2.1"]
+        },
+        {
+            "id": "5-iq-119",
+            "topicId": "5.2.3",
+            "question": "What does a params array cost on a hot path?",
+            "answer": "Each call with loose arguments allocates a new array, and value types passed to params object[] are boxed. Logging calls are the classic case, paid even when the level is disabled.\n\nOptions are fixed-arity overloads, params ReadOnlySpan<T> in C# 13, or source-generated logging.",
+            "keyPoints": ["Array per call", "Boxing with object[]", "Span params", "Source-generated logging"],
+            "followUps": [],
+            "relatedIds": ["5.2.3.1.1"]
+        },
+        {
+            "id": "5-iq-120",
+            "topicId": "5.2.3",
+            "question": "How does params ReadOnlySpan<T> avoid allocation, and what restricts it?",
+            "answer": "The compiler places the arguments in stack storage and passes a span over it. Because a span is a ref struct, the method can't store it in a field, capture it in a lambda, or hold it across await.\n\nIf the values must be kept, copy them.",
+            "keyPoints": ["Stack storage", "Ref struct limits", "Copy to keep"],
+            "followUps": [],
+            "relatedIds": ["5.2.3.1.2"]
+        },
+        {
+            "id": "5-iq-121",
+            "topicId": "5.2.3",
+            "question": "You add params ReadOnlySpan<T> beside an existing params T[] overload. What changes for callers?",
+            "answer": "On C# 13 or later, recompiled callers that pass loose arguments bind to the span overload, which is better. Callers passing an actual array keep the array overload. Old binaries stay as compiled.\n\nSo the two must behave identically, and I check expression-tree usage, where span params aren't usable.",
+            "keyPoints": ["Recompilation rebinds", "Arrays still bind to T[]", "Identical behaviour"],
+            "followUps": [],
+            "relatedIds": ["5.2.3.1.2"]
+        },
+        {
+            "id": "5-iq-122",
+            "topicId": "5.2.3",
+            "question": "Which collection types can params take in C# 13, and which would you choose for a public API?",
+            "answer": "Arrays, spans, types that implement IEnumerable<T> and support collection expressions, and the common collection interfaces.\n\nFor a method that only reads and keeps nothing I choose ReadOnlySpan<T>. If it stores the values, IReadOnlyList<T> or an array states that, and I still copy if the caller could mutate them.",
+            "keyPoints": ["Collection expression types", "Span for read-only use", "Copy when storing"],
+            "followUps": [],
+            "relatedIds": ["5.2.3.1.2"]
+        },
+        {
+            "id": "5-iq-123",
+            "topicId": "5.2.3",
+            "question": "Can a method distinguish a params call with no arguments from one with null, and should it care?",
+            "answer": "Yes: no arguments gives an empty collection, while an explicit null array gives null. With nullable annotations the signature says whether null is allowed.\n\nFor public APIs I throw for a null array, treat empty as valid unless the operation needs at least one value, and in that case I put a required first parameter before the params.",
+            "keyPoints": ["Empty versus null", "Throw on null", "Require a first parameter"],
+            "followUps": [],
+            "relatedIds": ["5.2.3.1.1"]
+        },
+        {
+            "id": "5-iq-124",
+            "topicId": "5.3.1",
+            "question": "Which differences make two methods distinct overloads, and which don't?",
+            "answer": "Name aside, the number, types and order of parameters count, as does passing by reference versus by value and generic arity. Return type, params, parameter names and optional values don't.\n\nref, out and in can't be overloaded against each other. Nullable reference annotations and tuple element names don't count either.",
             "keyPoints": [
-                "Generated entry point; helpers are local functions",
-                "No overloading or access modifiers",
-                "Not visible to other files or tests",
-                "Non-static helpers can capture top-level locals",
-                "Move logic into types as the program grows"
+                "Parameter types and order",
+                "Return type doesn't count",
+                "ref, out, in conflict",
+                "Annotations ignored"
             ],
             "followUps": [],
-            "relatedIds": ["5.1.1.2.2", "5.4.1.1.1"]
+            "relatedIds": ["5.3.1.1.1"]
+        },
+        {
+            "id": "5-iq-125",
+            "topicId": "5.3.1",
+            "question": "Overloads or optional parameters for a public API: how do you choose?",
+            "answer": "Overloads keep defaults inside the library, work for reflection and many other languages, and allow adding members without changing existing signatures. Optional parameters are compact and fine for internal code.\n\nFor public APIs with many settings I prefer an options object, which grows without new signatures.",
+            "keyPoints": ["Binary compatibility", "Defaults stay in library", "Options object"],
+            "followUps": [],
+            "relatedIds": ["5.3.1.1.2"]
+        },
+        {
+            "id": "5-iq-126",
+            "topicId": "5.3.1",
+            "question": "How do you keep a family of overloads from drifting apart?",
+            "answer": "Each shorter overload only supplies arguments and forwards to one core method, so validation and behaviour live in one place. Tests cover the core plus one check per forwarder.\n\nIf an overload needs its own logic, it probably deserves a different name.",
+            "keyPoints": ["Forward to one core", "Single validation point", "Different behaviour needs a different name"],
+            "followUps": [],
+            "relatedIds": ["5.3.1.1.2"]
+        },
+        {
+            "id": "5-iq-127",
+            "topicId": "5.3.1",
+            "question": "When are different method names better than overloading?",
+            "answer": "When the behaviour differs, not just the input shape, or when the argument types convert into each other so callers can't tell which one runs, for example object and string, or int and long.\n\nFromSeconds and FromMinutes are clearer than two overloads taking numbers.",
+            "keyPoints": ["Different behaviour", "Convertible types confuse", "Intent-revealing names"],
+            "followUps": [],
+            "relatedIds": ["5.3.1.1.1"]
+        },
+        {
+            "id": "5-iq-128",
+            "topicId": "5.3.1",
+            "question": "Why can adding an overload break source or change behaviour for existing callers?",
+            "answer": "A new overload competes in resolution. It can make a call such as null or a lambda ambiguous, or be a better match for some argument, so recompiled code silently calls it.\n\nI check with literals, null and method groups, and keep related overloads semantically equivalent.",
+            "keyPoints": ["Ambiguity", "Silent rebinding", "Keep behaviour equivalent"],
+            "followUps": [],
+            "relatedIds": ["5.3.1.1.2"]
+        },
+        {
+            "id": "5-iq-4",
+            "topicId": "5.3.2",
+            "question": "Walk me through how the compiler picks an overload. What did params collections and OverloadResolutionPriority in C# 13 change for library authors?",
+            "answer": "The compiler gathers the candidate methods by name, keeps the applicable ones (each argument converts to its parameter, in normal or expanded params form), then picks the one whose conversions are better for every argument: identity beats implicit, a more specific type beats a less specific one, and a numeric conversion to a type that converts to the other wins (int goes to long before double). If nothing is better for all arguments, tie-breakers apply: non-generic over generic, non-expanded over expanded params, and no defaulted parameters over defaulted ones. If still tied, it's CS0121.\n\nParams collections let params take Span<T>, ReadOnlySpan<T>, IEnumerable<T> and other collection types. Spans are preferred over arrays, so adding a params ReadOnlySpan<T> overload lets existing calls rebind on recompile and stop allocating an array. OverloadResolutionPriority lets the author state which overload should win among those in the same type, which is how you introduce a better overload that would otherwise be ambiguous with an existing one, or demote one you want to retire without deleting it.\n\nThe pitfalls I watch for when adding overloads are null and default arguments becoming ambiguous, lambdas binding to a different delegate type, and generic overloads capturing calls meant for object.",
+            "keyPoints": [
+                "Applicable candidates, then better conversion per argument",
+                "Tie-breakers: non-generic, non-expanded, no defaults",
+                "Spans preferred for params; no array allocation",
+                "Priority attribute works within one type",
+                "Adding overloads can be source breaking"
+            ],
+            "followUps": [
+                {
+                    "question": "Can OverloadResolutionPriority make an extension method beat an instance method?",
+                    "answer": "No. Instance methods are considered before extension methods, and priority only compares candidates declared in the same type, so it can't reorder those groups."
+                }
+            ],
+            "relatedIds": ["5.3.2.1", "5.3.2.2.2", "5.2.3.1.2"]
+        },
+        {
+            "id": "5-iq-129",
+            "topicId": "5.3.2",
+            "question": "A logging method has overloads for object and string. What surprises can overload resolution cause?",
+            "answer": "Resolution uses compile-time types. A value typed as object calls the object overload even if it holds a string, and an interpolated string prefers string or a custom handler.\n\nIf behaviour must depend on the run-time type, I pattern match inside one method instead.",
+            "keyPoints": ["Static types decide", "No run-time dispatch for overloads", "Pattern match inside"],
+            "followUps": [],
+            "relatedIds": ["5.3.2.1.1"]
+        },
+        {
+            "id": "5-iq-130",
+            "topicId": "5.3.2",
+            "question": "How do you resolve an ambiguity reported by the compiler, as a caller and as the API owner?",
+            "answer": "As a caller I cast or name the argument to select one. As the owner I treat it as a design fault: add an overload for the exact type that's ambiguous, rename one method, or use OverloadResolutionPriority to prefer the newer one.\n\nThen I compile the typical call shapes in a test project.",
+            "keyPoints": ["Cast", "Add exact overload", "Priority attribute", "Test call shapes"],
+            "followUps": [],
+            "relatedIds": ["5.3.2.1.2"]
+        },
+        {
+            "id": "5-iq-131",
+            "topicId": "5.3.2",
+            "question": "How do params overloads interact with ordinary ones?",
+            "answer": "The compiler first considers the normal form, and a non-params or non-expanded candidate wins a tie against an expanded one. So adding a fixed overload for one or two arguments captures those calls and avoids the array.\n\nThe overloads must behave the same, or behaviour changes with the argument count.",
+            "keyPoints": ["Expanded form loses ties", "Fixed arity to avoid allocation", "Consistent behaviour"],
+            "followUps": [],
+            "relatedIds": ["5.3.2.2.1"]
+        },
+        {
+            "id": "5-iq-132",
+            "topicId": "5.3.2",
+            "question": "When would you use OverloadResolutionPriority, and what doesn't it solve?",
+            "answer": "To steer recompiled callers to a better overload, for example a span-based one, while keeping the old member for binary compatibility.\n\nIt affects only source compiled with a compiler that understands it. It doesn't change already compiled calls, reflection or older language versions, and overusing it makes resolution hard to reason about.",
+            "keyPoints": ["Binary compatibility kept", "Only new compilations", "Use sparingly"],
+            "followUps": [],
+            "relatedIds": ["5.3.2.2.2"]
+        },
+        {
+            "id": "5-iq-5",
+            "topicId": "5.4.1",
+            "question": "When do you choose a local function over a lambda or a private method? Include the performance angle.",
+            "answer": "A local function is my default for a helper used by only one method: it keeps the helper next to its only caller, keeps it out of the type's surface and IntelliSense, and can capture the enclosing method's locals instead of taking six parameters. It can be generic, recursive and an iterator, which lambdas can't.\n\nPerformance-wise, a local function that captures state and is only called directly gets its captures in a struct passed by ref, so there's no allocation, whereas a capturing lambda allocates a closure object and a delegate. Once you convert a local function to a delegate, it allocates like a lambda. Marking it static forbids captures altogether, which I do when the helper is pure, so a later edit can't add a capture by accident.\n\nI use a lambda when I need a delegate to hand to an API, such as LINQ or an event, and a private method when more than one member needs the logic or it deserves its own tests.",
+            "keyPoints": [
+                "Scope: helper used by one method",
+                "Generic, recursive, iterator: lambdas can't",
+                "Direct calls use a struct closure, no allocation",
+                "Delegate conversion allocates",
+                "static local functions prevent captures"
+            ],
+            "followUps": [
+                {
+                    "question": "How would you confirm the allocation difference?",
+                    "answer": "BenchmarkDotNet with [MemoryDiagnoser] on both versions, or look at the lowered code in a decompiler such as ILSpy or SharpLab to see a struct display class versus a class."
+                }
+            ],
+            "relatedIds": ["5.4.1.1.2", "5.4.1.2.1", "5.4.2.2.1"]
+        },
+        {
+            "id": "5-iq-133",
+            "topicId": "5.4.1",
+            "question": "Why can a local function be called above its declaration, and what is the catch?",
+            "answer": "It's a declaration that is in scope for the whole block, like a method. The catch is captured variables: they must be definitely assigned at the call site, not at the declaration.\n\nI put local functions at the end of the method so the main flow reads first.",
+            "keyPoints": ["Block scope", "Definite assignment at call", "Place at the end"],
+            "followUps": [],
+            "relatedIds": ["5.4.1.1.1"]
+        },
+        {
+            "id": "5-iq-134",
+            "topicId": "5.4.1",
+            "question": "When does a local function's capture allocate?",
+            "answer": "Called directly, captured variables live in a struct passed by reference, so usually nothing is allocated. Converting it to a delegate, using it in an iterator or async method, or sharing a variable with a lambda forces a heap closure.\n\nA static local function prevents accidental capture.",
+            "keyPoints": [
+                "Struct closure for direct calls",
+                "Delegate conversion allocates",
+                "Async and iterators",
+                "static prevents capture"
+            ],
+            "followUps": [],
+            "relatedIds": ["5.4.1.1.2"]
+        },
+        {
+            "id": "5-iq-135",
+            "topicId": "5.4.1",
+            "question": "Should teams default to static local functions?",
+            "answer": "Yes when the helper needs only a value or two: parameters make the inputs explicit, there's no hidden mutation and no closure. An analyzer can suggest it.\n\nWhen it needs much of the method's state, capturing is more readable than a long parameter list, though that can also mean the method wants to be a class.",
+            "keyPoints": ["Explicit inputs", "No closure", "Capture when it reads better"],
+            "followUps": [],
+            "relatedIds": ["5.4.1.2.1"]
+        },
+        {
+            "id": "5-iq-136",
+            "topicId": "5.4.1",
+            "question": "A callback created inside a long-running method keeps a large buffer alive. How can captures cause that?",
+            "answer": "Lambdas and delegate-converted local functions in the same scope can share one closure object. If one captures the buffer and another is stored for a long time, the stored delegate keeps the whole closure, and so the buffer, reachable.\n\nI confirm with a memory dump and fix by narrowing scopes, copying what is needed, or using static functions.",
+            "keyPoints": ["Shared closure object", "Lifetime extension", "Verify with a dump", "Narrow the scope"],
+            "followUps": [],
+            "relatedIds": ["5.4.1.1.2"]
+        },
+        {
+            "id": "5-iq-6",
+            "topicId": "5.4.2",
+            "question": "Argument validation in an iterator or an async method often doesn't behave the way people expect. Explain why, and show the fix.",
+            "answer": "Both kinds of method are rewritten into state machines. For an iterator, the call only creates the enumerable; nothing in the body runs, including the guard clause, until the first MoveNext. For an async method the body runs synchronously up to the first await, but any exception is caught and stored in the returned task, so the caller sees a Faulted task instead of an exception at the call site. Either way, the error surfaces later and somewhere else, or not at all for a fire-and-forget task.\n\nThe fix is to split the method: a public, non-iterator, non-async method that validates arguments and then returns the result of a local iterator or async function that does the real work. That's how LINQ operators throw ArgumentNullException immediately even though they're lazy.",
+            "keyPoints": [
+                "State machine rewrite",
+                "Iterator body starts at first MoveNext",
+                "Async exceptions are stored in the task",
+                "Wrapper validates, local function does the work",
+                "Same pattern as LINQ's operators"
+            ],
+            "code": {
+                "title": "Eager validation with a local iterator",
+                "language": "csharp",
+                "code": "try\n{\n    // Throws here, before anything is enumerated\n    IEnumerable<int> chunks = Chunks(-1);\n    Console.WriteLine(\"not reached\");\n}\ncatch (ArgumentOutOfRangeException ex)\n{\n    Console.WriteLine($\"thrown at the call: {ex.ParamName}\");\n    // Output 1: thrown at the call: size\n}\n\nConsole.WriteLine(string.Join(\",\", Chunks(3)));\n// Output 2: 0,3,6,9\n\nstatic IEnumerable<int> Chunks(int size)\n{\n    // runs at the call\n    ArgumentOutOfRangeException.ThrowIfNegativeOrZero(size);\n\n    return Iterate();\n\n    IEnumerable<int> Iterate()\n    {\n        // Runs lazily, only when enumerated\n        for (int start = 0; start < 10; start += size)\n        {\n            yield return start;\n        }\n    }\n}",
+                "expectedOutput": "thrown at the call: size\n0,3,6,9",
+                "runnable": true
+            },
+            "followUps": [
+                {
+                    "question": "Would you apply the same split to every async method?",
+                    "answer": "No. For most application code a faulted task is fine because the caller awaits right away. I use the split in libraries and in methods whose tasks are stored or started early, where failing at the call site saves real debugging time."
+                }
+            ],
+            "relatedIds": ["5.4.2.1.2"]
+        },
+        {
+            "id": "5-iq-137",
+            "topicId": "5.4.2",
+            "question": "How do you handle recursion over data whose depth you don't control?",
+            "answer": "A StackOverflowException can't be caught and ends the process, so I don't rely on recursion for untrusted depth. I rewrite it with an explicit Stack<T> or enforce a depth limit and fail cleanly.\n\nC# doesn't guarantee tail calls.",
+            "keyPoints": ["Process dies", "Explicit stack", "Depth limit", "No guaranteed tail calls"],
+            "followUps": [],
+            "relatedIds": ["5.4.2.1.1"]
+        },
+        {
+            "id": "5-iq-138",
+            "topicId": "5.4.2",
+            "question": "Why can memoization matter for a recursive helper, and where do you keep the cache?",
+            "answer": "Overlapping subproblems, as in naive Fibonacci, make work exponential; caching results makes it linear. A dictionary local to the outer method, captured by the helper, is scoped to one call and needs no locking.\n\nA static cache needs thread safety and a size limit.",
+            "keyPoints": ["Overlapping subproblems", "Per-call cache", "Shared caches need bounds"],
+            "followUps": [],
+            "relatedIds": ["5.4.2.1.1"]
+        },
+        {
+            "id": "5-iq-139",
+            "topicId": "5.4.2",
+            "question": "Local function, lambda or private method: what decides it for you?",
+            "answer": "A private method when more than one method uses it or it deserves its own tests. A local function for a helper of one method, especially recursive, iterator or ref-using ones. A lambda for short behaviour passed to another method.\n\nIf local functions dominate a method, I extract a class.",
+            "keyPoints": ["Scope of reuse", "Recursion and yield", "Lambdas as arguments", "Extract when large"],
+            "followUps": [],
+            "relatedIds": ["5.4.2.2.1"]
+        },
+        {
+            "id": "5-iq-140",
+            "topicId": "5.4.2",
+            "question": "How do you test logic hidden in a local function?",
+            "answer": "Through the containing method's public behaviour. If it has enough branches to need direct tests, that's the signal to move it to an internal method or a separate type.\n\nI don't change visibility only for a test without that design reason.",
+            "keyPoints": ["Test through behaviour", "Extract complex logic", "Design over test access"],
+            "followUps": [],
+            "relatedIds": ["5.4.2.2.1"]
         }
     ],
     "sources": [

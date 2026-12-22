@@ -3,6 +3,7 @@
     "questions": [
         {
             "id": "6-iq-1",
+            "topicId": "6.1.1",
             "question": "Compare const, static readonly and readonly instance fields. How do you choose, and what's the versioning trap?",
             "answer": "const is a compile-time constant, limited to primitives, strings, enums and null. Every use is replaced by its value in the consuming assembly, so changing a public const doesn't reach consumers until they recompile. static readonly is a run-time value stored once per type, initialized in the type initializer, and can be any type, including computed ones such as a FrozenDictionary or a TimeSpan. A readonly instance field is per object, assigned only in initializers, constructors or init accessors.\n\nI use const for values that are definitional and private or internal, such as array sizes or magic numbers inside the assembly. For anything public that might ever change, I use static readonly or a property. readonly instance fields are my default for injected dependencies and immutable state.\n\nTwo nuances: readonly protects the variable, not the object: a readonly List<T> is still mutable. And the JIT treats static readonly primitives as constants once the type is initialized, so the run-time flexibility costs little in tiered code.",
             "keyPoints": [
@@ -21,7 +22,44 @@
             "relatedIds": ["6.1.1.1.2"]
         },
         {
+            "id": "6-iq-101",
+            "topicId": "6.1.1",
+            "question": "Why keep fields private when a public field would work today?",
+            "answer": "The class can only guarantee its rules if it controls every write. A property lets me validate, log, make it read-only to callers or compute it later, without changing callers.\n\nSwapping a public field for a property later is a binary breaking change, so public surface starts as properties.",
+            "keyPoints": ["Invariants", "Freedom to change representation", "Field to property breaks binaries"],
+            "followUps": [],
+            "relatedIds": ["6.1.1.1.1"]
+        },
+        {
+            "id": "6-iq-102",
+            "topicId": "6.1.1",
+            "question": "Does readonly make an object immutable?",
+            "answer": "No. It only stops the field from being reassigned after construction. A readonly List<T> can still be filled and cleared.\n\nFor real immutability I expose IReadOnlyList<T> over a private copy, or use immutable or frozen collections, and remember that a read-only view still changes if the underlying list does.",
+            "keyPoints": ["Reference fixed, object mutable", "Read-only views", "Immutable collections"],
+            "followUps": [],
+            "relatedIds": ["6.1.1.1.2"]
+        },
+        {
+            "id": "6-iq-103",
+            "topicId": "6.1.1",
+            "question": "What happens with a readonly field of a mutable struct type?",
+            "answer": "Calling a method that mutates it operates on a defensive copy, so the change is silently lost. It's a classic bug with SpinLock or a struct enumerator stored in a readonly field.\n\nSuch fields shouldn't be readonly, or better, the struct should be immutable.",
+            "keyPoints": ["Defensive copy", "Lost mutation", "Prefer readonly structs"],
+            "followUps": [],
+            "relatedIds": ["6.1.1.1.2"]
+        },
+        {
+            "id": "6-iq-104",
+            "topicId": "6.1.1",
+            "question": "How do you handle thread safety for mutable instance fields?",
+            "answer": "First I ask whether the object needs to be shared at all; immutability avoids the problem. If it is shared, related fields that must change together are guarded by one private lock, and single counters can use Interlocked.\n\nPrivate fields make this feasible, since every access is inside the class.",
+            "keyPoints": ["Prefer immutability", "One lock per invariant", "Interlocked for single values"],
+            "followUps": [],
+            "relatedIds": ["6.1.1.1.1"]
+        },
+        {
             "id": "6-iq-2",
+            "topicId": "6.1.2",
             "question": "Why do public APIs expose properties rather than fields, and how does the C# 14 field keyword change how you write them?",
             "answer": "A property is a pair of methods, so you can add validation, lazy loading, change notification or a different storage strategy later without changing the public surface. Turning a public field into a property later is binary breaking (callers compiled against a field access fail) and also source breaking in places such as passing the field by ref. Properties also work with data binding, interfaces and serializers that look for properties.\n\nBefore C# 14, adding logic to one accessor forced you to give up the auto-property and write a backing field by hand. With field you keep the compiler-generated backing field and add logic only where needed, for example set => field = value.Trim(), or a lazy get => field ??= Load(). That keeps the property's declaration in one place and avoids the backing field being touched directly by other members.\n\nTwo caveats: a property initializer writes the backing field directly, skipping the setter, and a type that already has a member named field now needs @field or this.field inside accessors.",
             "keyPoints": [
@@ -48,6 +86,7 @@
         },
         {
             "id": "6-iq-3",
+            "topicId": "6.1.2",
             "question": "How do you model data that must be provided when an object is created: constructor parameters, required properties, or init-only properties? Discuss trade-offs.",
             "answer": "Constructor parameters are the strongest guarantee: you can't create the object without them and the constructor can validate them together, which is what I use for invariants (an Order must have a currency and at least one line). The downside is long parameter lists and painful changes when you add a field.\n\nrequired properties (C# 11) make the compiler insist that callers set them in an object initializer, which reads well and scales to many members, especially for DTOs and options types. But the check is compile-time only, it doesn't validate values, and it can be bypassed with null!, reflection or a constructor marked [SetsRequiredMembers]. System.Text.Json honours required members, so missing JSON properties fail deserialization.\n\ninit-only properties without required just give immutability after construction, not presence. My rule of thumb: constructors for domain objects with invariants, required init properties for data carriers, and validation at the boundary either way.",
             "keyPoints": [
@@ -66,7 +105,186 @@
             "relatedIds": ["6.1.2.2.1", "6.1.2.2.2", "6.2.1.2.1"]
         },
         {
+            "id": "6-iq-105",
+            "topicId": "6.1.2",
+            "question": "When should something be a method instead of a property?",
+            "answer": "A property should feel like reading data: cheap, no side effects and the same result when nothing changed. I/O, heavy computation, allocation of a new collection on each call or anything that can fail for external reasons belongs in a method.\n\nDebuggers and serializers call getters, which makes side effects especially surprising.",
+            "keyPoints": ["Cheap and side-effect free", "I/O belongs in methods", "Debuggers call getters"],
+            "followUps": [],
+            "relatedIds": ["6.1.2.1.2"]
+        },
+        {
+            "id": "6-iq-106",
+            "topicId": "6.1.2",
+            "question": "What does required guarantee, and what doesn't it?",
+            "answer": "It's a compile-time rule that every creator sets the member, in an object initializer or a constructor marked SetsRequiredMembers. It doesn't check the value: null! or a bad value still gets through, and SetsRequiredMembers is trusted without verification.\n\nSystem.Text.Json honours it, but validation is still my job.",
+            "keyPoints": [
+                "Compile-time presence check",
+                "No value validation",
+                "SetsRequiredMembers is trusted",
+                "Serializer support"
+            ],
+            "followUps": [],
+            "relatedIds": ["6.1.2.2.2"]
+        },
+        {
+            "id": "6-iq-107",
+            "topicId": "6.1.2",
+            "question": "A setter needs validation and change notification. How do you write it now, and what do you watch for?",
+            "answer": "With the field keyword the property keeps one compiler-generated backing field and only the accessor with logic has a body. Validate first, return early if unchanged, assign, then raise the event.\n\nI watch for an initializer bypassing the setter, and for an existing member named field that changes meaning.",
+            "keyPoints": ["field keyword", "Validate then assign", "Initializer skips setter", "Name clash with field"],
+            "followUps": [],
+            "relatedIds": ["6.1.2.3.1"]
+        },
+        {
+            "id": "6-iq-108",
+            "topicId": "6.1.3",
+            "question": "When does an indexer make a type better, and when is a method clearer?",
+            "answer": "An indexer fits when the type is conceptually a collection or a map and access is cheap: items[i], headers[name].\n\nIf the lookup does I/O, has options, or the argument isn't obviously a key, a named method such as FindByEmail says more and can offer a Try or async form.",
+            "keyPoints": ["Collection-like semantics", "Cheap access", "Named method for complex lookup"],
+            "followUps": [],
+            "relatedIds": ["6.1.3.1.1"]
+        },
+        {
+            "id": "6-iq-109",
+            "topicId": "6.1.3",
+            "question": "How should an indexer treat a missing key or an out-of-range index?",
+            "answer": "Follow the framework: a list-like indexer throws ArgumentOutOfRangeException and a dictionary-like one throws KeyNotFoundException. Offer TryGetValue for the expected miss.\n\nReturning null or a default hides bugs unless absence is a normal part of the type's meaning, in which case the return type should be nullable and documented.",
+            "keyPoints": ["Follow BCL conventions", "TryGetValue", "Nullable if absence is normal"],
+            "followUps": [],
+            "relatedIds": ["6.1.3.1.1"]
+        },
+        {
+            "id": "6-iq-110",
+            "topicId": "6.1.3",
+            "question": "What does a custom collection need to support ^1 and ranges?",
+            "answer": "The compiler can use implicit support: a Count or Length plus an int indexer gives from-end indexing, and a Slice(start, length) method gives ranges. Explicit this[Index] and this[Range] also work.\n\nI decide whether a slice copies or is a view and say so.",
+            "keyPoints": ["Count plus indexer", "Slice method", "Copy versus view"],
+            "followUps": [],
+            "relatedIds": ["6.1.3.1.1"]
+        },
+        {
+            "id": "6-iq-111",
+            "topicId": "6.1.3",
+            "question": "Why does modifying a struct returned by an indexer fail for List<T> but not for an array?",
+            "answer": "An array element access is a variable, so array[0].X = 5 writes in place. A list indexer is a property that returns a copy, so the compiler rejects the assignment to a temporary.\n\nRead, modify and write back, or use a ref-returning indexer, which exposes internal storage and needs care.",
+            "keyPoints": ["Array element is a variable", "Indexer returns a copy", "ref-returning indexer"],
+            "followUps": [],
+            "relatedIds": ["6.1.3.1.1"]
+        },
+        {
+            "id": "6-iq-112",
+            "topicId": "6.1.3",
+            "question": "Should an indexer have a setter on a public type?",
+            "answer": "Only if arbitrary replacement keeps the type's invariants. Many domain types should be read-only through the indexer and change through methods that express intent.\n\nI also decide whether set adds a missing key, as Dictionary does, or throws.",
+            "keyPoints": ["Invariants", "Read-only by default", "Add-or-replace semantics"],
+            "followUps": [],
+            "relatedIds": ["6.1.3.1.1"]
+        },
+        {
+            "id": "6-iq-113",
+            "topicId": "6.2.1",
+            "question": "What should, and should not, happen inside a constructor?",
+            "answer": "Assign state and check invariants so the object is valid once constructed. Avoid I/O, blocking on async work, calling virtual methods and publishing this to other code.\n\nWork that is slow or can fail for external reasons goes into an async factory method, with a private constructor.",
+            "keyPoints": ["Establish invariants", "No I/O or blocking", "Don't leak this", "Async factory"],
+            "followUps": [],
+            "relatedIds": ["6.2.1.1.1"]
+        },
+        {
+            "id": "6-iq-114",
+            "topicId": "6.2.1",
+            "question": "Adding a constructor with parameters broke code that used new Options(). Explain and prevent it.",
+            "answer": "The compiler supplies a parameterless constructor only while a class declares none. Adding one removes it, breaking source, binaries and tools that need it, such as some serializers and configuration binding.\n\nDeclare the parameterless constructor explicitly if callers depend on it.",
+            "keyPoints": ["Implicit constructor disappears", "Binary break", "Serializers and binders"],
+            "followUps": [],
+            "relatedIds": ["6.2.1.1.1"]
+        },
+        {
+            "id": "6-iq-115",
+            "topicId": "6.2.1",
+            "question": "How do you keep several constructors consistent?",
+            "answer": "One primary path does the assignment and validation and the others chain to it with this(...), supplying defaults. Optional parameters can replace some of them internally.\n\nIf there are many combinations, static factory methods with names or a builder are clearer.",
+            "keyPoints": ["Chain to one constructor", "Single validation point", "Factories or builder"],
+            "followUps": [],
+            "relatedIds": ["6.2.1.1.2"]
+        },
+        {
+            "id": "6-iq-116",
+            "topicId": "6.2.1",
+            "question": "Constructor parameters or object initializer: how do you decide?",
+            "answer": "Anything the object can't exist without, and anything that must be validated together, goes to the constructor. Optional settings can use init properties with an initializer.\n\nAn initializer runs after the constructor, so the constructor can't validate those values.",
+            "keyPoints": ["Mandatory in constructor", "Optional in initializer", "Initializer runs later"],
+            "followUps": [],
+            "relatedIds": ["6.2.1.2.1"]
+        },
+        {
+            "id": "6-iq-117",
+            "topicId": "6.2.1",
+            "question": "What state is a variable left in if an object initializer throws?",
+            "answer": "The compiler builds the object in a hidden temporary and assigns the variable only after every member is set, so the variable keeps its previous value.\n\nResources acquired by the constructor are not disposed automatically, which matters with using and initializers on disposables.",
+            "keyPoints": ["Temporary then assign", "Variable unchanged", "Disposable may leak"],
+            "followUps": [],
+            "relatedIds": ["6.2.1.2.1"]
+        },
+        {
+            "id": "6-iq-5",
+            "topicId": "6.2.2",
+            "question": "When do you use primary constructors on classes, and what pitfalls do you watch for in code review?",
+            "answer": "They're great for classes whose constructor only takes dependencies or a few values, which is most DI-registered services: the parameter list becomes the type header and you skip the field-and-assignment boilerplate. The parameters are in scope for the whole class body.\n\nThe pitfalls are that captured parameters are mutable hidden fields, and they're not readonly, so a stray assignment changes state for every later call. If a parameter is used both to initialize a property and inside a member, you get two copies that can diverge, which the compiler flags with CS9124. They also aren't properties, unlike in records, so people sometimes expect public members that don't exist. And any additional constructor must chain to the primary one.\n\nIn review I accept captured parameters for simple services, ask for explicit readonly fields where immutability matters or the class is large, and treat CS9124 as an error.",
+            "keyPoints": [
+                "Concise DI constructors",
+                "Captured parameters are mutable, not readonly",
+                "Double storage warning CS9124",
+                "Not properties, unlike records",
+                "Other constructors chain with this(...)"
+            ],
+            "followUps": [
+                {
+                    "question": "Do primary constructors on structs behave the same?",
+                    "answer": "Mostly. Captured parameters become fields of the struct, so they're copied with the value, and in a readonly struct capturing them into mutable state isn't allowed, which keeps readonly structs honest."
+                }
+            ],
+            "relatedIds": ["6.2.2.1.1", "6.2.2.1.2"]
+        },
+        {
+            "id": "6-iq-118",
+            "topicId": "6.2.2",
+            "question": "What is the difference between a primary constructor on a record and on a class?",
+            "answer": "On a record, positional parameters become public properties, init-only for a record class, with value equality and deconstruction. On a class or struct they are just parameters, stored in a hidden field only if a member uses them.\n\nThey aren't accessible as this.name from outside.",
+            "keyPoints": ["Records generate properties", "Classes capture only when used", "No public surface"],
+            "followUps": [],
+            "relatedIds": ["6.2.2.1.1"]
+        },
+        {
+            "id": "6-iq-119",
+            "topicId": "6.2.2",
+            "question": "How do you validate primary constructor arguments?",
+            "answer": "There is no constructor body, so I validate in a field or property initializer, for example with a throw expression or a static helper, and then use that member rather than the parameter.\n\nIf validation is substantial, an ordinary constructor is clearer.",
+            "keyPoints": ["Validate in initializers", "Use the member afterwards", "Ordinary constructor if complex"],
+            "followUps": [],
+            "relatedIds": ["6.2.2.1.1"]
+        },
+        {
+            "id": "6-iq-120",
+            "topicId": "6.2.2",
+            "question": "How can primary constructor capture increase an object's size or lifetime unexpectedly?",
+            "answer": "Any use in a member turns the parameter into a hidden field, so a large object passed in only to derive one value stays reachable if a method also reads it. A derived class that captures a parameter it also passes to the base stores it twice.\n\nDerive what you need in initializers and don't reference the parameter later.",
+            "keyPoints": ["Hidden field", "Keeps objects alive", "Double storage in hierarchies"],
+            "followUps": [],
+            "relatedIds": ["6.2.2.1.2"]
+        },
+        {
+            "id": "6-iq-121",
+            "topicId": "6.2.2",
+            "question": "What rule would you give a team for primary constructors?",
+            "answer": "Good for dependency injection and small types where parameters are used as they are. Never reassign them, don't both store and capture one, and switch to explicit fields when readonly matters or validation grows.\n\nThe naming should make captured parameters easy to spot.",
+            "keyPoints": ["Don't reassign", "One storage", "Explicit fields when readonly matters"],
+            "followUps": [],
+            "relatedIds": ["6.2.2.1.2"]
+        },
+        {
             "id": "6-iq-4",
+            "topicId": "6.2.3",
             "question": "Walk me through the order in which things run when you construct an instance of a derived class, and why calling a virtual method from a constructor is risky in C#.",
             "answer": "For new Derived(): first Derived's instance field initializers run, then the base constructor is called, which itself runs Base's field initializers and then Base's constructor body, and finally Derived's constructor body runs. Static initialization happens before any of that, the first time each type is used. C# differs from Java here: derived field initializers run before the base constructor.\n\nVirtual dispatch is active from the start, so a virtual call in Base's constructor runs Derived's override before Derived's constructor body has run. The override sees fields set by initializers, but anything assigned in the derived constructor body is still default, and an override that relies on injected dependencies can throw NullReferenceException.\n\nSo I keep constructors to assignments and validation, avoid virtual calls in them (CA2214 catches this), and if the base needs derived-specific behaviour I pass it in as a constructor argument or use a factory or an explicit Initialize step.",
             "keyPoints": [
@@ -92,26 +310,44 @@
             "relatedIds": ["6.2.3.1.1", "6.2.1.1.2"]
         },
         {
-            "id": "6-iq-5",
-            "question": "When do you use primary constructors on classes, and what pitfalls do you watch for in code review?",
-            "answer": "They're great for classes whose constructor only takes dependencies or a few values, which is most DI-registered services: the parameter list becomes the type header and you skip the field-and-assignment boilerplate. The parameters are in scope for the whole class body.\n\nThe pitfalls are that captured parameters are mutable hidden fields, and they're not readonly, so a stray assignment changes state for every later call. If a parameter is used both to initialize a property and inside a member, you get two copies that can diverge, which the compiler flags with CS9124. They also aren't properties, unlike in records, so people sometimes expect public members that don't exist. And any additional constructor must chain to the primary one.\n\nIn review I accept captured parameters for simple services, ask for explicit readonly fields where immutability matters or the class is large, and treat CS9124 as an error.",
-            "keyPoints": [
-                "Concise DI constructors",
-                "Captured parameters are mutable, not readonly",
-                "Double storage warning CS9124",
-                "Not properties, unlike records",
-                "Other constructors chain with this(...)"
-            ],
-            "followUps": [
-                {
-                    "question": "Do primary constructors on structs behave the same?",
-                    "answer": "Mostly. Captured parameters become fields of the struct, so they're copied with the value, and in a readonly struct capturing them into mutable state isn't allowed, which keeps readonly structs honest."
-                }
-            ],
-            "relatedIds": ["6.2.2.1.1", "6.2.2.1.2"]
+            "id": "6-iq-122",
+            "topicId": "6.2.3",
+            "question": "Why do derived field initializers run before the base constructor in C#?",
+            "answer": "So that derived fields have their declared values even if the base constructor calls a virtual method that reads them. Fields assigned in the derived constructor body are still unset at that point.\n\nThe order is derived initializers, base initializers, base body, derived body.",
+            "keyPoints": ["Initializers first", "Virtual call safety", "Body order base then derived"],
+            "followUps": [],
+            "relatedIds": ["6.2.3.1.1"]
+        },
+        {
+            "id": "6-iq-123",
+            "topicId": "6.2.3",
+            "question": "What can go wrong with the order of static field initializers?",
+            "answer": "They run in textual order within a type, so a field that reads a later one sees its default. Across partial declarations the order isn't something to rely on, and two types that initialize each other can observe half-initialized values.\n\nI put dependent initialization in one static constructor or use Lazy<T>.",
+            "keyPoints": ["Textual order", "Partial classes", "Cycles between types", "Lazy initialization"],
+            "followUps": [],
+            "relatedIds": ["6.2.3.1.1"]
+        },
+        {
+            "id": "6-iq-124",
+            "topicId": "6.2.3",
+            "question": "A field initializer needs a constructor parameter or another instance field. What do you do?",
+            "answer": "A field initializer can't access instance members, and only a primary constructor parameter is in scope there. So I assign it in the constructor, or make it a computed or lazily initialized property.\n\nThis also keeps the order visible to readers.",
+            "keyPoints": ["No instance access in initializers", "Primary parameters are in scope", "Assign in constructor"],
+            "followUps": [],
+            "relatedIds": ["6.2.3.1.1"]
+        },
+        {
+            "id": "6-iq-125",
+            "topicId": "6.2.3",
+            "question": "How does a throwing constructor in a derived class affect resources acquired by the base?",
+            "answer": "Construction fails and the caller gets no reference, so it can't call Dispose. Anything the base already opened stays until finalization.\n\nI avoid acquiring resources in constructors, or wrap the derived work in try/catch that disposes, or use a factory.",
+            "keyPoints": ["No reference to dispose", "Leak until finalizer", "Acquire in a factory"],
+            "followUps": [],
+            "relatedIds": ["6.2.3.1.1"]
         },
         {
             "id": "6-iq-6",
+            "topicId": "6.3.1",
             "question": "What guarantees does the runtime give for static constructors, and how can they fail in production?",
             "answer": "The runtime runs a type's initializer exactly once per type (once per closed generic type) and makes other threads wait until it has finished, so a static constructor is a thread-safe place for one-time setup. Without an explicit static constructor the type is beforefieldinit, which lets the runtime run initializers earlier or later as long as it's before the first static field access; with one, timing is precise.\n\nFailure modes: if the initializer throws, every use of the type throws TypeInitializationException for the rest of the process, with no retry, so a transient failure like a missing file or a network blip permanently breaks that type until restart. And because initialization holds a lock, a static constructor that starts a thread and waits for it, where that thread touches the same type, deadlocks; circular static initialization between two types can also observe default values.\n\nSo I keep static constructors trivial and deterministic, and move fallible or slow work into Lazy<T>, an explicit initialization step at startup, or a DI singleton.",
             "keyPoints": [
@@ -130,7 +366,44 @@
             "relatedIds": ["6.3.1.2.1"]
         },
         {
+            "id": "6-iq-126",
+            "topicId": "6.3.1",
+            "question": "What problems does mutable static state cause in a server application, and what do you use instead?",
+            "answer": "It's shared by every request and thread, so it needs synchronization, can leak one tenant's data to another, grows without bound and makes tests order-dependent. Each process also has its own copy.\n\nI register a singleton service so the lifetime is explicit and replaceable, or use a real cache with limits.",
+            "keyPoints": ["Races", "Data leaks across requests", "Unbounded growth", "Inject a singleton"],
+            "followUps": [],
+            "relatedIds": ["6.3.1.1.1"]
+        },
+        {
+            "id": "6-iq-127",
+            "topicId": "6.3.1",
+            "question": "How do static fields behave in a generic type?",
+            "answer": "Each closed constructed type gets its own copy, so Cache<int> and Cache<string> don't share. That gives a cheap per-type cache with no dictionary lookup.\n\nIt surprises people who expect one counter, and entries live as long as the type, so I don't use it for unbounded data.",
+            "keyPoints": ["One per closed type", "Per-type caching", "Lifetime of the type"],
+            "followUps": [],
+            "relatedIds": ["6.3.1.1.1"]
+        },
+        {
+            "id": "6-iq-128",
+            "topicId": "6.3.1",
+            "question": "When is a static method a testing problem, and when is it fine?",
+            "answer": "Pure functions are fine and need no fake. The problem is a static method that reaches the clock, file system, network or a global: tests can't substitute it.\n\nThen I inject an abstraction such as TimeProvider or an interface, and keep the pure logic static.",
+            "keyPoints": ["Pure is fine", "Hidden dependencies", "Inject TimeProvider or interfaces"],
+            "followUps": [],
+            "relatedIds": ["6.3.1.1.2"]
+        },
+        {
+            "id": "6-iq-129",
+            "topicId": "6.3.1",
+            "question": "How do you initialize an expensive static resource safely?",
+            "answer": "Lazy<T> with its default thread-safety mode runs the factory once on first use and keeps the cost out of type initialization. An explicit static constructor that throws poisons the type for the process.\n\nLazy<T> also caches the exception by default, so for transient failures I need a retryable design.",
+            "keyPoints": ["Lazy<T>", "Failed cctor poisons type", "Exception caching"],
+            "followUps": [],
+            "relatedIds": ["6.3.1.2.1"]
+        },
+        {
             "id": "6-iq-7",
+            "topicId": "6.3.2",
             "question": "What changed with extension members in C# 14, and how do extension members interact with instance members during lookup?",
             "answer": "C# 14 adds extension blocks: inside a static class you write extension(Receiver r) { ... } and declare members for that receiver. Besides methods you can now declare extension properties, static extension members that read as if declared on the type (string.Join-style calls on a type you don't own), and user-defined operators. Classic this-parameter methods still work, and instance members in a block compile to the same static methods, so moving to the new syntax is binary compatible.\n\nLookup hasn't changed: the compiler first looks for an applicable instance member, and only if there is none does it consider extensions in scope. So an instance method with a looser parameter type still beats a better-matching extension, and a library that later adds a same-named instance member silently takes over your calls.\n\nExtensions can't add state or override behaviour, so I use them for convenience and discoverability on types I don't own, keep them in a namespace callers opt into, and avoid names likely to collide with future instance members.",
             "keyPoints": [
@@ -151,27 +424,95 @@
             "relatedIds": ["6.3.2.1.1", "6.3.2.1.2"]
         },
         {
-            "id": "6-iq-8",
-            "question": "How do you decide between a struct and a class? Talk about performance and correctness.",
-            "answer": "I default to classes. A struct is worth it when the type is a small, immutable value with no identity, like a coordinate, a money amount or an ID wrapper, especially when there are many of them in arrays or as dictionary keys, because they're stored inline with no object header and no separate GC allocation.\n\nThe costs are copies and boxing. Every assignment, argument and return copies the whole value, so a large struct gets expensive, and a mutable one loses updates silently: a List<T> indexer or a property hands back a copy. Converting to object or a non-generic interface boxes, which allocates and also creates a copy. Default equality is field-wise but may use reflection, so a struct used as a key should implement IEquatable<T>, which a readonly record struct gives you for free.\n\nMy checklist: around 16 bytes or less, readonly, logically one value, all-zero default is valid, and rarely boxed. If I'm not sure, I benchmark both with BenchmarkDotNet's memory diagnoser in the actual usage pattern.",
+            "id": "6-iq-130",
+            "topicId": "6.3.2",
+            "question": "Why can an extension method be called on null, and should you rely on it?",
+            "answer": "It's a static call with the receiver as the first argument, so no dereference happens at the call. Helpers such as IsNullOrEmpty use it deliberately, with a nullable this parameter.\n\nElsewhere it reads like it should throw, so I validate and throw ArgumentNullException.",
+            "keyPoints": ["Static call", "Nullable receiver by design", "Validate otherwise"],
+            "followUps": [],
+            "relatedIds": ["6.3.2.1.1"]
+        },
+        {
+            "id": "6-iq-131",
+            "topicId": "6.3.2",
+            "question": "What design rules do you apply before adding an extension method?",
+            "answer": "Use them for types you can't change or for interfaces, keep them specific, put them in a namespace callers opt into, and avoid extending object or primitives broadly.\n\nIf I own the type, a normal member is usually better, and extensions can't reach private state or be virtual.",
+            "keyPoints": ["Types you don't own", "Scoped namespace", "Avoid extending object", "No polymorphism"],
+            "followUps": [],
+            "relatedIds": ["6.3.2.1.1"]
+        },
+        {
+            "id": "6-iq-132",
+            "topicId": "6.3.2",
+            "question": "What should you check before converting extension methods to C# 14 extension blocks?",
+            "answer": "Instance extension methods in a block compile to compatible static methods, so callers keep working. The team needs a C# 14 compiler, and I compare public API output before and after.\n\nI convert only where the new member kinds, properties or static members, add value.",
+            "keyPoints": ["Compatible emitted shape", "Compiler version", "Check public API"],
+            "followUps": [],
+            "relatedIds": ["6.3.2.1.2"]
+        },
+        {
+            "id": "6-iq-133",
+            "topicId": "6.3.2",
+            "question": "What can't an extension block give a type?",
+            "answer": "No fields or auto-properties, so no new per-instance state, no access to private members, and no override of existing members. Instance members still take priority.\n\nState has to live elsewhere, for example in a ConditionalWeakTable, which is rarely worth it.",
+            "keyPoints": ["No state", "No private access", "Instance members win"],
+            "followUps": [],
+            "relatedIds": ["6.3.2.1.2"]
+        },
+        {
+            "id": "6-iq-10",
+            "topicId": "6.4.1",
+            "question": "Explain boxing: when it happens, why it matters, and how you find and eliminate it.",
+            "answer": "Boxing happens when a value type is converted to object, to an interface it implements, or to System.ValueType or Enum: the runtime allocates a heap object and copies the value into it. Unboxing copies it back out. The common hidden sources are non-generic collections and APIs (ArrayList, string.Format with object params, older logging overloads), calling interface members on a struct through an interface variable, Equals(object) on structs without IEquatable<T>, and enums used with non-generic APIs.\n\nIt matters for two reasons: each box is an allocation that adds GC pressure in hot loops, and each box is a copy, so mutations through the interface don't affect the original variable.\n\nTo find it, I use a profiler's allocation view or BenchmarkDotNet's memory diagnoser, and look for box instructions in IL when in doubt. Fixes are generic code with constraints (where T : IComparable<T> calls the method without boxing), IEquatable<T> implementations, generic collections, and interpolated strings, which since C# 10 format values through handlers without boxing.",
             "keyPoints": [
-                "Small, immutable, identity-less values",
-                "Inline storage, no header, fewer allocations",
-                "Copies and lost updates with mutable structs",
-                "Boxing allocates and copies",
-                "IEquatable<T> or readonly record struct",
-                "Valid default; measure"
+                "Conversion to object or an interface allocates and copies",
+                "Hidden sources: non-generic APIs, Equals(object), interface variables",
+                "GC pressure and lost mutations",
+                "Profiler, memory diagnoser, IL box",
+                "Generic constraints, IEquatable<T>, interpolation handlers"
             ],
-            "followUps": [
-                {
-                    "question": "Why is default(T) a design concern for structs specifically?",
-                    "answer": "Every struct can be default, through arrays, fields and default(T), and no constructor runs, so invariants like \"currency is never null\" can't be enforced. Make all-zero meaningful or check for it, as ImmutableArray<T>.IsDefault does."
-                }
-            ],
-            "relatedIds": ["6.4.3.1.1", "6.4.1.1.2", "6.4.3.1.2"]
+            "followUps": [],
+            "relatedIds": ["6.4.1.1.2"]
+        },
+        {
+            "id": "6-iq-134",
+            "topicId": "6.4.1",
+            "question": "What bugs come from mutable structs, and how do you rule them out?",
+            "answer": "Changes applied to a copy: from a property, a list indexer, a foreach variable, a readonly field or an in parameter. Most compile and silently do nothing.\n\nI make structs readonly and return new values with with expressions.",
+            "keyPoints": ["Mutating copies", "Silent failures", "readonly struct"],
+            "followUps": [],
+            "relatedIds": ["6.4.1.1.1"]
+        },
+        {
+            "id": "6-iq-135",
+            "topicId": "6.4.1",
+            "question": "Where does a struct actually live?",
+            "answer": "Wherever its containing variable lives: in a stack slot or register for a local, inside the object for a field, inline in an array, or in a box. Captured locals move to a closure on the heap.\n\nValue type describes copy semantics, not a storage location.",
+            "keyPoints": ["Depends on the container", "Inline in arrays and objects", "Semantics not location"],
+            "followUps": [],
+            "relatedIds": ["6.4.1.1.1"]
+        },
+        {
+            "id": "6-iq-136",
+            "topicId": "6.4.1",
+            "question": "Where does boxing hide in ordinary code?",
+            "answer": "Passing a struct as object or a non-generic interface, non-generic collections, params object[], default struct equality and enumerating a List<T> through IEnumerable<T>.\n\nGenerics with constraints avoid it. I confirm with an allocation profile instead of guessing.",
+            "keyPoints": ["object and interfaces", "Default equality", "Constrained generics", "Profile"],
+            "followUps": [],
+            "relatedIds": ["6.4.1.1.2"]
+        },
+        {
+            "id": "6-iq-137",
+            "topicId": "6.4.1",
+            "question": "A boxed struct is modified through an interface. What changes?",
+            "answer": "The box holds its own copy, so changes through the interface affect the box, not the original variable. Casting back to the struct copies again.\n\nThis makes mutable structs behind interfaces very confusing, which is another reason to keep them immutable.",
+            "keyPoints": ["Box is a separate copy", "Unboxing copies", "Keep immutable"],
+            "followUps": [],
+            "relatedIds": ["6.4.1.1.2"]
         },
         {
             "id": "6-iq-9",
+            "topicId": "6.4.2",
             "question": "What is a ref struct, why does Span<T> need to be one, and what did C# 13 relax?",
             "answer": "A ref struct is a value type that can only live on the stack: it can't be boxed, stored in a class field, captured by a lambda, or kept across an await or yield. That restriction is what makes Span<T> safe and fast: it can hold a managed reference into the middle of an array, a string or stack memory, and the GC and compiler only allow that kind of interior reference where its lifetime can be tracked, which is the stack. The compiler's ref-safety rules then stop you returning a span over a local stackalloc buffer.\n\nC# 13 removed several pain points: ref structs can implement interfaces (usable through generic constraints, never converted to the interface), generic type parameters can opt in with allows ref struct so generic code can accept spans, and ref struct locals can appear in async methods and iterators as long as they aren't used across a suspension point.\n\nIn practice I use spans for parsing and formatting hot paths, with Memory<T> when the buffer must be stored or flow through async code.",
             "keyPoints": [
@@ -190,18 +531,97 @@
             "relatedIds": ["6.4.2.2.1"]
         },
         {
-            "id": "6-iq-10",
-            "question": "Explain boxing: when it happens, why it matters, and how you find and eliminate it.",
-            "answer": "Boxing happens when a value type is converted to object, to an interface it implements, or to System.ValueType or Enum: the runtime allocates a heap object and copies the value into it. Unboxing copies it back out. The common hidden sources are non-generic collections and APIs (ArrayList, string.Format with object params, older logging overloads), calling interface members on a struct through an interface variable, Equals(object) on structs without IEquatable<T>, and enums used with non-generic APIs.\n\nIt matters for two reasons: each box is an allocation that adds GC pressure in hot loops, and each box is a copy, so mutations through the interface don't affect the original variable.\n\nTo find it, I use a profiler's allocation view or BenchmarkDotNet's memory diagnoser, and look for box instructions in IL when in doubt. Fixes are generic code with constraints (where T : IComparable<T> calls the method without boxing), IEquatable<T> implementations, generic collections, and interpolated strings, which since C# 10 format values through handlers without boxing.",
-            "keyPoints": [
-                "Conversion to object or an interface allocates and copies",
-                "Hidden sources: non-generic APIs, Equals(object), interface variables",
-                "GC pressure and lost mutations",
-                "Profiler, memory diagnoser, IL box",
-                "Generic constraints, IEquatable<T>, interpolation handlers"
-            ],
+            "id": "6-iq-138",
+            "topicId": "6.4.2",
+            "question": "Why mark a struct or its members readonly?",
+            "answer": "It documents immutability and the compiler enforces it. It also lets the compiler skip defensive copies when members are called through in parameters or readonly fields.\n\nFor a partly mutable struct, marking individual members readonly gives the same benefit for those calls.",
+            "keyPoints": ["Enforced immutability", "No defensive copies", "Per-member readonly"],
             "followUps": [],
-            "relatedIds": ["6.4.1.1.2"]
+            "relatedIds": ["6.4.2.1.1"]
+        },
+        {
+            "id": "6-iq-139",
+            "topicId": "6.4.2",
+            "question": "How do you design a struct whose default value is safe?",
+            "answer": "Assume default will appear in arrays, fields and default(T). Make zero mean something sensible, such as empty or none, and handle null reference fields inside members.\n\nIf no valid default exists, a class is probably the better choice.",
+            "keyPoints": ["default bypasses constructors", "Zero is meaningful", "Null fields in default"],
+            "followUps": [],
+            "relatedIds": ["6.4.2.1.2"]
+        },
+        {
+            "id": "6-iq-140",
+            "topicId": "6.4.2",
+            "question": "Your parser uses Span<char> and now needs to become async. What changes?",
+            "answer": "A span can't be kept across await, because a ref struct can't live in the async state machine. I hold ReadOnlyMemory<char> and take .Span inside synchronous sections, or move parsing into a synchronous helper.\n\nI avoid copying to a string just to satisfy the compiler on a hot path.",
+            "keyPoints": ["No ref struct across await", "Memory<T>", "Synchronous helper"],
+            "followUps": [],
+            "relatedIds": ["6.4.2.2.1"]
+        },
+        {
+            "id": "6-iq-141",
+            "topicId": "6.4.2",
+            "question": "What does scoped mean on a ref struct parameter, and when does it matter?",
+            "answer": "It promises the reference won't escape the method, so the compiler lets a caller pass stack memory without worrying that it will be stored or returned.\n\nI need it when an API takes a span and also returns or holds another ref struct.",
+            "keyPoints": ["Restricts escape", "Allows stackalloc arguments", "Lifetime rules"],
+            "followUps": [],
+            "relatedIds": ["6.4.2.2.1"]
+        },
+        {
+            "id": "6-iq-8",
+            "topicId": "6.4.3",
+            "question": "How do you decide between a struct and a class? Talk about performance and correctness.",
+            "answer": "I default to classes. A struct is worth it when the type is a small, immutable value with no identity, like a coordinate, a money amount or an ID wrapper, especially when there are many of them in arrays or as dictionary keys, because they're stored inline with no object header and no separate GC allocation.\n\nThe costs are copies and boxing. Every assignment, argument and return copies the whole value, so a large struct gets expensive, and a mutable one loses updates silently: a List<T> indexer or a property hands back a copy. Converting to object or a non-generic interface boxes, which allocates and also creates a copy. Default equality is field-wise but may use reflection, so a struct used as a key should implement IEquatable<T>, which a readonly record struct gives you for free.\n\nMy checklist: around 16 bytes or less, readonly, logically one value, all-zero default is valid, and rarely boxed. If I'm not sure, I benchmark both with BenchmarkDotNet's memory diagnoser in the actual usage pattern.",
+            "keyPoints": [
+                "Small, immutable, identity-less values",
+                "Inline storage, no header, fewer allocations",
+                "Copies and lost updates with mutable structs",
+                "Boxing allocates and copies",
+                "IEquatable<T> or readonly record struct",
+                "Valid default; measure"
+            ],
+            "followUps": [
+                {
+                    "question": "Why is default(T) a design concern for structs specifically?",
+                    "answer": "Every struct can be default, through arrays, fields and default(T), and no constructor runs, so invariants like \"currency is never null\" can't be enforced. Make all-zero meaningful or check for it, as ImmutableArray<T>.IsDefault does."
+                }
+            ],
+            "relatedIds": ["6.4.3.1.1", "6.4.3.1.2", "6.4.1.1.2"]
+        },
+        {
+            "id": "6-iq-142",
+            "topicId": "6.4.3",
+            "question": "When does a struct improve performance, and when does it make it worse?",
+            "answer": "Small, short-lived values held in arrays or lists gain locality and avoid allocations and GC work. Large structs copied often, or ones used as interfaces or object, cost more than a class.\n\nI benchmark with realistic collection sizes and look at allocations.",
+            "keyPoints": ["Locality and no allocation", "Copy cost", "Boxing", "Benchmark"],
+            "followUps": [],
+            "relatedIds": ["6.4.3.1.1"]
+        },
+        {
+            "id": "6-iq-143",
+            "topicId": "6.4.3",
+            "question": "What should a struct used as a dictionary key implement?",
+            "answer": "IEquatable<T>, matching Equals and GetHashCode overrides, and usually == and !=. The default implementation can box and use reflection, which is slow.\n\nA readonly record struct generates all of it, though its equality uses the default comparer for each field, so arrays inside compare by reference.",
+            "keyPoints": ["IEquatable<T>", "Consistent hash", "record struct", "Field comparers"],
+            "followUps": [],
+            "relatedIds": ["6.4.3.1.2"]
+        },
+        {
+            "id": "6-iq-144",
+            "topicId": "6.4.3",
+            "question": "Why must the fields used for equality not change while an object is in a hash set?",
+            "answer": "The bucket was chosen from the hash at insert time. If the hash changes, lookup searches elsewhere, so the item can't be found or removed, yet it is still enumerated.\n\nUse immutable fields for equality, or remove and re-add around a change.",
+            "keyPoints": ["Hash picked at insert", "Item becomes unfindable", "Immutable key fields"],
+            "followUps": [],
+            "relatedIds": ["6.4.3.1.2"]
+        },
+        {
+            "id": "6-iq-145",
+            "topicId": "6.4.3",
+            "question": "When would you pick a record class, a record struct or a plain class for a domain type?",
+            "answer": "A plain class for things with identity and behaviour, such as an entity. A record class for immutable data compared by value. A readonly record struct for tiny values such as ids or coordinates.\n\nI decide by identity first, then size and allocation needs.",
+            "keyPoints": ["Identity versus value", "Size", "Allocation needs"],
+            "followUps": [],
+            "relatedIds": ["6.4.3.1.1"]
         }
     ],
     "sources": [
