@@ -2,33 +2,98 @@
     "moduleId": "15",
     "questions": [
         {
-            "id": "15-iq-1",
-            "question": "You need to process a 20 GB log file and compute per-status-code counts. How do you read it, and what affects throughput?",
-            "answer": "I'd stream it, never load it: File.ReadLines (or a StreamReader with ReadLine in a loop) yields one line at a time, so memory stays flat regardless of file size. ReadAllLines would try to hold every line as a string, roughly double the file size in UTF-16. For the parsing itself I'd avoid Split and Substring per line and parse the status code from a ReadOnlySpan<char>, so the only allocation per line is the line string.\n\nThroughput comes from fewer system calls and less allocation. A larger buffer (for example FileStreamOptions with BufferSize 64 KB or more, and FileOptions.SequentialScan as a read-ahead hint) helps, and synchronous reads are usually faster than async for a single sequential file in a batch job, because nothing else needs the thread. If it's still too slow, I'd move to System.IO.Pipelines or read raw UTF-8 bytes and search for newlines with spans, skipping string creation entirely.\n\nI'd measure with a release build on realistic data, because the bottleneck is often the disk, in which case parallel parsing doesn't help, and if it's CPU-bound, splitting the file into ranges aligned to line breaks lets several workers count in parallel and merge the results.",
-            "keyPoints": [
-                "Stream with ReadLines; never ReadAllLines/ReadAllText",
-                "Span-based parsing to avoid per-line allocations",
-                "Buffer size, SequentialScan; sync vs async for batch",
-                "Pipelines or raw UTF-8 for the next level",
-                "Measure: I/O-bound vs CPU-bound decides parallelism"
-            ],
-            "code": {
-                "title": "Counting status codes with ReadLines and spans",
-                "language": "csharp",
-                "code": "string path = Path.Join(Path.GetTempPath(), Path.GetRandomFileName());\nFile.WriteAllLines(\n    path,\n    [\"GET /a 200\", \"GET /b 404\", \"POST /c 200\", \"GET /d 500\", \"GET /e 200\"]\n);\n\nvar counts = new Dictionary<int, int>();\n\n// one line in memory at a time\nforeach (string line in File.ReadLines(path))\n{\n    ReadOnlySpan<char> span = line;\n    // no Split, no Substring\n    int status = int.Parse(span[(span.LastIndexOf(' ') + 1)..]);\n\n    counts[status] = counts.GetValueOrDefault(status) + 1;\n}\n\nforeach ((int status, int count) in counts.OrderBy(p => p.Key))\n{\n    Console.WriteLine($\"{status}: {count}\");\n}\n// Output 1: 200: 3\n// Output 2: 404: 1\n// Output 3: 500: 1\n\nFile.Delete(path);",
-                "expectedOutput": "200: 3\n404: 1\n500: 1",
-                "runnable": true
-            },
-            "followUps": [
-                {
-                    "question": "Would you make it async?",
-                    "answer": "In a batch job reading one file, async mostly adds overhead. In a server that must stay responsive, or when overlapping reads with other I/O, yes, with FileOptions.Asynchronous."
-                }
-            ],
-            "relatedIds": ["15.2.1.2.2", "15.1.3.1.1", "15.2.2.1.1"]
+            "id": "15-iq-101",
+            "topicId": "15.1.1",
+            "question": "How do you turn a user-supplied file name into a path without allowing path traversal?",
+            "answer": "Best is not to use it as a path at all: store files under generated names and keep the user's name as metadata. If the name must be used, take Path.GetFileName, reject empty, \".\" and \"..\" results, and check it against an allow-list of characters.\n\nWhere sub-paths are allowed, join to the root, call Path.GetFullPath and check the result starts with the full root plus a separator. Path.Combine alone is unsafe because a rooted argument replaces the root.",
+            "keyPoints": ["Prefer generated names", "Canonicalize then check containment", "Combine discards on rooted input"],
+            "followUps": [],
+            "relatedIds": ["15.1.1.1.1"]
+        },
+        {
+            "id": "15-iq-102",
+            "topicId": "15.1.1",
+            "question": "What makes path handling break when code moves from Windows to Linux?",
+            "answer": "Hard-coded backslashes are ordinary characters on Linux, so a path becomes one odd file name. File names are case-sensitive, so \"Data/Users.json\" and \"data/users.json\" differ. Drive letters don't exist, and reserved names and allowed characters differ.\n\nI build paths with Path.Join, keep names lower-case or exact, and run the tests on Linux in CI.",
+            "keyPoints": ["Separators", "Case sensitivity", "Test on the target OS"],
+            "followUps": [],
+            "relatedIds": ["15.1.1.1.1"]
+        },
+        {
+            "id": "15-iq-103",
+            "topicId": "15.1.1",
+            "question": "Path methods are string operations. Why does that matter in practice?",
+            "answer": "GetExtension, GetFileName and the rest never touch the disk, so they can't tell a file from a folder or confirm anything exists. An extension says nothing about content, so an upload check must inspect the bytes too.\n\nIt also means they are cheap and safe to use on paths that don't exist yet, for example to build an output name from an input name.",
+            "keyPoints": ["No disk access", "Extension is not content type", "Useful for paths not yet created"],
+            "followUps": [],
+            "relatedIds": ["15.1.1.1.2"]
+        },
+        {
+            "id": "15-iq-104",
+            "topicId": "15.1.1",
+            "question": "What is the difference between the current directory and the application base directory, and which do you use when?",
+            "answer": "The current directory is process-wide state set by whoever launched the process, and it can be changed at run time. AppContext.BaseDirectory is where the app's assemblies are.\n\nPaths a user types on a command line should resolve against the current directory. Files shipped with the app should resolve against the base directory. I avoid setting Environment.CurrentDirectory in a server because every thread shares it.",
+            "keyPoints": ["Launch-dependent versus stable", "User input versus shipped files", "Process-wide state"],
+            "followUps": [],
+            "relatedIds": ["15.1.1.2.1"]
+        },
+        {
+            "id": "15-iq-105",
+            "topicId": "15.1.1",
+            "question": "How do you manage temporary files in a service that runs for months?",
+            "answer": "I create a private folder with Directory.CreateTempSubdirectory, give files random names, and delete them in a finally block or with FileOptions.DeleteOnClose. Cleanup on the happy path alone leaks space on every failure.\n\nBecause a crash skips cleanup, I also sweep old files at startup, cap sizes, and monitor free disk space. In containers I check whether the temp folder is backed by memory or a small volume.",
+            "keyPoints": ["Private folder, random names", "Cleanup on failure paths", "Sweep leftovers and watch space"],
+            "followUps": [],
+            "relatedIds": ["15.1.1.2.2"]
+        },
+        {
+            "id": "15-iq-106",
+            "topicId": "15.1.2",
+            "question": "When do you use the static Directory class and when DirectoryInfo?",
+            "answer": "The static methods suit one-off operations on a path. DirectoryInfo suits several operations on the same item, or passing it around as a typed value, and it caches metadata.\n\nThe cache is the catch: after something else changes the folder, call Refresh or you read stale Exists and timestamps.",
+            "keyPoints": ["One-off versus repeated", "Typed value", "Cached metadata needs Refresh"],
+            "followUps": [],
+            "relatedIds": ["15.1.2.1.1"]
+        },
+        {
+            "id": "15-iq-107",
+            "topicId": "15.1.2",
+            "question": "What can go wrong when deleting a directory tree in production code?",
+            "answer": "A wrong or empty variable can point the delete at a much bigger folder, so I resolve the full path and check it is inside the expected root. Deletion is not atomic: a locked or read-only file leaves the tree half deleted.\n\nFor safety I often rename the folder out of the way first, which is atomic on one volume, then delete it in the background with retries.",
+            "keyPoints": ["Guard the target path", "Not atomic", "Rename then delete"],
+            "followUps": [],
+            "relatedIds": ["15.1.2.1.1"]
+        },
+        {
+            "id": "15-iq-108",
+            "topicId": "15.1.2",
+            "question": "How do you scan a very large tree without running out of memory or failing halfway?",
+            "answer": "Use the Enumerate methods with EnumerationOptions: RecurseSubdirectories on and IgnoreInaccessible on, and skip reparse points to avoid loops. Process items as they arrive.\n\nThe tree can change during the scan, so each file operation still handles files that have vanished. I add cancellation checks and progress logging for long runs.",
+            "keyPoints": ["Lazy enumeration", "EnumerationOptions", "Tolerate changes"],
+            "followUps": [],
+            "relatedIds": ["15.1.2.1.2"]
+        },
+        {
+            "id": "15-iq-109",
+            "topicId": "15.1.2",
+            "question": "A nightly cleanup deletes files older than 30 days. How would you write and test it?",
+            "answer": "Enumerate lazily, compare LastWriteTimeUtc with a cutoff from an injected TimeProvider, and delete one file at a time inside a try so one failure doesn't stop the run. Log counts and failures.\n\nI add a dry-run mode and test against a temporary folder, setting timestamps with File.SetLastWriteTimeUtc.",
+            "keyPoints": ["UTC and injected clock", "Per-file error handling", "Dry run and temp-folder tests"],
+            "followUps": [],
+            "relatedIds": ["15.1.2.1.2"]
+        },
+        {
+            "id": "15-iq-110",
+            "topicId": "15.1.2",
+            "question": "Why might the same enumeration code be fast on a developer machine and slow in production?",
+            "answer": "Production folders are often far larger and may sit on a network share, where every metadata request is a round trip. GetFiles then waits for the whole listing, and asking for FileInfo data file by file adds more calls.\n\nI would measure, enumerate lazily, filter in the search pattern, read metadata from the enumerated entries, and avoid one huge flat folder by partitioning, for example by date.",
+            "keyPoints": ["Network round trips", "Reuse entry metadata", "Partition big folders"],
+            "followUps": [],
+            "relatedIds": ["15.1.2.1.2"]
         },
         {
             "id": "15-iq-2",
+            "topicId": "15.1.3",
             "question": "How do you update a file so that a crash or a concurrent reader never sees a half-written version?",
             "answer": "Writing in place is never safe, because truncation and the write are separate steps. I write the new content to a temporary file in the same directory, flush and close it, and then replace the target with File.Move(temp, target, overwrite: true). A rename on the same volume is atomic, so readers see either the complete old file or the complete new one. The temp file has to be on the same volume; across volumes Move falls back to copy and delete, which isn't atomic.\n\nIf the data must survive power loss, not just a process crash, I flush with Flush(flushToDisk: true) before the rename, because a normal flush only reaches the OS cache. On Windows, File.Replace can also keep a backup of the old file. On startup I clean up stale temp files left by a crash.\n\nFor concurrent writers, the rename alone isn't enough, since the last writer wins. I'd add a lock file opened with FileMode.CreateNew or FileShare.None, or better, give the file a single owner process.",
             "keyPoints": [
@@ -54,7 +119,274 @@
             "relatedIds": ["15.1.3.1.2", "15.1.4.1.1", "15.2.1.2.2"]
         },
         {
+            "id": "15-iq-111",
+            "topicId": "15.1.3",
+            "question": "How do you choose between ReadAllText, ReadLines and a stream when reading a file?",
+            "answer": "If the file is small and bounded, ReadAllText or ReadAllLines is simplest. For large or unbounded line-based data, ReadLines or ReadLinesAsync keeps memory flat. For binary data or custom formats I open a stream and read in chunks.\n\nI ask who controls the file size. A file a user can upload is unbounded, so loading it whole is a denial-of-service risk. Large strings also go to the large object heap.",
+            "keyPoints": ["Bounded versus unbounded", "Lazy line reading", "LOH and abuse risk"],
+            "followUps": [],
+            "relatedIds": ["15.1.3.1.1"]
+        },
+        {
+            "id": "15-iq-112",
+            "topicId": "15.1.3",
+            "question": "Several threads append to one log file with File.AppendAllText. What do you see, and what do you do?",
+            "answer": "Each call opens, writes and closes the file. Concurrent calls can fail with a sharing violation, and it is slow.\n\nI would funnel messages through a channel to a single writer that keeps one StreamWriter open and flushes periodically, or simply use an established logging library.",
+            "keyPoints": ["Sharing violations", "Open-close cost", "Single writer"],
+            "followUps": [],
+            "relatedIds": ["15.1.3.1.1"]
+        },
+        {
+            "id": "15-iq-113",
+            "topicId": "15.1.3",
+            "question": "What does File.Move guarantee, and what changes across volumes?",
+            "answer": "Within one volume it is a rename, which replaces the target atomically when overwrite is true. Across volumes it has to copy and delete, so a reader can see a partial file and a crash can leave both.\n\nFor atomic publishing I write the temporary file in the destination folder. Durability is a separate matter: I flush to disk before renaming if the data must survive power loss.",
+            "keyPoints": ["Atomic rename on one volume", "Copy and delete across volumes", "Atomic is not durable"],
+            "followUps": [],
+            "relatedIds": ["15.1.3.1.2"]
+        },
+        {
+            "id": "15-iq-114",
+            "topicId": "15.1.3",
+            "question": "Why can file timestamps be a poor way to detect changes, and what else would you use?",
+            "answer": "Timestamps can be preserved by copy tools, have limited resolution, and differ between machines' clocks. Comparing local times also breaks at daylight saving changes.\n\nI compare UTC timestamps together with length for a cheap check, and use a content hash such as SHA-256 when correctness matters.",
+            "keyPoints": ["Use UTC", "Clock and resolution limits", "Hash for certainty"],
+            "followUps": [],
+            "relatedIds": ["15.1.3.1.2"]
+        },
+        {
+            "id": "15-iq-10",
+            "topicId": "15.1.4",
+            "question": "Design a component that reliably processes files dropped into a folder by another system.",
+            "answer": "FileSystemWatcher alone isn't reliable: events can be duplicated, arrive while the file is still being written, and get lost when the internal buffer overflows. So I treat watcher events as hints that trigger a scan, plus a periodic full scan as a safety net, and the source of truth is the directory listing itself.\n\nFor each candidate file, I wait until it's complete. The best option is a protocol with the producer: they write to name.tmp and rename to name.csv when done, or drop a marker file. Without that, I try to open with FileShare.None (or Read) and retry with backoff on IOException, and possibly check the size is stable. Once claimed, I move the file to a processing folder with an atomic rename, which prevents two instances from taking the same file, then to done or failed folders afterwards, so a crash leaves clear state to recover.\n\nProcessing should be idempotent, keyed by file name or a content hash, because a crash between processing and the final move means a retry. Errors go to the failed folder with a reason, plus metrics and alerts on folder sizes.",
+            "keyPoints": [
+                "Watcher events are hints; rescans as safety net",
+                "Producer protocol: write temp then rename",
+                "Claim with an atomic move; folders as state",
+                "Retry on sharing violations with backoff",
+                "Idempotent processing; observability"
+            ],
+            "followUps": [],
+            "relatedIds": ["15.1.4.1.2", "15.1.4.1.1", "15.1.3.1.2"]
+        },
+        {
+            "id": "15-iq-115",
+            "topicId": "15.1.4",
+            "question": "Which file errors would you retry, and how?",
+            "answer": "Retry transient ones: sharing violations from a writer or virus scanner, and brief network share problems. Use a small number of attempts with growing delays and a cancellation token.\n\nDon't retry what won't change, such as UnauthorizedAccessException, FileNotFoundException for a required input, or a bad path. Make sure the operation is safe to repeat.",
+            "keyPoints": ["Transient versus permanent", "Bounded backoff", "Idempotence"],
+            "followUps": [],
+            "relatedIds": ["15.1.4.1.1"]
+        },
+        {
+            "id": "15-iq-116",
+            "topicId": "15.1.4",
+            "question": "Explain the check-then-act problem with files.",
+            "answer": "Between File.Exists and the next operation another process can create, delete or lock the file, so the check guarantees nothing. It can also be exploited as a security hole.\n\nI attempt the operation with the right FileMode, such as CreateNew, and handle the exception. Exists is still useful for messages or optional behaviour, just not as protection.",
+            "keyPoints": ["Time of check to time of use", "Atomic FileMode", "Handle the failure"],
+            "followUps": [],
+            "relatedIds": ["15.1.4.1.1"]
+        },
+        {
+            "id": "15-iq-117",
+            "topicId": "15.1.4",
+            "question": "Where should I/O exceptions be caught in a layered application?",
+            "answer": "Where something useful can be done: retry, fall back, or turn them into a domain result. Low-level code usually lets them propagate and adds context only if it can.\n\nI avoid catching Exception and carrying on, because a partial write then looks like success. At the boundary I log the path and operation, without leaking server paths to users.",
+            "keyPoints": ["Catch where you can act", "No swallowing", "Don't expose paths"],
+            "followUps": [],
+            "relatedIds": ["15.1.4.1.1"]
+        },
+        {
+            "id": "15-iq-118",
+            "topicId": "15.1.4",
+            "question": "When would you choose polling over FileSystemWatcher?",
+            "answer": "Polling is more predictable on network shares, mounted volumes and container bind mounts, where notifications may be missing or unreliable. It also recovers naturally after restarts.\n\nThe cost is latency and repeated listing. A common design uses the watcher to react quickly and a slow periodic scan to catch whatever it missed.",
+            "keyPoints": ["Unreliable notifications on some mounts", "Restart recovery", "Combine both"],
+            "followUps": [],
+            "relatedIds": ["15.1.4.1.2"]
+        },
+        {
+            "id": "15-iq-1",
+            "topicId": "15.2.1",
+            "question": "You need to process a 20 GB log file and compute per-status-code counts. How do you read it, and what affects throughput?",
+            "answer": "I'd stream it, never load it: File.ReadLines (or a StreamReader with ReadLine in a loop) yields one line at a time, so memory stays flat regardless of file size. ReadAllLines would try to hold every line as a string, roughly double the file size in UTF-16. For the parsing itself I'd avoid Split and Substring per line and parse the status code from a ReadOnlySpan<char>, so the only allocation per line is the line string.\n\nThroughput comes from fewer system calls and less allocation. A larger buffer (for example FileStreamOptions with BufferSize 64 KB or more, and FileOptions.SequentialScan as a read-ahead hint) helps, and synchronous reads are usually faster than async for a single sequential file in a batch job, because nothing else needs the thread. If it's still too slow, I'd move to System.IO.Pipelines or read raw UTF-8 bytes and search for newlines with spans, skipping string creation entirely.\n\nI'd measure with a release build on realistic data, because the bottleneck is often the disk, in which case parallel parsing doesn't help, and if it's CPU-bound, splitting the file into ranges aligned to line breaks lets several workers count in parallel and merge the results.",
+            "keyPoints": [
+                "Stream with ReadLines; never ReadAllLines/ReadAllText",
+                "Span-based parsing to avoid per-line allocations",
+                "Buffer size, SequentialScan; sync vs async for batch",
+                "Pipelines or raw UTF-8 for the next level",
+                "Measure: I/O-bound vs CPU-bound decides parallelism"
+            ],
+            "code": {
+                "title": "Counting status codes with ReadLines and spans",
+                "language": "csharp",
+                "code": "string path = Path.Join(Path.GetTempPath(), Path.GetRandomFileName());\nFile.WriteAllLines(\n    path,\n    [\"GET /a 200\", \"GET /b 404\", \"POST /c 200\", \"GET /d 500\", \"GET /e 200\"]\n);\n\nvar counts = new Dictionary<int, int>();\n\n// one line in memory at a time\nforeach (string line in File.ReadLines(path))\n{\n    ReadOnlySpan<char> span = line;\n    // no Split, no Substring\n    int status = int.Parse(span[(span.LastIndexOf(' ') + 1)..]);\n\n    counts[status] = counts.GetValueOrDefault(status) + 1;\n}\n\nforeach ((int status, int count) in counts.OrderBy(p => p.Key))\n{\n    Console.WriteLine($\"{status}: {count}\");\n}\n// Output 1: 200: 3\n// Output 2: 404: 1\n// Output 3: 500: 1\n\nFile.Delete(path);",
+                "expectedOutput": "200: 3\n404: 1\n500: 1",
+                "runnable": true
+            },
+            "followUps": [
+                {
+                    "question": "Would you make it async?",
+                    "answer": "In a batch job reading one file, async mostly adds overhead. In a server that must stay responsive, or when overlapping reads with other I/O, yes, with FileOptions.Asynchronous."
+                }
+            ],
+            "relatedIds": ["15.2.1.2.2", "15.1.3.1.1", "15.2.2.1.1"]
+        },
+        {
+            "id": "15-iq-119",
+            "topicId": "15.2.1",
+            "question": "Why is ignoring the return value of Stream.Read a bug, even if tests pass?",
+            "answer": "Read may return fewer bytes than asked. Files and MemoryStream usually fill the buffer in tests, but sockets, pipes and decompression streams often don't.\n\nI use ReadExactly or ReadAtLeast when I need a fixed amount, or loop and process only buffer[..read]. To catch this in tests I wrap a stream so it returns one byte at a time.",
+            "keyPoints": ["Short reads are normal", "ReadExactly", "Test with a trickling stream"],
+            "followUps": [],
+            "relatedIds": ["15.2.1.1.1"]
+        },
+        {
+            "id": "15-iq-120",
+            "topicId": "15.2.1",
+            "question": "An API receives a Stream. What can it assume, and how should it behave?",
+            "answer": "It can assume nothing beyond the Can properties: it may not be seekable and its position may not be zero. A good method reads from the current position, forward only, and leaves the stream open.\n\nIf it needs random access, it should say so and check CanSeek, or copy to a bounded buffer or temporary file.",
+            "keyPoints": ["Check capabilities", "Current position", "Don't own the stream"],
+            "followUps": [],
+            "relatedIds": ["15.2.1.1.2"]
+        },
+        {
+            "id": "15-iq-121",
+            "topicId": "15.2.1",
+            "question": "Explain FileAccess and FileShare, and how they cause sharing violations.",
+            "answer": "FileAccess is what my handle will do. FileShare is what I allow other handles to do. An open succeeds only if my access fits what existing handles share and my share mode permits what they already do.\n\nA log tailer therefore needs FileShare.ReadWrite even though it only reads. Windows enforces this; on Unix the locking is advisory, so tests there can hide the problem.",
+            "keyPoints": ["Own access versus allowed access", "Both directions", "Platform difference"],
+            "followUps": [],
+            "relatedIds": ["15.2.1.2.1"]
+        },
+        {
+            "id": "15-iq-122",
+            "topicId": "15.2.1",
+            "question": "When do buffer size and FileOptions matter for performance?",
+            "answer": "The default buffer already coalesces small writes. A larger one helps sequential throughput with many small operations; if I already read large blocks, I can disable buffering. FileOptions.SequentialScan is a hint, and Asynchronous gives true overlapped I/O on Windows.\n\nI benchmark on the real storage, because the OS cache and device dominate.",
+            "keyPoints": ["Coalescing small I/O", "Hints and async flag", "Measure"],
+            "followUps": [],
+            "relatedIds": ["15.2.1.2.2"]
+        },
+        {
+            "id": "15-iq-4",
+            "topicId": "15.2.2",
+            "question": "A CSV export opens in Excel with garbled accented characters, and another consumer rejects it because of \"invalid characters at the start\". Walk me through what's going on.",
+            "answer": "Both symptoms are about the byte-order mark. .NET writes UTF-8 without a BOM by default (File.WriteAllText, new StreamWriter(path)), and Excel on Windows assumes a legacy code page for CSV files without one, so é shows up as two garbage characters. The opposite happens when code passes Encoding.UTF8 explicitly: that instance emits the BOM EF BB BF, and strict consumers such as some JSON parsers or Unix tools treat those three bytes as data.\n\nSo I decide per consumer: for Excel-bound CSV, write with Encoding.UTF8 (BOM included); for everything machine-to-machine, UTF-8 without BOM, which is new UTF8Encoding(false). On the reading side, StreamReader detects BOMs by default and otherwise assumes the encoding you pass, UTF-8 unless told otherwise, so files from legacy systems need the right encoding passed in, and on .NET Core, legacy code pages like Windows-1252 need CodePagesEncodingProvider registered.\n\nTo debug, I look at the first bytes of the file in a hex viewer and check whether multi-byte characters are valid UTF-8 or single bytes from a code page, rather than guessing from how it renders.",
+            "keyPoints": [
+                "Default UTF-8 without BOM; Encoding.UTF8 adds one",
+                "Excel needs the BOM; strict parsers reject it",
+                "UTF8Encoding(false) for explicit no-BOM",
+                "StreamReader BOM detection; CodePagesEncodingProvider",
+                "Debug with hex bytes"
+            ],
+            "followUps": [],
+            "relatedIds": ["15.2.2.1.2"]
+        },
+        {
+            "id": "15-iq-123",
+            "topicId": "15.2.2",
+            "question": "What are the costs and pitfalls of StreamWriter and StreamReader buffering?",
+            "answer": "Buffering avoids an encode and write per call, but data isn't in the stream until Flush or Dispose, and a reader consumes more of the underlying stream than the lines it has returned.\n\nSo I always dispose with await using in async code, flush before handing the stream on, and don't mix direct stream reads with a reader. After seeking I call DiscardBufferedData.",
+            "keyPoints": ["Data delayed until flush", "Reader reads ahead", "Don't mix access"],
+            "followUps": [],
+            "relatedIds": ["15.2.2.1.1"]
+        },
+        {
+            "id": "15-iq-124",
+            "topicId": "15.2.2",
+            "question": "How do you choose an encoding, and how do you handle input of unknown encoding?",
+            "answer": "I write UTF-8, without a BOM unless a consumer needs one. For input I follow the contract or declared charset; BOM detection works only when there is a BOM.\n\nGuessing is unreliable, so I validate with new UTF8Encoding(false, throwOnInvalidBytes: true) and reject or report bad input instead of silently inserting replacement characters. Legacy code pages need CodePagesEncodingProvider.",
+            "keyPoints": ["UTF-8 by default", "Follow the contract", "Fail on invalid bytes"],
+            "followUps": [],
+            "relatedIds": ["15.2.2.1.2"]
+        },
+        {
+            "id": "15-iq-125",
+            "topicId": "15.2.2",
+            "question": "How do you write a large CSV export without holding it in memory?",
+            "answer": "Stream rows from the source, for example an IAsyncEnumerable from the database, into a StreamWriter over the file or response, and await each write. Quote fields properly, preferably with a CSV library.\n\nFor files I write to a temporary name and rename when complete, so consumers never see half an export.",
+            "keyPoints": ["Stream rows", "Correct quoting", "Publish atomically"],
+            "followUps": [],
+            "relatedIds": ["15.2.2.1.1"]
+        },
+        {
+            "id": "15-iq-126",
+            "topicId": "15.2.2",
+            "question": "Why design an API around TextReader and TextWriter?",
+            "answer": "Callers choose the source or destination: a file, a network stream, the console or a string. Tests use StringWriter and StringReader with no file system.\n\nThe method doesn't own what it is given, so it shouldn't dispose it, and encoding stays the caller's decision.",
+            "keyPoints": ["Testability", "Caller chooses destination", "Ownership stays outside"],
+            "followUps": [],
+            "relatedIds": ["15.2.2.2.1"]
+        },
+        {
+            "id": "15-iq-127",
+            "topicId": "15.2.3",
+            "question": "When would you use BinaryWriter, BinaryPrimitives or a serializer?",
+            "answer": "BinaryWriter and BinaryReader are convenient for simple formats that .NET code writes and reads. BinaryPrimitives over spans gives explicit byte order without allocation, which suits protocols. For structured data that evolves or crosses platforms I use a schema-based format such as Protocol Buffers, or JSON.\n\nBinaryFormatter is not an option: it was unsafe and is gone from modern .NET.",
+            "keyPoints": ["Explicit byte order", "Schema for evolution", "No BinaryFormatter"],
+            "followUps": [],
+            "relatedIds": ["15.2.3.1.1"]
+        },
+        {
+            "id": "15-iq-128",
+            "topicId": "15.2.3",
+            "question": "How do you parse an untrusted binary format safely?",
+            "answer": "Check a magic number and version, then treat every length and count as hostile: validate it against limits and the remaining data before allocating. Use exact reads and handle EndOfStreamException.\n\nI bound recursion and total size, and fuzz the parser.",
+            "keyPoints": ["Validate lengths before allocating", "Exact reads", "Fuzz"],
+            "followUps": [],
+            "relatedIds": ["15.2.3.1.1"]
+        },
+        {
+            "id": "15-iq-129",
+            "topicId": "15.2.3",
+            "question": "What are the memory costs of MemoryStream, and what are the alternatives?",
+            "answer": "It grows by allocating a bigger array and copying, and large arrays land on the large object heap. ToArray makes one more copy.\n\nIf the size is known I set the capacity. For high throughput I use pooled buffers, ArrayBufferWriter or a recyclable stream library, or avoid buffering and stream straight to the destination.",
+            "keyPoints": ["Growth and copies", "LOH", "Pool or stream through"],
+            "followUps": [],
+            "relatedIds": ["15.2.3.1.2"]
+        },
+        {
+            "id": "15-iq-130",
+            "topicId": "15.2.3",
+            "question": "Explain ToArray, GetBuffer and TryGetBuffer.",
+            "answer": "ToArray returns a new array of exactly Length bytes. GetBuffer exposes the internal array, including unused capacity, so it must be paired with Length. TryGetBuffer returns an ArraySegment over the valid part and fails when the stream was built over an array without exposing it.\n\nThe no-copy options are only safe while the stream isn't written to again.",
+            "keyPoints": ["Copy versus view", "Respect Length", "Aliasing"],
+            "followUps": [],
+            "relatedIds": ["15.2.3.1.2"]
+        },
+        {
+            "id": "15-iq-131",
+            "topicId": "15.2.3",
+            "question": "How does MemoryStream help in testing, and where can it mislead?",
+            "answer": "It stands in for files and sockets, so stream code runs fast without I/O. But it is seekable, fills read buffers and completes async calls synchronously.\n\nBugs with short reads or missing seek support can hide, so I also test with a wrapper that returns small chunks and reports CanSeek false.",
+            "keyPoints": ["Fast substitute", "Too well behaved", "Hostile test stream"],
+            "followUps": [],
+            "relatedIds": ["15.2.3.1.2"]
+        },
+        {
+            "id": "15-iq-9",
+            "topicId": "15.2.4",
+            "question": "Users upload ZIP archives that your service extracts and processes. What are the security risks and how do you mitigate them?",
+            "answer": "The first is path traversal, \"zip slip\": entry names come from the attacker and can contain ../ or absolute paths. If I extract with Path.Combine(destination, entry.FullName), they can overwrite files outside the target folder. ZipFile.ExtractToDirectory validates this and throws, but any manual loop must canonicalize with Path.GetFullPath and check that the path is still under the destination plus a separator.\n\nThe second is resource exhaustion: a zip bomb is a small archive that expands to gigabytes, or has huge numbers of entries. I cap the number of entries, check each entry's declared Length but also count the bytes actually written while copying, because headers can lie, and abort past a total limit. I also bound the upload size and extract into a fresh temporary directory with a quota.\n\nFinally, I treat the extracted content as untrusted: don't keep the original names (generate my own), don't execute anything, scan if required, and run the processing with least privilege, ideally in an isolated worker.",
+            "keyPoints": [
+                "Zip slip: canonicalize and check containment",
+                "ExtractToDirectory validates; manual loops must too",
+                "Zip bombs: limit entries and actual decompressed bytes",
+                "Isolated temp directory; generated names",
+                "Treat content as untrusted; least privilege"
+            ],
+            "followUps": [
+                {
+                    "question": "Why check bytes written instead of entry.Length?",
+                    "answer": "Length comes from the archive's own metadata, which an attacker controls. Counting while copying through a bounded stream enforces the limit on the real data."
+                }
+            ],
+            "relatedIds": ["15.2.4.1.2", "15.1.1.1.1"]
+        },
+        {
             "id": "15-iq-3",
+            "topicId": "15.2.4",
             "question": "Explain how streams compose in .NET. Who owns and disposes what, and what bugs come from getting it wrong?",
             "answer": "Stream is a byte-oriented abstraction, and most of the library is decorators around it: a FileStream or NetworkStream at the bottom, then GZipStream, CryptoStream or BufferedStream, and on top a StreamReader, StreamWriter or BinaryReader that turns bytes into text or primitives. Each layer may buffer, and some, like compressors and CryptoStream, only finish their output format on dispose.\n\nBy default a wrapper owns the stream it wraps and disposes it. So the rule I follow is that whoever creates a stream disposes it, and code that receives a stream uses leaveOpen: true on any wrapper it creates. The bugs on either side are ObjectDisposedException when a helper's wrapper closes a caller's stream, truncated output when a compressor or writer isn't disposed before the result is read, and leaked handles when nobody disposes.\n\nFor async code I use await using, because synchronous Dispose flushes synchronously, which throws on ASP.NET Core response bodies and blocks a thread elsewhere. And when I implement a Stream, I override the Memory- and ValueTask-based Read/WriteAsync methods so callers get the efficient path.",
             "keyPoints": [
@@ -80,21 +412,35 @@
             "relatedIds": ["15.2.4.2.2", "15.2.4.1.1", "15.2.1.1.1"]
         },
         {
-            "id": "15-iq-4",
-            "question": "A CSV export opens in Excel with garbled accented characters, and another consumer rejects it because of \"invalid characters at the start\". Walk me through what's going on.",
-            "answer": "Both symptoms are about the byte-order mark. .NET writes UTF-8 without a BOM by default (File.WriteAllText, new StreamWriter(path)), and Excel on Windows assumes a legacy code page for CSV files without one, so é shows up as two garbage characters. The opposite happens when code passes Encoding.UTF8 explicitly: that instance emits the BOM EF BB BF, and strict consumers such as some JSON parsers or Unix tools treat those three bytes as data.\n\nSo I decide per consumer: for Excel-bound CSV, write with Encoding.UTF8 (BOM included); for everything machine-to-machine, UTF-8 without BOM, which is new UTF8Encoding(false). On the reading side, StreamReader detects BOMs by default and otherwise assumes the encoding you pass, UTF-8 unless told otherwise, so files from legacy systems need the right encoding passed in, and on .NET Core, legacy code pages like Windows-1252 need CodePagesEncodingProvider registered.\n\nTo debug, I look at the first bytes of the file in a hex viewer and check whether multi-byte characters are valid UTF-8 or single bytes from a code page, rather than guessing from how it renders.",
-            "keyPoints": [
-                "Default UTF-8 without BOM; Encoding.UTF8 adds one",
-                "Excel needs the BOM; strict parsers reject it",
-                "UTF8Encoding(false) for explicit no-BOM",
-                "StreamReader BOM detection; CodePagesEncodingProvider",
-                "Debug with hex bytes"
-            ],
+            "id": "15-iq-132",
+            "topicId": "15.2.4",
+            "question": "How do you choose a compression algorithm and level?",
+            "answer": "GZip is the most portable. Brotli usually compresses text better, at more CPU for high levels. ZLib and Deflate exist for formats that require them.\n\nI pick the level by use: fast for dynamic responses, smallest for assets compressed once. Already compressed data such as JPEG isn't worth compressing again. I measure with real payloads.",
+            "keyPoints": ["Portability versus ratio", "Level by use", "Measure"],
             "followUps": [],
-            "relatedIds": ["15.2.2.1.2"]
+            "relatedIds": ["15.2.4.1.1"]
+        },
+        {
+            "id": "15-iq-133",
+            "topicId": "15.2.4",
+            "question": "When is async file I/O worth it?",
+            "answer": "In servers and UIs, to keep threads free while waiting. Network streams benefit clearly; local file operations complete quickly and async adds some overhead, and on Unix it is often run on the thread pool.\n\nWhat matters most is consistency: don't block on async calls, pass cancellation tokens, and benchmark before claiming a speed gain.",
+            "keyPoints": ["Scalability, not speed", "Platform differences", "Cancellation"],
+            "followUps": [],
+            "relatedIds": ["15.2.4.2.1"]
+        },
+        {
+            "id": "15-iq-134",
+            "topicId": "15.2.4",
+            "question": "How do you state and enforce stream ownership in an API?",
+            "answer": "The creator disposes. A method that borrows a stream leaves it open and uses leaveOpen on wrappers. A type that takes ownership, or returns a stream the caller must dispose, says so in its name or documentation.\n\nReturned streams must not be disposed inside the method, and async resources use await using.",
+            "keyPoints": ["Creator disposes", "leaveOpen", "Document transfer"],
+            "followUps": [],
+            "relatedIds": ["15.2.4.2.2"]
         },
         {
             "id": "15-iq-5",
+            "topicId": "15.3.1",
             "question": "You're migrating a large service from Newtonsoft.Json to System.Text.Json. What behavior differences do you plan for?",
             "answer": "The defaults differ in ways that fail silently. System.Text.Json is case-sensitive on property names unless you use web defaults or PropertyNameCaseInsensitive, ignores public fields unless IncludeFields or [JsonInclude], doesn't read numbers from JSON strings unless NumberHandling allows it, and rejects comments and trailing commas by default. ASP.NET Core uses the web defaults, so code that calls JsonSerializer directly with default options behaves differently from the framework, which is a common source of bugs.\n\nFeature-wise: polymorphism needs [JsonPolymorphic]/[JsonDerivedType] with explicit discriminators, rather than TypeNameHandling, which is a good thing because TypeNameHandling with CLR type names is a known remote code execution vector. Reference loops need ReferenceHandler.IgnoreCycles or Preserve. Custom JsonConverter implementations must be rewritten against Utf8JsonReader, and the reader must end positioned on the last token of the value. Missing or null members are accepted by default; since .NET 7 and 9 you can enforce required and nullable annotations, and since .NET 8 disallow unmapped members.\n\nTo migrate safely I'd create one shared options instance that encodes the old contract, add golden-file tests that serialize real payloads with both libraries and diff them, and switch endpoint by endpoint.",
             "keyPoints": [
@@ -113,7 +459,102 @@
             "relatedIds": ["15.3.1.2.1", "15.3.2.2.2", "15.3.2.1.2"]
         },
         {
+            "id": "15-iq-135",
+            "topicId": "15.3.1",
+            "question": "What does System.Text.Json serialize by default, and how does that surprise people?",
+            "answer": "Public properties, with their C# names. Fields are skipped unless IncludeFields or JsonInclude is used, private members are skipped, reading is case-sensitive and unknown members are ignored.\n\nThe usual surprise is camelCase input silently producing default values. I set the options explicitly and add a round-trip test with real payloads.",
+            "keyPoints": ["Public properties", "Case-sensitive", "Silent defaults"],
+            "followUps": [],
+            "relatedIds": ["15.3.1.1.1"]
+        },
+        {
+            "id": "15-iq-136",
+            "topicId": "15.3.1",
+            "question": "How do you handle very large JSON payloads?",
+            "answer": "Don't build strings or a DOM. Use DeserializeAsync from the stream, and for a top-level array DeserializeAsyncEnumerable so items are processed one at a time. Utf8JsonReader gives the most control.\n\nI also limit request size and depth so a hostile payload can't exhaust memory.",
+            "keyPoints": ["Stream", "Async enumerable", "Limits"],
+            "followUps": [],
+            "relatedIds": ["15.3.1.1.2"]
+        },
+        {
+            "id": "15-iq-137",
+            "topicId": "15.3.1",
+            "question": "Where do you keep JsonSerializerOptions, and why?",
+            "answer": "In one place, as a static readonly instance or configured through dependency injection. Each instance caches type metadata, so creating one per call is very slow.\n\nA shared instance also keeps the wire format consistent. It becomes read-only after first use.",
+            "keyPoints": ["Reuse", "Metadata cache", "Consistency"],
+            "followUps": [],
+            "relatedIds": ["15.3.1.2.1"]
+        },
+        {
+            "id": "15-iq-138",
+            "topicId": "15.3.1",
+            "question": "How do you change JSON naming without breaking existing clients?",
+            "answer": "Treat names as a public contract. A naming policy changes every member at once, so I pin exceptions with JsonPropertyName and keep tests that compare against recorded payloads.\n\nFor a real rename I accept both names for a while or version the endpoint.",
+            "keyPoints": ["Names are contract", "Contract tests", "Version or accept both"],
+            "followUps": [],
+            "relatedIds": ["15.3.1.2.1"]
+        },
+        {
+            "id": "15-iq-7",
+            "topicId": "15.3.2",
+            "question": "Your API accepts several kinds of payment method in one endpoint. How do you model polymorphic JSON safely with System.Text.Json?",
+            "answer": "I'd put [JsonPolymorphic(TypeDiscriminatorPropertyName = \"kind\")] on the base type and one [JsonDerivedType(typeof(Card), \"card\")] per subtype. The discriminator is a stable string I choose, part of the public contract, never a CLR type name. That's the key security point: designs that let the payload name a .NET type, like Newtonsoft's TypeNameHandling.All, have led to remote code execution through gadget types, while a closed list of known discriminators can't be abused that way.\n\nThen I'd decide the edge cases. Unknown discriminators fail by default, which is usually right for input; for forward compatibility on the client side you can fall back to the base type. The discriminator must come first in the object unless AllowOutOfOrderMetadataProperties is on (.NET 9), which matters for clients that don't control property order. Serialization uses the declared type, so the endpoint's return type should be the base type, or derived properties will be missing.\n\nI'd also make sure OpenAPI documents the oneOf and discriminator, and add tests that round-trip each subtype and reject an unknown kind.",
+            "keyPoints": [
+                "JsonPolymorphic and JsonDerivedType with string discriminators",
+                "Never CLR type names; TypeNameHandling RCE history",
+                "Unknown discriminators and fallbacks",
+                "Metadata ordering; AllowOutOfOrderMetadataProperties",
+                "Declared type drives serialization; contract tests"
+            ],
+            "code": {
+                "title": "A discriminated hierarchy",
+                "language": "csharp",
+                "code": "using System.Text.Json;\nusing System.Text.Json.Serialization;\n\nPaymentMethod[] methods = [new Card(\"4242\"), new BankTransfer(\"DE89\")];\n\nstring json = JsonSerializer.Serialize(methods);\nConsole.WriteLine(json);\n// Output 1: [{\"kind\":\"card\",\"Last4\":\"4242\"},{\"kind\":\"bank\",\"Iban\":\"DE89\"}]\n\nPaymentMethod[] back = JsonSerializer.Deserialize<PaymentMethod[]>(json)!;\nConsole.WriteLine(string.Join(\", \", back.Select(m => m.GetType().Name)));\n// Output 2: Card, BankTransfer\n\ntry\n{\n    // No derived type is registered for \"crypto\"\n    JsonSerializer.Deserialize<PaymentMethod>(\"\"\"{\"kind\":\"crypto\"}\"\"\");\n}\ncatch (JsonException)\n{\n    Console.WriteLine(\"unknown kind rejected\");\n    // Output 3: unknown kind rejected\n}\n\n// The \"kind\" property says which derived type to create\n[JsonPolymorphic(TypeDiscriminatorPropertyName = \"kind\")]\n[JsonDerivedType(typeof(Card), \"card\")]\n[JsonDerivedType(typeof(BankTransfer), \"bank\")]\nabstract record PaymentMethod;\n\nrecord Card(string Last4) : PaymentMethod;\n\nrecord BankTransfer(string Iban) : PaymentMethod;",
+                "expectedOutput": "[{\"kind\":\"card\",\"Last4\":\"4242\"},{\"kind\":\"bank\",\"Iban\":\"DE89\"}]\nCard, BankTransfer\nunknown kind rejected",
+                "runnable": true
+            },
+            "followUps": [],
+            "relatedIds": ["15.3.2.2.2"]
+        },
+        {
+            "id": "15-iq-139",
+            "topicId": "15.3.2",
+            "question": "Should you serialize domain entities directly or use separate DTOs?",
+            "answer": "I use DTOs for public contracts. Entities change for internal reasons, may hold secrets or cycles, and attributes tie them to one wire format.\n\nFor internal, short-lived data direct serialization can be fine. With DTOs the mapping is explicit and the contract can be tested and versioned.",
+            "keyPoints": ["Contract stability", "No accidental exposure", "Explicit mapping"],
+            "followUps": [],
+            "relatedIds": ["15.3.2.1.1"]
+        },
+        {
+            "id": "15-iq-140",
+            "topicId": "15.3.2",
+            "question": "How do you make deserialization strict, and when shouldn't you?",
+            "answer": "Use required members or JsonRequired, RespectNullableAnnotations, and UnmappedMemberHandling.Disallow. Business rules still need validation after that.\n\nStrict unknown-member handling hurts forward compatibility: a tolerant reader is better for consuming other services, strictness for commands and configuration.",
+            "keyPoints": ["Required and nullability", "Disallow unknown", "Compatibility trade-off"],
+            "followUps": [],
+            "relatedIds": ["15.3.2.1.2"]
+        },
+        {
+            "id": "15-iq-141",
+            "topicId": "15.3.2",
+            "question": "Enums in JSON: numbers or strings, and what are the compatibility risks?",
+            "answer": "Strings are readable and survive reordering, but renaming a member breaks clients, so I pin names with JsonStringEnumMemberName. Numbers break silently when members are reordered, so I assign explicit values.\n\nConsumers must cope with new values they don't know.",
+            "keyPoints": ["Strings by name", "Pin names or values", "Unknown values"],
+            "followUps": [],
+            "relatedIds": ["15.3.2.2.1"]
+        },
+        {
+            "id": "15-iq-142",
+            "topicId": "15.3.2",
+            "question": "When do you write a custom converter, and what makes a good one?",
+            "answer": "When the wire format differs from the type's shape, such as a value object written as a single string. A good converter handles only its type, checks the token type, throws JsonException on bad input, leaves the reader positioned correctly and is stateless.\n\nI test round trips and malformed input.",
+            "keyPoints": ["Wire shape differs", "Validate tokens", "Round-trip tests"],
+            "followUps": [],
+            "relatedIds": ["15.3.2.2.1"]
+        },
+        {
             "id": "15-iq-6",
+            "topicId": "15.3.3",
             "question": "How would you make JSON serialization fast in a high-throughput service on .NET 10?",
             "answer": "First, reuse one JsonSerializerOptions instance: it caches the per-type contracts, and a new instance per call rebuilds them, which is the most common performance bug (CA1869 flags it). Then serialize directly to and from UTF-8: SerializeAsync to the response stream, or SerializeToUtf8Bytes, rather than going through string, which avoids UTF-16 conversion and large string allocations.\n\nSecond, source generation: a JsonSerializerContext with [JsonSerializable] types removes the reflection warm-up, which helps startup and cold paths, and is required for Native AOT. With the fast-path mode it also generates direct serialization code. In ASP.NET Core I'd add the context to the TypeInfoResolverChain.\n\nFor hot paths with simple shapes, Utf8JsonWriter and Utf8JsonReader let you write or read JSON without any intermediate objects. And for large payloads I'd stream: DeserializeAsyncEnumerable for big arrays, IAsyncEnumerable responses for big results. I'd confirm each step with BenchmarkDotNet and allocation profiles, rather than assuming.",
             "keyPoints": [
@@ -136,31 +577,11 @@
                     "answer": "A few dynamic features: types must be known at compile time, so something like serializing an arbitrary object needs every possible type listed, and some customization goes through contract customization instead of reflection tricks."
                 }
             ],
-            "relatedIds": ["15.3.3.2.1", "15.3.1.2.1", "15.3.3.1.2"]
-        },
-        {
-            "id": "15-iq-7",
-            "question": "Your API accepts several kinds of payment method in one endpoint. How do you model polymorphic JSON safely with System.Text.Json?",
-            "answer": "I'd put [JsonPolymorphic(TypeDiscriminatorPropertyName = \"kind\")] on the base type and one [JsonDerivedType(typeof(Card), \"card\")] per subtype. The discriminator is a stable string I choose, part of the public contract, never a CLR type name. That's the key security point: designs that let the payload name a .NET type, like Newtonsoft's TypeNameHandling.All, have led to remote code execution through gadget types, while a closed list of known discriminators can't be abused that way.\n\nThen I'd decide the edge cases. Unknown discriminators fail by default, which is usually right for input; for forward compatibility on the client side you can fall back to the base type. The discriminator must come first in the object unless AllowOutOfOrderMetadataProperties is on (.NET 9), which matters for clients that don't control property order. Serialization uses the declared type, so the endpoint's return type should be the base type, or derived properties will be missing.\n\nI'd also make sure OpenAPI documents the oneOf and discriminator, and add tests that round-trip each subtype and reject an unknown kind.",
-            "keyPoints": [
-                "JsonPolymorphic and JsonDerivedType with string discriminators",
-                "Never CLR type names; TypeNameHandling RCE history",
-                "Unknown discriminators and fallbacks",
-                "Metadata ordering; AllowOutOfOrderMetadataProperties",
-                "Declared type drives serialization; contract tests"
-            ],
-            "code": {
-                "title": "A discriminated hierarchy",
-                "language": "csharp",
-                "code": "using System.Text.Json;\nusing System.Text.Json.Serialization;\n\nPaymentMethod[] methods = [new Card(\"4242\"), new BankTransfer(\"DE89\")];\n\nstring json = JsonSerializer.Serialize(methods);\nConsole.WriteLine(json);\n// Output 1: [{\"kind\":\"card\",\"Last4\":\"4242\"},{\"kind\":\"bank\",\"Iban\":\"DE89\"}]\n\nPaymentMethod[] back = JsonSerializer.Deserialize<PaymentMethod[]>(json)!;\nConsole.WriteLine(string.Join(\", \", back.Select(m => m.GetType().Name)));\n// Output 2: Card, BankTransfer\n\ntry\n{\n    // No derived type is registered for \"crypto\"\n    JsonSerializer.Deserialize<PaymentMethod>(\"\"\"{\"kind\":\"crypto\"}\"\"\");\n}\ncatch (JsonException)\n{\n    Console.WriteLine(\"unknown kind rejected\");\n    // Output 3: unknown kind rejected\n}\n\n// The \"kind\" property says which derived type to create\n[JsonPolymorphic(TypeDiscriminatorPropertyName = \"kind\")]\n[JsonDerivedType(typeof(Card), \"card\")]\n[JsonDerivedType(typeof(BankTransfer), \"bank\")]\nabstract record PaymentMethod;\n\nrecord Card(string Last4) : PaymentMethod;\n\nrecord BankTransfer(string Iban) : PaymentMethod;",
-                "expectedOutput": "[{\"kind\":\"card\",\"Last4\":\"4242\"},{\"kind\":\"bank\",\"Iban\":\"DE89\"}]\nCard, BankTransfer\nunknown kind rejected",
-                "runnable": true
-            },
-            "followUps": [],
-            "relatedIds": ["15.3.2.2.2"]
+            "relatedIds": ["15.3.3.2.1", "15.3.3.1.2", "15.3.1.2.1"]
         },
         {
             "id": "15-iq-8",
+            "topicId": "15.3.3",
             "question": "JsonDocument, JsonNode, typed deserialization, Utf8JsonReader: how do you choose?",
             "answer": "Typed deserialization is my default whenever the shape is known: it's the clearest code, validates the contract (with required, nullable annotations and unmapped-member handling), and with source generation it's fast. I drop to a DOM only when the shape is dynamic or I only need a few values out of a large document.\n\nBetween the DOMs: JsonDocument is read-only, built on pooled buffers, and very cheap, but it's IDisposable and its JsonElements die with it, so you Clone what you keep. JsonNode is mutable and easy to navigate and edit, good for patching documents or building JSON of unknown shape, at the cost of more allocations.\n\nUtf8JsonReader is the forward-only, allocation-free tokenizer underneath them all. I use it for hot paths, custom converters, or extracting a single value from huge payloads without building anything. It's a ref struct, so it doesn't survive an await; for streaming large arrays, DeserializeAsyncEnumerable is usually the better tool.",
             "keyPoints": [
@@ -174,37 +595,76 @@
             "relatedIds": ["15.3.3.1.1", "15.3.3.1.2"]
         },
         {
-            "id": "15-iq-9",
-            "question": "Users upload ZIP archives that your service extracts and processes. What are the security risks and how do you mitigate them?",
-            "answer": "The first is path traversal, \"zip slip\": entry names come from the attacker and can contain ../ or absolute paths. If I extract with Path.Combine(destination, entry.FullName), they can overwrite files outside the target folder. ZipFile.ExtractToDirectory validates this and throws, but any manual loop must canonicalize with Path.GetFullPath and check that the path is still under the destination plus a separator.\n\nThe second is resource exhaustion: a zip bomb is a small archive that expands to gigabytes, or has huge numbers of entries. I cap the number of entries, check each entry's declared Length but also count the bytes actually written while copying, because headers can lie, and abort past a total limit. I also bound the upload size and extract into a fresh temporary directory with a quota.\n\nFinally, I treat the extracted content as untrusted: don't keep the original names (generate my own), don't execute anything, scan if required, and run the processing with least privilege, ideally in an isolated worker.",
-            "keyPoints": [
-                "Zip slip: canonicalize and check containment",
-                "ExtractToDirectory validates; manual loops must too",
-                "Zip bombs: limit entries and actual decompressed bytes",
-                "Isolated temp directory; generated names",
-                "Treat content as untrusted; least privilege"
-            ],
-            "followUps": [
-                {
-                    "question": "Why check bytes written instead of entry.Length?",
-                    "answer": "Length comes from the archive's own metadata, which an attacker controls. Counting while copying through a bounded stream enforces the limit on the real data."
-                }
-            ],
-            "relatedIds": ["15.2.4.1.2", "15.1.1.1.1"]
+            "id": "15-iq-143",
+            "topicId": "15.3.3",
+            "question": "You must change one field in a large JSON document and keep the rest. How?",
+            "answer": "Parse into JsonNode, set the property and write it back, so unknown members survive. Deserializing into a partial type would drop them unless it has a JsonExtensionData member.\n\nFor very large files I would stream with Utf8JsonReader and Utf8JsonWriter instead. Comments and original formatting are not preserved.",
+            "keyPoints": ["Preserve unknown members", "Extension data", "Stream if huge"],
+            "followUps": [],
+            "relatedIds": ["15.3.3.1.1"]
         },
         {
-            "id": "15-iq-10",
-            "question": "Design a component that reliably processes files dropped into a folder by another system.",
-            "answer": "FileSystemWatcher alone isn't reliable: events can be duplicated, arrive while the file is still being written, and get lost when the internal buffer overflows. So I treat watcher events as hints that trigger a scan, plus a periodic full scan as a safety net, and the source of truth is the directory listing itself.\n\nFor each candidate file, I wait until it's complete. The best option is a protocol with the producer: they write to name.tmp and rename to name.csv when done, or drop a marker file. Without that, I try to open with FileShare.None (or Read) and retry with backoff on IOException, and possibly check the size is stable. Once claimed, I move the file to a processing folder with an atomic rename, which prevents two instances from taking the same file, then to done or failed folders afterwards, so a crash leaves clear state to recover.\n\nProcessing should be idempotent, keyed by file name or a content hash, because a crash between processing and the final move means a retry. Errors go to the failed folder with a reason, plus metrics and alerts on folder sizes.",
-            "keyPoints": [
-                "Watcher events are hints; rescans as safety net",
-                "Producer protocol: write temp then rename",
-                "Claim with an atomic move; folders as state",
-                "Retry on sharing violations with backoff",
-                "Idempotent processing; observability"
-            ],
+            "id": "15-iq-144",
+            "topicId": "15.3.3",
+            "question": "What lifetime mistakes are possible with JsonDocument, and how do you avoid them?",
+            "answer": "Its elements point into pooled memory, so using one after disposal throws, and never disposing keeps buffers out of the pool. I dispose with using and Clone any element that must outlive the document.\n\nIf ownership gets awkward, JsonNode or a typed model is the better choice.",
+            "keyPoints": ["Dispose", "Clone to escape", "Pooled memory"],
             "followUps": [],
-            "relatedIds": ["15.1.4.1.2", "15.1.4.1.1", "15.1.3.1.2"]
+            "relatedIds": ["15.3.3.1.2"]
+        },
+        {
+            "id": "15-iq-145",
+            "topicId": "15.3.3",
+            "question": "What does Native AOT change about JSON serialization?",
+            "answer": "There is no run-time code generation and trimmed members can't be found by reflection, so reflection-based serialization is off by default. Every root type goes into a JsonSerializerContext and calls use its JsonTypeInfo.\n\nI treat trim and AOT warnings as errors and test the published binary, not only the JIT build.",
+            "keyPoints": ["No reflection", "Register types", "Test the published app"],
+            "followUps": [],
+            "relatedIds": ["15.3.3.2.1"]
+        },
+        {
+            "id": "15-iq-146",
+            "topicId": "15.3.4",
+            "question": "When do you use XmlSerializer rather than LINQ to XML?",
+            "answer": "XmlSerializer when there is a stable schema that maps to classes. LINQ to XML when I query or edit parts of a document, or the shape varies. XmlReader for very large files.\n\nI keep serializer DTOs separate from domain types.",
+            "keyPoints": ["Stable schema versus querying", "XmlReader for scale", "Separate DTOs"],
+            "followUps": [],
+            "relatedIds": ["15.3.4.1.1"]
+        },
+        {
+            "id": "15-iq-147",
+            "topicId": "15.3.4",
+            "question": "What would you check about performance and safety with XmlSerializer?",
+            "answer": "Cache instances, especially for constructor overloads that generate a new assembly each time. Startup cost can be reduced by pre-generation.\n\nFor untrusted input I deserialize through an XmlReader with DTD processing prohibited and size limits, and never let input choose the target type.",
+            "keyPoints": ["Cache serializers", "Prohibit DTDs", "Fixed types"],
+            "followUps": [],
+            "relatedIds": ["15.3.4.1.1"]
+        },
+        {
+            "id": "15-iq-148",
+            "topicId": "15.3.4",
+            "question": "How do namespaces affect querying XML, and how do you handle them cleanly?",
+            "answer": "An element name is namespace plus local name, so a default namespace makes plain string queries return nothing. I declare an XNamespace once and write ns + \"item\".\n\nMatching on LocalName alone works but can confuse two vocabularies that share a name.",
+            "keyPoints": ["XName includes namespace", "XNamespace constants", "Avoid LocalName shortcuts"],
+            "followUps": [],
+            "relatedIds": ["15.3.4.1.2"]
+        },
+        {
+            "id": "15-iq-149",
+            "topicId": "15.3.4",
+            "question": "What is XXE and how do you defend against it in .NET?",
+            "answer": "XML external entity attacks use a DTD to read files, call internal URLs or expand entities until memory runs out. XmlReader prohibits DTDs by default in current .NET.\n\nKeep that default, don't set DtdProcessing.Parse or a resolver for untrusted data, and cap document size.",
+            "keyPoints": ["DTD abuse", "Safe defaults", "Limit size"],
+            "followUps": [],
+            "relatedIds": ["15.3.4.1.2"]
+        },
+        {
+            "id": "15-iq-150",
+            "topicId": "15.3.4",
+            "question": "How would you process a multi-gigabyte XML feed?",
+            "answer": "XDocument.Load would hold the whole tree. I move through it with XmlReader and turn each record element into an XElement with XNode.ReadFrom, process it and discard it.\n\nCare is needed with the reader position, because ReadFrom already advances past the element.",
+            "keyPoints": ["Streaming reader", "Materialize one record", "Reader position"],
+            "followUps": [],
+            "relatedIds": ["15.3.4.1.2"]
         }
     ],
     "sources": [
@@ -213,7 +673,11 @@
             "url": "https://learn.microsoft.com/en-us/dotnet/standard/io/handling-io-errors",
             "license": "CC BY 4.0"
         },
-        { "name": "File and stream I/O", "url": "https://learn.microsoft.com/en-us/dotnet/standard/io/", "license": "CC BY 4.0" },
+        {
+            "name": "File and stream I/O",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/io/",
+            "license": "CC BY 4.0"
+        },
         {
             "name": "FileSystemWatcher class",
             "url": "https://learn.microsoft.com/en-us/dotnet/api/system.io.filesystemwatcher",
