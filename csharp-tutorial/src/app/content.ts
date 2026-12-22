@@ -1,6 +1,8 @@
-/** Builds the URL of a file under public/content/, respecting Vite's base path. */
+import { tutorial } from "./tutorials";
+
+/** Builds the URL of a file in the open tutorial's folder under public/content/, respecting Vite's base path. */
 export function contentUrl(path: string): string {
-    return `${import.meta.env.BASE_URL}content/${path}`;
+    return `${import.meta.env.BASE_URL}content/${tutorial.id}/${path}`;
 }
 
 export async function fetchJson<T>(path: string): Promise<T> {

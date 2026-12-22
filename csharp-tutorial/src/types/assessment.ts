@@ -1,7 +1,7 @@
 /**
  * Shapes of a module's interview-preparation files, which sit beside its lesson file:
- *   public/content/quizzes/module-NN.json    → QuizFile
- *   public/content/interview/module-NN.json  → InterviewFile
+ *   public/content/<tutorial>/quizzes/module-NN.json    → QuizFile
+ *   public/content/<tutorial>/interview/module-NN.json  → InterviewFile
  * curriculum.json points each module at them with quizFile and interviewFile.
  * docs/CONTENT-GUIDE.md explains how to write them; npm run validate:content checks them.
  */
@@ -20,7 +20,7 @@ export interface AssessmentQuestion {
     id: string;
     kind: QuestionKind;
     prompt: string;
-    /** C# shown under the prompt; required for kind "output". */
+    /** Code, in the tutorial's codeLanguage, shown under the prompt; required for kind "output". */
     code?: string;
     options: string[];
     /** Indices into options of every right answer: exactly one, except for kind "multiple". */

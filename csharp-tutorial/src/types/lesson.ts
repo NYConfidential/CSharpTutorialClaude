@@ -1,5 +1,5 @@
 /**
- * Shape of a module content file in public/content/lessons/, e.g. module-13.json.
+ * Shape of a module content file in public/content/<tutorial>/lessons/, e.g. module-13.json.
  * The file is a tree: module → lesson → topic → section → subsection.
  * Only subsections carry teaching content; every other level groups its children.
  */
@@ -23,7 +23,7 @@ export interface BranchNode extends NodeBase {
 
 export interface CodeExample {
     title: string;
-    /** Usually "csharp". */
+    /** "csharp" in most of the C# tutorial; "text" for a prompt or plain output. */
     language: string;
     code: string;
     expectedOutput?: string;

@@ -5,6 +5,7 @@
  * reader, such as their progress, answers or settings, goes into it.
  */
 
+import { tutorial } from "../../app/tutorials";
 import type { AssessmentQuestion, InterviewQuestion, QuestionKind } from "../../types/assessment";
 import type { CodeExample, QuizQuestion } from "../../types/lesson";
 
@@ -49,18 +50,17 @@ export const CLAUDE_NEW_CHAT_URL = "https://claude.ai/new";
 /** Longest link we build. claude.ai cuts q at about 14,000 characters; a much shorter link is safe in every browser. */
 export const MAX_URL_LENGTH = 8000;
 
-const AUDIENCE =
-    "I'm a senior software engineer preparing for technical interviews, working in C# 14 and .NET 10. " +
-    "I'm studying this from my C# tutorial.";
+const { audience: AUDIENCE, subject, stack, costs, internals, recent } = tutorial.prompts;
 
 const EXAMPLE_INSTRUCTIONS: Record<DiscussMode, string> = {
     explain:
-        "Explain this example in depth: what each part does and why, how the compiler and the .NET runtime handle it, " +
+        `Explain this example in depth: what each part does and why, ${internals}, ` +
         "and how it produces the output shown. Point out the idioms and details an interviewer would expect a senior " +
-        "engineer to know, and anything that changed in recent C# versions.",
+        `engineer to know, and anything that changed in ${recent}.`,
     tradeoffs:
-        "Discuss the design trade-offs in this example: the alternatives modern C# 14 and .NET 10 offer, their " +
-        "performance and allocation costs, readability, thread safety and failure modes. Say when you'd choose each " +
+        `Discuss the design trade-offs in this example: the alternatives ${stack} offer, their ` +
+        `${costs}. ` +
+        "Say when you'd choose each " +
         "approach in production code, and how I should defend that choice in an interview.",
     quiz:
         "Quiz me on this example like a senior-level technical interviewer. Ask one question at a time, from the " +
@@ -71,10 +71,10 @@ const EXAMPLE_INSTRUCTIONS: Record<DiscussMode, string> = {
 const QUESTION_INSTRUCTIONS: Record<DiscussMode, string> = {
     explain:
         "Explain this question: why the correct answer is right, why each other option is wrong, and the underlying " +
-        "C# and .NET behaviour a senior engineer should be able to explain in an interview.",
+        `${subject} behaviour a senior engineer should be able to explain in an interview.`,
     tradeoffs:
         "Use this question as a starting point to discuss the trade-offs around the concept it tests: the alternatives " +
-        "in C# 14 and .NET 10, their costs and failure modes, and how I'd discuss them in a senior-level interview.",
+        `in ${stack}, their costs and failure modes, and how I'd discuss them in a senior-level interview.`,
     quiz:
         "Quiz me on the concept behind this question like a senior-level technical interviewer. Don't reveal the answer " +
         "yet: let me answer it first, then ask harder follow-up questions one at a time, giving feedback and the ideal " +
@@ -85,10 +85,10 @@ const QUESTION_INSTRUCTIONS: Record<DiscussMode, string> = {
 const UNSCORED_INSTRUCTIONS: Record<DiscussMode, string> = {
     explain:
         "I'm taking a quiz with this question and haven't answered it yet, so don't tell me which option is right or " +
-        "rule any option out. Explain the C# and .NET concept it tests, in depth, so I can work out the answer myself.",
+        `rule any option out. Explain the ${subject} concept it tests, in depth, so I can work out the answer myself.`,
     tradeoffs:
         "I'm taking a quiz with this question and haven't answered it yet, so don't tell me which option is right or " +
-        "rule any option out. Discuss the trade-offs around the concept it tests: the alternatives in C# 14 and .NET 10, " +
+        `rule any option out. Discuss the trade-offs around the concept it tests: the alternatives in ${stack}, ` +
         "their costs and failure modes, and how I'd discuss them in a senior-level interview.",
     quiz: QUESTION_INSTRUCTIONS.quiz,
 };
@@ -97,19 +97,20 @@ const UNSCORED_INSTRUCTIONS: Record<DiscussMode, string> = {
 const SCORED_INSTRUCTIONS: Record<DiscussMode, string> = {
     explain:
         "Explain this question: why the correct answer is right, why each other option is wrong, and the underlying " +
-        "C# and .NET behaviour a senior engineer should be able to explain in an interview.",
+        `${subject} behaviour a senior engineer should be able to explain in an interview.`,
     tradeoffs: QUESTION_INSTRUCTIONS.tradeoffs,
     quiz: QUESTION_INSTRUCTIONS.quiz,
 };
 
 const INTERVIEW_INSTRUCTIONS: Record<DiscussMode, string> = {
     explain:
-        "Explain this interview question and its model answer in depth: why the answer is right, the C# and .NET " +
+        `Explain this interview question and its model answer in depth: why the answer is right, the ${subject} ` +
         "behaviour behind each point, what a strong senior candidate adds beyond it, and the common wrong or shallow " +
         "answers interviewers hear.",
     tradeoffs:
-        "Discuss the trade-offs behind this interview question: the alternatives in C# 14 and .NET 10, their performance, " +
-        "allocation, readability and failure-mode costs, and when you'd choose each in production. Then walk me through " +
+        `Discuss the trade-offs behind this interview question: the alternatives in ${stack}, their ` +
+        `${costs}, ` +
+        "and when you'd choose each in production. Then walk me through " +
         "the follow-up questions an interviewer is likely to ask and how a senior engineer should answer them.",
     quiz:
         "Interview me on this question like a senior-level technical interviewer. Ask it, then wait for my answer; don't " +
@@ -248,7 +249,7 @@ export function buildAssessmentQuestionPrompt(
         ];
 
         if (code !== undefined) {
-            parts.push(`Code:\n${fence(code, "csharp")}`);
+            parts.push(`Code:\n${fence(code, tutorial.codeLanguage)}`);
         }
 
         parts.push(`Options:\n${options.join("\n")}`);

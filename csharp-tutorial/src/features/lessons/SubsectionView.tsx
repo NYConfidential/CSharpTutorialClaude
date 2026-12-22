@@ -1,3 +1,4 @@
+import { tutorial } from "../../app/tutorials";
 import type { SubsectionNode } from "../../types/lesson";
 import { LevelLabel } from "../curriculum/LevelLabel";
 import { deepLinkUrl, exampleAnchorId } from "../discuss/deepLinks";
@@ -63,7 +64,7 @@ export function SubsectionView({ node }: Props) {
                             label="Exercise starter"
                             example={{
                                 title: "",
-                                language: "csharp",
+                                language: tutorial.codeLanguage,
                                 code: node.exercise.starterCode,
                             }}
                         />

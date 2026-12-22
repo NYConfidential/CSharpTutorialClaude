@@ -1,5 +1,7 @@
 import "./App.css";
 import { useAppDispatch, useAppSelector } from "./app/hooks";
+import { tutorial, tutorialUrl } from "./app/tutorials";
+import { AppVersion } from "./components/AppVersion";
 import { StatusMessage } from "./components/StatusMessage";
 import { AssessmentPage } from "./features/assessments/AssessmentPage";
 import { fetchCurriculum } from "./features/curriculum/curriculumSlice";
@@ -13,17 +15,6 @@ import { OptionsDialog } from "./features/options/OptionsDialog";
 import { useApplyFontSettings } from "./features/settings/useApplyFontSettings";
 import type { CSSProperties } from "react";
 import { useEffect, useState } from "react";
-
-/** When this version was built, in the reader's own time zone, to the second. */
-const BUILD_TIME_TEXT = new Date(__BUILD_TIME__).toLocaleString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    second: "2-digit",
-    timeZoneName: "short",
-});
 
 function App() {
     const dispatch = useAppDispatch();
@@ -122,14 +113,15 @@ function App() {
                             title="Back to the top, with the contents menu"
                             onClick={goToTop}
                         >
-                            {data?.title ?? "C# Tutorial"}
+                            {tutorial.title}
                         </button>
                     </h1>
-                    <p className="app-version">
-                        {__APP_VERSION__} · <time dateTime={__BUILD_TIME__}>{BUILD_TIME_TEXT}</time>
-                    </p>
+                    <AppVersion />
                 </div>
                 <nav className="app-header-links" aria-label="App">
+                    <a className="link-button" href={tutorialUrl(null)}>
+                        Tutorials
+                    </a>
                     <button type="button" className="link-button" aria-haspopup="dialog" onClick={() => setOptionsOpen(true)}>
                         Options
                     </button>

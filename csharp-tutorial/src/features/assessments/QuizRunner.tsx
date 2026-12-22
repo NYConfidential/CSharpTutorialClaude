@@ -1,4 +1,5 @@
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
+import { tutorial } from "../../app/tutorials";
 import type { AssessmentQuestion, Quiz } from "../../types/assessment";
 import type { CurriculumModule } from "../../types/curriculum";
 import { assessmentAnchorPath, deepLinkUrl } from "../discuss/deepLinks";
@@ -216,7 +217,9 @@ function QuestionView({ module, quiz, quizNumber, question, number, chosen, subm
                     <span className="quiz-question-number">{number}.</span> {question.prompt}
                 </legend>
                 <p className="quiz-hint muted">{KIND_HINTS[question.kind]}</p>
-                {question.code && <CodePanel label="Code" example={{ title: "", language: "csharp", code: question.code }} />}
+                {question.code && (
+                    <CodePanel label="Code" example={{ title: "", language: tutorial.codeLanguage, code: question.code }} />
+                )}
                 <div className="quiz-options">
                     {question.options.map((option, i) => {
                         const isChosen = chosen.includes(i);

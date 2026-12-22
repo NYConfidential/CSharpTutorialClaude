@@ -123,7 +123,7 @@ export function buildMenuTree(modules: CurriculumModule[], byModuleId: Record<st
             depth: 0,
             children,
             expandable: children.length > 0,
-            soon: !hasContent,
+            soon: !hasContent || module.outlineOnly === true,
         };
     });
 }

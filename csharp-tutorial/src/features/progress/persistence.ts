@@ -1,6 +1,8 @@
+import { tutorial } from "../../app/tutorials";
 import { initialProgressState, type ProgressState } from "./progressSlice";
 
-const STORAGE_KEY = "csharp-tutorial:progress:v1";
+/** Each tutorial keeps its own: two tutorials number their quizzes the same way. */
+const STORAGE_KEY = `${tutorial.id}-tutorial:progress:v1`;
 
 export function loadProgress(): ProgressState {
     try {

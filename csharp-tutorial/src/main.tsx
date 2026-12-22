@@ -2,14 +2,16 @@ import "./index.css";
 import "./forms.css";
 import App from "./App.tsx";
 import { store } from "./app/store";
+import { onFrontPage, tutorial } from "./app/tutorials";
+import { HomePage } from "./features/home/HomePage";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { Provider } from "react-redux";
 
+document.title = onFrontPage ? "Tutorials" : tutorial.title;
+
 createRoot(document.getElementById("root")!).render(
     <StrictMode>
-        <Provider store={store}>
-            <App />
-        </Provider>
+        <Provider store={store}>{onFrontPage ? <HomePage /> : <App />}</Provider>
     </StrictMode>,
 );

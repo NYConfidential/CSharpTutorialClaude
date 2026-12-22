@@ -1,4 +1,5 @@
-// Checks that public/content/curriculum.json and the module files in public/content/lessons/ agree.
+// Checks each tutorial listed in src/app/tutorials.json: that its curriculum.json and module files, in
+// public/content/<id>/, agree.
 // Run with: npm run validate:content
 //
 // Errors (exit code 1):
@@ -10,6 +11,7 @@
 //     question needs a stable ID, a correct answer, an explanation, and relatedIds that exist in the module
 //   - a comment at the end of a line of code in an example that isn't C# (XML, shell, text): a comment that explains
 //     code goes on its own line above it. C# examples are checked by npm run format:csharp:check instead.
+//   - a module marked outlineOnly that has written lessons, or one that isn't and has none
 // Warnings:
 //   - modules with no contentFile, quizFile or interviewFile yet, and content files that no module points to
 //   - quiz counts or lengths outside the ranges docs/CONTENT-GUIDE.md recommends
@@ -17,8 +19,10 @@
 const fs = require("node:fs");
 const path = require("node:path");
 
-const contentDir = path.join(__dirname, "..", "public", "content");
-const curriculumPath = path.join(contentDir, "curriculum.json");
+const tutorials = require("../src/app/tutorials.json");
+const contentRoot = path.join(__dirname, "..", "public", "content");
+/** The folder of the tutorial being checked. */
+let contentDir = contentRoot;
 const LEVELS = ["module", "lesson", "topic", "section", "subsection"];
 
 const errors = [];
@@ -28,7 +32,7 @@ function readJson(file) {
     try {
         return JSON.parse(fs.readFileSync(file, "utf8"));
     } catch (e) {
-        errors.push(`${path.relative(contentDir, file)}: ${e.code === "ENOENT" ? "file not found" : e.message}`);
+        errors.push(`${path.relative(contentRoot, file)}: ${e.code === "ENOENT" ? "file not found" : e.message}`);
 
         return null;
     }
@@ -130,7 +134,7 @@ function checkSubsection(file, node, quizIds) {
 const QUESTION_KINDS = ["single", "multiple", "trueFalse", "output"];
 const assessmentIds = new Set();
 /** Modules still waiting for a quizFile or interviewFile, reported as one warning each rather than one per module. */
-const missingAssessments = { quizFile: [], interviewFile: [] };
+let missingAssessments = { quizFile: [], interviewFile: [] };
 
 function nonEmptyString(value) {
     return typeof value === "string" && value.trim().length > 0;
@@ -389,7 +393,7 @@ function walkModuleFile(file, root) {
 }
 
 function main() {
-    const curriculum = readJson(curriculumPath);
+    const curriculum = readJson(path.join(contentDir, "curriculum.json"));
 
     if (!curriculum) return;
 
@@ -449,6 +453,17 @@ function main() {
 
         checkAssessments(mod, nodes, referencedFiles);
 
+        const subsections = [...nodes.values()].filter((node) => node.level === "subsection");
+        const written = subsections.filter((node) => nonEmptyString(node.explanation)).length;
+
+        if (mod.outlineOnly) {
+            warnings.push(`module ${mod.id} "${mod.title}" has titles only so far`);
+            if (written > 0)
+                errors.push(`curriculum.json: module ${mod.id} is outlineOnly but ${written} subsections are written`);
+        } else if (written === 0) {
+            errors.push(`curriculum.json: module ${mod.id} has titles only; mark it outlineOnly`);
+        }
+
         // Every lesson and topic in the outline must exist in the file, at the right level and under the right parent.
         for (const lesson of lessons) {
             const items = [{ item: lesson, level: "lesson", parentId: mod.id }];
@@ -489,10 +504,21 @@ function main() {
     }
 }
 
-main();
+for (const { id } of tutorials) {
+    contentDir = path.join(contentRoot, id);
+    assessmentIds.clear();
+    missingAssessments = { quizFile: [], interviewFile: [] };
 
-for (const [key, ids] of Object.entries(missingAssessments)) {
-    if (ids.length > 0) warnings.push(`${ids.length} module(s) have no ${key} yet: ${ids.join(", ")}`);
+    const [firstError, firstWarning] = [errors.length, warnings.length];
+
+    main();
+
+    for (const [key, ids] of Object.entries(missingAssessments)) {
+        if (ids.length > 0) warnings.push(`${ids.length} module(s) have no ${key} yet: ${ids.join(", ")}`);
+    }
+
+    for (let i = firstError; i < errors.length; i++) errors[i] = `${id}: ${errors[i]}`;
+    for (let i = firstWarning; i < warnings.length; i++) warnings[i] = `${id}: ${warnings[i]}`;
 }
 
 for (const w of warnings) console.warn(`⚠ ${w}`);

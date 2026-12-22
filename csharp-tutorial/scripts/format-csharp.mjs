@@ -5,8 +5,8 @@
 //      their wording rather than by "Output": npm run format:csharp -- --report
 //
 // Needs the .NET 10 SDK. The first run restores CSharpier from dotnet-tools.json.
-// A snippet is C# when its "language" is "csharp", or when it has no "language" (quiz and interview code is plain C#).
-// An exercise's starter code is C# too. A snippet that does not parse is left as it is and listed as a warning.
+// A snippet is C# when its "language" is "csharp". Quiz code and an exercise's starter code have no "language": they
+// are C# in a tutorial whose codeLanguage in src/app/tutorials.json is "csharp". A snippet that does not parse is left as it is and listed as a warning.
 //
 // Before CSharpier, scripts/move-comments.cs puts each comment that explains a line on its own line above it, at the
 // same indent, and leaves output comments ("// Output 1: Hello") at the end of their line, where Options > Code >
@@ -53,17 +53,17 @@ function jsonFiles(dir) {
 }
 
 /** Every C# snippet in the tree, as the object that holds it and the name of its field. */
-function snippetHolders(node, found = []) {
+function snippetHolders(node, plainIsCSharp, found = []) {
     if (Array.isArray(node)) {
-        node.forEach((child) => snippetHolders(child, found));
+        node.forEach((child) => snippetHolders(child, plainIsCSharp, found));
     } else if (node && typeof node === "object") {
-        if (typeof node.code === "string" && (node.language === "csharp" || node.language === undefined)) {
+        if (typeof node.code === "string" && (node.language === "csharp" || (plainIsCSharp && node.language === undefined))) {
             found.push({ holder: node, field: "code" });
         }
-        if (typeof node.starterCode === "string" && node.starterCode.trim() !== "") {
+        if (plainIsCSharp && typeof node.starterCode === "string" && node.starterCode.trim() !== "") {
             found.push({ holder: node, field: "starterCode" });
         }
-        Object.values(node).forEach((child) => snippetHolders(child, found));
+        Object.values(node).forEach((child) => snippetHolders(child, plainIsCSharp, found));
     }
     return found;
 }
@@ -194,12 +194,16 @@ async function prettierJson(file, data) {
     return prettier.format(JSON.stringify(data), options);
 }
 
-const files = jsonFiles(contentDir).map((file) => {
-    const text = fs.readFileSync(file, "utf8");
-    return { file, text, data: JSON.parse(text) };
-});
+const tutorials = JSON.parse(fs.readFileSync(path.join(root, "src", "app", "tutorials.json"), "utf8"));
 
-const snippets = files.flatMap((entry) => snippetHolders(entry.data).map((found) => ({ entry, ...found })));
+const files = tutorials.flatMap(({ id, codeLanguage }) =>
+    jsonFiles(path.join(contentDir, id)).map((file) => {
+        const text = fs.readFileSync(file, "utf8");
+        return { file, text, data: JSON.parse(text), plainIsCSharp: codeLanguage === "csharp" };
+    }),
+);
+
+const snippets = files.flatMap((entry) => snippetHolders(entry.data, entry.plainIsCSharp).map((found) => ({ entry, ...found })));
 
 execFileSync("dotnet", ["tool", "restore"], { cwd: root, stdio: "pipe" });
 
