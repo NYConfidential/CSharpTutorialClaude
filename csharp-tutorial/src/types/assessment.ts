@@ -20,8 +20,10 @@ export interface AssessmentQuestion {
     id: string;
     kind: QuestionKind;
     prompt: string;
-    /** Code, in the tutorial's codeLanguage, shown under the prompt; required for kind "output". */
+    /** Code shown under the prompt; required for kind "output". */
     code?: string;
+    /** The code's language, e.g. "sql"; the tutorial's codeLanguage when left out. */
+    language?: string;
     options: string[];
     /** Indices into options of every right answer: exactly one, except for kind "multiple". */
     correct: number[];

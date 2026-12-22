@@ -196,6 +196,8 @@ function checkQuestion(where, q, nodes) {
     if (!nonEmptyString(q.prompt)) errors.push(`${where}: prompt is empty`);
     if (!nonEmptyString(q.explanation)) errors.push(`${where}: explanation is empty`);
     if (q.code !== undefined && !nonEmptyString(q.code)) errors.push(`${where}: code, when present, must be a non-empty string`);
+    if (q.language !== undefined && !nonEmptyString(q.language))
+        errors.push(`${where}: language, when present, must be a non-empty string`);
     if (q.kind === "output" && !nonEmptyString(q.code)) errors.push(`${where}: an output question needs code`);
 
     const options = Array.isArray(q.options) ? q.options : [];

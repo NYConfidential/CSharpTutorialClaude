@@ -218,7 +218,10 @@ function QuestionView({ module, quiz, quizNumber, question, number, chosen, subm
                 </legend>
                 <p className="quiz-hint muted">{KIND_HINTS[question.kind]}</p>
                 {question.code && (
-                    <CodePanel label="Code" example={{ title: "", language: tutorial.codeLanguage, code: question.code }} />
+                    <CodePanel
+                        label="Code"
+                        example={{ title: "", language: question.language ?? tutorial.codeLanguage, code: question.code }}
+                    />
                 )}
                 <div className="quiz-options">
                     {question.options.map((option, i) => {

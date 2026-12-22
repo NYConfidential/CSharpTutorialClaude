@@ -6,7 +6,8 @@
 //
 // Needs the .NET 10 SDK. The first run restores CSharpier from dotnet-tools.json.
 // A snippet is C# when its "language" is "csharp". Quiz code and an exercise's starter code have no "language": they
-// are C# in a tutorial whose codeLanguage in src/app/tutorials.json is "csharp". A snippet that does not parse is left as it is and listed as a warning.
+// are C# in a tutorial whose codeLanguage in src/app/tutorials.json is "csharp".
+// A snippet that does not parse is left as it is and listed as a warning.
 //
 // Before CSharpier, scripts/move-comments.cs puts each comment that explains a line on its own line above it, at the
 // same indent, and leaves output comments ("// Output 1: Hello") at the end of their line, where Options > Code >

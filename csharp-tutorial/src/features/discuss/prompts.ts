@@ -249,7 +249,7 @@ export function buildAssessmentQuestionPrompt(
         ];
 
         if (code !== undefined) {
-            parts.push(`Code:\n${fence(code, tutorial.codeLanguage)}`);
+            parts.push(`Code:\n${fence(code, question.language ?? tutorial.codeLanguage)}`);
         }
 
         parts.push(`Options:\n${options.join("\n")}`);
