@@ -1,5 +1,7 @@
 import projectSettings from "../../../docs/project-settings.json";
+import { highlightCode } from "../lessons/highlight";
 import { CopyButton } from "./CopyButton";
+import { useState } from "react";
 
 type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };
 
@@ -18,24 +20,69 @@ function headingFor(key: string): string {
     return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** The whole file, version included, as JSON that can be pasted into another project. */
-const INSTRUCTIONS_TEXT = JSON.stringify(projectSettings, null, 4);
+/** The text view as plain text: "#" marks headings, one more for each level, and "-" marks bullets. */
+function toText(value: JsonValue, level: number): string {
+    if (Array.isArray(value)) {
+        return value
+            .map((item) => `- ${typeof item === "object" ? toText(item, level).replaceAll("\n", "\n  ") : String(item)}`)
+            .join("\n");
+    }
+    if (typeof value === "object" && value !== null) {
+        return Object.entries(value)
+            .map(([key, child]) => `${"#".repeat(level)} ${headingFor(key)}\n\n${toText(child, level + 1)}`)
+            .join("\n\n");
+    }
+    return String(value);
+}
+
+const { version, ...sections } = projectSettings;
+
+type View = "text" | "json";
+
+/** What the copy button copies in each view. The JSON is the whole file, version included. */
+const COPIES: Record<View, string> = {
+    text: `# Instructions\n\n${toText(sections, 2)}\n`,
+    json: JSON.stringify(projectSettings, null, 4),
+};
+
+const JSON_HTML = highlightCode(COPIES.json, "json") ?? "";
+
+const VIEW_NAMES: Record<View, string> = { text: "text", json: "JSON" };
 
 /**
- * The project's instructions, read-only. docs/project-settings.json is built into the app, so this always shows the
- * file as it was in that version, and anything added to the file shows here without a change to this code.
+ * The project's instructions, read-only, as text or as JSON. docs/project-settings.json is built into the app, so this
+ * always shows the file as it was in that version, and anything added to the file shows here without a change to this
+ * code.
  */
 export function InstructionsPanel() {
-    const { version, ...sections } = projectSettings;
+    const [view, setView] = useState<View>("text");
 
     return (
         <div className="instructions">
             <h4 className="font-group-heading">Instructions</h4>
-            <CopyButton label="Copy instructions" text={INSTRUCTIONS_TEXT} />
+            <div className="instructions-actions">
+                {(["text", "json"] as const).map((option) => (
+                    <button
+                        key={option}
+                        type="button"
+                        className="copy-button"
+                        aria-pressed={view === option}
+                        onClick={() => setView(option)}
+                    >
+                        View {VIEW_NAMES[option]}
+                    </button>
+                ))}
+                {/* The key drops the "Copied" of the other view. */}
+                <CopyButton key={view} label={`Copy ${VIEW_NAMES[view]}`} text={COPIES[view]} />
+            </div>
             <p className="font-group-hint">
                 How Claude works on this project. Read-only, from docs/project-settings.json, version {version}.
             </p>
-            <InstructionsValue value={sections} level={5} />
+            {view === "text" ? (
+                <InstructionsValue value={sections} level={5} />
+            ) : (
+                <pre className="instructions-json" dangerouslySetInnerHTML={{ __html: JSON_HTML }} />
+            )}
         </div>
     );
 }

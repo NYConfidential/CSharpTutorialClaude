@@ -39,7 +39,7 @@ interface Props {
     text: string;
 }
 
-/** A button that copies a text and says next to it whether that worked. */
+/** A button that copies a text and shows for a moment, in place of its label, whether that worked. */
 export function CopyButton({ label, text }: Props) {
     const buttonRef = useRef<HTMLButtonElement>(null);
     // A new object for every press, so pressing again restarts the timer.
@@ -60,12 +60,16 @@ export function CopyButton({ label, text }: Props) {
         }
     }
 
+    const message = result && (result.copied ? "Copied" : "Couldn\u2019t copy");
+
     return (
-        <div className="copy-row">
+        <>
             <button ref={buttonRef} type="button" className="copy-button" onClick={() => void onCopy()}>
-                {label}
+                {message ?? label}
             </button>
-            <span role="status">{result && (result.copied ? "Copied" : "Couldn\u2019t copy")}</span>
-        </div>
+            <span role="status" className="visually-hidden">
+                {message}
+            </span>
+        </>
     );
 }
