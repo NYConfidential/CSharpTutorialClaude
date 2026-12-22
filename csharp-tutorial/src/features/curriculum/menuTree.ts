@@ -80,17 +80,15 @@ export function buildMenuTree(
             const topics = lesson.topics.map((topic): MenuItem => {
                 const sections = content
                     ? childrenAt(findNode(content, topic.id), "section").map((section): MenuItem => {
-                          const subsections = childrenAt(section, "subsection").map(
-                              (subsection): MenuItem => ({
-                                  ...base,
-                                  id: subsection.id,
-                                  title: subsection.title,
-                                  level: "subsection",
-                                  depth: 4,
-                                  children: [],
-                                  expandable: false,
-                              }),
-                          );
+                          const subsections = childrenAt(section, "subsection").map((subsection): MenuItem => ({
+                              ...base,
+                              id: subsection.id,
+                              title: subsection.title,
+                              level: "subsection",
+                              depth: 4,
+                              children: [],
+                              expandable: false,
+                          }));
 
                           return {
                               ...base,
