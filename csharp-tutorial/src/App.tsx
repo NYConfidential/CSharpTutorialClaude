@@ -120,7 +120,7 @@ function App() {
                 </div>
                 <nav className="app-header-links" aria-label="App">
                     <a className="link-button" href={tutorialUrl(null)}>
-                        Tutorials
+                        Home
                     </a>
                     <button type="button" className="link-button" aria-haspopup="dialog" onClick={() => setOptionsOpen(true)}>
                         Options
