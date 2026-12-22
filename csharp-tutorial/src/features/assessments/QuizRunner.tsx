@@ -16,8 +16,14 @@ import { useEffect, useRef, useState } from "react";
 interface Props {
     module: CurriculumModule;
     quiz: Quiz;
-    number: number;
-    onBack: () => void;
+    /** The quiz's place in the module's list; a topic's quiz has none. */
+    number?: number;
+    /** Goes back to the module's list of quizzes; a topic's quiz, on the topic's page, has no list. */
+    onBack?: () => void;
+    /** Set for a topic's own quiz. */
+    topicId?: string;
+    /** Set while Back or Forward is putting the page back, so a topic's quiz doesn't move it. */
+    restoring?: boolean;
 }
 
 interface Result {
@@ -44,7 +50,7 @@ interface Draft {
  * The answers so far are kept with this visit in the browser's history, so Back to the list (or a "Review" link) and
  * then Forward finds the quiz as the reader left it. Starting the quiz again from the list starts it afresh.
  */
-export function QuizRunner({ module, quiz, number, onBack }: Props) {
+export function QuizRunner({ module, quiz, number, onBack, topicId, restoring }: Props) {
     const dispatch = useAppDispatch();
     const best = useAppSelector((state) => state.progress.quizBest[quiz.id]);
     const draftKey = `quiz:${quiz.id}`;
@@ -52,16 +58,23 @@ export function QuizRunner({ module, quiz, number, onBack }: Props) {
     const [answers, setAnswers] = useState<Record<string, number[]>>(draft?.answers ?? {});
     const [result, setResult] = useState<Result | null>(draft?.result ?? null);
     const summaryRef = useRef<HTMLDivElement>(null);
-    const topRef = useRef<HTMLHeadingElement>(null);
+    const topRef = useRef<HTMLParagraphElement>(null);
+    const shownResult = useRef(result);
     const answered = quiz.questions.filter((q) => (answers[q.id]?.length ?? 0) > 0).length;
 
     // After submitting, show the score; after a retry, go back to the first question. Focus follows so screen readers
     // announce the change.
     useEffect(() => {
+        // A topic's quiz is part of a page, so it only moves the page when the reader submits or retries.
+        if (topicId && (shownResult.current === result || restoring)) {
+            return;
+        }
+
+        shownResult.current = result;
         const target = result ? summaryRef.current : topRef.current;
         target?.scrollIntoView({ block: "start" });
         target?.focus({ preventScroll: true });
-    }, [result]);
+    }, [result, topicId, restoring]);
 
     useEffect(() => {
         writeVisitData(draftKey, { answers, result } satisfies Draft);
@@ -100,16 +113,27 @@ export function QuizRunner({ module, quiz, number, onBack }: Props) {
 
     return (
         <div className="quiz-runner">
-            <div className="quiz-runner-bar">
-                <button type="button" className="button" onClick={onBack}>
-                    ← All quizzes
-                </button>
-                {best && <span className="muted">Best: {formatScore(best)}</span>}
-            </div>
-            <h3 className="quiz-runner-title" ref={topRef} tabIndex={-1}>
-                <span className="quiz-number">Quiz {number}</span> {quiz.title}
-            </h3>
-            <p className="muted">{quiz.description}</p>
+            {onBack ? (
+                <>
+                    <div className="quiz-runner-bar">
+                        <button type="button" className="button" onClick={onBack}>
+                            ← All quizzes
+                        </button>
+                        {best && <span className="muted">Best: {formatScore(best)}</span>}
+                    </div>
+                    <h3 className="quiz-runner-title">
+                        <span className="quiz-number">Quiz {number}</span> {quiz.title}
+                    </h3>
+                    <p className="muted" ref={topRef} tabIndex={-1}>
+                        {quiz.description}
+                    </p>
+                </>
+            ) : (
+                <p className="muted" ref={topRef} tabIndex={-1}>
+                    {quiz.description}
+                    {best && ` Best: ${formatScore(best)}.`}
+                </p>
+            )}
 
             {result && (
                 <div className="quiz-summary" ref={summaryRef} tabIndex={-1} role="status">
@@ -127,9 +151,11 @@ export function QuizRunner({ module, quiz, number, onBack }: Props) {
                         <button type="button" className="button primary" onClick={retry}>
                             Retry quiz
                         </button>
-                        <button type="button" className="button" onClick={onBack}>
-                            All quizzes
-                        </button>
+                        {onBack && (
+                            <button type="button" className="button" onClick={onBack}>
+                                All quizzes
+                            </button>
+                        )}
                     </div>
                 </div>
             )}
@@ -141,6 +167,7 @@ export function QuizRunner({ module, quiz, number, onBack }: Props) {
                         module={module}
                         quiz={quiz}
                         quizNumber={number}
+                        topicId={topicId}
                         question={question}
                         number={qi + 1}
                         chosen={answers[question.id] ?? []}
@@ -156,9 +183,11 @@ export function QuizRunner({ module, quiz, number, onBack }: Props) {
                         <button type="button" className="button primary" onClick={retry}>
                             Retry quiz
                         </button>
-                        <button type="button" className="button" onClick={onBack}>
-                            All quizzes
-                        </button>
+                        {onBack && (
+                            <button type="button" className="button" onClick={onBack}>
+                                All quizzes
+                            </button>
+                        )}
                     </>
                 ) : (
                     <>
@@ -179,7 +208,8 @@ export function QuizRunner({ module, quiz, number, onBack }: Props) {
 interface QuestionProps {
     module: CurriculumModule;
     quiz: Quiz;
-    quizNumber: number;
+    quizNumber?: number;
+    topicId?: string;
     question: AssessmentQuestion;
     number: number;
     chosen: number[];
@@ -187,7 +217,7 @@ interface QuestionProps {
     onChoose: (index: number) => void;
 }
 
-function QuestionView({ module, quiz, quizNumber, question, number, chosen, submitted, onChoose }: QuestionProps) {
+function QuestionView({ module, quiz, quizNumber, topicId, question, number, chosen, submitted, onChoose }: QuestionProps) {
     const content = useAppSelector((state) => state.lessons.byModuleId[module.id]?.content ?? null);
     const right = isAnsweredCorrectly(question, chosen);
     const inputType = question.kind === "multiple" ? "checkbox" : "radio";
@@ -197,15 +227,16 @@ function QuestionView({ module, quiz, quizNumber, question, number, chosen, subm
             module,
             "quizzes",
             content,
-            `Quiz ${quizNumber}: ${quiz.title}`,
+            quizNumber ? `Quiz ${quizNumber}: ${quiz.title}` : quiz.title,
             question.relatedIds,
+            topicId,
         );
 
         return buildAssessmentQuestionPrompt(
             mode,
             question,
-            `quiz ${quizNumber}, question ${number}`,
-            { ...context, returnUrl: deepLinkUrl(assessmentAnchorPath(module.id, "quizzes", question.id)) },
+            quizNumber ? `quiz ${quizNumber}, question ${number}` : `question ${number}`,
+            { ...context, returnUrl: deepLinkUrl(assessmentAnchorPath(topicId ?? module.id, "quizzes", question.id)) },
             submitted,
         );
     }

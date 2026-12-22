@@ -122,7 +122,44 @@ export function InterviewPage({ module, data }: Props) {
     );
 }
 
+interface TopicProps {
+    module: CurriculumModule;
+    topicId: string;
+    questions: InterviewQuestion[];
+}
+
+/** A topic's own interview questions, on the topic's page. Opened answers are kept with the visit, as on the module page. */
+export function TopicInterview({ module, topicId, questions }: TopicProps) {
+    const viewKey = `interview:${topicId}`;
+    const [revealed, setRevealed] = useState(() => readVisitData<View>(viewKey)?.revealed ?? {});
+
+    useEffect(() => {
+        writeVisitData(viewKey, { filter: null, revealed } satisfies View);
+    }, [viewKey, revealed]);
+
+    return (
+        <>
+            <p className="muted">Answer each question out loud before you open the model answer, then rate yourself.</p>
+            <ol className="interview-list">
+                {questions.map((question, i) => (
+                    <InterviewCard
+                        key={question.id}
+                        module={module}
+                        topicId={topicId}
+                        question={question}
+                        number={i + 1}
+                        open={Boolean(revealed[question.id])}
+                        onToggle={() => setRevealed((current) => ({ ...current, [question.id]: !current[question.id] }))}
+                    />
+                ))}
+            </ol>
+        </>
+    );
+}
+
 interface CardProps {
+    /** Set on a topic's page, where the card's headings sit one level lower. */
+    topicId?: string;
     module: CurriculumModule;
     question: InterviewQuestion;
     number: number;
@@ -130,7 +167,9 @@ interface CardProps {
     onToggle: () => void;
 }
 
-function InterviewCard({ module, question, number, open, onToggle }: CardProps) {
+function InterviewCard({ module, topicId, question, number, open, onToggle }: CardProps) {
+    const Title = topicId ? "h4" : "h3";
+    const Part = topicId ? "h5" : "h4";
     const dispatch = useAppDispatch();
     const rating = useAppSelector((state) => state.progress.interviewRatings[question.id]);
     const [openFollowUps, setOpenFollowUps] = useState<Record<number, boolean>>({});
@@ -138,19 +177,19 @@ function InterviewCard({ module, question, number, open, onToggle }: CardProps) 
     const answerId = `${question.id}-answer`;
 
     function buildPrompt(mode: DiscussMode) {
-        const context = assessmentPromptContext(module, "interview", content, "", question.relatedIds);
+        const context = assessmentPromptContext(module, "interview", content, "", question.relatedIds, topicId);
         return buildInterviewPrompt(mode, question, `question Q${number}`, {
             ...context,
-            returnUrl: deepLinkUrl(assessmentAnchorPath(module.id, "interview", question.id)),
+            returnUrl: deepLinkUrl(assessmentAnchorPath(topicId ?? module.id, "interview", question.id)),
         });
     }
 
     return (
         <li className={`interview-card${rating ? ` rated-${rating}` : ""}`} id={question.id}>
             <div className="interview-card-head">
-                <h3>
+                <Title>
                     <span className="quiz-number">Q{number}</span> {question.question}
-                </h3>
+                </Title>
                 {rating && <span className={`rating-badge rating-${rating}`}>{RATING_NAMES[rating]}</span>}
             </div>
             <div className="interview-actions">
@@ -168,10 +207,10 @@ function InterviewCard({ module, question, number, open, onToggle }: CardProps) 
             <div id={answerId} className="interview-answer" hidden={!open}>
                 {open && (
                     <>
-                        <h4>Model answer</h4>
+                        <Part>Model answer</Part>
                         <p className="explanation">{question.answer}</p>
                         {question.code && <CodePanel example={question.code} label="Example 1" />}
-                        <h4>What the interviewer listens for</h4>
+                        <Part>What the interviewer listens for</Part>
                         <ul className="key-points">
                             {question.keyPoints.map((point) => (
                                 <li key={point}>{point}</li>
@@ -179,7 +218,7 @@ function InterviewCard({ module, question, number, open, onToggle }: CardProps) 
                         </ul>
                         {question.followUps.length > 0 && (
                             <>
-                                <h4>Likely follow-ups</h4>
+                                <Part>Likely follow-ups</Part>
                                 <ul className="follow-ups">
                                     {question.followUps.map((followUp, i) => {
                                         const followOpen = Boolean(openFollowUps[i]);

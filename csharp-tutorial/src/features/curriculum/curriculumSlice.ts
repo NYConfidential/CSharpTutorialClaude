@@ -1,17 +1,19 @@
 import { fetchJson, type LoadStatus } from "../../app/content";
 import type { RootState } from "../../app/store";
 import { type AssessmentKind, assessmentNodeId } from "../../types/assessment";
-import type { Curriculum, CurriculumLesson, CurriculumModule } from "../../types/curriculum";
+import type { Curriculum, CurriculumModule } from "../../types/curriculum";
 import { parseDeepLink } from "../discuss/deepLinks";
 import type { SavedScroll } from "../navigation/scrollPosition";
+import { listPages, type Page, pageIdOf } from "./pages";
 import { createAsyncThunk, createSelector, createSlice, type PayloadAction } from "@reduxjs/toolkit";
 
 export interface CurriculumState {
     data: Curriculum | null;
     status: LoadStatus;
     error: string | null;
-    selectedLessonId: string | null;
-    /** The lesson, topic, section or subsection picked in the contents menu; the lesson page scrolls to it. */
+    /** The page showing: a lesson's ID for its overview, or a topic's ID. */
+    selectedPageId: string | null;
+    /** The lesson, topic, section or subsection picked in the contents menu; its page scrolls to it. */
     selectedNodeId: string | null;
     /** Goes up on every pick, so picking the same item again scrolls to it again. */
     navigationCount: number;
@@ -38,7 +40,7 @@ const initialState: CurriculumState = {
     data: null,
     status: "idle",
     error: null,
-    selectedLessonId: null,
+    selectedPageId: null,
     selectedNodeId: null,
     navigationCount: 0,
     activeNodeId: null,
@@ -51,7 +53,7 @@ const initialState: CurriculumState = {
 /** Shows the lesson, topic, section or page element with this dotted ID; `nodeId` is the menu node that holds it. */
 function showAnchor(state: CurriculumState, anchorId: string, nodeId: string) {
     state.selectedAssessment = null;
-    state.selectedLessonId = nodeId.split(".").slice(0, 2).join(".");
+    state.selectedPageId = pageIdOf(nodeId);
     state.selectedNodeId = anchorId;
     state.activeNodeId = nodeId;
     state.navigationCount += 1;
@@ -91,10 +93,10 @@ const curriculumSlice = createSlice({
     name: "curriculum",
     initialState,
     reducers: {
-        lessonSelected(state, action: PayloadAction<string>) {
-            showAnchor(state, action.payload, action.payload);
-        },
-        /** Picks a lesson, topic, section or subsection by its dotted ID, e.g. "13.5.2.1", and opens its lesson. */
+        /**
+         * Picks a lesson, topic, section or subsection by its dotted ID, e.g. "13.5.2.1", and opens the page that shows
+         * it: a lesson's overview, or else its topic's page. A topic's "2.1.1.quizzes" is on the topic's page too.
+         */
         nodeSelected(state, action: PayloadAction<string>) {
             showAnchor(state, action.payload, action.payload);
         },
@@ -140,7 +142,7 @@ const curriculumSlice = createSlice({
 
             if (!target) {
                 state.selectedAssessment = null;
-                state.selectedLessonId = null;
+                state.selectedPageId = null;
                 state.selectedNodeId = null;
                 state.activeNodeId = null;
                 state.navigationCount += 1;
@@ -192,7 +194,6 @@ const curriculumSlice = createSlice({
 });
 
 export const {
-    lessonSelected,
     nodeSelected,
     anchorSelected,
     assessmentAnchorSelected,
@@ -204,30 +205,15 @@ export const {
 } = curriculumSlice.actions;
 export default curriculumSlice.reducer;
 
-export interface SelectedLesson {
-    module: CurriculumModule;
-    lesson: CurriculumLesson;
-}
+const selectPages = createSelector([(state: RootState) => state.curriculum.data], (data) =>
+    data ? listPages(data.modules) : [],
+);
 
 // Memoized, so components that read the pick don't re-render, and effects that depend on it don't re-run, on every
 // unrelated state change.
-export const selectSelectedLesson = createSelector(
-    [(state: RootState) => state.curriculum.data, (state: RootState) => state.curriculum.selectedLessonId],
-    (data, selectedLessonId): SelectedLesson | null => {
-        if (!data || !selectedLessonId) {
-            return null;
-        }
-
-        for (const module of data.modules) {
-            const lesson = module.lessons.find((l) => l.id === selectedLessonId);
-
-            if (lesson) {
-                return { module, lesson };
-            }
-        }
-
-        return null;
-    },
+export const selectSelectedPage = createSelector(
+    [selectPages, (state: RootState) => state.curriculum.selectedPageId],
+    (pages, selectedPageId): Page | null => pages.find((page) => page.id === selectedPageId) ?? null,
 );
 
 export const selectSelectedAssessmentModule = createSelector(

@@ -17,7 +17,7 @@ export function Quiz({ questions, promptContext }: Props) {
 
     return (
         <section className="quiz">
-            <h6>Quiz</h6>
+            <h5>Quiz</h5>
             {questions.map((q, number) => {
                 const chosen = answers[q.id];
                 const answered = chosen !== undefined;

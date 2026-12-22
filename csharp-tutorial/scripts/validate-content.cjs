@@ -11,6 +11,9 @@
 //     question needs a stable ID, a correct answer, an explanation, and relatedIds that exist in the module
 //   - a comment at the end of a line of code in an example that isn't C# (XML, shell, text): a comment that explains
 //     code goes on its own line above it. C# examples are checked by npm run format:csharp:check instead.
+//   - a lesson without a goal, the sentence its overview page shows
+//   - in a tutorial with topicPractice, a quiz or interview question whose topicId isn't a topic of the module, or a
+//     topic left without a quiz or questions in a module's file; in other tutorials, any topicId
 //   - a module marked outlineOnly that has written lessons, or one that isn't and has none
 // Warnings:
 //   - modules with no contentFile, quizFile or interviewFile yet, and content files that no module points to
@@ -136,6 +139,30 @@ const assessmentIds = new Set();
 /** Modules still waiting for a quizFile or interviewFile, reported as one warning each rather than one per module. */
 let missingAssessments = { quizFile: [], interviewFile: [] };
 
+/** Whether the tutorial being checked gives each topic its own quiz and interview questions. */
+let topicPractice = false;
+
+/** Each entry names its topic, and every topic of the module has at least one; or no entry names a topic. */
+function checkTopicIds(file, entries, what, nodes) {
+    if (!nodes) return;
+
+    const topics = [...nodes.values()].filter((node) => node.level === "topic").map((node) => node.id);
+
+    for (const entry of entries) {
+        if (topicPractice && !topics.includes(entry.topicId)) {
+            errors.push(`${file} ${entry.id}: topicId must name a topic of this module`);
+        } else if (!topicPractice && entry.topicId !== undefined) {
+            errors.push(`${file} ${entry.id}: topicId is only for a tutorial with topicPractice`);
+        }
+    }
+
+    if (!topicPractice) return;
+
+    for (const id of topics) {
+        if (!entries.some((entry) => entry.topicId === id)) errors.push(`${file}: topic ${id} has no ${what}`);
+    }
+}
+
 function nonEmptyString(value) {
     return typeof value === "string" && value.trim().length > 0;
 }
@@ -242,7 +269,9 @@ function checkQuizFile(file, data, mod, nodes) {
         return;
     }
 
-    if (data.quizzes.length < 4 || data.quizzes.length > 6) {
+    checkTopicIds(file, data.quizzes, "quiz", nodes);
+
+    if (!topicPractice && (data.quizzes.length < 4 || data.quizzes.length > 6)) {
         warnings.push(`${file}: has ${data.quizzes.length} quizzes; the guide asks for 4 to 6`);
     }
 
@@ -260,8 +289,10 @@ function checkQuizFile(file, data, mod, nodes) {
             return;
         }
 
-        if (quiz.questions.length < 8 || quiz.questions.length > 12) {
-            warnings.push(`${where} ${quiz.id}: has ${quiz.questions.length} questions; the guide asks for 8 to 12`);
+        const [min, max] = topicPractice ? [3, 6] : [8, 12];
+
+        if (quiz.questions.length < min || quiz.questions.length > max) {
+            warnings.push(`${where} ${quiz.id}: has ${quiz.questions.length} questions; the guide asks for ${min} to ${max}`);
         }
 
         quiz.questions.forEach((q, i) => {
@@ -284,7 +315,19 @@ function checkInterviewFile(file, data, mod, nodes) {
         return;
     }
 
-    if (data.questions.length > 10) errors.push(`${file}: has ${data.questions.length} questions; at most 10 are allowed`);
+    checkTopicIds(file, data.questions, "interview question", nodes);
+
+    const perPage = new Map();
+
+    for (const q of data.questions) perPage.set(q.topicId, (perPage.get(q.topicId) ?? 0) + 1);
+
+    const most = topicPractice ? 4 : 10;
+
+    for (const [topicId, count] of perPage) {
+        if (count > most) {
+            errors.push(`${file}: has ${count} questions${topicId ? ` for topic ${topicId}` : ""}; at most ${most} are allowed`);
+        }
+    }
 
     data.questions.forEach((q, i) => {
         const where = `${file} ${q.id || `questions[${i}]`}`;
@@ -453,6 +496,10 @@ function main() {
 
         const nodes = walkModuleFile(file, root);
 
+        for (const node of nodes.values()) {
+            if (node.level === "lesson" && !nonEmptyString(node.goal)) errors.push(`${file}: lesson ${node.id} has no goal`);
+        }
+
         checkAssessments(mod, nodes, referencedFiles);
 
         const subsections = [...nodes.values()].filter((node) => node.level === "subsection");
@@ -506,7 +553,8 @@ function main() {
     }
 }
 
-for (const { id } of tutorials) {
+for (const { id, topicPractice: perTopic } of tutorials) {
+    topicPractice = perTopic === true;
     contentDir = path.join(contentRoot, id);
     assessmentIds.clear();
     missingAssessments = { quizFile: [], interviewFile: [] };

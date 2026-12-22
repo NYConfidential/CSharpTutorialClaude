@@ -7,8 +7,8 @@ const LINE_RATIO = 0.25;
 const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
 
 /**
- * Tells the contents menu which topic, section or subsection the reader has scrolled to: the last one whose top is
- * above a line a quarter of the way down the lesson pane, or the lesson itself above its first topic. Once the reader
+ * Tells the contents menu which section or subsection the reader has scrolled to: the last one whose top is
+ * above a line a quarter of the way down the lesson pane, or the page's own topic or lesson above its first section. Once the reader
  * reaches the bottom, the last heading in view wins, so short closing sections can still be reached.
  *
  * On desktop the lesson pane scrolls on its own; on phones the whole page does, so the observer's root follows the layout.
@@ -18,7 +18,7 @@ const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home
  */
 export function useScrollSpy(
     pageRef: RefObject<HTMLElement | null>,
-    lessonId: string | null,
+    pageId: string | null,
     ready: boolean,
     navigationCount: number,
 ) {
@@ -29,7 +29,7 @@ export function useScrollSpy(
         const page = pageRef.current;
         const pane = page?.closest<HTMLElement>(".app-main");
 
-        if (!ready || !page || !pane || !lessonId) {
+        if (!ready || !page || !pane || !pageId) {
             return;
         }
 
@@ -51,7 +51,7 @@ export function useScrollSpy(
             const height = root ? root.clientHeight : window.innerHeight;
             const scrolled = root ? root.scrollTop > 0 : window.scrollY > 0;
             const line = atBottom && scrolled ? top + height : top + height * LINE_RATIO;
-            let current = lessonId!;
+            let current = pageId!;
 
             for (const node of nodes()) {
                 if (node.getBoundingClientRect().top > line + 1) {
@@ -141,5 +141,5 @@ export function useScrollSpy(
             window.removeEventListener("keydown", onKey);
             window.removeEventListener("resize", onResize);
         };
-    }, [dispatch, pageRef, lessonId, ready, navigationCount, revealCount]);
+    }, [dispatch, pageRef, pageId, ready, navigationCount, revealCount]);
 }

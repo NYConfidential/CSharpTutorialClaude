@@ -3,6 +3,10 @@
  *   public/content/<tutorial>/quizzes/module-NN.json    → QuizFile
  *   public/content/<tutorial>/interview/module-NN.json  → InterviewFile
  * curriculum.json points each module at them with quizFile and interviewFile.
+ *
+ * A tutorial marked topicPractice in tutorials.json shows each topic's own quiz and interview questions at the end of
+ * the topic's page: every quiz and question then names its topic with topicId. Otherwise a module has one Quizzes and one
+ * Interview Questions page.
  * docs/CONTENT-GUIDE.md explains how to write them; npm run validate:content checks them.
  */
 
@@ -36,6 +40,8 @@ export interface AssessmentQuestion {
 export interface Quiz {
     /** Stable ID, e.g. "13-quiz-2". The best score is saved by it. */
     id: string;
+    /** The topic whose page shows the quiz, e.g. "2.1.1"; only in a tutorial with topicPractice. */
+    topicId?: string;
     title: string;
     /** One sentence on what the quiz covers. */
     description: string;
@@ -57,6 +63,8 @@ export interface InterviewFollowUp {
 export interface InterviewQuestion {
     /** Stable ID, e.g. "13-iq-4". The reader's self-rating is saved by it. */
     id: string;
+    /** The topic whose page shows the question; only in a tutorial with topicPractice. */
+    topicId?: string;
     question: string;
     /** The model answer a strong senior candidate would give. Paragraphs are separated by blank lines. */
     answer: string;
@@ -74,12 +82,15 @@ export interface InterviewFile {
     sources: Source[];
 }
 
-/** The two kinds of interview-preparation page each module has. */
+/** The two kinds of interview preparation a module or a topic has. */
 export type AssessmentKind = "quizzes" | "interview";
 
-/** The contents-menu ID of a module's page, e.g. "13.quizzes". It hangs under the module like a lesson. */
-export function assessmentNodeId(moduleId: string, kind: AssessmentKind): string {
-    return `${moduleId}.${kind}`;
+/**
+ * The contents-menu ID of a module's page, e.g. "13.quizzes", which hangs under the module like a lesson, or of a
+ * topic's part of its page, e.g. "2.1.1.quizzes", which hangs under the topic after its sections.
+ */
+export function assessmentNodeId(ownerId: string, kind: AssessmentKind): string {
+    return `${ownerId}.${kind}`;
 }
 
 /** The kind of page a menu ID such as "13.interview" names, or null for a lesson, topic or section ID. */

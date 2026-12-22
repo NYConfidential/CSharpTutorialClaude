@@ -18,9 +18,9 @@ export function SubsectionView({ node }: Props) {
     return (
         <article className="subsection" id={node.id}>
             <header>
-                <h5>
+                <h4>
                     <LevelLabel id={node.id} reveal /> {node.title}
-                </h5>
+                </h4>
             </header>
 
             {hasContent ? <p className="explanation">{node.explanation}</p> : <p className="muted">Content coming soon.</p>}
@@ -39,7 +39,7 @@ export function SubsectionView({ node }: Props) {
 
             {node.pitfalls.length > 0 && (
                 <section>
-                    <h6>Pitfalls</h6>
+                    <h5>Pitfalls</h5>
                     <ul>
                         {node.pitfalls.map((pitfall) => (
                             <li key={pitfall}>{pitfall}</li>
@@ -50,7 +50,7 @@ export function SubsectionView({ node }: Props) {
 
             {node.exercise.prompt && (
                 <section>
-                    <h6>Exercise</h6>
+                    <h5>Exercise</h5>
                     <p>{node.exercise.prompt}</p>
                     {node.exercise.starterCode && (
                         <CodePanel

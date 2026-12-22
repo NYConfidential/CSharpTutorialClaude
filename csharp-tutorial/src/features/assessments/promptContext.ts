@@ -6,7 +6,8 @@ import { findNode } from "../lessons/lessonsSlice";
 
 /**
  * The level path and titles for a "Discuss with Claude" prompt about a question on a module's Quizzes or Interview
- * Questions page, e.g. "M13 Q" and ["Module 13: Generics", "Quizzes: Quiz 2: …", "Covers L2: …"].
+ * Questions page, e.g. "M13 Q" and ["Module 13: Generics", "Quizzes: Quiz 2: …", "Covers L2: …"], or about one of a
+ * topic's own questions, whose path and trail name the topic.
  */
 export function assessmentPromptContext(
     module: CurriculumModule,
@@ -14,14 +15,22 @@ export function assessmentPromptContext(
     content: ModuleContent | null,
     page: string,
     relatedIds: string[],
+    topicId?: string,
 ): { path: string; trail: string[] } {
     const covers = relatedIds.map((id) => {
         const title = content ? findNode(content, id)?.title : undefined;
         return title ? `Covers ${levelPath(id)}: ${title}` : `Covers ${levelPath(id)}`;
     });
 
+    const topicTitle = topicId && content ? findNode(content, topicId)?.title : undefined;
+
     return {
-        path: levelPath(`${module.id}.${kind}`),
-        trail: [`Module ${module.id}: ${module.title}`, `${ASSESSMENT_NAMES[kind]}${page ? `: ${page}` : ""}`, ...covers],
+        path: levelPath(`${topicId ?? module.id}.${kind}`),
+        trail: [
+            `Module ${module.id}: ${module.title}`,
+            ...(topicId ? [`Topic ${topicId}: ${topicTitle ?? ""}`] : []),
+            `${ASSESSMENT_NAMES[kind]}${page ? `: ${page}` : ""}`,
+            ...covers,
+        ],
     };
 }

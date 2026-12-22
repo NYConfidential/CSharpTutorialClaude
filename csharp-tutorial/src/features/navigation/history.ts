@@ -23,7 +23,6 @@ import {
     assessmentAnchorSelected,
     assessmentSelected,
     type CurriculumState,
-    lessonSelected,
     locationPath,
     locationRestored,
     menuRevealRequested,
@@ -54,7 +53,7 @@ interface Entry {
     fromMenu?: boolean;
 }
 
-const NAVIGATIONS = [lessonSelected, nodeSelected, anchorSelected, assessmentSelected, assessmentAnchorSelected, quizOpened];
+const NAVIGATIONS = [nodeSelected, anchorSelected, assessmentSelected, assessmentAnchorSelected, quizOpened];
 
 function currentEntry(): Entry | null {
     const state = window.history.state as Partial<Entry> | null;

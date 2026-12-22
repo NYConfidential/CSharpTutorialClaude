@@ -1,10 +1,10 @@
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
-import { assessmentNodeId } from "../../types/assessment";
+import { tutorial } from "../../app/tutorials";
 import type { CurriculumModule } from "../../types/curriculum";
 import { STACKED_QUERY } from "../layout/useSidebarWidth";
 import { fetchModuleContent } from "../lessons/lessonsSlice";
 import { leaveMenuStep } from "../navigation/history";
-import { assessmentSelected, lessonSelected, nodeSelected } from "./curriculumSlice";
+import { assessmentSelected, nodeSelected } from "./curriculumSlice";
 import { LevelLabel } from "./LevelLabel";
 import { buildMenuTree, flattenVisible, type MenuItem, parentId } from "./menuTree";
 import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -103,7 +103,7 @@ export function CurriculumTree({ modules, onPick }: Props) {
     const lessonTop = useRef<number | null>(null);
     const bulkFrom = useRef<HTMLElement | null>(null);
 
-    const items = useMemo(() => buildMenuTree(modules, byModuleId), [modules, byModuleId]);
+    const items = useMemo(() => buildMenuTree(modules, byModuleId, tutorial.topicPractice), [modules, byModuleId]);
     const allIds = useMemo(() => collectIds(items), [items]);
     // The highlight follows what the lesson shows: the last pick, then wherever the reader scrolls.
     const currentId = menuIdFor(activeNodeId ?? selectedNodeId, allIds);
@@ -316,12 +316,13 @@ export function CurriculumTree({ modules, onPick }: Props) {
         // The pick becomes the current item, which opens the path to it.
         loadContent(item);
 
-        if (item.level === "quizzes" || item.level === "interview") {
-            leaveMenuStep(assessmentNodeId(item.module.id, item.level));
+        leaveMenuStep(item.id);
+
+        // A module's Quizzes and Interview Questions are pages of their own; a topic's are part of its page.
+        if ((item.level === "quizzes" || item.level === "interview") && item.depth === 1) {
             dispatch(assessmentSelected({ moduleId: item.module.id, kind: item.level }));
         } else {
-            leaveMenuStep(item.id);
-            dispatch(item.level === "lesson" ? lessonSelected(item.id) : nodeSelected(item.id));
+            dispatch(nodeSelected(item.id));
         }
 
         onPick?.();

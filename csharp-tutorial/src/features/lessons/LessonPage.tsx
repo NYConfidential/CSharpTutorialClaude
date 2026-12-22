@@ -1,13 +1,17 @@
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
+import { tutorial } from "../../app/tutorials";
 import { StatusMessage } from "../../components/StatusMessage";
 import type { ContentNode } from "../../types/lesson";
-import { selectSelectedLesson } from "../curriculum/curriculumSlice";
+import { TopicPractice } from "../assessments/TopicPractice";
+import { useTopicPractice } from "../assessments/useTopicPractice";
+import { selectSelectedPage } from "../curriculum/curriculumSlice";
 import { LevelLabel } from "../curriculum/LevelLabel";
 import { levelPath } from "../curriculum/levelLabels";
-import { showDeepLinkTarget } from "../discuss/deepLinks";
+import { anchorElementId, showDeepLinkTarget } from "../discuss/deepLinks";
 import { restoreScroll } from "../navigation/scrollPosition";
-import { LessonNav } from "./LessonNav";
+import { LessonOverview } from "./LessonOverview";
 import { fetchModuleContent, findNode, selectModuleEntry } from "./lessonsSlice";
+import { PageNav } from "./PageNav";
 import { SubsectionView } from "./SubsectionView";
 import { useKeepPlace } from "./useKeepPlace";
 import { useScrollSpy } from "./useScrollSpy";
@@ -18,13 +22,11 @@ function NodeView({ node }: { node: ContentNode }) {
         return <SubsectionView node={node} />;
     }
 
-    const Heading = node.level === "section" ? "h4" : "h3";
-
     return (
         <section className={`node node-${node.level}`} id={node.id}>
-            <Heading>
+            <h3>
                 <LevelLabel id={node.id} reveal /> {node.title}
-            </Heading>
+            </h3>
             {node.children.map((child) => (
                 <NodeView key={child.id} node={child} />
             ))}
@@ -32,17 +34,21 @@ function NodeView({ node }: { node: ContentNode }) {
     );
 }
 
+/** A lesson's overview page or a topic's page. */
 export function LessonPage({ onPick }: { onPick: () => void }) {
     const dispatch = useAppDispatch();
-    const selected = useAppSelector(selectSelectedLesson);
+    const selected = useAppSelector(selectSelectedPage);
     const entry = useAppSelector((state) => (selected ? selectModuleEntry(state, selected.module.id) : undefined));
     const selectedNodeId = useAppSelector((state) => state.curriculum.selectedNodeId);
     const navigationCount = useAppSelector((state) => state.curriculum.navigationCount);
     const restore = useAppSelector((state) => state.curriculum.restore);
     const pageRef = useRef<HTMLDivElement>(null);
     const ready = selected?.module.contentFile === null || entry?.status === "succeeded";
+    const practice = useTopicPractice(tutorial.topicPractice && selected?.topic ? selected.module : null);
+    // A place inside the quizzes or interview questions, or the way back to one, has to wait for their files.
+    const waiting = !practice.settled && (restore !== null || /quizzes|interview/.test(selectedNodeId ?? ""));
 
-    useScrollSpy(pageRef, selected?.lesson.id ?? null, ready, navigationCount);
+    useScrollSpy(pageRef, selected?.id ?? null, ready, navigationCount);
     useKeepPlace(pageRef);
 
     useEffect(() => {
@@ -51,12 +57,12 @@ export function LessonPage({ onPick }: { onPick: () => void }) {
         }
     }, [dispatch, selected]);
 
-    // After each pick in the contents menu, show the picked item: a lesson from its top, anything below it at its heading.
+    // After each pick, show the picked item: a page from its top, anything below its title at its heading.
     // Back and Forward return to where the reader had scrolled instead.
     useEffect(() => {
         const page = pageRef.current;
 
-        if (!ready || !page || !selectedNodeId) {
+        if (!ready || waiting || !page || !selectedNodeId) {
             return;
         }
 
@@ -66,10 +72,10 @@ export function LessonPage({ onPick }: { onPick: () => void }) {
             return restoring;
         }
 
-        const target = selectedNodeId.split(".").length > 2 ? document.getElementById(selectedNodeId) : null;
+        const target = selectedNodeId !== selected?.id ? document.getElementById(anchorElementId(selectedNodeId)) : null;
 
         if (target) {
-            // A deep link points at an example or question inside a subsection: ring it briefly so the eye finds it.
+            // A deep link points at an example or question: ring it briefly so the eye finds it.
             if (!target.matches(".node, .subsection")) {
                 return showDeepLinkTarget(target);
             }
@@ -84,21 +90,26 @@ export function LessonPage({ onPick }: { onPick: () => void }) {
                 main?.scrollTo({ top: 0 });
             }
         }
-    }, [ready, selectedNodeId, navigationCount, restore]);
+    }, [ready, waiting, selected, selectedNodeId, navigationCount, restore]);
 
     if (!selected) {
         return <StatusMessage>Pick a lesson from the list to start.</StatusMessage>;
     }
 
-    const { module, lesson } = selected;
+    const { id, module, lesson, topic } = selected;
 
     const title = (
         <>
             <p className="breadcrumb muted">
                 <LevelLabel id={module.id} reveal /> {module.title}
             </p>
+            {topic && (
+                <p className="breadcrumb muted">
+                    <LevelLabel id={lesson.id} reveal /> {lesson.title}
+                </p>
+            )}
             <h2>
-                <LevelLabel id={lesson.id} reveal /> {lesson.title}
+                <LevelLabel id={id} reveal /> {selected.title}
             </h2>
         </>
     );
@@ -108,7 +119,7 @@ export function LessonPage({ onPick }: { onPick: () => void }) {
             <div className="lesson-page" ref={pageRef}>
                 {title}
                 <StatusMessage>This module's content hasn't been written yet.</StatusMessage>
-                <LessonNav current={selected} onPick={onPick} />
+                <PageNav current={selected} onPick={onPick} />
             </div>
         );
     }
@@ -121,12 +132,12 @@ export function LessonPage({ onPick }: { onPick: () => void }) {
         return <StatusMessage tone="error">{entry.error}</StatusMessage>;
     }
 
-    const node = findNode(entry.content, lesson.id);
+    const node = findNode(entry.content, id);
 
     if (!node || node.level === "subsection") {
         return (
             <StatusMessage tone="error">
-                Lesson {levelPath(lesson.id)} is missing from {module.contentFile}.
+                {topic ? "Topic" : "Lesson"} {levelPath(id)} is missing from {module.contentFile}.
             </StatusMessage>
         );
     }
@@ -134,10 +145,17 @@ export function LessonPage({ onPick }: { onPick: () => void }) {
     return (
         <div className="lesson-page" ref={pageRef}>
             {title}
-            {node.children.map((child) => (
-                <NodeView key={child.id} node={child} />
-            ))}
-            <LessonNav current={selected} onPick={onPick} />
+            {topic ? (
+                <>
+                    {node.children.map((child) => (
+                        <NodeView key={child.id} node={child} />
+                    ))}
+                    {tutorial.topicPractice && <TopicPractice key={id} module={module} topicId={id} />}
+                </>
+            ) : (
+                <LessonOverview lesson={lesson} goal={node.goal} onPick={onPick} />
+            )}
+            <PageNav current={selected} onPick={onPick} />
             <div className="lesson-end" aria-hidden="true" />
         </div>
     );

@@ -14,6 +14,8 @@ export interface Tutorial {
     description: string;
     /** The language of code that names none, such as a quiz question's. */
     codeLanguage: string;
+    /** Each topic has its own quiz and interview questions, in place of the module's Quizzes and Interview pages. */
+    topicPractice?: boolean;
     /** Wording for the "Discuss with Claude" prompts. */
     prompts: {
         /** Who the reader is and what they are studying. */

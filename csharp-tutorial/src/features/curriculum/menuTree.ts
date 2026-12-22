@@ -1,6 +1,7 @@
 /**
  * Builds the contents menu: module → lesson → topic → section → subsection.
- * After its lessons, every module lists its Quizzes and Interview Questions pages.
+ * After its lessons, every module lists its Quizzes and Interview Questions pages. In a tutorial with topicPractice,
+ * every topic instead lists its own, after its sections.
  * Modules, lessons and topics come from curriculum.json; sections and subsections come from the module's content file,
  * which is fetched when the menu first opens that module.
  */
@@ -9,6 +10,7 @@ import { type AssessmentKind, assessmentNodeId } from "../../types/assessment";
 import type { CurriculumModule } from "../../types/curriculum";
 import type { ContentNode, ModuleContent } from "../../types/lesson";
 import { findNode } from "../lessons/lessonsSlice";
+import { ASSESSMENT_NAMES } from "./levelLabels";
 
 export type MenuLevel = "module" | "lesson" | "topic" | "section" | "subsection" | AssessmentKind;
 
@@ -24,7 +26,7 @@ export interface MenuItem {
     expandable: boolean;
     /** A topic whose sections are still loading. */
     loading: boolean;
-    /** A module, or a module's quizzes or interview questions, that hasn't been written yet. */
+    /** A module, or a module's or topic's quizzes or interview questions, that hasn't been written yet. */
     soon: boolean;
 }
 
@@ -44,7 +46,26 @@ function childrenAt(node: ContentNode | null, level: "section" | "subsection"): 
     return !node || node.level === "subsection" ? [] : node.children.filter((child) => child.level === level);
 }
 
-export function buildMenuTree(modules: CurriculumModule[], byModuleId: Record<string, ModuleEntryLike | undefined>): MenuItem[] {
+/** The Quizzes and Interview Questions items of a module or a topic. */
+function practiceItems(module: CurriculumModule, ownerId: string, depth: number): MenuItem[] {
+    return (["quizzes", "interview"] as const).map((kind) => ({
+        id: assessmentNodeId(ownerId, kind),
+        title: ASSESSMENT_NAMES[kind],
+        level: kind,
+        depth,
+        module,
+        children: [],
+        expandable: false,
+        loading: false,
+        soon: !(kind === "quizzes" ? module.quizFile : module.interviewFile),
+    }));
+}
+
+export function buildMenuTree(
+    modules: CurriculumModule[],
+    byModuleId: Record<string, ModuleEntryLike | undefined>,
+    topicPractice = false,
+): MenuItem[] {
     return modules.map((module) => {
         const entry = byModuleId[module.id];
         const content = entry?.content ?? null;
@@ -79,14 +100,17 @@ export function buildMenuTree(modules: CurriculumModule[], byModuleId: Record<st
                       })
                     : [];
 
+                // They wait for the sections they follow.
+                const children = topicPractice && !pending ? [...sections, ...practiceItems(module, topic.id, 3)] : sections;
+
                 return {
                     ...base,
                     id: topic.id,
                     title: topic.title,
                     level: "topic",
                     depth: 2,
-                    children: sections,
-                    expandable: content ? sections.length > 0 : pending,
+                    children,
+                    expandable: pending || children.length > 0,
                     loading: pending,
                 };
             });
@@ -102,18 +126,7 @@ export function buildMenuTree(modules: CurriculumModule[], byModuleId: Record<st
             };
         });
 
-        const assessments = (["quizzes", "interview"] as const).map((kind): MenuItem => ({
-            ...base,
-            id: assessmentNodeId(module.id, kind),
-            title: kind === "quizzes" ? "Quizzes" : "Interview Questions",
-            level: kind,
-            depth: 1,
-            children: [],
-            expandable: false,
-            soon: !(kind === "quizzes" ? module.quizFile : module.interviewFile),
-        }));
-
-        const children = [...lessons, ...assessments];
+        const children = topicPractice ? lessons : [...lessons, ...practiceItems(module, module.id, 1)];
 
         return {
             ...base,

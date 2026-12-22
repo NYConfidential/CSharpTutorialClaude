@@ -18,6 +18,8 @@ interface NodeBase {
 
 export interface BranchNode extends NodeBase {
     level: BranchLevel;
+    /** A lesson's goal, one sentence shown on its overview page. */
+    goal?: string;
     children: ContentNode[];
 }
 

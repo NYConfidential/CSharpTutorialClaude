@@ -4,12 +4,26 @@ The app holds several tutorials. `src/app/tutorials.json` lists them for the fro
 
 The rest of this guide describes the C# tutorial. The Claude tutorial follows it too, with these differences: facts come from Anthropic's documentation, quiz code and starter code are plain text unless they name a language, and output that Claude would write is marked as an example, since it varies.
 
-Every module has two interview-preparation pages, listed in the contents menu after its lessons:
+In the other tutorials every module has two interview-preparation pages, listed in the contents menu after its lessons:
 
 - **Quizzes** (menu tag **Q**): 4 to 6 scored quizzes.
 - **Interview Questions** (menu tag **IQ**): at most 10 questions with model answers that stay hidden until the reader asks.
 
 Module 13 (`quizzes/module-13.json`, `interview/module-13.json`) is the reference example. Read it before you write a new module.
+
+## Pages and lesson goals
+
+A lesson has an overview page, showing its `goal` (one plain sentence in the lesson's node of the module file, required) and its topics, and every topic has a page of its own with its sections and subsections.
+
+## Per-topic quizzes and interview questions
+
+A tutorial with `"topicPractice": true` in `tutorials.json` (React) shows each topic's own quiz and interview questions at the end of the topic's page, instead of the module's two pages. The files, their wiring in `curriculum.json` and their fields are the ones described below, one `quizzes/module-NN.json` and one `interview/module-NN.json` per module, with these differences:
+
+- Every quiz and every interview question has a `topicId` such as `"2.1.3"`.
+- Every topic of the module needs at least one quiz and one interview question, so add a module's file only when it covers all its topics.
+- One quiz per topic, with 3 to 6 questions. 2 or 3 interview questions per topic, at most 4.
+- IDs keep the module's pattern (`2-quiz-7`, `2-iq-12`), numbered through the file in topic order.
+- `relatedIds` point at sections or subsections of that topic.
 
 ## Audience and level
 

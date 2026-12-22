@@ -7,6 +7,9 @@
  * "#/13.quizzes/13-quiz-2-q4" or "#/13.interview/13-iq-4". The same addresses name each place in the browser's history,
  * so a page alone ("#/13.quizzes"), a quiz ("#/13.quizzes/13-quiz-2"), a lesson ("#/13.5") or a section
  * ("#/13.5.2.1") are links too.
+ *
+ * A topic's own quiz and interview questions sit on the topic's page: "#/2.1.1.quizzes" and
+ * "#/2.1.1.quizzes/2-quiz-1-q3".
  */
 
 import { type AssessmentKind, assessmentKindOf } from "../../types/assessment";
@@ -24,11 +27,11 @@ export function quizAnchorId(questionId: string): string {
 }
 
 /**
- * The deep-link path of a question on a module's Quizzes or Interview Questions page, e.g. "13.quizzes/13-quiz-2-q4".
- * On the page the question's element id is its own id, which content IDs keep unique and stable.
+ * The deep-link path of a question on a module's Quizzes or Interview Questions page, e.g. "13.quizzes/13-quiz-2-q4",
+ * or among a topic's own, e.g. "2.1.1.quizzes/2-quiz-1-q3". On the page the question's element id is its own id, which content IDs keep unique and stable.
  */
-export function assessmentAnchorPath(moduleId: string, kind: AssessmentKind, questionId: string): string {
-    return `${moduleId}.${kind}/${questionId}`;
+export function assessmentAnchorPath(ownerId: string, kind: AssessmentKind, questionId: string): string {
+    return `${ownerId}.${kind}/${questionId}`;
 }
 
 /** The full address that opens the app at this anchor, on whatever origin the app is served from now. */
@@ -39,7 +42,7 @@ export function deepLinkUrl(anchorId: string): string {
 
 export interface LessonDeepLink {
     page: "lesson";
-    /** The element to scroll to, e.g. "13.5.2.1.1-example-2". */
+    /** What to scroll to, e.g. "13.5.2.1.1-example-2" or "2.1.1.quizzes/2-quiz-1-q3"; see anchorElementId. */
     anchorId: string;
     /** The subsection (or other node) that holds it, e.g. "13.5.2.1.1". */
     nodeId: string;
@@ -54,6 +57,11 @@ export interface AssessmentDeepLink {
 }
 
 export type DeepLinkTarget = LessonDeepLink | AssessmentDeepLink;
+
+/** The page element id an anchor names: a topic's question is named after the slash. */
+export function anchorElementId(anchorId: string): string {
+    return anchorId.slice(anchorId.indexOf("/") + 1);
+}
 
 /** Reads a deep link from a location hash; null when the hash isn't one. */
 export function parseDeepLink(hash: string): DeepLinkTarget | null {
@@ -77,7 +85,7 @@ export function parseDeepLink(hash: string): DeepLinkTarget | null {
         return kind ? { page: "assessment", moduleId: pageId.split(".")[0], kind, anchorId: anchorId ?? null } : null;
     }
 
-    const nodeId = /^\d+(?:\.\d+)+/.exec(path)?.[0];
+    const nodeId = /^\d+(?:\.\d+)+(?:\.(?:quizzes|interview)(?![a-z]))?/.exec(path)?.[0];
     return nodeId ? { page: "lesson", anchorId: path, nodeId } : null;
 }
 
