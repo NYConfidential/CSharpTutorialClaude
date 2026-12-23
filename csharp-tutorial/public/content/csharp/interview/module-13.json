@@ -2,27 +2,458 @@
     "moduleId": "13",
     "questions": [
         {
-            "id": "13-iq-1",
-            "question": "What does lock (_sync) { ... } actually compile to in C# 13 and later, and what changes when _sync is a System.Threading.Lock instead of an object?",
-            "answer": "With an object, the compiler emits Monitor.Enter(_sync, ref lockTaken) inside a try, and Monitor.Exit in the finally if lockTaken is true, so the lock is released even when the body throws. Monitor spins briefly, then waits in the kernel. It's reentrant, has thread affinity, and stores its state in the object header or, under contention, in a sync block.\n\nWhen the static type of the expression is System.Threading.Lock (.NET 9, C# 13), the compiler instead emits using (_sync.EnterScope()) { ... }. Lock is a dedicated type with a leaner fast path and no object-header tricks, and it expresses intent. The catch is that the special handling depends on the static type: if the Lock is cast to object or passed through a generic T, you silently get Monitor locking on the Lock instance, and the compiler warns with CS9216. Code locking the two forms doesn't exclude each other.\n\nNeither form lets you await inside the body (CS1996), because the continuation may resume on another thread while the lock belongs to the original one.",
+            "id": "13-iq-101",
+            "topicId": "13.1.1",
+            "question": "How do processes and threads differ, and when would you split work into several processes instead of several threads?",
+            "answer": "A process owns an isolated address space and OS resources; threads are what the scheduler runs, and all threads of a process share its heap. Threads make sharing data cheap and dangerous: every shared mutable object needs a synchronization story. Each also has its own stack and registers.\n\nI'd split into processes when I need fault or security isolation, independent deployment or restarts, or to host code I don't trust to share memory. The price is serialization and IPC. Inside one service that only needs parallel work on shared data, threads or tasks are the better fit.",
             "keyPoints": [
-                "try/finally with Monitor.Enter(ref lockTaken) and Monitor.Exit",
-                "Reentrant, thread-affine; spin then block",
-                "Lock type: EnterScope() and a ref struct Scope; chosen by static type, CS9216 when converted",
-                "No await inside lock; use SemaphoreSlim.WaitAsync for async sections",
-                "Lock on a private readonly field, never on this, typeof or strings"
+                "Isolated address space vs shared heap",
+                "Own stack per thread",
+                "Isolation and crash containment",
+                "IPC and serialization cost"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.1.1.1.1"]
+        },
+        {
+            "id": "13-iq-102",
+            "topicId": "13.1.1",
+            "question": "Explain concurrency versus parallelism. Why does the difference matter when you design a service?",
+            "answer": "Concurrency is having several operations in progress whose steps overlap in time; parallelism is executing several at the same instant on different cores. One core can be concurrent but never parallel, and an async server can have thousands of requests in flight on a handful of threads.\n\nIt matters because the two solve different problems. If the service mostly waits on databases and HTTP, I want concurrency through async I/O. If it burns CPU, I want parallelism bounded by the core count. Either way, shared mutable state needs protection, since interleaving alone is enough to cause a race, even on one core.",
+            "keyPoints": [
+                "In progress vs executing simultaneously",
+                "Async gives concurrency without extra threads",
+                "Parallelism bounded by cores",
+                "Races possible even on one core"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.1.1.1.2"]
+        },
+        {
+            "id": "13-iq-103",
+            "topicId": "13.1.1",
+            "question": "A request handler is slow. How do you decide whether it is CPU-bound or I/O-bound, and what do you do in each case?",
+            "answer": "I measure before guessing. High CPU time close to wall-clock time means CPU-bound; long wall-clock time with little CPU means it is waiting. dotnet-counters shows process CPU and thread pool queueing, and distributed traces or a profiler show where the time goes.\n\nFor I/O-bound work I use async APIs end to end and run independent calls together with Task.WhenAll, watching the limits of the downstream system. For CPU-bound work I first improve the algorithm and allocations, then consider parallelism, remembering that on a busy server one request taking every core can hurt everyone else.",
+            "keyPoints": [
+                "Compare CPU time with wall-clock time",
+                "Async and WhenAll for I/O",
+                "Profile and optimize before parallelizing",
+                "Parallelism competes with other requests"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.1.1.1.3"]
+        },
+        {
+            "id": "13-iq-104",
+            "topicId": "13.1.1",
+            "question": "What does a context switch cost, and how does that affect how many threads you create?",
+            "answer": "The direct cost is saving one thread's registers, running the scheduler and restoring another. The larger cost is often indirect: the new thread finds cold caches and translation buffers and stalls while refilling them. Every thread also reserves stack memory.\n\nSo more threads than cores doesn't add CPU throughput and can reduce it. For CPU work I aim near the core count. For waiting work I don't want a thread per wait at all; async releases the thread. To check, I look at context-switch rates and lock contention counts in a profiler rather than assuming.",
+            "keyPoints": [
+                "Register save and restore plus scheduling",
+                "Cache pollution is the bigger cost",
+                "Stack memory per thread",
+                "Threads near core count; async for waits"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.1.1.2.1"]
+        },
+        {
+            "id": "13-iq-105",
+            "topicId": "13.1.1",
+            "question": "When would you push back on a proposal to make some code multithreaded?",
+            "answer": "When the work is small, mostly sequential, ordered, or dominated by one shared resource. Ordered database migrations, a loop whose iterations depend on each other, or writes that all queue behind one lock or one disk gain little and acquire new failure modes. If the time is spent waiting on I/O, the answer is async, not more threads.\n\nI'd ask for a measurement showing where the time goes, the sequential fraction, and how we'd test the concurrent version. Parallel code has to earn its complexity: races show up intermittently and are expensive to debug, so a simpler algorithmic fix usually comes first.",
+            "keyPoints": [
+                "Ordering and data dependencies",
+                "Shared bottleneck caps speed-up",
+                "Async for I/O waits",
+                "Measure; weigh complexity and testing cost"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.1.1.2.3"]
+        },
+        {
+            "id": "13-iq-106",
+            "topicId": "13.1.2",
+            "question": "Which ways can you hand work to a new Thread, and why do you rarely create threads yourself today?",
+            "answer": "The Thread constructor takes ThreadStart or ParameterizedThreadStart, and nothing runs until Start. The parameterized form passes an object, losing type safety, so a lambda that captures typed values is usually cleaner. A thread can be started only once.\n\nIn application code I rarely need it: Task.Run reuses pool threads and gives a task that carries the result and exceptions, which a raw thread doesn't. I still create a thread for a loop that blocks for the life of the process, or when I need settings such as a name, priority or apartment state.",
+            "keyPoints": [
+                "Start begins execution, only once",
+                "Lambda instead of object parameter",
+                "Task returns results and exceptions",
+                "Dedicated thread for long blocking loops"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.1.2.1.1"]
+        },
+        {
+            "id": "13-iq-107",
+            "topicId": "13.1.2",
+            "question": "A loop starts one worker per item and every worker processes the last item. What happened and how do you fix it?",
+            "answer": "The lambda captures the variable, not its value at that moment. In a for loop there is one loop variable for all iterations, so by the time the threads run it holds its final value, or some later value. It can also index past the end of the collection.\n\nCopy it to a local inside the body, or use foreach, which since C# 5 declares a fresh variable per iteration. The same capture rule means a worker also sees any later change to a captured local, which is shared state and can race like a field.",
+            "keyPoints": [
+                "Closures capture variables",
+                "for has one variable; foreach one per iteration",
+                "Copy to a local inside the loop",
+                "Captured locals are shared state"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.1.2.1.2"]
+        },
+        {
+            "id": "13-iq-108",
+            "topicId": "13.1.2",
+            "question": "How do you identify threads when diagnosing a concurrency problem, and what should you not rely on?",
+            "answer": "I give long-lived dedicated threads a Name, which shows up in the debugger and dumps, and I include Environment.CurrentManagedThreadId in logs to correlate entries over short windows. Pool threads are shared, so renaming them per work item is not useful.\n\nI don't build logic on thread identity. Managed ids can be reused after a thread ends, and in async code one logical operation can move between threads at every await. For correlating a request I use Activity or an AsyncLocal-based scope, which follows the logical flow.",
+            "keyPoints": [
+                "Name dedicated threads",
+                "Log managed thread id for diagnostics only",
+                "Ids can be reused",
+                "Use Activity or AsyncLocal for correlation"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.1.2.1.3"]
+        },
+        {
+            "id": "13-iq-109",
+            "topicId": "13.1.2",
+            "question": "What is the difference between foreground and background threads, and which bugs does it cause?",
+            "answer": "The process stays alive while any foreground thread runs. Background threads don't count and are stopped when the last foreground thread ends. A new Thread is foreground by default; thread pool threads, and therefore Task.Run work, are background.\n\nBoth defaults bite. A forgotten foreground thread keeps a service or console app from exiting. Work fired into the pool and never awaited can be cut off halfway at exit, for example an audit write. I set IsBackground deliberately and, for work that must finish, keep a handle and await or join it.",
+            "keyPoints": [
+                "Foreground keeps the process alive",
+                "Pool threads are background",
+                "Hang on exit vs lost work",
+                "Await or Join work that must finish"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.1.2.2.1"]
+        },
+        {
+            "id": "13-iq-110",
+            "topicId": "13.1.2",
+            "question": "How do you shut down background work cleanly when an application stops?",
+            "answer": "I signal and then wait. The worker takes a CancellationToken, checks it at safe points and passes it to the calls it blocks on. The host cancels the token, then awaits the worker tasks or joins the threads with a timeout. In ASP.NET Core or a worker service, BackgroundService and the host's stopping token give this structure.\n\nI don't rely on finally blocks in background threads: at process exit they are stopped without running them. For queued items I decide explicitly whether to drain or persist them, keep the drain within the shutdown timeout, and log anything abandoned. A crash or kill skips all of this, so durable work must be recoverable.",
+            "keyPoints": [
+                "Cancellation token, then await or Join with timeout",
+                "BackgroundService and host shutdown",
+                "finally not guaranteed at exit",
+                "Drain or persist; design for crashes"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.1.2.2.2"]
+        },
+        {
+            "id": "13-iq-111",
+            "topicId": "13.1.3",
+            "question": "Compare Join, Sleep and waiting on an event. Why is Sleep a poor way to coordinate threads?",
+            "answer": "Join blocks until a specific thread ends, optionally with a timeout, and returns whether it did. Sleep just gives up the CPU for at least roughly the time you ask. An event blocks until another thread signals it.\n\nSleeping to wait for something encodes a timing guess: too short and you have a race, too long and you waste latency, and it behaves differently under load or in CI. I wait on the actual condition, using Join, a task, an event or a semaphore, with a timeout so a failure surfaces instead of hanging.",
+            "keyPoints": [
+                "Join waits for thread completion",
+                "Sleep is a timing guess",
+                "Wait on the real condition",
+                "Use timeouts and check results"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.1.3.1.1"]
+        },
+        {
+            "id": "13-iq-112",
+            "topicId": "13.1.3",
+            "question": "What can ThreadState tell you, and where does using it go wrong?",
+            "answer": "It reports flags such as Unstarted, Running, Background, WaitSleepJoin and Stopped, and they can combine, so a sleeping background thread reports Background and WaitSleepJoin together. That also means an equality test against Running is wrong for background threads.\n\nThe deeper problem is that the value is stale as soon as you read it, so any if-then on it races. I treat it as diagnostic information only. For coordination I use Join, events or a task, which give guarantees rather than snapshots.",
+            "keyPoints": [
+                "Flags that can combine",
+                "Value is immediately stale",
+                "Diagnostics only",
+                "Coordinate with Join, events or tasks"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.1.3.1.2"]
+        },
+        {
+            "id": "13-iq-113",
+            "topicId": "13.1.3",
+            "question": "Why did .NET remove Thread.Abort, and what do you do when some code really must be stoppable?",
+            "answer": "Abort injected an exception at an arbitrary instruction. It could strike between acquiring a resource and the try that releases it, or halfway through updating shared state, leaving locks held and data corrupt. On .NET 5 and later it throws PlatformNotSupportedException.\n\nThe replacement is cooperation: pass a CancellationToken and check it, or use APIs with timeouts. If I must run code I can't trust to cooperate, such as a third-party library that may hang, I put it in a separate process and kill the process, because only process isolation can reclaim its state safely.",
+            "keyPoints": [
+                "Abort could corrupt state and leak locks",
+                "PlatformNotSupportedException today",
+                "Cooperative cancellation",
+                "Separate process for uncooperative code"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.1.3.2.1"]
+        },
+        {
+            "id": "13-iq-114",
+            "topicId": "13.1.3",
+            "question": "Compare a volatile bool stop flag with CancellationToken. When is each appropriate?",
+            "answer": "Both rely on the worker checking. A flag must be volatile or accessed through Volatile, otherwise the JIT may read it once and loop forever. It is cheap and fine for a small private loop.\n\nCancellationToken is what I use at any API boundary. It is thread-safe, composes through linked sources and timeouts, offers WaitHandle and Register so blocked code can be woken, and is accepted by the async and blocking APIs in the framework. A flag can't interrupt a wait, so a worker blocked on a queue would never notice it.",
+            "keyPoints": [
+                "Both are cooperative",
+                "Flag needs volatile semantics",
+                "Token composes, times out, wakes waiters",
+                "Flag can't interrupt a blocking wait"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.1.3.2.2"]
+        },
+        {
+            "id": "13-iq-115",
+            "topicId": "13.1.3",
+            "question": "A service's worker sometimes takes minutes to stop. How would you find and fix the cause?",
+            "answer": "I'd log when cancellation is requested and when the worker observes it, then take a stack dump during the delay with dotnet-stack or a dump. Usually the worker is inside a long loop that never checks the token, or blocked in a call that didn't receive it: a sleep, a socket read, a lock or a queue take.\n\nThe fix is to check at bounded intervals, pass the token into every blocking or async call, replace Thread.Sleep with a wait on the token, and give external calls their own timeouts. Then I'd add a test that cancels mid-operation and asserts the worker finishes in time.",
+            "keyPoints": [
+                "Capture stacks during shutdown",
+                "Pass the token to blocking calls",
+                "Check inside long loops",
+                "Test cancellation latency"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.1.3.2.2"]
+        },
+        {
+            "id": "13-iq-116",
+            "topicId": "13.1.4",
+            "question": "What does the thread pool give you over creating threads, and what are the rules for code you queue to it?",
+            "answer": "The pool reuses threads, so short work items avoid thread creation cost, and it adjusts the thread count to keep throughput up. Task.Run is the usual entry point because the task carries the result, exceptions and completion.\n\nQueued code should be short or asynchronous. It shouldn't block for long, change thread settings and leave them, or assume thread-local values are fresh. With QueueUserWorkItem an unhandled exception terminates the process, and pool threads are background threads, so unfinished work is lost at exit.",
+            "keyPoints": [
+                "Thread reuse and automatic sizing",
+                "Don't block pool threads",
+                "Unhandled exception in QueueUserWorkItem crashes",
+                "Don't rely on thread identity or lifetime"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.1.4.1.1"]
+        },
+        {
+            "id": "13-iq-3",
+            "question": "Our ASP.NET Core API's latency spikes under load while CPU stays low. Walk me through how you'd diagnose and fix thread pool starvation.",
+            "answer": "Low CPU with high latency suggests threads are blocked rather than busy. I'd first confirm with dotnet-counters: a ThreadPool Queue Length that keeps growing and a thread count that climbs slowly (the pool's hill-climbing adds threads gradually) point to starvation. Then I'd take a dump or use dotnet-stack to see what the pool threads are doing. Typically many are parked in Task.Wait, .Result, GetAwaiter().GetResult(), or synchronous I/O such as a sync database driver call or File.ReadAllText.\n\nThe fix is removing the blocking: make the chain async all the way down, replace sync APIs with async ones, and don't wrap async code in Task.Run(...).Result. Raising ThreadPool.SetMinThreads is an emergency mitigation that buys headroom while the real fix ships; it costs memory and context switches, and it doesn't scale with load. I'd also add a load test that reproduces it, so the regression is caught next time.",
+            "keyPoints": [
+                "Symptom pattern: low CPU, rising latency, slowly growing thread count",
+                "Tools: dotnet-counters (queue length, thread count), dotnet-stack or dotnet-dump",
+                "Root cause: sync over async or blocking I/O on pool threads",
+                "Fix: async all the way; SetMinThreads only as a stopgap",
+                "Verifies with a load test"
             ],
             "followUps": [
                 {
-                    "question": "Would you migrate an existing codebase's private readonly object _gate fields to Lock?",
-                    "answer": "Yes, where the field is private and only used with lock: change the field type and the call sites stay the same. Watch for places that pass the field to Monitor.Wait or Pulse, which Lock doesn't support, and for generic helpers that take it as object. Measure if it's on a hot path, but the main gain is clarity and avoiding accidental Monitor use."
-                },
-                {
-                    "question": "Why is lockTaken passed by ref rather than calling Enter before the try?",
-                    "answer": "So that an asynchronous exception between acquiring the lock and entering the try can't leave the lock held. With lockTaken, the finally block knows exactly whether it must call Exit."
+                    "question": "Why doesn't the pool just create threads immediately when work is queued?",
+                    "answer": "Threads cost memory (a stack each) and scheduling overhead, and too many CPU-bound threads lower throughput. Above the minimum, the pool injects threads gradually and uses hill-climbing to find the count that maximizes throughput. That's good for CPU-bound work and slow to react to blocking."
                 }
             ],
-            "relatedIds": ["13.3.1.1", "13.3.1.2.1"]
+            "relatedIds": ["13.1.4.1.2", "13.7.1.2.2"],
+            "topicId": "13.1.4"
+        },
+        {
+            "id": "13-iq-117",
+            "topicId": "13.1.4",
+            "question": "How does the pool decide to add threads, and why is raising the minimum thread count only a stopgap?",
+            "answer": "Up to the minimum, by default the processor count, threads are created on demand. Beyond that a hill-climbing algorithm and a starvation detector add them gradually, so a burst of blocking work queues up while the pool grows slowly. Newer runtimes react faster to some blocking task waits, but not to all blocking.\n\nRaising SetMinThreads lets a burst get threads immediately and can restore latency during an incident. It doesn't remove the blocking, costs memory and context switches, and a bigger burst hits the same wall. I'd use it as a temporary mitigation while converting the blocking calls to async.",
+            "keyPoints": [
+                "On demand up to the minimum",
+                "Slow injection beyond it",
+                "SetMinThreads hides the symptom",
+                "Fix blocking calls"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.1.4.1.2"]
+        },
+        {
+            "id": "13-iq-118",
+            "topicId": "13.1.4",
+            "question": "When do you use TaskCreationOptions.LongRunning, and what mistake do you watch for?",
+            "answer": "It hints that the work will occupy a thread for a long time, and the default scheduler responds with a dedicated thread. I use it for a synchronous loop that blocks for the life of the component, so it doesn't tie up a pool thread.\n\nThe mistake is using it with an async delegate. The dedicated thread runs only until the first await, then exits, and the rest runs on pool threads. StartNew also returns a nested task for an async lambda. For async loops plain Task.Run, or a BackgroundService, is correct.",
+            "keyPoints": [
+                "Dedicated thread for blocking long work",
+                "Useless with async delegates",
+                "StartNew returns Task<Task>",
+                "Prefer Task.Run or BackgroundService for async loops"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.1.4.2.1"]
+        },
+        {
+            "id": "13-iq-119",
+            "topicId": "13.1.4",
+            "question": "Give your rule of thumb for choosing between the thread pool, a dedicated thread and plain async.",
+            "answer": "If the work is waiting on I/O, I use async and no thread is held while waiting. If it is short CPU work, the pool through Task.Run or Parallel. If it blocks or runs indefinitely, or needs special thread settings, a dedicated thread.\n\nIn a server I'm also careful about Task.Run inside a request: it just moves work from one pool thread to another and adds overhead. I check the choice with dotnet-counters, watching queue length and thread count under load.",
+            "keyPoints": [
+                "Async for I/O",
+                "Pool for short CPU work",
+                "Dedicated thread for long blocking or special settings",
+                "No pointless Task.Run in ASP.NET Core"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.1.4.2.2"]
+        },
+        {
+            "id": "13-iq-120",
+            "topicId": "13.2.1",
+            "question": "What is a race condition, and why can a test suite pass while the race is still there?",
+            "answer": "A race is when correctness depends on the relative timing of operations on shared state. An unsynchronized counter is the standard case: threads overwrite each other's updates and the total comes out low by a varying amount.\n\nTests often hit only friendly interleavings: the machine is idle, the loop is too short to overlap, or a debugger or log call changes timing. So a pass proves little. I find races by reviewing which state is shared and mutable and what protects it, then support that with stress tests run many times on several cores, in Release builds.",
+            "keyPoints": [
+                "Outcome depends on timing",
+                "Lost updates",
+                "Tests sample few interleavings",
+                "Review shared state; stress test in Release"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.2.1.1.1"]
+        },
+        {
+            "id": "13-iq-121",
+            "topicId": "13.2.1",
+            "question": "Why isn't count++ thread-safe, and what are your options for fixing it?",
+            "answer": "It is three steps: read the value, add one, write it back. Two threads can read the same value and both write the same result, losing an increment. Each individual int read and write is atomic, but the sequence isn't, and volatile doesn't change that.\n\nFor a single counter I use Interlocked.Increment. If the count must stay consistent with other fields, one lock around all of them. For a very hot counter, each worker keeps a local subtotal and combines at the end, which removes the contention altogether.",
+            "keyPoints": [
+                "Read, modify, write",
+                "volatile doesn't help",
+                "Interlocked for one variable",
+                "Lock for invariants; local totals for hot paths"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.2.1.1.2"]
+        },
+        {
+            "id": "13-iq-122",
+            "topicId": "13.2.1",
+            "question": "Where do check-then-act races show up in real services, and how do you close them?",
+            "answer": "Anywhere a decision is made on state that can change before the action: check a cache then add, check a balance then withdraw, check a file exists then create it, check a flag then start a job. Using a thread-safe collection doesn't help if the check and the act are two calls.\n\nMake them one atomic operation: TryAdd or GetOrAdd in memory, a lock around both steps, or for data shared between instances a unique constraint, a conditional update or optimistic concurrency in the database. An in-process lock does nothing once the service is scaled out.",
+            "keyPoints": [
+                "Decision on stale state",
+                "Thread-safe types don't make sequences atomic",
+                "Atomic APIs or one lock",
+                "Database constraints across instances"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.2.1.2.1"]
+        },
+        {
+            "id": "13-iq-123",
+            "topicId": "13.2.1",
+            "question": "How would you implement one-time lazy initialization of an expensive object shared by many threads?",
+            "answer": "I use Lazy<T> with its default ExecutionAndPublication mode, or a static readonly field when initialization can happen with the type. Both give one construction and safe publication without my writing fences.\n\nHand-written double-checked locking works if the field is read and written correctly, but it is easy to get wrong and hard to review. Two caveats with Lazy<T>: it caches an exception from the factory, so a transient failure stays, and for async initialization a Lazy<Task<T>> needs a plan to discard a faulted task and retry.",
+            "keyPoints": [
+                "Lazy<T> or static initializer",
+                "ExecutionAndPublication runs factory once",
+                "Exceptions are cached",
+                "Async variant needs retry handling"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.2.1.2.1"]
+        },
+        {
+            "id": "13-iq-124",
+            "topicId": "13.2.1",
+            "question": "Parallel workers need to produce one total, maximum or list. How do you design the aggregation?",
+            "answer": "I avoid sharing while computing. Each worker accumulates into its own local, and the locals are combined once at the end, through the localInit and localFinally overloads or PLINQ aggregation. Synchronization then happens a few times instead of once per element.\n\nIf I must update shared state inline, Interlocked handles sums, and a maximum needs a CompareExchange loop, because check then assign can lose a larger value. Lists need a lock or a concurrent collection, and ordering must be restored explicitly if it matters.",
+            "keyPoints": [
+                "Per-worker locals, combine once",
+                "Interlocked for sums",
+                "CompareExchange loop for max",
+                "Lower contention and simpler reasoning"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.2.1.2.2"]
+        },
+        {
+            "id": "13-iq-125",
+            "topicId": "13.2.2",
+            "question": "Why can memory operations appear out of order to another thread, and what does .NET guarantee?",
+            "answer": "The compiler and JIT may reorder or cache accesses, and the CPU has store buffers and reorders too, more aggressively on Arm64 than on x86. Each thread still sees its own operations in program order, so single-threaded code is unaffected.\n\n.NET guarantees that aligned primitive and reference accesses up to pointer size are atomic, that volatile reads have acquire and volatile writes release semantics, that lock and Interlocked operations order memory, and that object contents are published safely through a reference assignment. Anything weaker than that I don't depend on; I use a lock unless measurement says otherwise.",
+            "keyPoints": [
+                "Compiler, JIT and CPU reorder",
+                "Arm64 weaker than x86",
+                "Acquire, release and full fences",
+                "Don't rely on observed x86 behaviour"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.2.2.1.1"]
+        },
+        {
+            "id": "13-iq-126",
+            "topicId": "13.2.2",
+            "question": "Code with a plain ready flag works on developers' machines but fails in production on Arm64. Explain and fix it.",
+            "answer": "The writer stores the data and then sets ready; the reader checks ready and then reads the data. Nothing orders those, so the reader may see ready as true with stale data, or a loop may never see it because the JIT hoisted the read. x86 ordering happens to hide some of this.\n\nPublish with a release write, Volatile.Write on the flag, and consume with an acquire read, Volatile.Read, or just use a lock on both sides. Often the better design drops the flag: publish one immutable object by a single reference, or use a task or event that carries the ordering for you.",
+            "keyPoints": [
+                "Stale data or hoisted read",
+                "x86 masks the bug",
+                "Release write paired with acquire read",
+                "Prefer lock, task or immutable publication"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.2.2.1.2"]
+        },
+        {
+            "id": "13-iq-127",
+            "topicId": "13.2.2",
+            "question": "What does safe publication of an object mean, and how can it go wrong?",
+            "answer": "It means another thread that sees the reference also sees a fully initialized object. In .NET, assigning a reference has release semantics for the object's prior writes, and static initializers and Lazy<T> handle once-only construction.\n\nIt goes wrong when the reference escapes early: the constructor registers this with an event or a static list, or starts a thread that uses it, so others see half-built state. It also goes wrong if the object keeps mutating after publication without synchronization. I keep constructors free of publication and do registration in a factory method afterwards.",
+            "keyPoints": [
+                "Readers see a fully built object",
+                "Don't let this escape the constructor",
+                "Mutation after publication needs sync",
+                "Factory method for registration"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.2.2.2.1"]
+        },
+        {
+            "id": "13-iq-128",
+            "topicId": "13.2.2",
+            "question": "Is double-checked locking still a valid pattern in .NET? How would you review an instance of it?",
+            "answer": "Under the .NET memory model it can be correct: read the field, return if set, otherwise lock, check again, construct, then publish with a volatile write. Marking the field volatile makes the intent explicit.\n\nIn review I check that the object is assigned only after it is completely initialized, that nothing assigns the field and then keeps filling the object, and that a separate boolean isn't guarding non-volatile data. Then I ask why it isn't Lazy<T>, LazyInitializer or a static readonly field, which say the same with less to get wrong.",
+            "keyPoints": [
+                "Check, lock, check",
+                "Publish only after full initialization",
+                "Volatile field or write",
+                "Prefer Lazy<T> or static init"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.2.2.2.1"]
+        },
+        {
+            "id": "13-iq-129",
+            "topicId": "13.2.2",
+            "question": "How does immutability help with concurrency, and how do you update immutable state safely?",
+            "answer": "If an object never changes after publication, any number of threads can read it without locks and each sees a consistent whole. Records with init-only members and immutable or frozen collections express that, though a record holding a List is still mutable inside.\n\nTo update, I build a new snapshot and swap one reference. With several writers, a plain swap can lose updates, so I use a CompareExchange retry loop, ImmutableInterlocked, or a writer lock. Readers take the reference once per operation so they don't mix two versions.",
+            "keyPoints": [
+                "Lock-free reads of consistent state",
+                "Shallow immutability is a trap",
+                "Copy and swap the reference",
+                "CompareExchange with multiple writers"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.2.2.2.2"]
+        },
+        {
+            "id": "13-iq-130",
+            "topicId": "13.2.3",
+            "question": "What does volatile guarantee, and give an example where people expect more from it than it delivers.",
+            "answer": "A volatile read has acquire semantics and a volatile write release semantics, and the compiler can't cache or drop the access. It works well for a flag or for publishing a reference from one thread to others.\n\nIt doesn't make count++ atomic, doesn't keep two fields consistent, and doesn't stop a write followed by a read of another location from being reordered, so Dekker-style handshakes still break. It also can't be applied to long or double fields. When in doubt I use a lock, which is easier to reason about.",
+            "keyPoints": [
+                "Acquire reads, release writes",
+                "No atomic read-modify-write",
+                "No store-load ordering",
+                "Lock when invariants span fields"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.2.3.1.1"]
+        },
+        {
+            "id": "13-iq-131",
+            "topicId": "13.2.3",
+            "question": "When would you use Volatile.Read and Volatile.Write instead of the volatile keyword?",
+            "answer": "They put the semantics on specific accesses, so the reader of the code sees which ones matter, and ordinary accesses elsewhere stay ordinary. They also work where the keyword can't, such as long and double fields, or array elements.\n\nThey must be used in pairs to be meaningful: a release write is only useful if the other side does an acquire read of the same location. I keep such code small, document the pairing in a comment, and prefer a higher-level type when one exists.",
+            "keyPoints": [
+                "Explicit per access",
+                "Works for long, double and array elements",
+                "Pair release with acquire",
+                "Document the protocol"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.2.3.1.2"]
         },
         {
             "id": "13-iq-2",
@@ -45,26 +476,344 @@
                     "answer": "On 64-bit, an aligned long read is atomic. In a 32-bit process it can tear, so use Interlocked.Read or Volatile.Read, which are atomic on every platform. Visibility is a separate question in both cases."
                 }
             ],
-            "relatedIds": ["13.2.3", "13.2.2.1"]
+            "relatedIds": ["13.2.3.2", "13.2.2.1"],
+            "topicId": "13.2.3"
         },
         {
-            "id": "13-iq-3",
-            "question": "Our ASP.NET Core API's latency spikes under load while CPU stays low. Walk me through how you'd diagnose and fix thread pool starvation.",
-            "answer": "Low CPU with high latency suggests threads are blocked rather than busy. I'd first confirm with dotnet-counters: a ThreadPool Queue Length that keeps growing and a thread count that climbs slowly (the pool's hill-climbing adds threads gradually) point to starvation. Then I'd take a dump or use dotnet-stack to see what the pool threads are doing. Typically many are parked in Task.Wait, .Result, GetAwaiter().GetResult(), or synchronous I/O such as a sync database driver call or File.ReadAllText.\n\nThe fix is removing the blocking: make the chain async all the way down, replace sync APIs with async ones, and don't wrap async code in Task.Run(...).Result. Raising ThreadPool.SetMinThreads is an emergency mitigation that buys headroom while the real fix ships; it costs memory and context switches, and it doesn't scale with load. I'd also add a load test that reproduces it, so the regression is caught next time.",
+            "id": "13-iq-132",
+            "topicId": "13.2.3",
+            "question": "Which problems do Interlocked methods solve well, and where do they stop being enough?",
+            "answer": "They make a single read-modify-write atomic with a full fence: counters, sequence ids, accumulating a sum, exchanging a reference, or letting exactly one caller win a flag. They are cheaper than a lock and can't deadlock.\n\nThey cover one location. If two values must change together, two Interlocked calls leave a window where another thread sees half an update. Then I use a lock, or pack the state into one immutable object and swap it with CompareExchange. A heavily contended counter still bounces a cache line, so local aggregation can matter more.",
             "keyPoints": [
-                "Symptom pattern: low CPU, rising latency, slowly growing thread count",
-                "Tools: dotnet-counters (queue length, thread count), dotnet-stack or dotnet-dump",
-                "Root cause: sync over async or blocking I/O on pool threads",
-                "Fix: async all the way; SetMinThreads only as a stopgap",
-                "Verifies with a load test"
+                "Atomic single-variable updates",
+                "Once-only gates with Exchange",
+                "Can't protect multi-variable invariants",
+                "Contention still costs cache traffic"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.2.3.2.1"]
+        },
+        {
+            "id": "13-iq-133",
+            "topicId": "13.2.3",
+            "question": "Walk me through a CompareExchange retry loop and the pitfalls of lock-free code.",
+            "answer": "Read the current value, compute the new one from it, then call CompareExchange with the original as comparand. If the returned value differs, someone else won, so repeat with their value. The compute step must be free of side effects because it can run many times.\n\nPitfalls: livelock-like retry storms under contention, reference reuse confusing the comparison when objects are recycled, and doing expensive work inside the loop. Lock-free doesn't automatically mean faster. I write it only when a lock shows up in a profile, and I benchmark both.",
+            "keyPoints": [
+                "Read, compute, compare-and-swap, retry",
+                "No side effects in compute",
+                "Contention wastes work",
+                "Measure against a lock"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.2.3.2.2"]
+        },
+        {
+            "id": "13-iq-1",
+            "question": "What does lock (_sync) { ... } actually compile to in C# 13 and later, and what changes when _sync is a System.Threading.Lock instead of an object?",
+            "answer": "With an object, the compiler emits Monitor.Enter(_sync, ref lockTaken) inside a try, and Monitor.Exit in the finally if lockTaken is true, so the lock is released even when the body throws. Monitor spins briefly, then waits in the kernel. It's reentrant, has thread affinity, and stores its state in the object header or, under contention, in a sync block.\n\nWhen the static type of the expression is System.Threading.Lock (.NET 9, C# 13), the compiler instead emits using (_sync.EnterScope()) { ... }. Lock is a dedicated type with a leaner fast path and no object-header tricks, and it expresses intent. The catch is that the special handling depends on the static type: if the Lock is cast to object or passed through a generic T, you silently get Monitor locking on the Lock instance, and the compiler warns with CS9216. Code locking the two forms doesn't exclude each other.\n\nNeither form lets you await inside the body (CS1996), because the continuation may resume on another thread while the lock belongs to the original one.",
+            "keyPoints": [
+                "try/finally with Monitor.Enter(ref lockTaken) and Monitor.Exit",
+                "Reentrant, thread-affine; spin then block",
+                "Lock type: EnterScope() and a ref struct Scope; chosen by static type, CS9216 when converted",
+                "No await inside lock; use SemaphoreSlim.WaitAsync for async sections",
+                "Lock on a private readonly field, never on this, typeof or strings"
             ],
             "followUps": [
                 {
-                    "question": "Why doesn't the pool just create threads immediately when work is queued?",
-                    "answer": "Threads cost memory (a stack each) and scheduling overhead, and too many CPU-bound threads lower throughput. Above the minimum, the pool injects threads gradually and uses hill-climbing to find the count that maximizes throughput. That's good for CPU-bound work and slow to react to blocking."
+                    "question": "Would you migrate an existing codebase's private readonly object _gate fields to Lock?",
+                    "answer": "Yes, where the field is private and only used with lock: change the field type and the call sites stay the same. Watch for places that pass the field to Monitor.Wait or Pulse, which Lock doesn't support, and for generic helpers that take it as object. Measure if it's on a hot path, but the main gain is clarity and avoiding accidental Monitor use."
+                },
+                {
+                    "question": "Why is lockTaken passed by ref rather than calling Enter before the try?",
+                    "answer": "So that an asynchronous exception between acquiring the lock and entering the try can't leave the lock held. With lockTaken, the finally block knows exactly whether it must call Exit."
                 }
             ],
-            "relatedIds": ["13.1.4.1.2", "13.7.1.2.2"]
+            "relatedIds": ["13.3.1.1", "13.3.1.2.1"],
+            "topicId": "13.3.1"
+        },
+        {
+            "id": "13-iq-134",
+            "topicId": "13.3.1",
+            "question": "How do you choose what to lock on and what goes inside the lock?",
+            "answer": "One private, readonly, dedicated object per invariant, a System.Threading.Lock on .NET 9 and later. Every access to the protected state, reads included, takes the same lock. Unrelated state gets its own lock only if contention justifies it, because more locks mean ordering rules.\n\nInside goes the minimum that must be atomic: check and update the state. Slow work, I/O, logging and callbacks go outside. The lock is reentrant and released on exceptions, but an exception can leave the invariant half-updated, so I compute first and assign at the end.",
+            "keyPoints": [
+                "Private dedicated lock per invariant",
+                "Lock reads and writes",
+                "Keep slow and foreign code out",
+                "Exceptions release the lock but not the damage"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.3.1.1.1"]
+        },
+        {
+            "id": "13-iq-135",
+            "topicId": "13.3.1",
+            "question": "Which lock objects do you reject in code review, and why?",
+            "answer": "this and typeof(T), because outside code can lock the same object and cause contention or deadlock. String literals, because interning shares one instance across unrelated code. Boxed value types, because each boxing creates a new object, so nothing is excluded at all. Also a mutable field that can be reassigned, since two threads may lock different instances.\n\nThe common thread is that I can't see everyone who uses that object. A private readonly lock field makes the set of users exactly the code in this class.",
+            "keyPoints": [
+                "this and typeof are publicly reachable",
+                "Interned strings are shared",
+                "Boxing gives no exclusion",
+                "Private readonly field"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.3.1.1.2"]
+        },
+        {
+            "id": "13-iq-136",
+            "topicId": "13.3.1",
+            "question": "When would you use Monitor.TryEnter instead of lock?",
+            "answer": "When waiting forever is unacceptable: a health check, a best-effort refresh that can be skipped if someone else is doing it, or as a diagnostic that turns a potential deadlock into a logged timeout. System.Threading.Lock has TryEnter with a timeout too.\n\nThe code has to release only if acquisition succeeded, using try/finally, and needs a sensible answer for failure. A timeout doesn't fix a lock ordering bug; it makes it visible and recoverable. I'd log enough to find the other holder.",
+            "keyPoints": [
+                "Bounded waiting and skip-if-busy",
+                "Release only when acquired",
+                "Failure path must be defined",
+                "Doesn't replace lock ordering"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.3.1.2.1"]
+        },
+        {
+            "id": "13-iq-137",
+            "topicId": "13.3.1",
+            "question": "Explain Monitor.Wait and Pulse, and what you would use instead in new code.",
+            "answer": "Both require holding the lock. Wait releases it and sleeps, then reacquires it before returning. Pulse moves one waiter to the ready queue, PulseAll all of them. The signal isn't remembered, so a pulse with no waiter is lost, and the condition must be rechecked in a while loop.\n\nThey work but are easy to get wrong, and they aren't available on System.Threading.Lock. In new code I reach for a Channel or BlockingCollection for handoff, SemaphoreSlim for permits, or a TaskCompletionSource for one-off completion.",
+            "keyPoints": [
+                "Wait releases and reacquires",
+                "Pulses aren't stored",
+                "Recheck in a while loop",
+                "Prefer channels, semaphores, TCS"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.3.1.2.2"]
+        },
+        {
+            "id": "13-iq-138",
+            "topicId": "13.3.2",
+            "question": "What can a Mutex do that lock cannot, and what does it cost?",
+            "answer": "A named mutex excludes across processes on a machine. It has an owner, so only the holding thread can release it, and if that thread ends while holding it, the next waiter gets AbandonedMutexException together with ownership.\n\nIt is an OS object, so it is much slower than lock, and its thread affinity makes it awkward with await. It doesn't span machines; for that I'd use a database lock or a distributed lease with expiry. On an abandoned mutex I treat the protected state as suspect and verify or repair it.",
+            "keyPoints": [
+                "Cross-process by name",
+                "Thread affinity",
+                "AbandonedMutexException still grants ownership",
+                "Not for cross-machine or async"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.3.2.1.1"]
+        },
+        {
+            "id": "13-iq-139",
+            "topicId": "13.3.2",
+            "question": "How would you make sure only one instance of an application runs on a machine?",
+            "answer": "Create a named mutex at startup and check the createdNew flag, or try to acquire it with a zero timeout; if another instance holds it, exit or signal that instance. Keep the object alive for the whole process, for example with a using declaration around the app's main body.\n\nI'd choose the Global or Local prefix deliberately, since that decides whether it is per machine or per session, and remember that name squatting is possible, so it isn't a security control. On servers or containers the real requirement is often a single active instance across machines, which needs a distributed lease.",
+            "keyPoints": ["Named mutex with createdNew", "Keep it alive", "Global vs per-session name", "Single machine only"],
+            "followUps": [],
+            "relatedIds": ["13.3.2.1.2"]
+        },
+        {
+            "id": "13-iq-140",
+            "topicId": "13.3.2",
+            "question": "Your service must make at most 10 concurrent calls to a downstream API. How do you implement it?",
+            "answer": "A SemaphoreSlim(10, 10) shared by all callers: await WaitAsync with the cancellation token, do the call in try, Release in finally. The release must happen only if the wait succeeded. A timeout or bounded queue stops callers from piling up without limit.\n\nThis limits concurrency per instance, not rate and not across instances; with several replicas the total is multiplied. For HTTP I'd consider the resilience and rate limiting libraries, which add queue limits, timeouts and circuit breaking around the same idea, and I'd watch wait time as a metric.",
+            "keyPoints": [
+                "SemaphoreSlim with WaitAsync and finally",
+                "Bound the waiting queue",
+                "Per instance, not global",
+                "Concurrency limit differs from rate limit"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.3.2.2.1"]
+        },
+        {
+            "id": "13-iq-141",
+            "topicId": "13.3.2",
+            "question": "Why can SemaphoreSlim deadlock where lock would not, and what bugs does it allow that lock prevents?",
+            "answer": "It has no owner and isn't reentrant. If a method holding the single permit calls another that waits for it, it waits on itself forever. lock would simply let the same thread in again.\n\nBecause anyone can call Release, an extra or misplaced Release silently lets two holders in, or throws SemaphoreFullException if a maximum was set, which is why I set one. A WaitAsync that isn't paired with a finally leaks a permit on the first exception. I keep the semaphore private and split methods into a public locking one and a private unlocked one.",
+            "keyPoints": ["Not reentrant", "No ownership; Release is unchecked", "Set maxCount", "Release in finally"],
+            "followUps": [],
+            "relatedIds": ["13.3.2.2.1"]
+        },
+        {
+            "id": "13-iq-142",
+            "topicId": "13.3.2",
+            "question": "Semaphore or SemaphoreSlim: how do you choose?",
+            "answer": "SemaphoreSlim for anything inside one process. It is lighter, spins briefly before blocking, supports WaitAsync and cancellation, and exposes CurrentCount.\n\nSemaphore wraps the operating system object, so I use it when I need a named semaphore shared between processes, mainly on Windows, or need to mix it with other wait handles in WaitAny. It has no async wait. Neither tracks ownership, so both rely on disciplined pairing of wait and release.",
+            "keyPoints": [
+                "Slim for in-process and async",
+                "Semaphore for named, cross-process",
+                "Kernel object cost",
+                "Neither tracks ownership"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.3.2.2.2"]
+        },
+        {
+            "id": "13-iq-143",
+            "topicId": "13.3.3",
+            "question": "Explain the three modes of ReaderWriterLockSlim and why the upgradeable mode exists.",
+            "answer": "Read mode is shared by many, write mode is exclusive, and upgradeable read can be held by one thread at a time alongside ordinary readers, then upgraded to write.\n\nIt exists because upgrading from plain read is impossible: two readers both wanting to write would each wait for the other to leave. Only one upgradeable holder removes that. If most callers take the upgradeable mode, they serialize and the lock loses its point, so I check in read mode first and recheck after taking the stronger lock.",
+            "keyPoints": [
+                "Shared read, exclusive write",
+                "Single upgradeable holder",
+                "Read can't upgrade",
+                "Recheck after upgrading"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.3.3.1.1"]
+        },
+        {
+            "id": "13-iq-144",
+            "topicId": "13.3.3",
+            "question": "What recursion policy does ReaderWriterLockSlim use by default, and would you change it?",
+            "answer": "NoRecursion: entering again on the same thread throws LockRecursionException. That catches design mistakes early, so I keep it.\n\nSupportsRecursion adds bookkeeping and makes it harder to know what a thread holds, and it still doesn't allow upgrading from read to write. If I find I need recursion, I usually restructure into public methods that lock and private helpers that assume the lock is held.",
+            "keyPoints": [
+                "NoRecursion default",
+                "Throws on reentry",
+                "Read-to-write never allowed",
+                "Restructure instead of enabling recursion"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.3.3.1.2"]
+        },
+        {
+            "id": "13-iq-145",
+            "topicId": "13.3.3",
+            "question": "When does a reader-writer lock actually beat a plain lock?",
+            "answer": "When reads greatly outnumber writes and each read holds the lock long enough that running readers in parallel outweighs the extra overhead. The reader-writer lock does more work per acquisition and its shared counter still bounces between cores.\n\nFor a tiny dictionary lookup, plain lock is often as fast or faster. I'd benchmark with a realistic read/write ratio and thread count, and also compare ConcurrentDictionary and an immutable snapshot, which frequently win.",
+            "keyPoints": [
+                "Many long reads, rare writes",
+                "Higher per-acquire overhead",
+                "Benchmark with realistic contention",
+                "Compare concurrent or snapshot designs"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.3.3.2.1"]
+        },
+        {
+            "id": "13-iq-147",
+            "topicId": "13.3.3",
+            "question": "Review this idea: replace every lock around a cache with ReaderWriterLockSlim to speed up reads. What do you say?",
+            "answer": "I'd ask for a profile showing lock contention first. The change only helps if reads are frequent, concurrent and long enough, and it adds overhead on every acquisition. A lazy 'read, then add on miss' also needs an upgrade or a recheck, which is easy to get wrong.\n\nFor a cache I'd try ConcurrentDictionary or an immutable snapshot, benchmark them against the current lock with the real read/write ratio, and keep the simplest one that meets the target.",
+            "keyPoints": [
+                "Profile before changing",
+                "Read length and ratio matter",
+                "Recheck after taking the write lock",
+                "Compare ConcurrentDictionary and snapshots"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.3.3.2.1"]
+        },
+        {
+            "id": "13-iq-146",
+            "topicId": "13.3.3",
+            "question": "What are the drawbacks of ReaderWriterLockSlim, and what would you use for read-mostly data in an async service?",
+            "answer": "It is thread-affine, so it can't be held across an await. It is disposable, has an upgrade model people misuse, and under contention can cost more than a plain lock.\n\nFor configuration-like data I build a new immutable or frozen snapshot on change and swap one reference, so readers take no lock at all; a SemaphoreSlim serializes the writers if rebuilding is async. The costs are rebuild time, extra memory and readers possibly seeing slightly old data, which must be acceptable.",
+            "keyPoints": [
+                "No await while held",
+                "Overhead under contention",
+                "Immutable snapshot with atomic swap",
+                "Staleness and rebuild cost"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.3.3.2.2"]
+        },
+        {
+            "id": "13-iq-148",
+            "topicId": "13.3.4",
+            "question": "What is a manual-reset event for, and when do you use the Slim version?",
+            "answer": "It is a gate: once set it stays open and every current and future waiter passes until Reset. It fits 'initialization is done' or 'resume all workers'.\n\nManualResetEventSlim spins briefly and avoids a kernel object for short waits in one process, and accepts a cancellation token. ManualResetEvent is a WaitHandle, needed for WaitAny, WaitAll or naming it across processes. In async code I use a TaskCompletionSource with RunContinuationsAsynchronously, since blocking on an event holds a thread.",
+            "keyPoints": [
+                "Stays signaled until reset",
+                "Slim for short in-process waits",
+                "Kernel handle for WaitAny or cross-process",
+                "TaskCompletionSource for async"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.3.4.1.1"]
+        },
+        {
+            "id": "13-iq-149",
+            "topicId": "13.3.4",
+            "question": "How does AutoResetEvent differ from a semaphore, and where do people get it wrong?",
+            "answer": "An AutoResetEvent holds one bit. Set releases one waiter and resets; if nobody waits it stays set for the next one, and further Sets do nothing.\n\nThe mistake is using it to count work: a producer sets it five times quickly and the consumer wakes once, leaving items behind. Either the consumer drains the whole queue on each wake, or I use a SemaphoreSlim, which counts, or better a Channel that carries the items and the signal together.",
+            "keyPoints": [
+                "Single-bit signal",
+                "Extra Sets are lost",
+                "Drain the queue or count with a semaphore",
+                "Channel for handoff"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.3.4.1.2"]
+        },
+        {
+            "id": "13-iq-150",
+            "topicId": "13.3.4",
+            "question": "When would you use CountdownEvent, and how does it compare with Task.WhenAll?",
+            "answer": "It releases waiters when a count of signals reaches zero, useful for waiting on a known or growing number of thread-based operations that aren't tasks, such as callbacks from an event-based API.\n\nWith tasks I use WhenAll: it gathers results and exceptions, which a countdown ignores. With a countdown I must signal in a finally block or a failure hangs the waiter, and dynamic AddCount needs the initial count of one for the producer, signalled when it has finished adding, so it can't reach zero early.",
+            "keyPoints": [
+                "Waits for N signals",
+                "WhenAll propagates results and errors",
+                "Signal in finally",
+                "Guard against reaching zero early"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.3.4.2.1"]
+        },
+        {
+            "id": "13-iq-152",
+            "topicId": "13.3.4",
+            "question": "How would you choose a coordination primitive for: wait for startup, hand off work items, and wait for N callbacks?",
+            "answer": "For startup, a one-time gate: a task or TaskCompletionSource in async code, ManualResetEventSlim for threads. For handoff, a Channel or BlockingCollection, which carries the data with the signal and handles completion. For N callbacks, CountdownEvent, or better one TaskCompletionSource per callback and Task.WhenAll.\n\nI pick the one that states the intent, then check what happens if a signal is lost or never arrives, and add a timeout or cancellation.",
+            "keyPoints": [
+                "Gate: TCS or ManualResetEventSlim",
+                "Handoff: channel",
+                "N completions: WhenAll or countdown",
+                "Plan for a missing signal"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.3.4.2.1"]
+        },
+        {
+            "id": "13-iq-151",
+            "topicId": "13.3.4",
+            "question": "Describe a problem where Barrier fits, and its failure modes.",
+            "answer": "Phased algorithms where a fixed set of participants must all finish step N before anyone starts step N+1, such as a simulation that updates a grid in rounds. The post-phase action runs once between phases, a good place to swap buffers.\n\nIf one participant fails or exits without RemoveParticipant, the others wait forever, so I use a token or timeout. Participants block threads, so the count should match dedicated threads or a parallelism level the machine can schedule; a barrier inside Parallel.For iterations can deadlock because not all iterations run at once.",
+            "keyPoints": [
+                "Phased, fixed participants",
+                "Post-phase action once per phase",
+                "A missing participant hangs the rest",
+                "Don't use inside Parallel loops"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.3.4.2.2"]
+        },
+        {
+            "id": "13-iq-153",
+            "topicId": "13.4.1",
+            "question": "What conditions are needed for a deadlock, and how does that guide prevention?",
+            "answer": "Mutual exclusion, hold and wait, no preemption and circular wait, all at once. Breaking any one is enough.\n\nIn practice I break circular wait with a global lock order, or hold and wait by never holding one lock while acquiring another, often by copying data out first. Timeouts give a form of preemption: release and retry. Removing mutual exclusion with immutable data or single-owner message passing avoids the question entirely.",
+            "keyPoints": [
+                "Four Coffman conditions",
+                "Lock ordering breaks the cycle",
+                "Avoid holding while acquiring",
+                "Immutability or message passing"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.4.1.1.1"]
+        },
+        {
+            "id": "13-iq-154",
+            "topicId": "13.4.1",
+            "question": "Besides two locks taken in opposite order, what deadlocks have you to watch for in .NET code?",
+            "answer": "Blocking on async work from a thread with a synchronization context: the continuation needs the thread that is blocked. A SemaphoreSlim taken twice by the same logical flow. A static constructor that waits for another thread which needs that type. Thread pool exhaustion where all threads block waiting for work that is queued behind them.\n\nNone of these looks like nested lock statements, so I look for any wait while holding something, and reproduce with barriers or delays that force the bad interleaving.",
+            "keyPoints": [
+                "Sync over async",
+                "Non-reentrant semaphore reentry",
+                "Type initializer and pool exhaustion cycles",
+                "Look for waits while holding a resource"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.4.1.1.2"]
         },
         {
             "id": "13-iq-4",
@@ -90,7 +839,176 @@
                     "answer": "In a deadlock the threads are blocked and use no CPU. In a livelock they keep running, for example retrying and backing off in lockstep, but make no progress. Randomized back-off fixes the typical livelock."
                 }
             ],
-            "relatedIds": ["13.4.1", "13.4.3.2.2"]
+            "relatedIds": ["13.4.1.2", "13.4.3.2.2"],
+            "topicId": "13.4.1"
+        },
+        {
+            "id": "13-iq-155",
+            "topicId": "13.4.1",
+            "question": "How do you impose a lock order when the objects are only known at run time?",
+            "answer": "Order by a stable unique key, such as the account id, and always lock the smaller first, whatever the direction of the operation. If two keys can be equal, handle that case explicitly; without a unique key, a tie-breaker lock is needed.\n\nThe rule only works if every code path follows it, so I put it in one helper and keep the locks private. For more complex graphs, one coarser lock or a single writer that processes transfers from a queue is often safer than a clever ordering.",
+            "keyPoints": [
+                "Stable unique key",
+                "Same order in every path",
+                "Centralize in a helper",
+                "Consider a coarser lock or single writer"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.4.1.2.1"]
+        },
+        {
+            "id": "13-iq-156",
+            "topicId": "13.4.1",
+            "question": "A method holds a lock and raises an event. What can go wrong and how do you restructure it?",
+            "answer": "The handlers are code you don't control, running while you hold the lock. They can take other locks in any order, call back into your object, wait for a thread that needs your lock, or just be slow and serialize every caller.\n\nUpdate state inside the lock, capture what the notification needs in a local, release, then raise the event. That means handlers may see a newer state or receive notifications out of order between threads; if order matters, publish to a single consumer queue instead.",
+            "keyPoints": [
+                "Foreign code under a lock",
+                "Deadlock and contention",
+                "Snapshot, release, then raise",
+                "Ordering trade-off; queue if needed"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.4.1.2.3"]
+        },
+        {
+            "id": "13-iq-157",
+            "topicId": "13.4.2",
+            "question": "Define livelock and starvation, with a realistic example of each.",
+            "answer": "In a livelock threads keep running and reacting to each other without progress: two workers that each take one lock, fail to get the other, release and retry in step. Distributed retry storms look the same.\n\nIn starvation the system progresses but some participant never does: a writer behind endless readers, low-priority work behind a constant stream of urgent items, or queued work items behind blocked pool threads. Livelock is fixed by breaking symmetry, starvation by a fairness or capacity policy.",
+            "keyPoints": [
+                "Livelock: busy, no progress",
+                "Starvation: others progress, one doesn't",
+                "Retry storms and writer starvation",
+                "Jitter vs fairness"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.4.2.1.1"]
+        },
+        {
+            "id": "13-iq-158",
+            "topicId": "13.4.2",
+            "question": "A service stops completing requests. How do you tell deadlock, livelock and starvation apart?",
+            "answer": "I look at CPU and stacks together. Near-zero CPU with threads parked on locks or waits that form a cycle suggests deadlock. High CPU with no completed work, and stacks moving between retry code, suggests livelock or a spin. If some requests finish and others wait, with a growing pool queue, it is starvation.\n\nI take two or three dumps or dotnet-stack snapshots some seconds apart. Unchanged stacks point to blocking; changing stacks with no throughput point to livelock. In a dump, syncblk shows Monitor owners.",
+            "keyPoints": [
+                "CPU level plus stacks",
+                "Compare snapshots over time",
+                "syncblk for owners",
+                "Queue length for starvation"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.4.2.1.2"]
+        },
+        {
+            "id": "13-iq-159",
+            "topicId": "13.4.2",
+            "question": "How do you design a retry backoff that doesn't cause livelock or overload a dependency?",
+            "answer": "Exponential delays with random jitter, so competing callers spread out, a cap on the delay, and a limit on attempts or a total deadline. Only retry failures that can succeed next time and operations that are safe to repeat.\n\nAt scale I add a retry budget or circuit breaker, because retries at several layers multiply. In-process, for very short contention, SpinWait already escalates from spinning to yielding; for anything longer I block on a proper primitive.",
+            "keyPoints": [
+                "Exponential backoff with jitter",
+                "Cap and deadline",
+                "Idempotent and transient only",
+                "Retry budgets; SpinWait only for tiny waits"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.4.2.2.1"]
+        },
+        {
+            "id": "13-iq-160",
+            "topicId": "13.4.2",
+            "question": "When is spinning better than blocking?",
+            "answer": "When the wait is expected to be shorter than the cost of putting a thread to sleep and waking it, and another core is running the holder. That is why Monitor and the Slim primitives spin briefly first.\n\nIt wastes CPU when the holder is preempted or the wait is long, and on one core the spinner delays the very thread it waits for. I rarely write it myself; if I do, I use SpinWait, which yields progressively, and prove the gain with a benchmark under oversubscription too.",
+            "keyPoints": [
+                "Very short waits on multi-core",
+                "Built into lock and Slim types",
+                "Wasteful if holder is preempted",
+                "Use SpinWait and measure"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.4.2.2.1"]
+        },
+        {
+            "id": "13-iq-161",
+            "topicId": "13.4.2",
+            "question": "Are .NET locks fair? When does that matter and what do you do about it?",
+            "answer": "Mostly not. lock and SemaphoreSlim don't promise first come, first served; letting a running thread grab a free lock avoids a costly wake-up and raises throughput. ReaderWriterLockSlim does favour waiting writers so readers can't starve them.\n\nIt matters when some caller's latency is unbounded or order is a requirement. Then I make order explicit, with a single consumer reading a FIFO channel, rather than hoping a lock provides it, and first try to shorten hold times so the question stops mattering.",
+            "keyPoints": [
+                "No FIFO guarantee",
+                "Throughput over fairness",
+                "Writer preference in RWLS",
+                "Use a queue when order matters"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.4.2.2.2"]
+        },
+        {
+            "id": "13-iq-162",
+            "topicId": "13.4.3",
+            "question": "How do you design a component so that it needs little or no locking?",
+            "answer": "Remove sharing or remove mutation. Keep state local to a request, pass immutable data between stages, and where state must change give it one owner that processes messages from a channel.\n\nWhat remains shared goes behind a small API on a concurrent collection or an atomically swapped snapshot. The trade-offs are allocation and copying, queueing latency, and that ownership doesn't help invariants that span several owners.",
+            "keyPoints": [
+                "Shared plus mutable is the problem",
+                "Immutable messages",
+                "Single owner with a channel",
+                "Costs: allocation and latency"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.4.3.1.1"]
+        },
+        {
+            "id": "13-iq-166",
+            "topicId": "13.4.3",
+            "question": "What do you look for when reviewing a pull request that adds locking?",
+            "answer": "Which invariant the lock protects, and whether every read and write of that state takes the same lock. Whether the lock object is private, whether anything slow or foreign runs inside, and whether a second lock is taken and in what order. No blocking on async work.\n\nThen whether a concurrent collection or immutable design would remove the lock, and whether there is a test or stress run for the concurrent path. A comment naming what the lock guards helps the next reader.",
+            "keyPoints": [
+                "Name the protected invariant",
+                "Same lock for all access",
+                "Nothing slow or foreign inside",
+                "Lock order and alternatives"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.4.3.1.1"]
+        },
+        {
+            "id": "13-iq-163",
+            "topicId": "13.4.3",
+            "question": "Why prefer higher-level abstractions over Thread and Monitor, and when would you still go low level?",
+            "answer": "Tasks, Parallel, channels and concurrent collections have been designed and tested for the hard cases: completion, exceptions, cancellation, back-pressure. Hand-built versions usually miss one of them, and reviewers have to re-prove them.\n\nI go low level when building infrastructure that needs a dedicated thread, or when a profile shows the abstraction's allocation or contention is the bottleneck. Then the custom part stays small, behind an interface, with stress tests and a benchmark that justifies it.",
+            "keyPoints": [
+                "Built-in completion, errors, cancellation",
+                "Less to review",
+                "Measured need for low level",
+                "Isolate and stress test"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.4.3.1.2"]
+        },
+        {
+            "id": "13-iq-164",
+            "topicId": "13.4.3",
+            "question": "How do you debug a concurrency problem in Visual Studio?",
+            "answer": "Parallel Stacks groups threads by shared frames so a pile-up on one lock is obvious, and the Threads window lets me switch, inspect locals and freeze or thaw threads to force an interleaving. The Tasks view shows logical async operations that aren't on any thread.\n\nDebugging changes timing, so a race may vanish under it. For those I use tracepoints or lightweight logging, stress loops, and code review of the shared state, then write a test that forces the interleaving with barriers.",
+            "keyPoints": [
+                "Parallel Stacks and Threads windows",
+                "Freeze and thaw",
+                "Tasks view for async",
+                "Debugger changes timing"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.4.3.2.1"]
+        },
+        {
+            "id": "13-iq-165",
+            "topicId": "13.4.3",
+            "question": "A Linux container is hung in production. What exactly do you collect and look for?",
+            "answer": "Before restarting, I collect evidence: dotnet-counters for CPU, thread count and queue length, dotnet-stack for managed stacks, and a dump with dotnet-dump, taking care with its size and sensitive data.\n\nIn analysis I use clrthreads and clrstack for what each thread is doing, syncblk for Monitor owners, and dumpasync for async operations waiting on something that never completes, which thread stacks won't show. syncblk doesn't cover SemaphoreSlim or System.Threading.Lock, so those need their objects inspected.",
+            "keyPoints": [
+                "Collect before restarting",
+                "dotnet-counters, dotnet-stack, dotnet-dump",
+                "syncblk, clrstack, dumpasync",
+                "syncblk misses semaphores and Lock"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.4.3.2.2"]
         },
         {
             "id": "13-iq-5",
@@ -120,64 +1038,87 @@
                     "answer": "PublicationOnly lets every racing thread run the factory and keeps the first result, which is the stampede we're trying to avoid. The default, ExecutionAndPublication, runs the factory once."
                 }
             ],
-            "relatedIds": ["13.5.1.1", "13.5.3.2.2"]
+            "relatedIds": ["13.5.1.1", "13.5.3.2.2"],
+            "topicId": "13.5.1"
         },
         {
-            "id": "13-iq-6",
-            "question": "Parallel.ForEach, PLINQ, Parallel.ForEachAsync and Task.WhenAll: how do you choose between them?",
-            "answer": "First I ask whether the work is CPU-bound or I/O-bound. For CPU-bound work over a collection, Parallel.For or ForEach suits side-effecting loops, with localInit and localFinally for aggregation and Partitioner.Create to batch tiny bodies. PLINQ suits query-shaped transformations that produce a result, with AsOrdered only when order matters. Both block the calling thread and use pool threads, so in a web request I'd think twice: parallelizing one request steals threads from the others.\n\nFor I/O-bound work, threads should wait without blocking. Parallel.ForEachAsync gives bounded concurrency, defaulting to the processor count, so I set MaxDegreeOfParallelism to what the downstream service can handle. Task.WhenAll suits a small, known set of independent calls; for large sets I bound it with a SemaphoreSlim or use ForEachAsync, otherwise I'd fire thousands of requests at once.\n\nIn every case I measure. Parallel overhead, false sharing and contention on shared state often make the parallel version slower than the serial one.",
+            "id": "13-iq-167",
+            "topicId": "13.5.1",
+            "question": "Is code that uses ConcurrentDictionary automatically thread-safe? Explain.",
+            "answer": "Each individual operation is safe, but a sequence of them isn't. ContainsKey followed by an indexer write, or reading a value, changing it and storing it back, can interleave with other threads.\n\nUse the combined operations: TryAdd, GetOrAdd, AddOrUpdate and TryUpdate with the expected value. The update delegate of AddOrUpdate can run more than once, so it must be pure. The stored values themselves aren't protected either: a List inside the dictionary still needs its own synchronization.",
             "keyPoints": [
-                "CPU-bound vs I/O-bound decides it",
-                "Parallel.* and PLINQ block and use pool threads; careful in servers",
-                "ForEachAsync or WhenAll for I/O; always bound concurrency",
-                "Aggregation without locks: local state, PLINQ",
-                "Measure: overhead, partitioning, false sharing"
+                "Single operations only are atomic",
+                "Use GetOrAdd, AddOrUpdate, TryUpdate",
+                "Delegates may rerun",
+                "Values need their own safety"
             ],
-            "followUps": [
-                {
-                    "question": "How are exceptions reported by each of them?",
-                    "answer": "Parallel.For and ForEach, and PLINQ, stop scheduling new iterations and throw an AggregateException with every exception that occurred. Awaiting Parallel.ForEachAsync or Task.WhenAll rethrows the first exception; to see all of them, inspect the returned task's Exception."
-                }
-            ],
-            "relatedIds": ["13.6.1", "13.6.2", "13.6.3"]
+            "followUps": [],
+            "relatedIds": ["13.5.1.1.1"]
         },
         {
-            "id": "13-iq-7",
-            "question": "How does cancellation work in .NET, and how do you design an API that supports it well?",
-            "answer": "Cancellation is cooperative. A CancellationTokenSource owns the decision, and the token is the read-only view you pass down. Work checks the token at safe points with ThrowIfCancellationRequested, or passes it to every async API it calls, and it reacts by throwing OperationCanceledException so callers can tell cancellation apart from failure.\n\nFor an API, I accept a CancellationToken as the last parameter, defaulting to default, and pass it through to every call. I don't swallow OperationCanceledException or turn it into a failure result. When I add my own timeout, I combine it with the caller's token using CreateLinkedTokenSource plus CancelAfter, and when I catch, I check which token fired, so a timeout can be reported differently from a caller giving up. I dispose sources I create, especially linked ones and ones with timers, and keep Register callbacks short and non-throwing.\n\nA subtle point: when passing a token to Task.Run, an OperationCanceledException carrying that same token makes the task Canceled rather than Faulted, while async methods treat any OperationCanceledException as cancellation.",
+            "id": "13-iq-168",
+            "topicId": "13.5.1",
+            "question": "Why can the GetOrAdd factory run more than once, and how do you guarantee a single execution?",
+            "answer": "The dictionary calls the factory outside its internal locks so that user code can't deadlock it. Concurrent callers missing the same key may each run it; one value wins and the others are discarded.\n\nStore Lazy<T> values: constructing the Lazy is cheap and only the winner's Value runs the work. For async work, store Lazy<Task<T>> and remove the entry if the task faults, otherwise the failure is cached forever. Also bound the cache; a dictionary has no eviction.",
             "keyPoints": [
-                "Cooperative: source vs token; throw OperationCanceledException",
-                "Last parameter, pass it everywhere, don't swallow it",
-                "Linked tokens and CancelAfter for timeouts; tell timeout apart from caller cancellation",
-                "Dispose CancellationTokenSource; short Register callbacks",
-                "Canceled vs Faulted task state rules"
+                "Factory runs outside locks",
+                "Lazy<T> or Lazy<Task<T>>",
+                "Evict failed entries",
+                "No built-in size limit"
             ],
-            "followUps": [
-                {
-                    "question": "What do you do with work that can't be canceled, such as a third-party call with no token?",
-                    "answer": "You can stop waiting for it with WaitAsync(token), but the work keeps running and its result or exception must still be observed. Be explicit that the operation is abandoned, not canceled, and protect any state it may still change."
-                }
-            ],
-            "relatedIds": ["13.7.3"]
+            "followUps": [],
+            "relatedIds": ["13.5.1.1.2"]
         },
         {
-            "id": "13-iq-8",
-            "question": "How do exceptions travel from tasks and parallel code back to the caller, and how do you make sure none are lost?",
-            "answer": "A task stores its exceptions. Wait() and Result throw an AggregateException wrapping them, while await and GetAwaiter().GetResult() rethrow the first one, keeping its original stack trace. With Task.WhenAll, the returned task holds every failure, but await surfaces only the first, so if every error matters I keep the WhenAll task and log task.Exception.InnerExceptions. Parallel loops and PLINQ throw an AggregateException after they stop; Flatten and Handle help when tasks were nested.\n\nThe usual way exceptions get lost is fire-and-forget. An unawaited task that faults raises TaskScheduler.UnobservedTaskException when it's finalized, but since .NET 4.5 it no longer crashes the process, so the failure is silent. I avoid async void except for event handlers. For background work, I either await it somewhere that owns its lifetime, like a hosted service, or wrap it in a helper that catches and logs. In a hosted service, an unhandled exception stops the host by default in modern .NET, which is usually what you want.",
+            "id": "13-iq-169",
+            "topicId": "13.5.1",
+            "question": "When do you choose ConcurrentQueue or ConcurrentStack, and what do they not give you?",
+            "answer": "A queue for FIFO processing, a stack when the newest item should go first, such as reusing recently returned objects. Both are thread-safe and non-blocking, with Try methods that report emptiness.\n\nThey don't wait for items, signal completion or bound capacity. Polling them in a loop burns CPU or adds latency. If consumers need to wait, I use a Channel or BlockingCollection, which can wrap a queue or stack.",
             "keyPoints": [
-                "AggregateException from Wait and Result; first exception from await",
-                "WhenAll: keep the task to read all inner exceptions",
-                "Unobserved exceptions don't crash since .NET 4.5; they're silent",
-                "No async void outside event handlers; own background work's lifetime",
-                "Flatten and Handle for nested aggregates"
+                "FIFO vs LIFO",
+                "Try methods, no blocking",
+                "No bound or completion",
+                "Use Channel when consumers must wait"
             ],
-            "followUps": [
-                {
-                    "question": "What happens to an exception thrown in async void?",
-                    "answer": "There's no task to store it in, so it's rethrown on the SynchronizationContext that was current when the method started, or on the thread pool if there wasn't one. That usually crashes the process."
-                }
+            "followUps": [],
+            "relatedIds": ["13.5.1.2.1"]
+        },
+        {
+            "id": "13-iq-170",
+            "topicId": "13.5.1",
+            "question": "What is ConcurrentBag optimized for, and why is it often the wrong choice?",
+            "answer": "It keeps per-thread local lists, so when the same threads add and take, most operations avoid contention. Object reuse inside a set of workers fits.\n\nIt gives no ordering, and in a pipeline where one side only produces and the other only consumes, consumers steal from other threads, which needs synchronization and performs worse than a queue. I default to ConcurrentQueue and pick the bag only when a benchmark of the real pattern shows a gain; for pooling there is also ObjectPool.",
+            "keyPoints": [
+                "Thread-local lists with stealing",
+                "Same thread adds and takes",
+                "No ordering",
+                "Default to ConcurrentQueue"
             ],
-            "relatedIds": ["13.7.4", "13.7.2.2.1"]
+            "followUps": [],
+            "relatedIds": ["13.5.1.2.2"]
+        },
+        {
+            "id": "13-iq-171",
+            "topicId": "13.5.2",
+            "question": "Why put a buffer between producers and consumers, and what questions do you ask when designing it?",
+            "answer": "It decouples their rates, absorbs bursts and lets me set the number of consumers independently. It also gives one place to observe backlog.\n\nI ask: how big can it get, what happens when it is full, how is completion signalled, what happens to items on a crash or shutdown, and does order matter with several consumers. If items must survive a restart, an in-memory buffer is the wrong tool and I use a durable queue.",
+            "keyPoints": [
+                "Decouples rates and absorbs bursts",
+                "Capacity and full policy",
+                "Completion and shutdown",
+                "Durability needs a broker"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.5.2.1.1"]
+        },
+        {
+            "id": "13-iq-172",
+            "topicId": "13.5.2",
+            "question": "What is back-pressure and what are your options when a bounded buffer is full?",
+            "answer": "It is the slowing of producers to what consumers can handle. Without it a fast producer grows the queue until latency and memory fail.\n\nOptions are to make the producer wait, reject the item so the caller can retry or shed load, or drop the oldest or newest when stale data is worthless. Channels express these through FullMode, and BlockingCollection blocks or times out on TryAdd. In a web request I'd rather fail fast with 429 or 503 than queue without limit.",
+            "keyPoints": ["Bound the buffer", "Wait, reject or drop", "BoundedChannelFullMode", "Shed load in request paths"],
+            "followUps": [],
+            "relatedIds": ["13.5.2.1.2"]
         },
         {
             "id": "13-iq-9",
@@ -203,7 +1144,599 @@
                     "answer": "Await the consumer tasks together with the producer, so that any fault surfaces. On a consumer failure, cancel a shared token, or complete the writer with the exception, so producers stop instead of waiting forever on a full channel."
                 }
             ],
-            "relatedIds": ["13.5.2"]
+            "relatedIds": ["13.5.2.2"],
+            "topicId": "13.5.2"
+        },
+        {
+            "id": "13-iq-173",
+            "topicId": "13.5.2",
+            "question": "How does a consumer of BlockingCollection process items, and what are the limits of that design?",
+            "answer": "It iterates GetConsumingEnumerable, which blocks until an item arrives, removes it, and ends once adding is complete and the collection is empty. Several consumers can share it and each item goes to one of them.\n\nEach waiting consumer holds a thread, so it suits dedicated threads more than pool work and doesn't fit async consumers. I pass a cancellation token, and I catch failures per item so one bad message doesn't kill the consumer and leave producers blocked on a full buffer.",
+            "keyPoints": [
+                "Consuming enumerable removes and waits",
+                "Blocks a thread",
+                "Cancellation token",
+                "Handle per-item errors"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.5.2.2.1"]
+        },
+        {
+            "id": "13-iq-174",
+            "topicId": "13.5.2",
+            "question": "How do you shut down a multi-producer, multi-consumer pipeline without losing items or hanging?",
+            "answer": "Stop the producers, wait for all of them, then mark the buffer complete exactly once, ideally in a finally block. Consumers drain what remains and exit, and then I await them.\n\nIf a consumer dies, producers can block forever on a full buffer, so failures cancel a shared token. A shutdown deadline needs a policy for leftovers: log, persist or requeue. With channels the same steps are Writer.TryComplete and ReadAllAsync, and completion can carry an exception.",
+            "keyPoints": [
+                "Complete once after all producers",
+                "Consumers drain then exit",
+                "Cancel on consumer failure",
+                "Deadline and leftover policy"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.5.2.2.2"]
+        },
+        {
+            "id": "13-iq-175",
+            "topicId": "13.5.3",
+            "question": "How can an immutable list add an item without copying everything, and what does that mean for thread safety?",
+            "answer": "ImmutableList is a balanced tree. Add creates a new path from the root and shares the other nodes with the old version, so it is O(log n) in time and new memory, and the old version stays valid.\n\nReading any one instance is safe without locks. Updating a shared variable is not automatically safe: two threads can both derive from the same version and one change is lost, so use ImmutableInterlocked.Update or a lock around the assignment.",
+            "keyPoints": [
+                "Persistent tree with shared nodes",
+                "O(log n) updates and reads",
+                "Instances are safe to read",
+                "Publishing updates still needs atomicity"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.5.3.1.1"]
+        },
+        {
+            "id": "13-iq-176",
+            "topicId": "13.5.3",
+            "question": "Why do immutable collections have builders?",
+            "answer": "Adding thousands of items one at a time creates an intermediate immutable version for each, with allocations to match, and for ImmutableArray a full copy every time. A builder mutates freely and produces the immutable result once with ToImmutable.\n\nThe builder itself isn't thread-safe, so I keep it local to the code that builds, then publish only the finished collection. If everything is known up front, CreateRange or a collection expression is enough.",
+            "keyPoints": [
+                "Avoid intermediate versions",
+                "Essential for ImmutableArray",
+                "Builder isn't thread-safe",
+                "Publish only the result"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.5.3.1.2"]
+        },
+        {
+            "id": "13-iq-177",
+            "topicId": "13.5.3",
+            "question": "Compare the performance of ImmutableArray, ImmutableList and List.",
+            "answer": "ImmutableArray wraps an array: indexing and iteration are as fast as an array, but every change copies all elements. ImmutableList is a tree: changes are O(log n), but indexing is O(log n) too, iteration has poor locality, and each element costs a node.\n\nList is cheapest to build and read but unsafe to mutate while shared. So for read-heavy, rarely changed data I use ImmutableArray or a frozen collection, and ImmutableList only when frequent versioned edits are really needed, after measuring.",
+            "keyPoints": [
+                "Array: fast reads, O(n) change",
+                "Tree: O(log n) both, more allocation",
+                "Choose by read/write ratio",
+                "Measure"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.5.3.2.1"]
+        },
+        {
+            "id": "13-iq-178",
+            "topicId": "13.5.3",
+            "question": "When would you choose immutable collections, frozen collections or concurrent collections?",
+            "answer": "Concurrent collections when many threads update shared contents continuously. Immutable collections when readers need a consistent point-in-time view or history, and updates are occasional. Frozen collections when data is built once or rarely and then read very often, since they spend more time building to make lookups faster.\n\nThe question I ask is whether readers must see a consistent whole. A ConcurrentDictionary enumeration isn't a snapshot, so for a routing table that must change all at once I swap a frozen snapshot.",
+            "keyPoints": [
+                "Concurrent: frequent updates",
+                "Immutable: snapshots and history",
+                "Frozen: build once, read often",
+                "Concurrent enumeration isn't a snapshot"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.5.3.2.2"]
+        },
+        {
+            "id": "13-iq-179",
+            "topicId": "13.5.3",
+            "question": "How would you reload a large lookup table at run time without blocking readers?",
+            "answer": "Build the new table completely off to the side, validate it, then publish it with a single reference assignment to a volatile field. Readers copy the reference once per operation and use that copy, so they never see a mix.\n\nMake sure only one reload runs at a time, keep the old table if the new one fails to load, and budget memory for both versions during the swap. If several writers change individual entries often, this design is wrong and a concurrent collection fits better.",
+            "keyPoints": [
+                "Build aside, swap one reference",
+                "Readers capture once",
+                "Single reloader and failure fallback",
+                "Double memory during swap"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.5.3.2.2"]
+        },
+        {
+            "id": "13-iq-6",
+            "question": "Parallel.ForEach, PLINQ, Parallel.ForEachAsync and Task.WhenAll: how do you choose between them?",
+            "answer": "First I ask whether the work is CPU-bound or I/O-bound. For CPU-bound work over a collection, Parallel.For or ForEach suits side-effecting loops, with localInit and localFinally for aggregation and Partitioner.Create to batch tiny bodies. PLINQ suits query-shaped transformations that produce a result, with AsOrdered only when order matters. Both block the calling thread and use pool threads, so in a web request I'd think twice: parallelizing one request steals threads from the others.\n\nFor I/O-bound work, threads should wait without blocking. Parallel.ForEachAsync gives bounded concurrency, defaulting to the processor count, so I set MaxDegreeOfParallelism to what the downstream service can handle. Task.WhenAll suits a small, known set of independent calls; for large sets I bound it with a SemaphoreSlim or use ForEachAsync, otherwise I'd fire thousands of requests at once.\n\nIn every case I measure. Parallel overhead, false sharing and contention on shared state often make the parallel version slower than the serial one.",
+            "keyPoints": [
+                "CPU-bound vs I/O-bound decides it",
+                "Parallel.* and PLINQ block and use pool threads; careful in servers",
+                "ForEachAsync or WhenAll for I/O; always bound concurrency",
+                "Aggregation without locks: local state, PLINQ",
+                "Measure: overhead, partitioning, false sharing"
+            ],
+            "followUps": [
+                {
+                    "question": "How are exceptions reported by each of them?",
+                    "answer": "Parallel.For and ForEach, and PLINQ, stop scheduling new iterations and throw an AggregateException with every exception that occurred. Awaiting Parallel.ForEachAsync or Task.WhenAll rethrows the first exception; to see all of them, inspect the returned task's Exception."
+                }
+            ],
+            "relatedIds": ["13.6.1.1", "13.6.2"],
+            "topicId": "13.6.1"
+        },
+        {
+            "id": "13-iq-180",
+            "topicId": "13.6.1",
+            "question": "What do you check before turning a for loop into Parallel.For?",
+            "answer": "That iterations don't depend on each other or on order, that everything they write is either per index or synchronized, that the types they touch are thread-safe, and that exceptions and cancellation are handled, since failures arrive as AggregateException.\n\nThen whether it is worth it: enough CPU work per iteration, and spare cores. On a server, one request parallelizing can take throughput from others. I benchmark against the sequential loop with realistic sizes.",
+            "keyPoints": [
+                "No dependencies or shared writes",
+                "Thread-safe types",
+                "AggregateException",
+                "Enough work to pay the overhead"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.6.1.1.1"]
+        },
+        {
+            "id": "13-iq-181",
+            "topicId": "13.6.1",
+            "question": "How do you choose MaxDegreeOfParallelism?",
+            "answer": "The default for Parallel.For and ForEach is no explicit limit, and the scheduler decides. For CPU work in a shared server I often cap it at or below the core count so other work keeps cores. For Parallel.ForEachAsync the default is the processor count, which is usually too low for I/O, where the right limit comes from what the downstream can take.\n\nI treat it as a setting to measure, and set 1 to check whether a bug disappears without parallelism.",
+            "keyPoints": [
+                "-1 default for Parallel.For",
+                "Cap for shared servers",
+                "I/O limit set by downstream",
+                "1 as a debugging aid"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.6.1.2.1"]
+        },
+        {
+            "id": "13-iq-182",
+            "topicId": "13.6.1",
+            "question": "Compare Break, Stop, cancellation and exceptions as ways to end a parallel loop early.",
+            "answer": "Break means no new iterations above this index, while all lower ones still run, which suits finding the first match in order. Stop means stop starting iterations as soon as possible, which suits finding any match. Neither interrupts running bodies, which can check the loop state.\n\nA cancellation token in ParallelOptions is for an external request and surfaces as OperationCanceledException. An exception also stops new iterations and arrives in an AggregateException. Side effects already made stay made.",
+            "keyPoints": [
+                "Break preserves lower indexes",
+                "Stop is as soon as possible",
+                "Token throws OperationCanceledException",
+                "No preemption or rollback"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.6.1.2.2"]
+        },
+        {
+            "id": "13-iq-183",
+            "topicId": "13.6.1",
+            "question": "Explain localInit and localFinally and why they matter for performance.",
+            "answer": "localInit creates state for each worker task, the body receives it and returns the updated value, and localFinally runs once per task to merge it into the shared result under a lock or Interlocked.\n\nSynchronization then happens a handful of times instead of once per element, so there is no contention or cache-line bouncing on the hot path. A worker task isn't a thread and there can be more than one per thread, so I don't use thread-statics for this.",
+            "keyPoints": ["Per-task state", "Merge once per task", "Removes hot-path contention", "Task, not thread"],
+            "followUps": [],
+            "relatedIds": ["13.6.1.3.1"]
+        },
+        {
+            "id": "13-iq-184",
+            "topicId": "13.6.2",
+            "question": "What does AsParallel change about a LINQ query, and when is ForAll preferable?",
+            "answer": "It switches to ParallelEnumerable operators that partition the source and run delegates on several pool threads. Execution stays deferred. The delegates must be thread-safe and free of order assumptions, and PLINQ may still run some query shapes sequentially.\n\nIterating with foreach merges results back to one thread. ForAll runs the action on the worker threads without merging, which is faster when each result is handled independently, but the action then has to be thread-safe.",
+            "keyPoints": [
+                "Partitioned parallel operators",
+                "Deferred execution",
+                "ForAll skips the merge",
+                "Delegates must be thread-safe"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.6.2.1.1"]
+        },
+        {
+            "id": "13-iq-185",
+            "topicId": "13.6.2",
+            "question": "What does AsOrdered cost and when do you need it?",
+            "answer": "By default PLINQ may return results in any order. AsOrdered preserves source order, which requires tracking positions and buffering results that finish early, and it affects operators such as Take and First.\n\nI use it when the consumer relies on order. If only part of the query does, AsUnordered relaxes it afterwards. If order comes from a later OrderBy anyway, preserving source order is wasted work.",
+            "keyPoints": [
+                "Unordered by default",
+                "Buffering and coordination cost",
+                "AsUnordered to relax",
+                "Not needed before OrderBy"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.6.2.1.2"]
+        },
+        {
+            "id": "13-iq-186",
+            "topicId": "13.6.2",
+            "question": "How do you tune a PLINQ query that is slower than the sequential version?",
+            "answer": "First ask whether it should be parallel: cheap delegates on small inputs lose to partitioning and merging overhead. Operators that need ordering or buffering add more.\n\nThen I adjust WithDegreeOfParallelism to the cores I want to use, merge options for first-result latency against throughput, and the partitioner if item costs are uneven, measuring each change with a benchmark. Often the honest answer is to remove AsParallel.",
+            "keyPoints": [
+                "Overhead vs work per item",
+                "Degree of parallelism",
+                "Merge options and partitioning",
+                "Benchmark against LINQ"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.6.2.2.1"]
+        },
+        {
+            "id": "13-iq-187",
+            "topicId": "13.6.2",
+            "question": "How are exceptions reported from a PLINQ query, and how do you handle partial failure?",
+            "answer": "The query runs when consumed, so that is where the try belongs. Failures come as an AggregateException, and once one is seen the query stops, without guaranteeing that every element was processed.\n\nIf one bad item shouldn't fail the batch, I catch inside the delegate and return a result that records success or error, then separate them afterwards. That keeps every input accounted for.",
+            "keyPoints": [
+                "try around consumption",
+                "AggregateException",
+                "Processing stops early",
+                "Return result objects for per-item errors"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.6.2.2.2"]
+        },
+        {
+            "id": "13-iq-188",
+            "topicId": "13.6.2",
+            "question": "When would you not use PLINQ even for CPU-heavy work?",
+            "answer": "When the work is I/O, when the source is a database query that should be executed by the database, when items must be processed in strict order with side effects, or in a busy web request where taking many cores per request lowers total throughput.\n\nPLINQ suits pure transformations over in-memory data with meaningful cost per element. For explicit control of loop state or per-worker buffers, Parallel.For is often clearer.",
+            "keyPoints": [
+                "Not for I/O or IQueryable providers",
+                "Avoid ordered side effects",
+                "Server throughput",
+                "Parallel.For for fine control"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.6.2.2.2"]
+        },
+        {
+            "id": "13-iq-189",
+            "topicId": "13.6.3",
+            "question": "Compare range and chunk partitioning.",
+            "answer": "Static range partitioning splits the index space up front: very low coordination and good locality, but a worker that drew the expensive items finishes late while others idle. Dynamic chunking hands out pieces as workers ask, balancing uneven work at the cost of more synchronization.\n\nFor tiny uniform bodies, Partitioner.Create with ranges also removes a delegate call per element. For skewed costs I prefer small dynamic chunks. I choose by measuring per-worker time, not by rule.",
+            "keyPoints": [
+                "Static: low overhead, can imbalance",
+                "Dynamic: balances, more coordination",
+                "Range partitioner for tiny bodies",
+                "Measure skew"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.6.3.1.1"]
+        },
+        {
+            "id": "13-iq-190",
+            "topicId": "13.6.3",
+            "question": "Your parallel version is slower than the sequential one. What are the likely causes?",
+            "answer": "Too little work per element, so scheduling and delegate calls dominate. Contention on a lock or Interlocked. False sharing. Memory or I/O bandwidth being the real limit, so more cores just wait. More allocation and therefore more GC. Or a large sequential part, which Amdahl's law says caps the gain.\n\nI benchmark at several sizes and degrees of parallelism and profile for contention, then batch work, localize state or drop the parallelism.",
+            "keyPoints": ["Overhead exceeds work", "Contention and false sharing", "Memory, I/O or GC limits", "Amdahl's law"],
+            "followUps": [],
+            "relatedIds": ["13.6.3.1.2"]
+        },
+        {
+            "id": "13-iq-191",
+            "topicId": "13.6.3",
+            "question": "What is wrong with timing code with a single Stopwatch measurement?",
+            "answer": "Stopwatch is the right clock, monotonic and high resolution, but one run includes JIT compilation, tiered recompilation, cold caches, a possible GC and whatever else the machine was doing. Debug builds and an attached debugger distort it further, and the JIT may remove unused work.\n\nFor a quick check I warm up, run many iterations in Release and look at the spread. For a decision I use BenchmarkDotNet. For production I use metrics and percentiles, not stopwatch prints.",
+            "keyPoints": [
+                "Warm-up and JIT tiers",
+                "Release, no debugger",
+                "Dead-code elimination",
+                "BenchmarkDotNet and percentiles"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.6.3.2.1"]
+        },
+        {
+            "id": "13-iq-192",
+            "topicId": "13.6.3",
+            "question": "How do you benchmark a parallel algorithm fairly?",
+            "answer": "With BenchmarkDotNet in Release: a sequential baseline, several input sizes and degrees of parallelism, the memory diagnoser, and results that are returned so work isn't optimized away. Setup stays outside the measured method.\n\nI run it on hardware like production, because core count, cache sizes and container CPU limits change the answer. I report error and allocations, not just the mean, and remember that an idle benchmark machine overstates what one request gets on a loaded server.",
+            "keyPoints": [
+                "Sequential baseline",
+                "Vary size and degree",
+                "MemoryDiagnoser; consume results",
+                "Realistic hardware and load"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.6.3.2.2"]
+        },
+        {
+            "id": "13-iq-193",
+            "topicId": "13.6.3",
+            "question": "What is false sharing and how do you detect and fix it?",
+            "answer": "Cores keep caches coherent in lines, typically 64 bytes. If threads write different variables that sit on the same line, every write invalidates the others' copy, so code with no logical sharing scales badly. Adjacent per-thread counters in an array are the classic case.\n\nSigns are poor or negative scaling without lock contention; hardware counters in a profiler can confirm it. Fix by accumulating in locals and writing once, or padding the slots so each has its own line, and verify with a benchmark.",
+            "keyPoints": [
+                "Cache-line granularity",
+                "Independent writes still collide",
+                "Accumulate locally or pad",
+                "Confirm with measurement"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.6.3.2.3"]
+        },
+        {
+            "id": "13-iq-194",
+            "topicId": "13.7.1",
+            "question": "Task.Run or Task.Factory.StartNew: which do you use and why?",
+            "answer": "Task.Run. It always uses the default scheduler, sets DenyChildAttach, and unwraps async delegates so awaiting it waits for the real work.\n\nStartNew uses TaskScheduler.Current unless told otherwise, so inside another task or a UI continuation it can run somewhere unexpected, and with an async lambda it returns Task<Task> that completes at the first await. I use it only when I need creation options or a custom scheduler, passing the scheduler explicitly and unwrapping.",
+            "keyPoints": [
+                "Run uses TaskScheduler.Default",
+                "Unwraps async delegates",
+                "StartNew uses Current scheduler",
+                "StartNew only for options"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.7.1.1.1"]
+        },
+        {
+            "id": "13-iq-195",
+            "topicId": "13.7.1",
+            "question": "How do you get results from several tasks, and why prefer await to Result?",
+            "answer": "Start the tasks first, then await Task.WhenAll, which returns results in the order given. Starting one and awaiting it before the next makes them sequential by accident.\n\nawait frees the thread while waiting and rethrows the original exception. Result blocks, wraps failures in AggregateException and can deadlock where there is a synchronization context. Reading Result after a task is known to be complete is safe but still wraps exceptions.",
+            "keyPoints": ["Start then WhenAll", "Order preserved", "Result blocks and wraps", "Deadlock risk with a context"],
+            "followUps": [],
+            "relatedIds": ["13.7.1.1.2"]
+        },
+        {
+            "id": "13-iq-196",
+            "topicId": "13.7.1",
+            "question": "When are Wait, WaitAll and WaitAny appropriate?",
+            "answer": "In synchronous code at a boundary where you can't be async, such as some legacy entry points, or in a test or tool without a context. WaitAll waits for every task and then throws all failures together; WaitAny returns the index of the first to finish without throwing its exception.\n\nElsewhere I use await with WhenAll or WhenAny, which don't block. After WaitAny I still need to observe the winner and deal with the rest.",
+            "keyPoints": [
+                "Only where async isn't possible",
+                "WaitAll aggregates exceptions",
+                "WaitAny returns an index",
+                "Prefer WhenAll and WhenAny"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.7.1.2.1"]
+        },
+        {
+            "id": "13-iq-197",
+            "topicId": "13.7.1",
+            "question": "Why is blocking on async code harmful even when it doesn't deadlock?",
+            "answer": "The waiting thread is parked and unavailable, while completing the operation may need another pool thread for the continuation. Under load, many parked threads starve the pool: latency climbs, CPU stays low and the pool grows slowly.\n\nThe fix is to be async through the whole call chain. ConfigureAwait(false) avoids the context deadlock but not the starvation, and wrapping in Task.Run just uses a second thread.",
+            "keyPoints": [
+                "Holds a thread while waiting",
+                "Starvation under load",
+                "ConfigureAwait doesn't fix it",
+                "Async all the way"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.7.1.2.2"]
+        },
+        {
+            "id": "13-iq-198",
+            "topicId": "13.7.1",
+            "question": "You have a synchronous interface you can't change and an async library. What do you do?",
+            "answer": "First I look for a truly synchronous API in the library, or a way to move the async work earlier, such as loading data at startup and serving it from memory. Changing the interface to add an async version is often cheaper than it looks.\n\nIf I must block, I do it in one documented place, make sure no synchronization context is involved, for instance by running through Task.Run, and add a timeout. I accept that it costs a thread and watch for starvation.",
+            "keyPoints": [
+                "Prefer a sync API or preload",
+                "Add an async path",
+                "Isolate the blocking in one place",
+                "Know the thread cost"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.7.1.2.2"]
+        },
+        {
+            "id": "13-iq-199",
+            "topicId": "13.7.2",
+            "question": "Why is await usually better than ContinueWith?",
+            "answer": "await continues only on success by default, rethrows the original exception, keeps normal control flow with try, using and loops, and returns to the captured context unless told not to. ContinueWith runs on any outcome, hands you the task, and uses TaskScheduler.Current.\n\nThat makes t.Result throw unexpectedly on failure and async continuations produce nested tasks. I keep ContinueWith for low-level scheduling needs, always passing a scheduler and options.",
+            "keyPoints": [
+                "Cleaner flow and exceptions",
+                "ContinueWith runs on any outcome",
+                "Scheduler default is Current",
+                "Nested tasks with async lambdas"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.7.2.1.1"]
+        },
+        {
+            "id": "13-iq-200",
+            "topicId": "13.7.2",
+            "question": "How do continuation options work, and what is the common trap?",
+            "answer": "They filter or shape the continuation: only on success, fault or cancellation, or run synchronously on the completing thread. If the condition isn't met, the continuation is canceled rather than skipped silently.\n\nThe trap is awaiting a continuation that only runs on fault: on success the await throws TaskCanceledException. ExecuteSynchronously is another: long work then runs on whatever thread completed the task. For logging failures, an async helper with try/catch is simpler.",
+            "keyPoints": [
+                "Filters on antecedent status",
+                "Unmet filter cancels the continuation",
+                "ExecuteSynchronously runs on completer",
+                "Async helper is clearer"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.7.2.1.2"]
+        },
+        {
+            "id": "13-iq-201",
+            "topicId": "13.7.2",
+            "question": "How does Task.WhenAll behave when tasks fail, and how do you collect every error?",
+            "answer": "It completes only after all tasks finish. If any failed, the returned task holds all their exceptions, but await rethrows just the first. To see the rest, keep the WhenAll task and read its Exception.InnerExceptions, or inspect each task.\n\nA failure doesn't cancel the others; if it should, I share a CancellationTokenSource and cancel it from the failing task. For large sets I also limit concurrency, because WhenAll over everything starts everything.",
+            "keyPoints": [
+                "Waits for all",
+                "await throws one; Exception has all",
+                "No automatic cancellation",
+                "Bound concurrency"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.7.2.2.1"]
+        },
+        {
+            "id": "13-iq-202",
+            "topicId": "13.7.2",
+            "question": "How do you use Task.WhenAny to add a timeout or take the first successful result, and what do you have to clean up?",
+            "answer": "WhenAny returns the first finished task, which may have failed, so I await it to see the outcome. For first success I remove failed tasks and repeat. For timeouts, WaitAsync with a TimeSpan or a linked token with CancelAfter is usually clearer than racing Task.Delay.\n\nThe losers keep running. I cancel them and observe their results, and a timeout on the waiting side doesn't stop the underlying operation unless it received the token.",
+            "keyPoints": [
+                "Winner may be faulted",
+                "Prefer WaitAsync or CancelAfter",
+                "Cancel and observe losers",
+                "Waiting stopped isn't work stopped"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.7.2.2.2"]
+        },
+        {
+            "id": "13-iq-203",
+            "topicId": "13.7.2",
+            "question": "Process 1,000 items by calling an API, handling results as they arrive. How do you structure it?",
+            "answer": "Parallel.ForEachAsync with a bounded degree of parallelism, handling each result inside the body, is the simplest. It respects cancellation and stops on failure. If I want tasks and results in completion order, Task.WhenEach on .NET 9 does that without repeatedly calling WhenAny, which scales quadratically.\n\nI decide whether one failure fails the batch, catch per item if not, and pick the limit from the API's capacity.",
+            "keyPoints": [
+                "Bounded Parallel.ForEachAsync",
+                "Task.WhenEach for completion order",
+                "Avoid a WhenAny loop",
+                "Per-item error policy"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.7.2.2.2"]
+        },
+        {
+            "id": "13-iq-7",
+            "question": "How does cancellation work in .NET, and how do you design an API that supports it well?",
+            "answer": "Cancellation is cooperative. A CancellationTokenSource owns the decision, and the token is the read-only view you pass down. Work checks the token at safe points with ThrowIfCancellationRequested, or passes it to every async API it calls, and it reacts by throwing OperationCanceledException so callers can tell cancellation apart from failure.\n\nFor an API, I accept a CancellationToken as the last parameter, defaulting to default, and pass it through to every call. I don't swallow OperationCanceledException or turn it into a failure result. When I add my own timeout, I combine it with the caller's token using CreateLinkedTokenSource plus CancelAfter, and when I catch, I check which token fired, so a timeout can be reported differently from a caller giving up. I dispose sources I create, especially linked ones and ones with timers, and keep Register callbacks short and non-throwing.\n\nA subtle point: when passing a token to Task.Run, an OperationCanceledException carrying that same token makes the task Canceled rather than Faulted, while async methods treat any OperationCanceledException as cancellation.",
+            "keyPoints": [
+                "Cooperative: source vs token; throw OperationCanceledException",
+                "Last parameter, pass it everywhere, don't swallow it",
+                "Linked tokens and CancelAfter for timeouts; tell timeout apart from caller cancellation",
+                "Dispose CancellationTokenSource; short Register callbacks",
+                "Canceled vs Faulted task state rules"
+            ],
+            "followUps": [
+                {
+                    "question": "What do you do with work that can't be canceled, such as a third-party call with no token?",
+                    "answer": "You can stop waiting for it with WaitAsync(token), but the work keeps running and its result or exception must still be observed. Be explicit that the operation is abandoned, not canceled, and protect any state it may still change."
+                }
+            ],
+            "relatedIds": ["13.7.3.1"],
+            "topicId": "13.7.3"
+        },
+        {
+            "id": "13-iq-204",
+            "topicId": "13.7.3",
+            "question": "Why are CancellationTokenSource and CancellationToken separate types?",
+            "answer": "It separates the right to request cancellation from the ability to observe it. The owner keeps the source; callees get only the token, so a library can't cancel its caller's work.\n\nThe source is disposable, which matters when it has a timer or registrations through linking. A source can't be reset after cancel in general, so each operation gets its own. Register callbacks run synchronously in Cancel by default, so they should be short.",
+            "keyPoints": [
+                "Request vs observe",
+                "Dispose sources",
+                "One source per operation",
+                "Callbacks run on the canceling thread"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.7.3.1.1"]
+        },
+        {
+            "id": "13-iq-205",
+            "topicId": "13.7.3",
+            "question": "How do you make a CPU-bound loop cancellable, and how often should it check?",
+            "answer": "Pass the token and call ThrowIfCancellationRequested at a granularity that gives acceptable response, such as once per item or per batch of small ones. Pass the same token to Task.Run so the task ends as Canceled rather than Faulted.\n\nThe token given to Task.Run only prevents starting and classifies the outcome; it doesn't interrupt anything. I leave state consistent at the check points and don't check halfway through an update.",
+            "keyPoints": [
+                "Check per unit of work",
+                "Pass token to Task.Run too",
+                "Token doesn't interrupt",
+                "Check at consistent points"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.7.3.1.2"]
+        },
+        {
+            "id": "13-iq-206",
+            "topicId": "13.7.3",
+            "question": "How do you combine a caller's token with your own timeout, and tell which one fired?",
+            "answer": "CreateLinkedTokenSource with the caller's token, then CancelAfter for the timeout, and pass the linked token down. Dispose the source when done, otherwise registrations on a long-lived parent token accumulate.\n\nIn the catch, if the caller's token is canceled, I let the OperationCanceledException flow as a normal cancel. Otherwise it was my timeout, which I report as a TimeoutException or a failure with context.",
+            "keyPoints": [
+                "Linked source plus CancelAfter",
+                "Dispose the linked source",
+                "Check the caller's token",
+                "Report timeouts distinctly"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.7.3.2.1"]
+        },
+        {
+            "id": "13-iq-207",
+            "topicId": "13.7.3",
+            "question": "What has to happen after an operation is canceled partway?",
+            "answer": "Resources are released through using and finally, and partial effects are either rolled back, completed or made safe to resume. Cleanup must not use the token that was just canceled, or it cancels itself; it gets its own token with a short timeout.\n\nPast a point of no return I stop honoring cancellation and finish. At the top level a requested cancel is logged as expected, not as an error.",
+            "keyPoints": [
+                "finally and await using",
+                "Separate token for cleanup",
+                "Define a point of no return",
+                "Don't log cancel as failure"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.7.3.2.2"]
+        },
+        {
+            "id": "13-iq-8",
+            "question": "How do exceptions travel from tasks and parallel code back to the caller, and how do you make sure none are lost?",
+            "answer": "A task stores its exceptions. Wait() and Result throw an AggregateException wrapping them, while await and GetAwaiter().GetResult() rethrow the first one, keeping its original stack trace. With Task.WhenAll, the returned task holds every failure, but await surfaces only the first, so if every error matters I keep the WhenAll task and log task.Exception.InnerExceptions. Parallel loops and PLINQ throw an AggregateException after they stop; Flatten and Handle help when tasks were nested.\n\nThe usual way exceptions get lost is fire-and-forget. An unawaited task that faults raises TaskScheduler.UnobservedTaskException when it's finalized, but since .NET 4.5 it no longer crashes the process, so the failure is silent. I avoid async void except for event handlers. For background work, I either await it somewhere that owns its lifetime, like a hosted service, or wrap it in a helper that catches and logs. In a hosted service, an unhandled exception stops the host by default in modern .NET, which is usually what you want.",
+            "keyPoints": [
+                "AggregateException from Wait and Result; first exception from await",
+                "WhenAll: keep the task to read all inner exceptions",
+                "Unobserved exceptions don't crash since .NET 4.5; they're silent",
+                "No async void outside event handlers; own background work's lifetime",
+                "Flatten and Handle for nested aggregates"
+            ],
+            "followUps": [
+                {
+                    "question": "What happens to an exception thrown in async void?",
+                    "answer": "There's no task to store it in, so it's rethrown on the SynchronizationContext that was current when the method started, or on the thread pool if there wasn't one. That usually crashes the process."
+                }
+            ],
+            "relatedIds": ["13.7.4.1", "13.7.2.2.1"],
+            "topicId": "13.7.4"
+        },
+        {
+            "id": "13-iq-208",
+            "topicId": "13.7.4",
+            "question": "Why do some waits throw AggregateException and await doesn't?",
+            "answer": "A task can represent several operations and hold several exceptions, so Wait and Result report the whole set in an AggregateException. await is designed to read like synchronous code, so it rethrows the first inner exception with its original stack trace.\n\nThe consequence is that catch blocks behave differently after switching styles, and that with WhenAll the other exceptions are easy to miss. GetAwaiter().GetResult() throws like await but still blocks.",
+            "keyPoints": [
+                "Tasks can hold many exceptions",
+                "await rethrows the first",
+                "Catch blocks differ by wait style",
+                "Read task.Exception for the rest"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.7.4.1.1"]
+        },
+        {
+            "id": "13-iq-209",
+            "topicId": "13.7.4",
+            "question": "How do you handle an AggregateException from parallel work properly?",
+            "answer": "Flatten it, since nested parallel operations nest aggregates, then decide per inner exception. Handle takes a predicate for those I can deal with and rethrows the rest in a new AggregateException.\n\nI log every inner exception with its item context, treat cancellation separately, and don't just rethrow the first and lose the others. When callers need per-item outcomes, returning results instead of throwing is clearer.",
+            "keyPoints": [
+                "Flatten first",
+                "Handle rethrows the unhandled",
+                "Log all inner exceptions",
+                "Per-item results when needed"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.7.4.1.2"]
+        },
+        {
+            "id": "13-iq-210",
+            "topicId": "13.7.4",
+            "question": "What happens to an exception from a task that nobody awaits?",
+            "answer": "It is stored on the task and nothing happens at the time. If the task is garbage-collected unobserved, TaskScheduler.UnobservedTaskException is raised, at an unpredictable moment, and by default the process continues.\n\nSo failures vanish silently: a background write stops working and nobody knows. I treat the event as a last-resort log, not as handling. An exception from async void or a raw thread is different: it takes the process down.",
+            "keyPoints": [
+                "Stored until observed",
+                "Event fires at GC time",
+                "Silent by default",
+                "async void and threads crash instead"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.7.4.2.1"]
+        },
+        {
+            "id": "13-iq-211",
+            "topicId": "13.7.4",
+            "question": "How do you run fire-and-forget work safely in a service?",
+            "answer": "Preferably I don't fire and forget: I put the work on a channel consumed by a BackgroundService, which gives bounded concurrency, logging, shutdown handling and a fresh dependency scope.\n\nIf something small must be detached, it goes through one helper that awaits it in try/catch and logs. It must not use request-scoped services that will be disposed, and anything that must not be lost belongs in a durable queue.",
+            "keyPoints": [
+                "Queue to a BackgroundService",
+                "Catch and log in one helper",
+                "Watch scoped service lifetimes",
+                "Durable queue for important work"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.7.4.2.2"]
         },
         {
             "id": "13-iq-10",
@@ -229,7 +1762,119 @@
                     "answer": "IHttpContextAccessor stores the current HttpContext in an AsyncLocal, and logging scopes and Activity.Current (distributed tracing) flow the same way. That's why HttpContext is reachable after an await, and why it shouldn't be captured into background work that outlives the request."
                 }
             ],
-            "relatedIds": ["13.8.1"]
+            "relatedIds": ["13.8.1.1"],
+            "topicId": "13.8.1"
+        },
+        {
+            "id": "13-iq-212",
+            "topicId": "13.8.1",
+            "question": "What are the pitfalls of [ThreadStatic]?",
+            "answer": "It only works on static fields, and an initializer runs once in the type initializer, so other threads see the default value. Pool threads are reused, so values leak from one work item to the next, and after await the code may be on another thread with a different value.\n\nI use it for per-thread caches such as a reusable buffer in synchronous code, initialized lazily on first use and cleared if it holds anything sensitive.",
+            "keyPoints": [
+                "Initializer runs once",
+                "Leaks across pooled work items",
+                "Breaks across await",
+                "Lazy initialize per thread"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.8.1.1.1"]
+        },
+        {
+            "id": "13-iq-213",
+            "topicId": "13.8.1",
+            "question": "When is ThreadLocal<T> the right tool?",
+            "answer": "When each thread needs its own instance, built by a factory, possibly per object rather than static: a non-thread-safe helper, or per-thread subtotals read later through Values with trackAllValues.\n\nIt is disposable, and tracked values stay alive until disposal, which can hold memory. It follows threads, not logical operations, so not for request data. For parallel loops, localInit is usually clearer than thread-local storage.",
+            "keyPoints": ["Factory per thread", "Values with trackAllValues", "Dispose", "Not for async flow"],
+            "followUps": [],
+            "relatedIds": ["13.8.1.1.2"]
+        },
+        {
+            "id": "13-iq-214",
+            "topicId": "13.8.1",
+            "question": "How does AsyncLocal flow, and why can changes seem to disappear?",
+            "answer": "The value is part of the ExecutionContext, which is captured at await, Task.Run and similar points and restored in the continuation. Changes flow down into callees, but a change made inside an async method doesn't flow back to its caller, because the caller's context is restored.\n\nIf a parent must see child updates, I put a mutable holder object in the AsyncLocal, set once, and guard it for concurrency. I keep it for ambient data such as correlation ids and pass business data as parameters.",
+            "keyPoints": ["Flows with ExecutionContext", "Down, not back up", "Mutable holder if needed", "Ambient data only"],
+            "followUps": [],
+            "relatedIds": ["13.8.1.2.1"]
+        },
+        {
+            "id": "13-iq-215",
+            "topicId": "13.8.1",
+            "question": "A logging correlation ID is sometimes wrong under load. Where do you look?",
+            "answer": "For values stored in [ThreadStatic] or ThreadLocal, which belong to threads and go stale when requests share the pool or continue on another thread. Also static fields, and AsyncLocal values holding one mutable object shared by several requests.\n\nThe fix is AsyncLocal, or better Activity and logging scopes, set at the start of each request. I'd reproduce with concurrent requests and assert each log entry carries its own id.",
+            "keyPoints": [
+                "Thread-bound storage is the usual cause",
+                "Static or shared mutable holder",
+                "Use Activity or logging scopes",
+                "Concurrent test"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.8.1.2.1"]
+        },
+        {
+            "id": "13-iq-216",
+            "topicId": "13.8.2",
+            "question": "Compare System.Threading.Timer and PeriodicTimer.",
+            "answer": "The Threading timer calls a callback on pool threads at intervals whether or not the previous call has finished, so overlaps and unhandled exceptions are your problem. It is cheap and flexible.\n\nPeriodicTimer is awaited in a loop: one consumer, no overlap, normal async code and cancellation, and missed ticks are coalesced. For periodic work in a service I use it inside a BackgroundService, and catch per iteration so one failure doesn't end the loop.",
+            "keyPoints": ["Callback vs await loop", "Overlap vs none", "Coalesced ticks", "Catch inside each iteration"],
+            "followUps": [],
+            "relatedIds": ["13.8.2.1.1"]
+        },
+        {
+            "id": "13-iq-217",
+            "topicId": "13.8.2",
+            "question": "What surprises people about System.Timers.Timer?",
+            "answer": "It is an event wrapper: Elapsed runs on the thread pool unless SynchronizingObject is set, can overlap with itself, and exceptions thrown from a handler are swallowed, so a broken job looks like it runs. Events already queued can still fire just after Stop.\n\nSetting AutoReset to false and restarting at the end of the handler prevents overlap. In new code I usually prefer PeriodicTimer.",
+            "keyPoints": [
+                "Elapsed on pool threads",
+                "Exceptions swallowed",
+                "May fire after Stop",
+                "AutoReset false to avoid overlap"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.8.2.1.2"]
+        },
+        {
+            "id": "13-iq-218",
+            "topicId": "13.8.2",
+            "question": "A periodic job sometimes runs longer than its interval. How do you handle it?",
+            "answer": "Decide what should happen: skip, queue one more run, or run concurrently. A PeriodicTimer loop naturally skips and coalesces. With callback timers, I guard with Interlocked.Exchange to skip, or use a one-shot timer rearmed after each run.\n\nI'd avoid lock in the callback, since queued callbacks pile up and hold pool threads. And I'd measure duration and alert, because a job that no longer fits its interval is a capacity problem. Across instances it needs a distributed lock or a scheduler.",
+            "keyPoints": [
+                "Choose an overlap policy",
+                "PeriodicTimer or one-shot rearm",
+                "Don't block callbacks on a lock",
+                "Monitor duration; multiple instances"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.8.2.2.1"]
+        },
+        {
+            "id": "13-iq-219",
+            "topicId": "13.8.2",
+            "question": "What can go wrong in a timer's lifetime, from creation to shutdown?",
+            "answer": "A timer that nothing references can be collected and silently stop. One that is never disposed keeps its callback target alive. Dispose doesn't wait for a callback already running, so shutdown can pull resources from under it.\n\nI keep it in a field of a long-lived owner and use DisposeAsync, which completes when callbacks have finished, or cancel a PeriodicTimer loop and await the loop task. The callback itself must catch exceptions, because an unhandled one from a Threading timer ends the process.",
+            "keyPoints": [
+                "Keep a reference",
+                "Dispose doesn't wait; DisposeAsync does",
+                "Await the loop task",
+                "Catch exceptions in callbacks"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.8.2.2.2"]
+        },
+        {
+            "id": "13-iq-220",
+            "topicId": "13.8.2",
+            "question": "How would you test code that depends on timers without sleeping?",
+            "answer": "Inject TimeProvider and create timers from it, then use FakeTimeProvider in tests to advance time deterministically. The logic done on each tick lives in its own method that can be called directly.\n\nBecause callbacks and continuations may still run on other threads, the test needs a signal that the work completed, such as a task, instead of a delay. That removes both flakiness and slow tests.",
+            "keyPoints": [
+                "TimeProvider injection",
+                "FakeTimeProvider advances time",
+                "Separate tick logic",
+                "Await a completion signal"
+            ],
+            "followUps": [],
+            "relatedIds": ["13.8.2.2.2"]
         }
     ],
     "sources": [
@@ -316,6 +1961,36 @@
         {
             "name": "ThreadLocal<T> class (API reference)",
             "url": "https://learn.microsoft.com/en-us/dotnet/api/system.threading.threadlocal-1",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Barrier",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/threading/barrier",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "CountdownEvent",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/threading/countdownevent",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "System.Collections.Immutable namespace",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.collections.immutable",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Thread-safe collections",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/collections/thread-safe/",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "PeriodicTimer class",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.threading.periodictimer",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Task-based asynchronous programming",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/task-based-asynchronous-programming",
             "license": "CC BY 4.0"
         }
     ]
