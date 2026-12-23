@@ -28,16 +28,49 @@
                                     "level": "subsection",
                                     "title": "Syntax Trees and Symbols",
                                     "parentId": "23.1.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Roslyn, the C# compiler, is also a library. It turns source text into a pipeline of objects that you can query: parsing produces syntax trees, declaration and binding produce symbols, and emit produces IL. Analyzers, source generators, IDE refactorings and code fixes all sit on top of the same objects the compiler itself uses.\n\nA syntax tree is a faithful picture of the text. It is made of nodes (declarations, statements, expressions), tokens (keywords, identifiers, punctuation) and trivia (whitespace, comments, directives). Nothing is thrown away, so ToFullString() on the root gives back the original file byte for byte. Trees are also immutable: \"changing\" a node with ReplaceNode or a With... method builds a new tree that shares the untouched parts with the old one. That is what lets an IDE keep many versions of a file cheaply and read them from several threads without locks.\n\nThe tree does not know what anything means. In x.Length, the parser cannot tell whether x is a local, a type or a namespace. For that you need a Compilation (all the trees plus the references) and its SemanticModel for one tree. The model returns symbols (INamedTypeSymbol, IMethodSymbol, IPropertySymbol) and type information. Symbols represent the declared entity wherever it came from, source or a referenced DLL.\n\nThe trade-off is cost. Walking syntax is cheap; binding is not, and a semantic model caches a lot of memory. Good tools filter on syntax first and ask semantic questions only for the few nodes that survive. Compare symbols with SymbolEqualityComparer.Default, never with == or by name, because two types named Task in different namespaces or assemblies are different symbols.\n\nA real case: a team writes a check that bans DateTime.Now. A text search flags comments and strings, and misses using Clock = System.DateTime;. The symbol answers correctly, because the alias resolves to the same type.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "The tree and the semantic model",
+                                            "language": "csharp",
+                                            "code": "#:package Microsoft.CodeAnalysis.CSharp@5.13.0\nusing Microsoft.CodeAnalysis;\nusing Microsoft.CodeAnalysis.CSharp;\nusing Microsoft.CodeAnalysis.CSharp.Syntax;\n\nvar tree = CSharpSyntaxTree.ParseText(\"class C { int Twice(int x) => x * 2; }\");\nvar core = MetadataReference.CreateFromFile(typeof(object).Assembly.Location);\nvar compilation = CSharpCompilation.Create(\"demo\", [tree], [core]);\nvar model = compilation.GetSemanticModel(tree);\n\nvar method = tree.GetRoot()\n    .DescendantNodes()\n    .OfType<MethodDeclarationSyntax>()\n    .Single();\n// The tree knows only what was typed.\nConsole.WriteLine(method.ReturnType); // Output 1: int\n// The semantic model knows what it means.\nIMethodSymbol symbol = model.GetDeclaredSymbol(method)!;\nConsole.WriteLine(\n    symbol.ReturnType.ToDisplayString(\n        SymbolDisplayFormat.CSharpErrorMessageFormat\n    )\n); // Output 2: int\nConsole.WriteLine(symbol.ReturnType.SpecialType); // Output 3: System_Int32\nConsole.WriteLine(symbol.ContainingType.Name); // Output 4: C",
+                                            "expectedOutput": "int\nint\nSystem_Int32\nC",
+                                            "runnable": true
+                                        },
+                                        {
+                                            "title": "Editing an immutable tree",
+                                            "language": "csharp",
+                                            "code": "#:package Microsoft.CodeAnalysis.CSharp@5.13.0\nusing Microsoft.CodeAnalysis;\nusing Microsoft.CodeAnalysis.CSharp;\nusing Microsoft.CodeAnalysis.CSharp.Syntax;\n\nvar tree = CSharpSyntaxTree.ParseText(\"var total = 1 + 2; // sum\");\nvar root = tree.GetRoot();\nvar literal = root.DescendantNodes().OfType<LiteralExpressionSyntax>().First();\nvar changed = root.ReplaceNode(\n    literal,\n    SyntaxFactory.ParseExpression(\"40\").WithTriviaFrom(literal)\n);\n\n// Trees are immutable: the original is untouched.\nConsole.WriteLine(root.ToFullString()); // Output 1: var total = 1 + 2; // sum\n// Spaces and comments survive as trivia.\nConsole.WriteLine(changed.ToFullString()); // Output 2: var total = 40 + 2; // sum",
+                                            "expectedOutput": "var total = 1 + 2; // sum\nvar total = 40 + 2; // sum",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Matching by identifier text instead of by symbol, which breaks on aliases, using static and same-named types.",
+                                        "Expecting ReplaceNode to modify the tree. It returns a new root; the old one is unchanged.",
+                                        "Asking the semantic model about every node in a file, which makes a build or the IDE noticeably slow."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Parse a class with two methods and print the name and return type symbol of each, using the semantic model.",
+                                        "starterCode": "using Microsoft.CodeAnalysis.CSharp;\n\nvar tree = CSharpSyntaxTree.ParseText(\n    \"class C { int A() => 1; string B() => \\\"\\\"; }\"\n);\n// Build a compilation, then query the model.",
+                                        "hints": [
+                                            "Filter DescendantNodes() to MethodDeclarationSyntax.",
+                                            "GetDeclaredSymbol returns an IMethodSymbol."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Work with syntax",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/roslyn-sdk/work-with-syntax",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Work with semantics",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/roslyn-sdk/work-with-semantics",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -60,32 +93,89 @@
                                     "level": "subsection",
                                     "title": "Writing a Generator",
                                     "parentId": "23.1.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A source generator is a component that runs inside the compiler, reads your compilation and adds new C# files to it. It can only add: it cannot rewrite or delete the code you wrote. That restriction is deliberate. It keeps your source meaning what it says, and it lets several generators run without fighting over the same text. The usual partner is partial: you declare public partial class Order and the generator supplies the other part.\n\nWhy bother, when reflection can do the same at run time? Generated code is ordinary code. It has no startup scanning cost, it works with trimming and Native AOT, mistakes show up as build errors, and you can step through it. The price is build complexity and a harder authoring model.\n\nWrite IIncrementalGenerator, not the older ISourceGenerator, which is deprecated because it regenerated everything on every keystroke. Initialize runs once and does not generate anything itself. It describes a pipeline: inputs (syntax, the compilation, additional files, analyzer options), transforms such as Select, Where, Combine and Collect, and outputs. The host runs the pipeline later, as often as needed.\n\nFor attribute-driven generators use ForAttributeWithMetadataName. It indexes attribute usage, so your predicate sees only candidate nodes and it is far cheaper than a hand-written CreateSyntaxProvider filter. Ship the attribute itself with RegisterPostInitializationOutput, so user code compiles against it before your pipeline runs. Report problems (a missing partial, an unsupported type) with diagnostics instead of throwing: an exception disables the generator for that build and the user sees only a vague warning plus a pile of missing-member errors.\n\nPackaging matters. The generator assembly targets netstandard2.0, because it must load into Visual Studio as well as the .NET SDK, and it is referenced with OutputItemType=\"Analyzer\". The example below hosts a generator in a console app only to show the moving parts.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A minimal attribute-driven generator",
+                                            "language": "csharp",
+                                            "code": "#:package Microsoft.CodeAnalysis.CSharp@5.13.0\nusing Microsoft.CodeAnalysis;\nusing Microsoft.CodeAnalysis.CSharp;\nusing Microsoft.CodeAnalysis.CSharp.Syntax;\n\nvar code = \"\"\"\n    [Describe]\n    public partial class Order { }\n    \"\"\";\nvar compilation = CSharpCompilation.Create(\n    \"demo\",\n    [CSharpSyntaxTree.ParseText(code)],\n    [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)],\n    new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)\n);\n\nvar driver = CSharpGeneratorDriver.Create(new DescribeGenerator());\nvar result = driver.RunGenerators(compilation).GetRunResult();\nforeach (var generated in result.Results[0].GeneratedSources)\n{\n    Console.WriteLine(generated.HintName); // Output 1: DescribeAttribute.g.cs, then Order.g.cs\n}\n\n[Generator]\npublic sealed class DescribeGenerator : IIncrementalGenerator\n{\n    public void Initialize(IncrementalGeneratorInitializationContext context)\n    {\n        // The marker attribute ships with the generator.\n        context.RegisterPostInitializationOutput(static ctx =>\n            ctx.AddSource(\n                \"DescribeAttribute.g.cs\",\n                \"internal sealed class DescribeAttribute : System.Attribute { }\"\n            )\n        );\n\n        // Extract a small value with equality, not a symbol or a node.\n        var names = context.SyntaxProvider.ForAttributeWithMetadataName(\n            \"DescribeAttribute\",\n            static (node, _) => node is ClassDeclarationSyntax,\n            static (ctx, _) => ctx.TargetSymbol.Name\n        );\n\n        context.RegisterSourceOutput(names, static (spc, name) =>\n            spc.AddSource(\n                $\"{name}.g.cs\",\n                $$\"\"\"public partial class {{name}} { public static string Describe() => \"{{name}}\"; }\"\"\"\n            )\n        );\n    }\n}",
+                                            "expectedOutput": "DescribeAttribute.g.cs\nOrder.g.cs",
+                                            "runnable": false
+                                        },
+                                        {
+                                            "title": "Referencing a generator project",
+                                            "language": "xml",
+                                            "code": "<ItemGroup>\n  <!-- Runs in the compiler; not copied to the output. -->\n  <ProjectReference\n    Include=\"../Describe.Generator/Describe.Generator.csproj\"\n    OutputItemType=\"Analyzer\"\n    ReferenceOutputAssembly=\"false\" />\n</ItemGroup>",
+                                            "runnable": false
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Targeting net10.0 or net11.0: the generator may load in one host and fail silently in another.",
+                                        "Forgetting partial on the target type and producing a confusing duplicate-type error instead of your own diagnostic.",
+                                        "Emitting type names without global::, so a user namespace with the same name hijacks them."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Extend the generator so that the output goes in the same namespace as the annotated class.",
+                                        "starterCode": "// In the transform, also capture the namespace:\n// ctx.TargetSymbol.ContainingNamespace",
+                                        "hints": [
+                                            "Return a record with the name and the namespace.",
+                                            "Check IsGlobalNamespace before writing a namespace line."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Incremental generators",
+                                            "url": "https://github.com/dotnet/roslyn/blob/main/docs/features/incremental-generators.md",
+                                            "license": "MIT"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "23.1.2.1.2",
                                     "level": "subsection",
                                     "title": "Caching and Performance",
                                     "parentId": "23.1.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A generator runs in the IDE while you type, so its speed is your editor's speed. The incremental pipeline helps only if its values can be compared. After each step the driver compares the new output with the previous one; when they are equal, it stops there and reuses everything downstream.\n\nThat makes equality the heart of generator design. Extract a small model as early as possible, usually a record of strings, booleans and other records, and let the rest of the pipeline see only that. Never put a SyntaxNode, a SemanticModel, a Compilation or an ISymbol in the model. They do not compare equal across edits, and holding them keeps old compilations alive in memory, which shows up as an IDE using gigabytes.\n\nRecords are not enough on their own. An array, List<T> or ImmutableArray<T> member compares by reference, so a record that holds one is never equal to a freshly built copy. Wrap collections in a type that implements sequence equality, or pass a comparer with WithComparer. Locations are another trap: a Location changes when you add a line above it, so store the file path and span as values if you need them for diagnostics.\n\nCombine with CompilationProvider is the most common mistake. The compilation changes on every edit, so everything after the combine reruns. Select the one fact you need from it first, such as whether a type exists or the assembly name, and combine with that.\n\nCheck it, do not assume it. Give steps names with WithTrackingName, create the driver with trackIncrementalGeneratorSteps: true, run twice with an unrelated edit in between, and assert that the output reasons are Cached or Unchanged. Unchanged means the step ran again and produced an equal value, so work after it was skipped; Cached means the step did not run at all. A Modified after an unrelated edit is a cache bug.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Proving a step is cached",
+                                            "language": "csharp",
+                                            "code": "#:package Microsoft.CodeAnalysis.CSharp@5.13.0\nusing Microsoft.CodeAnalysis;\nusing Microsoft.CodeAnalysis.CSharp;\nusing Microsoft.CodeAnalysis.CSharp.Syntax;\n\nvar options = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary);\nvar core = MetadataReference.CreateFromFile(typeof(object).Assembly.Location);\nvar compilation = CSharpCompilation.Create(\n    \"demo\",\n    [CSharpSyntaxTree.ParseText(\"class Order { }\")],\n    [core],\n    options\n);\n\nGeneratorDriver driver = CSharpGeneratorDriver.Create(\n    [new NameGenerator().AsSourceGenerator()],\n    driverOptions: new GeneratorDriverOptions(\n        default,\n        trackIncrementalGeneratorSteps: true\n    )\n);\ndriver = driver.RunGenerators(compilation);\n\n// An unrelated edit: a new file with no class in it.\nvar edited = compilation.AddSyntaxTrees(CSharpSyntaxTree.ParseText(\"// note\"));\ndriver = driver.RunGenerators(edited);\n\nvar steps = driver.GetRunResult().Results[0].TrackedSteps[\"Names\"];\nConsole.WriteLine(\n    string.Join(\", \", steps.SelectMany(s => s.Outputs).Select(o => o.Reason))\n); // Output 1: Unchanged\n\n[Generator]\npublic sealed class NameGenerator : IIncrementalGenerator\n{\n    public void Initialize(IncrementalGeneratorInitializationContext context)\n    {\n        var names = context\n            .SyntaxProvider.CreateSyntaxProvider(\n                static (node, _) => node is ClassDeclarationSyntax,\n                static (ctx, _) =>\n                    ((ClassDeclarationSyntax)ctx.Node).Identifier.Text\n            )\n            .WithTrackingName(\"Names\");\n\n        context.RegisterSourceOutput(names, static (spc, name) =>\n            spc.AddSource($\"{name}.g.cs\", $\"// {name}\")\n        );\n    }\n}",
+                                            "expectedOutput": "Unchanged",
+                                            "runnable": false
+                                        },
+                                        {
+                                            "title": "Why a record with an array misses",
+                                            "language": "csharp",
+                                            "code": "var first = new Model(\"Order\", new[] { \"Id\", \"Total\" });\nvar second = new Model(\"Order\", new[] { \"Id\", \"Total\" });\n// The array member compares by reference, so the cache misses.\nConsole.WriteLine(first == second); // Output 1: False\nConsole.WriteLine(first.Properties.SequenceEqual(second.Properties)); // Output 2: True\n\nrecord Model(string Name, string[] Properties);",
+                                            "expectedOutput": "False\nTrue",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Putting an ISymbol in the model: caching never hits and old compilations stay in memory.",
+                                        "Combining with the whole CompilationProvider, which reruns the output step on every keystroke.",
+                                        "Using ImmutableArray<T> in a record and assuming record equality compares the elements."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write an EquatableArray<T> record struct that compares element by element and use it in a model.",
+                                        "starterCode": "readonly record struct EquatableArray<T>(T[] Items)\n{\n    // Add Equals and GetHashCode.\n}",
+                                        "hints": ["SequenceEqual does the comparison.", "Combine element hashes with HashCode."]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Incremental generators cookbook",
+                                            "url": "https://github.com/dotnet/roslyn/blob/main/docs/features/incremental-generators.cookbook.md",
+                                            "license": "MIT"
+                                        },
+                                        {
+                                            "name": "Incremental generators",
+                                            "url": "https://github.com/dotnet/roslyn/blob/main/docs/features/incremental-generators.md",
+                                            "license": "MIT"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -100,16 +190,48 @@
                                     "level": "subsection",
                                     "title": "Testing and Debugging Generators",
                                     "parentId": "23.1.2.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A generator is a function from a compilation to source text, so it can be tested like one. Build a small CSharpCompilation from a test snippet, run it through CSharpGeneratorDriver, and inspect the results. The most valuable assertion is not about text: it is that the updated compilation has no errors. RunGeneratorsAndUpdateCompilation gives you that compilation, plus the diagnostics the generator itself reported.\n\nThen add a few exact-output tests. Snapshot tools such as Verify, or the Microsoft.CodeAnalysis.Testing packages, compare generated files with approved copies. Full snapshots catch accidental changes but become noisy when the template changes, so keep them few and make most tests about behaviour: compile the output, load it, and call the generated member.\n\nTest the unhappy paths too: a class that is not partial, a nested or generic type, a type in the global namespace, a keyword used as a name (@class), and two types with the same name in different namespaces. The last one catches duplicate hint names, which make AddSource throw. Also test incrementality, as the previous subsection describes.\n\nDebugging is unusual because the code runs inside the compiler process. The easiest route is the test itself: set a breakpoint and debug the test, which hosts the driver in your own process. To debug a real build, set IsRoslynComponent on the generator project and use the Visual Studio \"Roslyn Component\" debug profile. As a last resort, System.Diagnostics.Debugger.Launch() works, but remove it before committing. The build server caches analyzer assemblies, so after changing a generator run dotnet build-server shutdown if the old behaviour persists.\n\nTo see what was generated, set EmitCompilerGeneratedFiles to true. The files are written under obj/. They are for reading only: if you also include them in compilation, every type is defined twice.\n\nIn CI, treat the generator like any other library: run its tests against the oldest SDK you support as well as the newest, since a generator built against a newer Roslyn package will not load in an older compiler and the only symptom is missing members.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Asserting that the result compiles",
+                                            "language": "csharp",
+                                            "code": "#:package Microsoft.CodeAnalysis.CSharp@5.13.0\nusing Microsoft.CodeAnalysis;\nusing Microsoft.CodeAnalysis.CSharp;\n\nvar core = MetadataReference.CreateFromFile(typeof(object).Assembly.Location);\nvar runtime = MetadataReference.CreateFromFile(\n    Path.Combine(\n        Path.GetDirectoryName(typeof(object).Assembly.Location)!,\n        \"System.Runtime.dll\"\n    )\n);\nvar compilation = CSharpCompilation.Create(\n    \"demo\",\n    [CSharpSyntaxTree.ParseText(\"public partial class Order { }\")],\n    [core, runtime],\n    new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)\n);\n\nGeneratorDriver driver = CSharpGeneratorDriver.Create(new HelloGenerator());\ndriver.RunGeneratorsAndUpdateCompilation(\n    compilation,\n    out var output,\n    out var diagnostics\n);\n\n// Check both: the generator's own diagnostics and the compiled result.\nConsole.WriteLine(diagnostics.Length); // Output 1: 0\nvar errors = output\n    .GetDiagnostics()\n    .Count(d => d.Severity == DiagnosticSeverity.Error);\nConsole.WriteLine(errors); // Output 2: 0\nConsole.WriteLine(output.SyntaxTrees.Count()); // Output 3: 2\n\n[Generator]\npublic sealed class HelloGenerator : IIncrementalGenerator\n{\n    public void Initialize(IncrementalGeneratorInitializationContext context) =>\n        context.RegisterPostInitializationOutput(static ctx =>\n            ctx.AddSource(\n                \"Order.g.cs\",\n                \"public partial class Order { public int Id => 1; }\"\n            )\n        );\n}",
+                                            "expectedOutput": "0\n0\n2",
+                                            "runnable": false
+                                        },
+                                        {
+                                            "title": "Writing generated files to disk",
+                                            "language": "xml",
+                                            "code": "<PropertyGroup>\n  <!-- Writes generator output under obj/ so you can read it. -->\n  <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>\n</PropertyGroup>",
+                                            "runnable": false
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Testing only the generated text, so output that does not compile still passes.",
+                                        "Debugging against a stale generator held by the build server and concluding the fix did not work.",
+                                        "Using only the class name as the hint name, which throws when two namespaces declare it."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write a test harness method that runs a generator on a snippet and returns any compile errors.",
+                                        "starterCode": "static string[] Errors(string source, IIncrementalGenerator generator)\n{\n    // Build a compilation, run the driver, return error messages.\n    return [];\n}",
+                                        "hints": [
+                                            "Use RunGeneratorsAndUpdateCompilation.",
+                                            "Filter diagnostics to DiagnosticSeverity.Error."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Incremental generators cookbook",
+                                            "url": "https://github.com/dotnet/roslyn/blob/main/docs/features/incremental-generators.cookbook.md",
+                                            "license": "MIT"
+                                        },
+                                        {
+                                            "name": "Source generators overview",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/roslyn-sdk/source-generators-overview",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -132,32 +254,85 @@
                                     "level": "subsection",
                                     "title": "Writing an Analyzer",
                                     "parentId": "23.1.3.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "An analyzer is a compiler plug-in that reports diagnostics. It never produces code. Where a generator answers \"what code is missing?\", an analyzer answers \"what code is wrong?\", with a squiggle in the editor and a warning or error in CI. That makes it the right tool for rules a reviewer keeps repeating: no DateTime.Now, no .Result in request code, every handler must pass its CancellationToken.\n\nYou declare a DiagnosticDescriptor (ID, title, message, category, default severity), list it in SupportedDiagnostics, and register callbacks in Initialize. Choose the narrowest callback that answers the question. RegisterSyntaxNodeAction fits rules about how code is written. RegisterOperationAction works on the language-neutral operation tree, after binding, so DateTime.Now, Now under using static and an aliased type all look the same. RegisterSymbolAction fits naming and API-shape rules. Use RegisterCompilationStartAction to look up the types you care about once, and to register nothing when the library is not referenced.\n\nTwo lines belong in almost every analyzer. EnableConcurrentExecution() lets the host run callbacks in parallel, which means the analyzer must not keep mutable state in fields. ConfigureGeneratedCodeAnalysis says whether generated files are checked; usually they should not be, because the user cannot fix them.\n\nSeverity is policy, so leave it configurable. Consumers change it in .editorconfig with dotnet_diagnostic.APP001.severity = error, and TreatWarningsAsErrors can turn your warning into a broken build. A rule with false positives gets suppressed everywhere, and then it protects nothing. Before writing one, check whether a built-in CA rule or BannedApiAnalyzers already covers it.\n\nTest analyzers in both directions: sources that must report, and near misses that must stay silent. Markup such as [|...|] in the testing packages marks the expected span, so a test also proves that the squiggle lands where the user needs it. Then run the rule over a large real solution before release. That shows both false positives and speed, and dotnet build -p:ReportAnalyzer=true with detailed verbosity reports how long each analyzer took, which is the first thing to check when builds slow down after adding rules.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Banning DateTime.Now by symbol",
+                                            "language": "csharp",
+                                            "code": "#:package Microsoft.CodeAnalysis.CSharp@5.13.0\nusing System.Collections.Immutable;\nusing Microsoft.CodeAnalysis;\nusing Microsoft.CodeAnalysis.CSharp;\nusing Microsoft.CodeAnalysis.Diagnostics;\nusing Microsoft.CodeAnalysis.Operations;\n\nvar code = \"\"\"\n    class Job\n    {\n        void Run() { var now = System.DateTime.Now; }\n    }\n    \"\"\";\nvar compilation = CSharpCompilation.Create(\n    \"demo\",\n    [CSharpSyntaxTree.ParseText(code)],\n    [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)],\n    new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)\n);\n\nvar found = await compilation\n    .WithAnalyzers([new NoLocalNowAnalyzer()])\n    .GetAnalyzerDiagnosticsAsync();\nforeach (var d in found)\n{\n    var line = d.Location.GetLineSpan().StartLinePosition.Line + 1;\n    Console.WriteLine($\"{d.Id} line {line}\"); // Output 1: APP001 line 3\n}\n\n[DiagnosticAnalyzer(LanguageNames.CSharp)]\npublic sealed class NoLocalNowAnalyzer : DiagnosticAnalyzer\n{\n    private static readonly DiagnosticDescriptor Rule = new(\n        \"APP001\",\n        \"Avoid DateTime.Now\",\n        \"Use TimeProvider instead of DateTime.Now\",\n        \"Reliability\",\n        DiagnosticSeverity.Warning,\n        isEnabledByDefault: true\n    );\n\n    public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>\n        [Rule];\n\n    public override void Initialize(AnalysisContext context)\n    {\n        context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);\n        context.EnableConcurrentExecution();\n        context.RegisterCompilationStartAction(start =>\n        {\n            // Resolve the type once per compilation.\n            var dateTime = start.Compilation.GetTypeByMetadataName(\n                \"System.DateTime\"\n            );\n            start.RegisterOperationAction(\n                ctx =>\n                {\n                    var property = (\n                        (IPropertyReferenceOperation)ctx.Operation\n                    ).Property;\n                    if (\n                        property.Name == \"Now\"\n                        && SymbolEqualityComparer.Default.Equals(\n                            property.ContainingType,\n                            dateTime\n                        )\n                    )\n                    {\n                        ctx.ReportDiagnostic(\n                            Diagnostic.Create(\n                                Rule,\n                                ctx.Operation.Syntax.GetLocation()\n                            )\n                        );\n                    }\n                },\n                OperationKind.PropertyReference\n            );\n        });\n    }\n}",
+                                            "expectedOutput": "APP001 line 3",
+                                            "runnable": false
+                                        },
+                                        {
+                                            "title": "Setting severity for a team",
+                                            "language": "text",
+                                            "code": "# .editorconfig\n[*.cs]\ndotnet_diagnostic.APP001.severity = error",
+                                            "runnable": false
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Storing results from one callback in a mutable field while concurrent execution is enabled.",
+                                        "Reporting from a whole-compilation action what a node or operation action could, which delays feedback in the IDE.",
+                                        "Shipping a noisy rule as an error, so teams disable it completely."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write an analyzer rule that warns on Task.Result.",
+                                        "starterCode": "// Start from NoLocalNowAnalyzer.\n// Which type declares Result?",
+                                        "hints": [
+                                            "Look up System.Threading.Tasks.Task<TResult>.",
+                                            "Compare property.ContainingType.OriginalDefinition."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Write your first analyzer and code fix",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/roslyn-sdk/tutorials/how-to-write-csharp-analyzer-code-fix",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Code analysis configuration files",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/fundamentals/code-analysis/configuration-files",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "23.1.3.1.2",
                                     "level": "subsection",
                                     "title": "Code Fixes",
                                     "parentId": "23.1.3.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A code fix is the second half of a rule: the analyzer finds the problem and a CodeFixProvider offers to repair it. They are separate classes, usually in separate assemblies, because the fix needs the Workspaces APIs, which the command-line compiler does not load. The analyzer must run in every build; the fix only runs in an editor or in dotnet format.\n\nThe provider names the diagnostic IDs it handles in FixableDiagnosticIds. In RegisterCodeFixesAsync it finds the node at the diagnostic's span and registers a CodeAction. The action's delegate is lazy: it runs when the user previews or applies the fix, and returns a new Document or Solution. Nothing is edited in place, which is why the IDE can show a diff first.\n\nBuild the change with DocumentEditor or SyntaxNode replacement, not string concatenation. Carry over the original trivia, or comments and indentation vanish. Add Formatter.Annotation to new nodes so they are formatted to the user's settings, and Simplifier.Annotation so that fully qualified names are shortened where a using allows. Generate fully qualified names and let the simplifier trim them; a short name may not be in scope.\n\nThink about \"Fix all\". Returning WellKnownFixAllProviders.BatchFixer from GetFixAllProvider and giving each action a stable equivalenceKey lets a user apply the fix across a solution. The batch fixer computes each fix against the original document and merges the results, so overlapping edits are dropped. Fixes that add members or usings in the same place may need a custom provider.\n\nA fix must preserve meaning. Replacing DateTime.Now with a TimeProvider call changes the type from DateTime to DateTimeOffset, so a blind rewrite can break the build or behaviour. Offer only changes you can verify, and test them with before and after sources.\n\nCode fixes are also how a library migrates its users. Ship an analyzer that flags the obsolete call and a fix that writes the replacement, and an upgrade across hundreds of files becomes one reviewed pull request.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Applying an edit to a document",
+                                            "language": "csharp",
+                                            "code": "#:package Microsoft.CodeAnalysis.CSharp.Workspaces@5.13.0\nusing Microsoft.CodeAnalysis;\nusing Microsoft.CodeAnalysis.CSharp;\nusing Microsoft.CodeAnalysis.CSharp.Syntax;\nusing Microsoft.CodeAnalysis.Editing;\n\nusing var workspace = new AdhocWorkspace();\nvar project = workspace.AddProject(\"demo\", LanguageNames.CSharp);\nvar document = workspace.AddDocument(\n    project.Id,\n    \"Job.cs\",\n    Microsoft.CodeAnalysis.Text.SourceText.From(\n        \"class Job { object T = System.DateTime.Now; }\"\n    )\n);\n\nvar root = (await document.GetSyntaxRootAsync())!;\n// A real provider finds this node from the diagnostic's span.\nvar access = root.DescendantNodes()\n    .OfType<MemberAccessExpressionSyntax>()\n    .First();\n\nvar editor = await DocumentEditor.CreateAsync(document);\neditor.ReplaceNode(\n    access,\n    SyntaxFactory\n        .ParseExpression(\"System.TimeProvider.System.GetLocalNow()\")\n        .WithTriviaFrom(access)\n);\nvar text = await editor.GetChangedDocument().GetTextAsync();\nConsole.WriteLine(text); // Output 1: class Job { object T = System.TimeProvider.System.GetLocalNow(); }",
+                                            "expectedOutput": "class Job { object T = System.TimeProvider.System.GetLocalNow(); }",
+                                            "runnable": false
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Dropping trivia on the replaced node, which deletes comments.",
+                                        "Omitting equivalenceKey, so Fix all cannot group the actions.",
+                                        "Offering a fix that changes the expression's type and leaves code that no longer compiles."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Change the fix so it emits .DateTime at the end, keeping the original type.",
+                                        "starterCode": "// System.TimeProvider.System.GetLocalNow()\n// returns DateTimeOffset.",
+                                        "hints": [
+                                            "Add a member access to the replacement.",
+                                            "Check the trailing semicolon and trivia survive."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Write your first analyzer and code fix",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/roslyn-sdk/tutorials/how-to-write-csharp-analyzer-code-fix",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -189,32 +364,93 @@
                                     "level": "subsection",
                                     "title": "Inspecting a Lambda Tree",
                                     "parentId": "23.2.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "The same lambda can compile to two very different things. Assigned to Func<int, bool>, it becomes a method with IL that you can only call. Assigned to Expression<Func<int, bool>>, the compiler emits code that builds an object graph describing the lambda: a LambdaExpression with parameters and a body made of nodes such as BinaryExpression, MemberExpression and MethodCallExpression. You can inspect it, translate it to another language, rewrite it, or compile it.\n\nThis is what makes IQueryable<T> possible: a provider reads the tree and produces SQL instead of running your C#. It is also used for strongly typed member selection, mocking libraries and rule engines.\n\nEach node has a NodeType (the operation) and a Type (the static result type). The CLR class is coarser than the node type: Add, AndAlso and GreaterThan are all BinaryExpression. Captured variables are the surprise. A local used inside the lambda appears as a field access on a compiler-generated closure object, held in a ConstantExpression, not as the value. Translators evaluate that access to get a query parameter, and each execution sees the current value.\n\nThe compiler only converts a subset of C# to trees. A lambda with a statement body cannot be converted, and neither can await, dynamic, ?., tuple literals, ref and out arguments, throw expressions, pattern matching with is patterns, or local functions. Most features added after C# 3 are rejected with a compile error rather than silently changed, because every existing consumer of trees would have to learn the new node. That is why a query that compiles for a list can fail to compile for a database.\n\nA practical tool: Console.WriteLine(expression) prints a readable form, and the debugger's DebugView shows the full structure.\n\nC# has not widened this subset much, so check the current restrictions page when a lambda is rejected instead of assuming a newer language version lifted the rule.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Code or data",
+                                            "language": "csharp",
+                                            "code": "using System.Linq.Expressions;\n\nFunc<int, bool> code = x => x > 5;\nExpression<Func<int, bool>> data = x => x > 5;\n\nConsole.WriteLine(code.Method.ReturnType.Name); // Output 1: Boolean\nConsole.WriteLine(data); // Output 2: x => (x > 5)\nvar body = (BinaryExpression)data.Body;\nConsole.WriteLine(body.NodeType); // Output 3: GreaterThan\nConsole.WriteLine(body.Left); // Output 4: x\nConsole.WriteLine(((ConstantExpression)body.Right).Value); // Output 5: 5",
+                                            "expectedOutput": "Boolean\nx => (x > 5)\nGreaterThan\nx\n5",
+                                            "runnable": true
+                                        },
+                                        {
+                                            "title": "A captured variable in a tree",
+                                            "language": "csharp",
+                                            "code": "using System.Linq.Expressions;\n\nvar limit = 5;\nExpression<Func<int, bool>> over = x => x > limit;\nvar right = (MemberExpression)((BinaryExpression)over.Body).Right;\n\n// A captured variable is a field on a closure object, not a constant.\nConsole.WriteLine(right.NodeType); // Output 1: MemberAccess\nConsole.WriteLine(right.Member.Name); // Output 2: limit\n\nvar test = over.Compile();\nlimit = 100;\n// The tree reads the field when it runs.\nConsole.WriteLine(test(50)); // Output 3: False",
+                                            "expectedOutput": "MemberAccess\nlimit\nFalse",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Assuming a captured variable is a ConstantExpression holding its value.",
+                                        "Using ToString() output as a cache key: different closures and types can print the same.",
+                                        "Expecting ?. or a statement lambda to convert; both are compile errors."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write a method that takes Expression<Func<T, object>> and returns the member name it selects.",
+                                        "starterCode": "static string NameOf<T>(Expression<Func<T, object>> selector)\n{\n    // A value-type member is wrapped in Convert.\n    return \"\";\n}",
+                                        "hints": [
+                                            "The body may be a UnaryExpression of type Convert.",
+                                            "Then look for a MemberExpression."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Expression trees",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/advanced-topics/expression-trees/",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Expression tree restrictions",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/compiler-messages/expression-tree-restrictions",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "23.2.1.1.2",
                                     "level": "subsection",
                                     "title": "Building Trees by Hand",
                                     "parentId": "23.2.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "When the shape of a query is known only at run time, such as a search screen with optional filters, you build the tree yourself with the static methods on Expression: Parameter, Property, Constant, Equal, AndAlso, Call, Lambda. The result is the same kind of object the compiler produces, so a provider cannot tell the difference.\n\nThe factories are strictly typed. They do none of the conversions that C# does for you. Comparing an int? property with an int constant throws until you Convert one side; adding an int to a long is an error; string concatenation needs the string.Concat method rather than Add. Errors appear when the node is created, with messages that name CLR types, so build in small steps.\n\nA parameter is identified by object reference, not by name. Create one ParameterExpression and use that instance both in the body and in Expression.Lambda. Two parameters that both print as u are different, and compiling then fails with \"variable 'u' referenced from scope '', but it is not defined\".\n\nThe factory API can express more than C# lambdas: Block, Assign, Loop, TryCatch, local variables and labels. That makes it a small code generator for fast mappers and interpreters of user rules. Query providers, however, generally translate only the expression-like subset.\n\nWeigh the alternatives. For optional filters, chaining Where calls inside if statements gives the same SQL with no tree code. Build trees by hand only when the member or operator itself is dynamic. Also treat names from users as untrusted: Expression.Property(u, input) will happily filter on PasswordHash, so check against an allow-list.\n\nTest a hand-built tree by compiling it and running it over in-memory data, including nulls, and separately against the real provider. The two can disagree: in memory, a null string member throws when you call a method on it, while SQL quietly evaluates the comparison as unknown. Printing the finished lambda in a log also makes a bad filter much easier to diagnose.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Building a filter",
+                                            "language": "csharp",
+                                            "code": "using System.Linq.Expressions;\n\nvar user = Expression.Parameter(typeof(User), \"u\");\nvar body = Expression.AndAlso(\n    Expression.GreaterThanOrEqual(\n        Expression.Property(user, nameof(User.Age)),\n        Expression.Constant(18)\n    ),\n    Expression.Equal(\n        Expression.Property(user, nameof(User.Country)),\n        Expression.Constant(\"NL\")\n    )\n);\nvar filter = Expression.Lambda<Func<User, bool>>(body, user);\n\nConsole.WriteLine(filter); // Output 1: u => ((u.Age >= 18) AndAlso (u.Country == \"NL\"))\nConsole.WriteLine(filter.Compile()(new User(30, \"NL\"))); // Output 2: True\n\nrecord User(int Age, string Country);",
+                                            "expectedOutput": "u => ((u.Age >= 18) AndAlso (u.Country == \"NL\"))\nTrue",
+                                            "runnable": true
+                                        },
+                                        {
+                                            "title": "Statements that only the factories allow",
+                                            "language": "csharp",
+                                            "code": "using System.Linq.Expressions;\n\nvar value = Expression.Parameter(typeof(int), \"n\");\nvar result = Expression.Variable(typeof(int), \"result\");\nvar done = Expression.Label(typeof(int));\n\n// A factorial needs statements, which only the factory methods can build.\nvar block = Expression.Block(\n    [result],\n    Expression.Assign(result, Expression.Constant(1)),\n    Expression.Loop(\n        Expression.IfThenElse(\n            Expression.GreaterThan(value, Expression.Constant(1)),\n            Expression.MultiplyAssign(\n                result,\n                Expression.PostDecrementAssign(value)\n            ),\n            Expression.Break(done, result)\n        ),\n        done\n    )\n);\n\nvar factorial = Expression.Lambda<Func<int, int>>(block, value).Compile();\nConsole.WriteLine(factorial(5)); // Output 1: 120",
+                                            "expectedOutput": "120",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Creating a second ParameterExpression with the same name for the lambda.",
+                                        "Forgetting Expression.Convert when the two sides differ, for example int? and int.",
+                                        "Letting request input choose any property name, which exposes columns that should not be searchable."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Build u => u.Name == value where value is a method argument.",
+                                        "starterCode": "static Expression<Func<User, bool>> NameIs(string value)\n{\n    // One parameter, used twice.\n    return null!;\n}",
+                                        "hints": [
+                                            "Use Expression.Property and Expression.Constant.",
+                                            "Return Expression.Lambda<Func<User, bool>>."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Build expression trees",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/advanced-topics/expression-trees/expression-trees-building",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -229,32 +465,81 @@
                                     "level": "subsection",
                                     "title": "Visiting and Rewriting",
                                     "parentId": "23.2.1.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Expression trees are immutable, so changing one means building a new one. ExpressionVisitor does the walking for you. Visit dispatches to a method per node kind (VisitBinary, VisitMember, VisitParameter and so on). The base methods visit the children and return the same instance when nothing changed, or a rebuilt node when a child did. Override only what you care about, and call base.VisitX when you want the walk to continue below that node.\n\nThe classic use is combining two predicates. a.Body and b.Body refer to different ParameterExpression objects, so gluing them with AndAlso leaves one parameter undefined. A visitor that swaps one parameter for the other fixes it. Expression.Invoke(b, a.Parameters[0]) also compiles and runs in memory, but many query providers cannot translate an invocation node, so inlining the body is the portable answer.\n\nOther uses: replacing a marker method with real logic before a provider sees it, injecting a tenant filter, expanding a reusable expression into a larger query, or collecting the set of members a rule reads for logging and security checks.\n\nA visitor is also where you can evaluate the parts that do not depend on the lambda's parameter, turning closure accesses into constants. Do this with care: a constant embedded in a tree can become a literal in SQL, which defeats query plan caching and may hurt the database. Keeping values as closure or parameter accesses lets the provider send parameters.\n\nRecursion depth is a real limit. A filter built by chaining thousands of OrElse nodes forms a very deep left-leaning tree, and visiting or compiling it can overflow the stack, which kills the process and cannot be caught. Build balanced trees, or use Contains over a collection instead.\n\nBecause a visitor sees only node kinds it overrides, test it with trees that hide the target one level down, such as a parameter inside a method argument or a nested lambda.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Combining two predicates",
+                                            "language": "csharp",
+                                            "code": "using System.Linq.Expressions;\n\nExpression<Func<int, bool>> even = n => n % 2 == 0;\nExpression<Func<int, bool>> large = m => m > 10;\n\n// Give both bodies the same parameter before combining them.\nvar rewritten = new Swap(large.Parameters[0], even.Parameters[0]).Visit(\n    large.Body\n);\nvar both = Expression.Lambda<Func<int, bool>>(\n    Expression.AndAlso(even.Body, rewritten),\n    even.Parameters\n);\n\nConsole.WriteLine(both); // Output 1: n => (((n % 2) == 0) AndAlso (n > 10))\nConsole.WriteLine(both.Compile()(12)); // Output 2: True\n\nsealed class Swap(ParameterExpression from, ParameterExpression to)\n    : ExpressionVisitor\n{\n    protected override Expression VisitParameter(ParameterExpression node) =>\n        node == from ? to : node;\n}",
+                                            "expectedOutput": "n => (((n % 2) == 0) AndAlso (n > 10))\nTrue",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Combining bodies without unifying their parameters.",
+                                        "Using Expression.Invoke in a query that a database provider must translate.",
+                                        "Chaining thousands of OR terms and overflowing the stack."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write Or<T> that combines two predicates into one expression.",
+                                        "starterCode": "static Expression<Func<T, bool>> Or<T>(\n    this Expression<Func<T, bool>> left,\n    Expression<Func<T, bool>> right\n)\n{\n    return left;\n}",
+                                        "hints": [
+                                            "Reuse the parameter swapping visitor.",
+                                            "Use Expression.OrElse to keep short-circuiting."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Translate expression trees",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/advanced-topics/expression-trees/expression-trees-translating",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "ExpressionVisitor class",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.linq.expressions.expressionvisitor",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "23.2.1.2.2",
                                     "level": "subsection",
                                     "title": "Compiling and Caching",
                                     "parentId": "23.2.1.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Compile() turns a tree into a delegate. It emits IL into a dynamic method and the JIT then compiles it, so calls are about as fast as hand-written code. Creating the delegate is the expensive part: it costs many thousands of times more than calling it. Compiling inside a loop or per request is a common cause of high CPU and growing JIT time.\n\nSo compile once and cache, keyed by the things that change the code: the types and member names. A ConcurrentDictionary works; for per-type delegates a static field in a generic class is even cheaper. Pass values as parameters of the lambda, not as constants inside it, otherwise every new value needs a new tree and a new compile, and the cache grows without limit. GetOrAdd may run the factory twice under contention; wrap the value in Lazy<T> if that matters.\n\nDo not key a cache on the Expression object itself unless it is the same instance each time: two identical lambdas produce two objects that are not equal.\n\nSome platforms have no run-time code generation. Under Native AOT, Compile() falls back to an interpreter, which is much slower, and reflection over members the trimmer removed can fail. Compile(preferInterpretation: true) asks for the interpreter anywhere, which can be the better choice for a tree that runs once, because it skips IL generation and JIT. RuntimeFeature.IsDynamicCodeSupported tells you which world you are in.\n\nConsider the alternatives first. If types are known at build time, a source generator gives the same speed with no start-up cost and works with AOT. For private members, [UnsafeAccessor] (.NET 8) avoids both reflection and trees. Compiled trees earn their place when the shape arrives at run time, from configuration or user rules.\n\nWatch for this in production with the runtime's JIT counters: a number of compiled methods that keeps climbing under steady traffic usually means something is compiling per request.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A cached property getter",
+                                            "language": "csharp",
+                                            "code": "using System.Collections.Concurrent;\nusing System.Linq.Expressions;\nusing System.Reflection;\n\nvar order = new Order(7, \"open\");\nConsole.WriteLine(Getter<Order>.For(\"Id\")(order)); // Output 1: 7\nConsole.WriteLine(Getter<Order>.For(\"Status\")(order)); // Output 2: open\n// The second request returns the cached delegate.\nConsole.WriteLine(\n    ReferenceEquals(Getter<Order>.For(\"Id\"), Getter<Order>.For(\"Id\"))\n); // Output 3: True\n\nrecord Order(int Id, string Status);\n\nstatic class Getter<T>\n{\n    private static readonly ConcurrentDictionary<\n        string,\n        Func<T, object?>\n    > Cache = new();\n\n    public static Func<T, object?> For(string name) =>\n        Cache.GetOrAdd(name, static key =>\n        {\n            var target = Expression.Parameter(typeof(T), \"target\");\n            var property = typeof(T).GetProperty(\n                key,\n                BindingFlags.Public | BindingFlags.Instance\n            ) ?? throw new ArgumentException($\"No property {key}\");\n            var boxed = Expression.Convert(\n                Expression.Property(target, property),\n                typeof(object)\n            );\n            return Expression.Lambda<Func<T, object?>>(boxed, target).Compile();\n        });\n}",
+                                            "expectedOutput": "7\nopen\nTrue",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Calling Compile() on every request.",
+                                        "Baking values in as constants, so each value compiles and caches a new delegate.",
+                                        "Assuming Native AOT keeps the speed: the tree is interpreted."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Add a cached setter next to the getter.",
+                                        "starterCode": "static Action<T, TValue> Setter<T, TValue>(string name)\n{\n    // Expression.Assign with two parameters.\n    return null!;\n}",
+                                        "hints": ["Build Expression.Lambda<Action<T, TValue>>.", "Cache by property name."]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Expression<TDelegate>.Compile",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.linq.expressions.expression-1.compile",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Native AOT deployment",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/deploying/native-aot/",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -286,32 +571,88 @@
                                     "level": "subsection",
                                     "title": "Iterators and Deferred State",
                                     "parentId": "23.3.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A method that uses yield return is rewritten by the compiler into a class that is a state machine: a state number, a field for the current value, and fields for every local and parameter that must survive between items. Calling the method only creates that object. The body starts at the first MoveNext, runs to the next yield, saves its place and returns.\n\nLINQ operators work the same way. Where and Select return small objects that hold the source and your delegate. A chain is a stack of these objects, and each item is pulled through the whole stack before the next one is read. Nothing is buffered, so Take(5) over a huge or endless source stops early. Operators such as OrderBy, GroupBy and Reverse are deferred too, but must read the whole source before they can produce the first item.\n\nThree consequences matter in production. First, every enumeration runs again: calling Count() then foreach on a query over a database reader, a file or an expensive projection does the work twice, and may see different data. Materialise with ToList() or ToArray() when you need the results more than once. Second, captured variables are read at enumeration time, not when the query is built. Third, exceptions surface at enumeration, far from the line that wrote the query, and a try around the query's construction catches nothing.\n\nThe same rule affects argument checks. A guard at the top of an iterator method does not run until enumeration. Split the method: a normal method that validates and then returns a local iterator. Resources follow too: a using inside an iterator is disposed when the enumerator is, so a foreach that breaks early still cleans up, but a hand-written GetEnumerator call without Dispose does not.\n\nA second enumeration is also not safe for every source. Some sequences, such as a network stream wrapped in an iterator, can be read only once, so the second pass returns nothing or throws. Analyzer rule CA1851 flags likely multiple enumeration.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Deferred and repeated",
+                                            "language": "csharp",
+                                            "code": "IEnumerable<int> Numbers()\n{\n    Console.WriteLine(\"start\"); // Output 2: start (printed once per enumeration)\n    yield return 1;\n    yield return 2;\n}\n\nvar query = Numbers().Where(n => n > 0);\nConsole.WriteLine(\"built\"); // Output 1: built\nConsole.WriteLine(query.Sum()); // Output 3: 3\nConsole.WriteLine(query.Count()); // Output 4: 2",
+                                            "expectedOutput": "built\nstart\n3\nstart\n2",
+                                            "runnable": true
+                                        },
+                                        {
+                                            "title": "Late reading and eager guards",
+                                            "language": "csharp",
+                                            "code": "var threshold = 2;\nvar values = new List<int> { 1, 2, 3 };\nvar query = values.Where(v => v >= threshold);\n\nthreshold = 3;\nvalues.Add(4);\n// Both the capture and the source are read at enumeration.\nConsole.WriteLine(string.Join(\",\", query)); // Output 1: 3,4\n\ntry\n{\n    Check(null!);\n}\ncatch (ArgumentNullException)\n{\n    Console.WriteLine(\"thrown at the call\"); // Output 2: thrown at the call\n}\n\nstatic IEnumerable<int> Check(IEnumerable<int> source)\n{\n    // The guard is in the outer method, so it runs at once.\n    ArgumentNullException.ThrowIfNull(source);\n    return Core(source);\n\n    static IEnumerable<int> Core(IEnumerable<int> items)\n    {\n        foreach (var item in items)\n            yield return item;\n    }\n}",
+                                            "expectedOutput": "3,4\nthrown at the call",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Enumerating an expensive query twice, for Count() and then for the loop.",
+                                        "Returning a query that depends on a disposed context or stream.",
+                                        "Putting argument validation inside the iterator, so it throws later and elsewhere."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write TakeEveryOther<T> with an immediate null check and lazy results.",
+                                        "starterCode": "static IEnumerable<T> TakeEveryOther<T>(IEnumerable<T> source)\n{\n    yield break;\n}",
+                                        "hints": ["Use an outer method and a local iterator.", "Track a boolean across yield."]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Iterators",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/iterators",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Deferred execution and lazy evaluation",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/linq/deferred-execution-lazy-evaluation",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "23.3.1.1.2",
                                     "level": "subsection",
                                     "title": "Built-In Optimizations",
                                     "parentId": "23.3.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "LINQ to Objects is not a naive chain. Its operators recognise what they are given and take shortcuts. Count() reads the Count property of an ICollection<T>; ElementAt and Last index into an IList<T>; Contains on a HashSet<T> uses the hash lookup and its comparer. Internally the iterator classes also know about each other, so Select over a list carries the list's size along, Where followed by Select fuses into one iterator, and OrderBy(...).First() finds the minimum in one pass without sorting.\n\nThese optimisations change which of your delegates run. Since .NET Core 3, Select(f).ElementAt(2) may call f only for that element, while other shapes still run it for every item: on .NET 11, Select(f).Count() over a list calls f once per element. So a selector with side effects, such as logging, counting or lazy creation, can run fewer times than you expect. That is permitted: LINQ promises results, not how many times a selector runs. Keep selectors pure.\n\nTryGetNonEnumeratedCount (.NET 6) exposes the size knowledge: it returns true when the count is available without walking the source, which helps to pre-size a buffer without enumerating twice. A Where cannot answer it, because it must test every item.\n\nToList and ToArray benefit as well: with a known size they allocate the exact buffer once. Many operators over arrays are vectorised, for example Sum, Min, Max and Contains over primitive types.\n\nPerformance still differs from a loop. Each operator adds an allocation and an indirect call per item. That is irrelevant for a request that handles fifty rows and significant in a parser's inner loop. Measure with BenchmarkDotNet before replacing readable queries, and re-measure after upgrading, because these paths change with every release.\n\nTreat the shortcuts as implementation details. They differ between .NET versions and do not exist in every LINQ provider, so code that is correct only because a selector is or is not skipped will break on an upgrade. The same applies to tests that count how often a delegate ran.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Size and element shortcuts",
+                                            "language": "csharp",
+                                            "code": "var calls = 0;\nvar list = Enumerable.Range(1, 1000).ToList();\n\n// Count asks the source for its size instead of walking it.\nConsole.WriteLine(list.Select(x => x).TryGetNonEnumeratedCount(out var n)); // Output 1: True\nConsole.WriteLine(n); // Output 2: 1000\nConsole.WriteLine(list.Where(x => x > 0).TryGetNonEnumeratedCount(out _)); // Output 3: False\n\n// ElementAt on a projected list runs the selector for one item only (.NET 8 and later).\nvar third = list.Select(x =>\n    {\n        calls++;\n        return x * 2;\n    })\n    .ElementAt(2);\nConsole.WriteLine($\"{third} {calls}\"); // Output 4: 6 1",
+                                            "expectedOutput": "True\n1000\nFalse\n6 1",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Relying on a side effect inside Select that an optimisation may skip.",
+                                        "Assuming every Count() is O(1); after Where it walks the whole source.",
+                                        "Hand-optimising queries from memory of an old runtime instead of measuring."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Collect a sequence into an array, pre-sizing when the count is known.",
+                                        "starterCode": "static List<T> Collect<T>(IEnumerable<T> source)\n{\n    var list = new List<T>();\n    list.AddRange(source);\n    return list;\n}",
+                                        "hints": [
+                                            "Try TryGetNonEnumeratedCount first.",
+                                            "Pass the number to the List<T> constructor."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "TryGetNonEnumeratedCount",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.linq.enumerable.trygetnonenumeratedcount",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Performance improvements in .NET 10",
+                                            "url": "https://devblogs.microsoft.com/dotnet/performance-improvements-in-net-10/",
+                                            "license": "© Microsoft"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -334,32 +675,78 @@
                                     "level": "subsection",
                                     "title": "How a Provider Translates",
                                     "parentId": "23.3.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "IQueryable<T> has three things: an element type, an Expression that describes the query so far, and a Provider that can run it. The Queryable operators look like the Enumerable ones but take Expression<Func<...>>. Calling Where runs no filtering: it builds a MethodCallExpression that says \"call Where on the previous expression with this predicate\" and asks the provider for a new queryable around it.\n\nExecution happens when you enumerate, or call an operator that needs a result (Count, First, Sum), which goes to IQueryProvider.Execute. Only then does the provider walk the tree, turn it into its own language (SQL, an OData URL, a search query), send it, and materialise the results. Good providers cache the translation by the tree's shape and send captured values as parameters, so repeated queries are cheap and safe from injection.\n\nWhich interface a variable is typed as decides which methods bind. Overload resolution is static: if a repository returns IEnumerable<T> or you call AsEnumerable(), every later operator is LINQ to Objects. The query still looks the same, but the filter now runs in your process after the whole table has crossed the network. This is one of the most expensive one-word bugs in .NET.\n\nReturning IQueryable<T> from a data layer has the opposite trade-off. Callers can compose efficient queries, but the layer can no longer guarantee what SQL runs, the context must stay alive, and errors appear in code far from the data access. A common compromise is to keep IQueryable inside the layer and expose methods that return materialised results or accept a filter.\n\nWriting a provider is large work. Understanding the shape of one, as in the example, is what helps you predict what a real provider can and cannot do. EF Core specifics belong to the ASP.NET Web API tutorial.\n\nNote also that two enumerations of the same queryable send two requests. Deferred execution applies here too, with a network round trip as the price.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A provider that only records",
+                                            "language": "csharp",
+                                            "code": "using System.Linq.Expressions;\n\nvar query = new Capture<int>()\n    .Where(n => n > 3)\n    .OrderByDescending(n => n)\n    .Take(2);\n// Nothing ran: the operators only built a tree.\nvar call = (MethodCallExpression)query.Expression;\nwhile (true)\n{\n    Console.WriteLine(call.Method.Name); // Output 1: Take, then OrderByDescending, then Where\n    if (call.Arguments[0] is not MethodCallExpression inner)\n        break;\n    call = inner;\n}\n\nsealed class Capture<T> : IQueryable<T>, IOrderedQueryable<T>, IQueryProvider\n{\n    public Capture() => Expression = Expression.Constant(this);\n\n    private Capture(Expression expression) => Expression = expression;\n\n    public Expression Expression { get; }\n    public Type ElementType => typeof(T);\n    public IQueryProvider Provider => this;\n\n    public IQueryable<TElement> CreateQuery<TElement>(Expression expression) =>\n        new Capture<TElement>(expression);\n\n    public IQueryable CreateQuery(Expression expression) =>\n        throw new NotSupportedException();\n\n    public TResult Execute<TResult>(Expression expression) =>\n        throw new NotSupportedException();\n\n    public object Execute(Expression expression) =>\n        throw new NotSupportedException();\n\n    public IEnumerator<T> GetEnumerator() => throw new NotSupportedException();\n\n    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() =>\n        GetEnumerator();\n}",
+                                            "expectedOutput": "Take\nOrderByDescending\nWhere",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Typing a query as IEnumerable<T> and filtering a whole table in memory.",
+                                        "Returning a query after disposing the context that must execute it.",
+                                        "Expecting the database to be called when Where is written."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Print each operator's second argument as well as its name.",
+                                        "starterCode": "// call.Arguments[0] is the source.\n// call.Arguments[1] is the lambda or value.",
+                                        "hints": ["A lambda is wrapped in a Quote node.", "Take has a constant count."]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "IQueryable<T>",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.linq.iqueryable-1",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Query based on run-time state",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/linq/how-to-build-dynamic-queries",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "23.3.2.1.2",
                                     "level": "subsection",
                                     "title": "Where Translation Breaks",
                                     "parentId": "23.3.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "The compiler checks that a query is valid C#. Only the provider knows whether it can express it in its target language, and it finds out at run time. A call to your own method is opaque: the tree holds a MethodCallExpression naming it, not its body. The provider cannot turn that into SQL, so it throws, typically InvalidOperationException or NotSupportedException, when the query runs.\n\nThe usual breakers are custom methods and computed properties that exist only in C#, string overloads that take StringComparison, culture-sensitive formatting, some DateTime arithmetic, complex GroupBy shapes and anything using a type the provider cannot map. Semantics can differ without any exception: string comparison follows the database collation, so it may ignore case where C# would not; null follows SQL's three-valued logic unless the provider compensates; and Take without OrderBy returns an unspecified set of rows.\n\nEF Core allows C# code to run on the client only in the final projection. In a filter or a join it throws rather than silently loading every row, which older versions did. The fixes, in order of preference: express the logic with operators the provider knows; define the rule once as an Expression<Func<T, bool>> property and compose it, so it translates and also compiles for in-memory use; map a database function; or, when the data set is small and already filtered, call AsEnumerable() and continue in memory on purpose.\n\nTest against the real database engine. An in-memory fake runs your lambdas as C#, so untranslatable queries pass and collation differences never appear. Most providers can show the generated query, for example EF Core's ToQueryString(); reading it is the quickest way to catch a surprise before production does.\n\nUpgrades deserve the same care, since a new provider version can translate the same tree into different SQL.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A translator and its limit",
+                                            "language": "csharp",
+                                            "code": "using System.Linq.Expressions;\n\nExpression<Func<Product, bool>> good = p =>\n    p.Price > 10 && p.Name.StartsWith(\"A\");\nExpression<Func<Product, bool>> bad = p => Rules.IsPremium(p);\n\nConsole.WriteLine(Toy.Where(good.Body)); // Output 1: ((Price > 10) AND (Name LIKE 'A%'))\ntry\n{\n    Toy.Where(bad.Body);\n}\ncatch (NotSupportedException e)\n{\n    Console.WriteLine(e.Message); // Output 2: Cannot translate IsPremium\n}\n\nstatic class Rules\n{\n    public static bool IsPremium(Product p) => p.Price > 100;\n}\n\nrecord Product(string Name, decimal Price);\n\nstatic class Toy\n{\n    public static string Where(Expression e) =>\n        e switch\n        {\n            BinaryExpression b =>\n                $\"({Where(b.Left)} {Op(b.NodeType)} {Where(b.Right)})\",\n            MemberExpression m => m.Member.Name,\n            ConstantExpression c => $\"{c.Value}\",\n            MethodCallExpression\n            {\n                Method.Name: \"StartsWith\",\n                Arguments: [ConstantExpression prefix]\n            } call => $\"{Where(call.Object!)} LIKE '{prefix.Value}%'\",\n            MethodCallExpression call => throw new NotSupportedException(\n                $\"Cannot translate {call.Method.Name}\"\n            ),\n            _ => throw new NotSupportedException(\n                $\"Cannot translate {e.NodeType}\"\n            ),\n        };\n\n    private static string Op(ExpressionType type) =>\n        type switch\n        {\n            ExpressionType.AndAlso => \"AND\",\n            ExpressionType.GreaterThan => \">\",\n            _ => throw new NotSupportedException(type.ToString()),\n        };\n}",
+                                            "expectedOutput": "((Price > 10) AND Name LIKE 'A%')\nCannot translate IsPremium",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Calling a C# helper inside Where and finding out in production that it cannot be translated.",
+                                        "Testing queries against an in-memory provider only.",
+                                        "Silencing the error with AsEnumerable() before the filter, which loads the whole table."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Make the toy translator handle Price > 100 as a reusable expression instead of a method.",
+                                        "starterCode": "// static Expression<Func<Product, bool>> Premium = ...",
+                                        "hints": ["Declare the rule as an expression.", "Pass its Body to the translator."]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Client vs. server evaluation",
+                                            "url": "https://learn.microsoft.com/en-us/ef/core/querying/client-eval",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Collations and case sensitivity",
+                                            "url": "https://learn.microsoft.com/en-us/ef/core/miscellaneous/collations-and-case-sensitivity",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -391,32 +778,95 @@
                                     "level": "subsection",
                                     "title": "Value and Reference Type Code",
                                     "parentId": "23.4.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": ".NET generics are reified: List<int> and List<string> exist as distinct types at run time, unlike Java's erasure. The JIT compiles generic code when a combination is first used, and how it compiles depends on the type argument.\n\nFor each value type it produces a separate, specialised body. It knows the exact size and layout, so there is no boxing, calls on T can be direct and inlined, and a typeof(T) == typeof(int) test becomes a constant, so the other branches are removed. The cost is code size and JIT time: many value type combinations mean many copies.\n\nFor reference types it compiles one shared body, using the placeholder type System.__Canon, because every reference has the same size. To find the real type at run time, shared code consults a generic dictionary passed through a hidden argument or the object's method table. Operations such as typeof(T), new T[n], casts and calls to other generic methods may therefore cost a lookup, and some calls are not inlined. Each closed type still has its own static fields, which is why a generic static class makes a good per-type cache.\n\nIn practice this explains several performance idioms. A constraint such as where T : IEquatable<T> lets a struct be compared without boxing, while calling Equals(object) would box. EqualityComparer<T>.Default is devirtualised and fast for value types. Wrapping a primitive in a small struct type argument gives specialised code with no overhead, a trick used to select a strategy at compile time.\n\nUnder Native AOT all code is generated ahead of time. A value type combination that the compiler could not see, typically created through MakeGenericType or MakeGenericMethod, has no code and fails at run time. The build warns about this; do not ignore those warnings.\n\nCode sharing also explains a benchmark surprise: the same generic method can be fast with int and noticeably slower with string, so measure with the type arguments you really use.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Statics belong to each closed type",
+                                            "language": "csharp",
+                                            "code": "Describe<int>.Run(); // Output 1: Int32 #1\nDescribe<long>.Run(); // Output 2: Int64 #1\nDescribe<string>.Run(); // Output 3: String #1\nDescribe<string>.Run(); // Output 4: String #2\nDescribe<object>.Run(); // Output 5: Object #1\n\nstatic class Describe<T>\n{\n    // Each closed type gets its own statics, even when code is shared.\n    private static int calls;\n\n    public static void Run() =>\n        Console.WriteLine($\"{typeof(T).Name} #{++calls}\");\n}",
+                                            "expectedOutput": "Int32 #1\nInt64 #1\nString #1\nString #2\nObject #1",
+                                            "runnable": true
+                                        },
+                                        {
+                                            "title": "A constrained call without boxing",
+                                            "language": "csharp",
+                                            "code": "var before = GC.GetAllocatedBytesForCurrentThread();\nvar total = 0;\nfor (var i = 0; i < 100_000; i++)\n{\n    total += Compare(i, i);\n}\nvar generic = GC.GetAllocatedBytesForCurrentThread() - before;\n\n// A constrained call on a struct does not box.\nConsole.WriteLine(total); // Output 1: 100000\nConsole.WriteLine(generic < 1000); // Output 2: True\n\nstatic int Compare<T>(T a, T b)\n    where T : IEquatable<T> => a.Equals(b) ? 1 : 0;",
+                                            "expectedOutput": "100000\nTrue",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Expecting a static field in a generic class to be shared by all type arguments.",
+                                        "Comparing through object.Equals in generic code and boxing every value.",
+                                        "Using MakeGenericType with value types in an AOT app."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Make a generic cache that computes a description once per type.",
+                                        "starterCode": "static class Info<T>\n{\n    // A static readonly field runs once per closed type.\n}",
+                                        "hints": ["Initialise the field from typeof(T).", "No dictionary is needed."]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Generics in the runtime",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/programming-guide/generics/generics-in-the-run-time",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Shared generics design",
+                                            "url": "https://github.com/dotnet/runtime/blob/main/docs/design/coreclr/botr/shared-generics.md",
+                                            "license": "MIT"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "23.4.1.1.2",
                                     "level": "subsection",
                                     "title": "Static Abstract Members and Devirtualization",
                                     "parentId": "23.4.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A static abstract interface member (C# 11, .NET 7) lets a generic method call a static method, operator or property on its type parameter: T.Zero, T.Parse(text), left + right. It is the basis of generic math (INumber<T>) and of IParsable<T>. The interface usually takes itself as a type argument, IFactory<TSelf> where TSelf : IFactory<TSelf>, so that return types are the implementing type.\n\nThere is no instance, so nothing can dispatch on an object at run time. The target is fixed by the type argument. You cannot call such a member on the interface itself, and using the interface as a type argument is restricted, because it has no implementation to call. When the JIT specialises for a value type, the call is direct and can be inlined, so generic math over int compiles to about the same code as a hand-written loop. For reference types the shared body must look the target up, which costs more.\n\nDevirtualisation is the related idea for instance calls: when the JIT can prove the exact type of the receiver, it replaces the virtual or interface call with a direct one, and then may inline it. Sealed classes help, structs passed as constrained type parameters always qualify, and tiered compilation with dynamic PGO (on by default since .NET 8) guesses the common type at a call site and checks it with a cheap test. .NET 10 and 11 extend devirtualisation to more cases, including array interface calls in .NET 10 and more generic virtual methods in .NET 11.\n\nNote the difference between Total(IShape shape) and Total<TShape>(TShape shape) where TShape : IShape. The first boxes a struct and calls through the interface. The second compiles a version for the struct, with no box. Design for clarity first and reach for the generic form on paths that a profiler shows to be hot.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Generic math and a static factory",
+                                            "language": "csharp",
+                                            "code": "using System.Numerics;\n\nConsole.WriteLine(Sum<int>([1, 2, 3])); // Output 1: 6\nConsole.WriteLine(Sum<double>([0.5, 0.25])); // Output 2: 0.75\nConsole.WriteLine(Parse<Money>(\"12\").Amount); // Output 3: 12\n\nstatic T Sum<T>(ReadOnlySpan<T> values)\n    where T : INumber<T>\n{\n    var total = T.Zero;\n    foreach (var value in values)\n        total += value;\n    return total;\n}\n\nstatic T Parse<T>(string text)\n    where T : IFactory<T> => T.Create(text);\n\ninterface IFactory<TSelf>\n    where TSelf : IFactory<TSelf>\n{\n    static abstract TSelf Create(string text);\n}\n\nreadonly record struct Money(decimal Amount) : IFactory<Money>\n{\n    public static Money Create(string text) => new(decimal.Parse(text));\n}",
+                                            "expectedOutput": "6\n0.75\n12",
+                                            "runnable": true
+                                        },
+                                        {
+                                            "title": "Interface parameter or constrained generic",
+                                            "language": "csharp",
+                                            "code": "IShape shape = new Square(3);\nvar sealedShape = new Square(3);\n\n// Both print the same; only the dispatch differs.\nConsole.WriteLine(shape.Area()); // Output 1: 9\nConsole.WriteLine(Total(sealedShape)); // Output 2: 9\n\n// A struct type argument makes the JIT compile a direct call.\nstatic int Total<TShape>(TShape value)\n    where TShape : IShape => value.Area();\n\ninterface IShape\n{\n    int Area();\n}\n\nreadonly struct Square(int side) : IShape\n{\n    public int Area() => side * side;\n}",
+                                            "expectedOutput": "9\n9",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Taking an interface parameter on a hot path and boxing every struct passed in.",
+                                        "Trying to call a static abstract member through the interface instead of a type parameter.",
+                                        "Sealing or restructuring code for devirtualisation without a benchmark that shows it matters."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write a generic Average for any number type.",
+                                        "starterCode": "static T Average<T>(ReadOnlySpan<T> values)\n    where T : INumber<T>\n{\n    return T.Zero;\n}",
+                                        "hints": [
+                                            "Convert the length with T.CreateChecked.",
+                                            "Think about integer division and empty input."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Static abstract interface members",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/advanced-topics/interface-implementation/static-virtual-interface-members",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Performance improvements in .NET 11",
+                                            "url": "https://devblogs.microsoft.com/dotnet/performance-improvements-in-net-11/",
+                                            "license": "© Microsoft"
+                                        }
+                                    ]
                                 }
                             ]
                         }
