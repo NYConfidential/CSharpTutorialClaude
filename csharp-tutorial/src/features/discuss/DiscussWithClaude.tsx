@@ -117,7 +117,7 @@ export function DiscussWithClaude<M extends CodeDiscussMode = DiscussMode>({
         // Copy before the new tab takes focus: browsers only let a focused page write to the clipboard.
         const copied = navigator.clipboard?.writeText(prompt.full);
         const opened = "Opened Claude in a new tab.";
-        const thing = kind === "question" ? "question" : kind === "subsection" ? "text" : "code";
+        const thing = kind === "question" ? "question" : kind === "subsection" ? "subsection's name" : "code";
 
         if (copied) {
             copied.then(
@@ -166,8 +166,10 @@ export function DiscussWithClaude<M extends CodeDiscussMode = DiscussMode>({
                 <div className="discuss-menu" id={menuId} ref={menuRef}>
                     {showNote && (
                         <p className="discuss-note">
-                            Opens Claude in a new tab with this {kind} filled in, and copies the prompt. Only the lesson content
-                            is sent. This tab stays where it is.
+                            {kind === "subsection"
+                                ? "Opens Claude in a new tab naming this subsection, and copies the prompt. Its text is not sent."
+                                : `Opens Claude in a new tab with this ${kind} filled in, and copies the prompt. Only the lesson content is sent.`}{" "}
+                            This tab stays where it is.
                         </p>
                     )}
                     <ul>

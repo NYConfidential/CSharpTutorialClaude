@@ -51,7 +51,7 @@ export function SubsectionView({ node, onPick }: Props) {
                             kind="subsection"
                             subject={levelLabel(node.id)}
                             modes={SUBSECTION_MODES}
-                            build={(mode) => buildSubsectionPrompt(mode, node)}
+                            build={(mode) => buildSubsectionPrompt(mode, promptContext.crumbs)}
                         />
                         {listen && <ListenButton node={node} />}
                     </div>

@@ -8,11 +8,11 @@
 
 import { tutorial } from "../../app/tutorials";
 import type { AssessmentQuestion, InterviewQuestion, QuestionKind } from "../../types/assessment";
-import type { CodeExample, Exercise, QuizQuestion, SubsectionNode } from "../../types/lesson";
+import type { CodeExample, Exercise, QuizQuestion } from "../../types/lesson";
 
 export type DiscussMode = "explain" | "tradeoffs" | "quiz";
 
-/** A code box's or subsection's menu has one more item: its code or text on its own, for the reader's own question. */
+/** A code box's or subsection's menu has one more item: its code or name on its own, for the reader's own question. */
 export type CodeDiscussMode = DiscussMode | "ask";
 
 export interface DiscussModeOption<M extends CodeDiscussMode = DiscussMode> {
@@ -33,9 +33,9 @@ export const CODE_MODES: DiscussModeOption<CodeDiscussMode>[] = [
     ...DISCUSS_MODES,
 ];
 
-/** The menu in a subsection's heading, about its text. */
+/** The menu in a subsection's heading. */
 export const SUBSECTION_MODES: DiscussModeOption<CodeDiscussMode>[] = [
-    { mode: "ask", label: "Ask a Question", hint: "Just the text; type your own question" },
+    { mode: "ask", label: "Ask a Question", hint: "Just where you are; type your own question" },
     ...DISCUSS_MODES,
 ];
 
@@ -168,7 +168,7 @@ export interface BuiltPrompt {
     /** The claude.ai link; its prompt has shortened code when the whole prompt didn't fit. */
     url: string;
     shortened: boolean;
-    /** The prompt is the code or lesson text alone, with no question of ours. */
+    /** The prompt is the code or subsection's name alone, with no question of ours. */
     bare?: boolean;
 }
 
@@ -233,21 +233,12 @@ const SUBSECTION_QUESTIONS: Record<DiscussMode, string> = {
 };
 
 /**
- * A subsection's title, explanation and pitfalls, as Listen reads them; its examples and exercise have their own Discuss.
- * Bold markers are dropped, since the message box would show them as asterisks.
+ * Names the subsection rather than sending its text, e.g. "C# Tutorial: M8 … > L1 … > T1 … > S2 … > Ss1 …", so the
+ * message box stays short. `crumbs` holds each level's badge and title, from the module down.
  */
-function subsectionText(node: SubsectionNode): string {
-    const pitfalls = node.pitfalls.length > 0 ? `Pitfalls:\n${node.pitfalls.map((pitfall) => `- ${pitfall}`).join("\n")}` : "";
-
-    return [node.title, node.explanation.trim(), pitfalls]
-        .filter(Boolean)
-        .join("\n\n")
-        .replace(/\*\*(.+?)\*\*/g, "$1");
-}
-
-export function buildSubsectionPrompt(mode: CodeDiscussMode, node: SubsectionNode): BuiltPrompt {
-    const text = subsectionText(node);
-    return mode === "ask" ? askPrompt(text) : codePrompt(SUBSECTION_QUESTIONS[mode], text);
+export function buildSubsectionPrompt(mode: CodeDiscussMode, crumbs: string[]): BuiltPrompt {
+    const line = `${tutorial.title}: ${crumbs.join(" > ")}`;
+    return mode === "ask" ? askPrompt(line) : codePrompt(SUBSECTION_QUESTIONS[mode], line);
 }
 
 function letter(index: number): string {
