@@ -46,6 +46,7 @@ import {
     FACTORY_CODE_LINES,
     FACTORY_CODE_WIDTH,
     FACTORY_CONTENT_WIDTH,
+    FACTORY_HEADING_SCALE,
     FACTORY_SPEECH_RATE,
     factoryFontLayers,
     factoryRestored,
@@ -64,6 +65,10 @@ import {
     type FontOverrides,
     type FontScopeId,
     fontsFor,
+    HEADING_SCALE_MAX,
+    HEADING_SCALE_MIN,
+    HEADING_SCALE_STEP,
+    headingScaleChanged,
     resolveGroup,
     sameLayers,
     scaleChanged,
@@ -291,11 +296,65 @@ function GroupFields({ group }: { group: FontGroupId }) {
                     dispatch(inherit ? fieldInherited({ group, field }) : fieldCustomised({ group, field }))
                 }
             />
+            {group === "content" && <HeadingSizeField />}
             {group === "content" && <ContentWidthField />}
             {group === "code" && <CodeWidthField />}
             {group === "code" && <CodeCommentsField />}
             {group === "code" && <CodeLinesFields />}
         </>
+    );
+}
+
+/**
+ * The size of the headings on the lesson pages, apart from the text size; they keep the text's font. Only the Content
+ * tab has it, so it has no "Same as Application" switch; Reset to defaults on the Application tab sets it back to 100%.
+ */
+function HeadingSizeField() {
+    const dispatch = useAppDispatch();
+    const scale = useAppSelector((state) => state.fontSettings.current.headingScale);
+    const id = useId();
+    const set = (value: number) => dispatch(headingScaleChanged(value));
+
+    return (
+        <div className="field heading-size-field">
+            <div className="field-label-row">
+                <label htmlFor={`${id}-heading`}>Heading size</label>
+                {scale !== FACTORY_HEADING_SCALE && <span className="field-source custom">Custom</span>}
+            </div>
+            <div className="size-control">
+                <button
+                    type="button"
+                    aria-label="Smaller headings"
+                    disabled={scale <= HEADING_SCALE_MIN}
+                    onClick={() => set(scale - HEADING_SCALE_STEP)}
+                >
+                    <span aria-hidden="true">A{"\u2212"}</span>
+                </button>
+                <input
+                    id={`${id}-heading`}
+                    type="range"
+                    min={HEADING_SCALE_MIN}
+                    max={HEADING_SCALE_MAX}
+                    step={HEADING_SCALE_STEP}
+                    value={scale}
+                    aria-valuetext={`${scale}%`}
+                    onChange={(e) => set(Number(e.target.value))}
+                />
+                <button
+                    type="button"
+                    aria-label="Larger headings"
+                    disabled={scale >= HEADING_SCALE_MAX}
+                    onClick={() => set(scale + HEADING_SCALE_STEP)}
+                >
+                    <span aria-hidden="true">A+</span>
+                </button>
+                <output htmlFor={`${id}-heading`}>{scale}%</output>
+            </div>
+            <p className="field-note">
+                The headings on the lesson pages, without changing the text. They keep the same font, and still grow and shrink
+                with Size above.
+            </p>
+        </div>
     );
 }
 

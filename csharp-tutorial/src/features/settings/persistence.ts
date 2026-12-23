@@ -12,6 +12,7 @@ import {
     normaliseCodeLines,
     normaliseCodeWidth,
     normaliseContentWidth,
+    normaliseHeadingScale,
     normaliseOverrides,
     normaliseRevision,
     normaliseShow,
@@ -33,6 +34,7 @@ const V1_STORAGE_KEY = "csharp-tutorial:font-settings:v1";
 /** Settings saved before the Content width or the Code tab's own settings existed lack them; they open at the factory values. */
 type StoredLayers = Partial<Record<"app" | FontGroupId, Partial<FontGroupSettings>>> & {
     contentWidth?: unknown;
+    headingScale?: unknown;
     codeLines?: unknown;
     codeFullScreen?: unknown;
     showExamples?: unknown;
@@ -68,6 +70,7 @@ function parseLayers(raw: StoredLayers | undefined): FontLayers {
         code: normaliseOverrides("code", raw?.code),
         content: normaliseOverrides("content", raw?.content),
         contentWidth: normaliseContentWidth(raw?.contentWidth),
+        headingScale: normaliseHeadingScale(raw?.headingScale),
         codeLines: normaliseCodeLines(raw?.codeLines),
         codeFullScreen: normaliseCodeFullScreen(raw?.codeFullScreen),
         showExamples: normaliseShow(raw?.showExamples),

@@ -30,6 +30,7 @@ export function useApplyFontSettings() {
     const { menu, code, content } = useMemo(() => resolveGroups(layers), [layers]);
     const app = layers.app;
     const contentWidth = layers.contentWidth;
+    const headingScale = layers.headingScale;
     const codeLines = layers.codeLines;
     const codeComments = layers.codeComments;
 
@@ -58,10 +59,11 @@ export function useApplyFontSettings() {
 
         apply(style, "menu", findFont(fontsFor("menu"), menu.font), menu);
         style.setProperty("--content-width", String(contentWidth / 100));
+        style.setProperty("--heading-scale", String(headingScale / 100));
         apply(style, "app", findFont(fontsFor("app"), app.font), app);
         // App.css wraps or scrolls long code lines by this attribute.
         document.documentElement.dataset.codeLines = codeLines;
         // App.css shows end-of-line comments beside the code or on the line below by this one.
         document.documentElement.dataset.codeComments = codeComments;
-    }, [menu, code, content, app, contentWidth, codeLines, codeComments]);
+    }, [menu, code, content, app, contentWidth, headingScale, codeLines, codeComments]);
 }

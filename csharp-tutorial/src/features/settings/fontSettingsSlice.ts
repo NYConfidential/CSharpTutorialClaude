@@ -11,6 +11,12 @@ export const CONTENT_WIDTH_MAX = 200;
 export const CONTENT_WIDTH_STEP = 10;
 export const FACTORY_CONTENT_WIDTH = 100;
 
+/** The lesson headings' size, as a percentage of their size at the chosen text size. */
+export const HEADING_SCALE_MIN = 70;
+export const HEADING_SCALE_MAX = 150;
+export const HEADING_SCALE_STEP = 10;
+export const FACTORY_HEADING_SCALE = 100;
+
 /**
  * What a code line too long for its box does. "auto" wraps it on narrow screens (phones, small tablets and a phone held
  * sideways), where scrolling sideways with a thumb is fiddly, and lets it scroll sideways on wider ones.
@@ -85,6 +91,8 @@ export interface FontLayers {
      * the Application settings have no width, so there is nothing for it to follow.
      */
     contentWidth: number;
+    /** The size of the lesson headings on top of the text size, on the Content tab alone, like the width. */
+    headingScale: number;
     /** Long code lines, on the Code tab alone, like the width on the Content tab. */
     codeLines: CodeLines;
     /** The Full screen button on code examples, on the Code tab alone. */
@@ -141,6 +149,7 @@ export const factoryFontLayers: FontLayers = {
     code: {},
     content: {},
     contentWidth: FACTORY_CONTENT_WIDTH,
+    headingScale: FACTORY_HEADING_SCALE,
     codeLines: FACTORY_CODE_LINES,
     codeFullScreen: FACTORY_CODE_FULL_SCREEN,
     showExamples: false,
@@ -172,6 +181,16 @@ export function normaliseContentWidth(raw: unknown): number {
     }
     const stepped = Math.round(value / CONTENT_WIDTH_STEP) * CONTENT_WIDTH_STEP;
     return Math.min(CONTENT_WIDTH_MAX, Math.max(CONTENT_WIDTH_MIN, stepped));
+}
+
+/** A stored heading size made valid; a missing or unusable one is the headings' normal size. */
+export function normaliseHeadingScale(raw: unknown): number {
+    const value = Number(raw);
+    if (raw === undefined || raw === null || !Number.isFinite(value)) {
+        return FACTORY_HEADING_SCALE;
+    }
+    const stepped = Math.round(value / HEADING_SCALE_STEP) * HEADING_SCALE_STEP;
+    return Math.min(HEADING_SCALE_MAX, Math.max(HEADING_SCALE_MIN, stepped));
 }
 
 /** A stored long-lines choice made valid; a missing one wraps on narrow screens, as is new to the page. */
@@ -287,6 +306,7 @@ export function sameSettings(a: FontOverrides, b: FontOverrides): boolean {
 export function sameLayers(a: FontLayers, b: FontLayers): boolean {
     return (
         a.contentWidth === b.contentWidth &&
+        a.headingScale === b.headingScale &&
         a.codeLines === b.codeLines &&
         a.codeFullScreen === b.codeFullScreen &&
         a.showExamples === b.showExamples &&
@@ -307,6 +327,7 @@ function copyLayers(layers: FontLayers): FontLayers {
         code: { ...layers.code },
         content: { ...layers.content },
         contentWidth: layers.contentWidth,
+        headingScale: layers.headingScale,
         codeLines: layers.codeLines,
         codeFullScreen: layers.codeFullScreen,
         showExamples: layers.showExamples,
@@ -369,6 +390,9 @@ const fontSettingsSlice = createSlice({
         contentWidthChanged(state, action: PayloadAction<number>) {
             state.current.contentWidth = normaliseContentWidth(action.payload);
         },
+        headingScaleChanged(state, action: PayloadAction<number>) {
+            state.current.headingScale = normaliseHeadingScale(action.payload);
+        },
         codeLinesChanged(state, action: PayloadAction<CodeLines>) {
             state.current.codeLines = normaliseCodeLines(action.payload);
         },
@@ -427,6 +451,7 @@ export const {
     scaleChanged,
     weightChanged,
     contentWidthChanged,
+    headingScaleChanged,
     codeLinesChanged,
     codeFullScreenChanged,
     showExamplesChanged,
