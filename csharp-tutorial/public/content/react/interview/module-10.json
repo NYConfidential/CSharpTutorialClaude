@@ -1,0 +1,822 @@
+{
+    "moduleId": "10",
+    "questions": [
+        {
+            "id": "10-iq-1",
+            "topicId": "10.1.1",
+            "question": "What is a fiber, and what did the Fiber architecture make possible?",
+            "answer": "A fiber is React's internal record for one node of the tree: its type, key, props, state, pending updates and links to child, sibling and parent. It is also a unit of work. Because progress is held in these objects and not on the JavaScript call stack, React can stop between components, resume, or throw the attempt away.\n\nThat is what transitions, Suspense and time slicing are built on. The limits matter too: a single component cannot be interrupted, commit is synchronous, and the structure costs memory per element. I treat it as a model for reasoning, not an API.",
+            "keyPoints": [
+                "Unit of work with linked pointers",
+                "Work-in-progress and current trees",
+                "Yields between components, not inside",
+                "Implementation detail"
+            ],
+            "followUps": [
+                {
+                    "question": "Why not just use recursion?",
+                    "answer": "A call stack cannot be paused or discarded from the outside, so a large render would hold the thread until it finished."
+                }
+            ],
+            "relatedIds": ["10.1.1.1.1"]
+        },
+        {
+            "id": "10-iq-2",
+            "topicId": "10.1.1",
+            "question": "How does React decide whether to update or remount, and where do keys come in?",
+            "answer": "It compares by position: same type and key means keep the fiber, its state and DOM node and update props; anything else removes the subtree and creates a new one. In lists, keys replace position as identity, so state follows the data through reorders.\n\nIn practice I look for three mistakes: index keys on lists that reorder, random keys that remount every render, and components defined inside components. I also use a key on purpose, for example key={userId} to reset a form when the record changes.",
+            "keyPoints": [
+                "Type and key at a position",
+                "State is lost on remount",
+                "Stable keys from data",
+                "Key as a deliberate reset"
+            ],
+            "followUps": [
+                {
+                    "question": "When are index keys fine?",
+                    "answer": "When the list is static or only appended to and the rows hold no state."
+                }
+            ],
+            "relatedIds": ["10.1.1.2.1"]
+        },
+        {
+            "id": "10-iq-3",
+            "topicId": "10.1.1",
+            "question": "A user's draft disappears when the layout switches between mobile and desktop. Walk me through it.",
+            "answer": "My first hypothesis is a remount: the two layouts render the editor at different depths or under different element types, so React sees a different position and creates new state. I would confirm it by logging a mount Effect or checking whether the DOM node identity changes.\n\nThe fix I prefer is one stable tree where only classes change. If the structures really must differ, I lift the draft above the branch or persist it in a store, chosen by how long it should live.",
+            "keyPoints": [
+                "State tied to tree position",
+                "Wrapper change remounts",
+                "Keep shape stable or lift state",
+                "Verify before fixing"
+            ],
+            "followUps": [
+                {
+                    "question": "What about Activity?",
+                    "answer": "It keeps state for UI that is hidden in place; it does not help an element that moves to a different position."
+                }
+            ],
+            "relatedIds": ["10.1.1.2.2"]
+        },
+        {
+            "id": "10-iq-4",
+            "topicId": "10.1.1",
+            "question": "What surprises do portals introduce?",
+            "answer": "A portal changes only where the DOM nodes are. Context, error boundaries, Suspense and event propagation still follow the React tree, so a click in a modal can trigger handlers on the row that opened it. Native listeners follow the DOM instead, so contains() based outside-click checks treat the portal as outside.\n\nPortals also do nothing for focus management. For dialogs I consider the native dialog element or an accessible headless component before building it myself.",
+            "keyPoints": [
+                "React tree for events and context",
+                "DOM tree for CSS and native APIs",
+                "Focus management is separate",
+                "Client-only target"
+            ],
+            "followUps": [],
+            "relatedIds": ["10.1.1.2.3"]
+        },
+        {
+            "id": "10-iq-5",
+            "topicId": "10.1.1",
+            "question": "startTransition did not stop the page from freezing when a big table appears. Why?",
+            "answer": "A transition makes the render phase interruptible. Commit is not, and neither are the browser's style, layout and paint for thousands of new nodes. I would record a Performance trace to see whether the long task is script rendering, commit or layout.\n\nIf it is commit or layout, the answer is fewer nodes at once: virtualization or pagination, or content-visibility for static content. If it is one slow component during render, I split it so React has places to yield.",
+            "keyPoints": [
+                "Render interruptible, commit not",
+                "Measure where the time is",
+                "Virtualize or paginate",
+                "Split heavy components"
+            ],
+            "followUps": [
+                {
+                    "question": "Why is commit atomic?",
+                    "answer": "A partly updated DOM would show a state that never existed, and mutations cannot be cheaply discarded."
+                }
+            ],
+            "relatedIds": ["10.1.1.2.4"]
+        },
+        {
+            "id": "10-iq-6",
+            "topicId": "10.1.2",
+            "question": "Explain transitions. What do they do, and what do they not do?",
+            "answer": "A transition marks updates as non-urgent. React renders them in slices, lets discrete input interrupt them, and keeps already revealed content instead of replacing it with a Suspense fallback. isPending gives immediate feedback.\n\nIt does not make rendering faster, move work off the main thread, or debounce requests. It cannot drive a controlled input, updates after an await need another startTransition, and several pending transitions are batched together. Default updates, for example from a socket, are not sliced unless I mark them.",
+            "keyPoints": [
+                "Non-urgent, interruptible render",
+                "No speedup",
+                "Caveats: inputs and await",
+                "Default updates are blocking"
+            ],
+            "followUps": [
+                {
+                    "question": "Transition or useDeferredValue?",
+                    "answer": "A transition when I own the set call; a deferred value when the value is handed to me, paired with memoization."
+                }
+            ],
+            "relatedIds": ["10.1.2.1.1"]
+        },
+        {
+            "id": "10-iq-7",
+            "topicId": "10.1.2",
+            "question": "How does React keep input responsive during a large render?",
+            "answer": "For non-blocking renders the scheduler works through fibers and yields to the browser after a few milliseconds, continuing in a new task. Input events run in the gaps, and if they cause urgent updates React handles those first and restarts the transition.\n\nIt is cooperative, so one slow component defeats it, and it applies only to React's render work. For my own long computations I chunk with scheduler.yield or use a worker.",
+            "keyPoints": [
+                "Cooperative time slicing",
+                "Yield between units of work",
+                "Urgent interrupts",
+                "Not handlers or commit"
+            ],
+            "followUps": [],
+            "relatedIds": ["10.1.2.1.2"]
+        },
+        {
+            "id": "10-iq-8",
+            "topicId": "10.1.2",
+            "question": "Why might a component render several times for one commit, and why does that matter?",
+            "answer": "A concurrent render can be interrupted and restarted when urgent input arrives, a Suspense retry renders again, and StrictMode deliberately doubles calls in development. Only the last completed attempt is committed.\n\nSo render must be pure: no mutation, no subscriptions, no analytics. Side effects go in event handlers or Effects. It also means render counts are not a metric to build logic on.",
+            "keyPoints": [
+                "Interruption and restart",
+                "Retries and StrictMode",
+                "Purity requirement",
+                "Effects run only for committed trees"
+            ],
+            "followUps": [
+                {
+                    "question": "How are queued updates kept correct after a skip?",
+                    "answer": "React replays the queue from a base state in insertion order, so updater functions give the same final result."
+                }
+            ],
+            "relatedIds": ["10.1.2.1.3"]
+        },
+        {
+            "id": "10-iq-9",
+            "topicId": "10.1.2",
+            "question": "When is flushSync justified?",
+            "answer": "When a DOM API has to run against the new UI in the same task, such as scrolling to an item just added, focusing within a user gesture or preparing the page for printing. It applies the updates synchronously so the next line sees them.\n\nIt gives up batching, can show Suspense fallbacks again, and can flush other pending work. I would first try a callback ref or a layout Effect, and it cannot be used during render or from Effects.",
+            "keyPoints": ["Needs DOM now", "Loses batching", "Alternatives first", "Not inside lifecycle"],
+            "followUps": [],
+            "relatedIds": ["10.1.2.2.1"]
+        },
+        {
+            "id": "10-iq-10",
+            "topicId": "10.1.2",
+            "question": "Compare useEffect, useLayoutEffect and useInsertionEffect.",
+            "answer": "Insertion Effects run during mutation and exist for injecting styles; they cannot set state and refs are not ready. Layout Effects run after DOM changes and before paint, so I use them to measure and correct layout. Passive Effects run after commit, usually after paint, for synchronizing with external systems.\n\nThe nuance is that a click-driven update may run passive Effects before paint, so I do not rely on useEffect for after-paint timing. Layout Effects block paint, and none of the three run on the server.",
+            "keyPoints": ["Order within commit", "Before or after paint", "Appropriate use of each", "No server execution"],
+            "followUps": [
+                {
+                    "question": "In what order do parent and child Effects run?",
+                    "answer": "Children first, for each kind of Effect."
+                }
+            ],
+            "relatedIds": ["10.1.2.2.2"]
+        },
+        {
+            "id": "10-iq-11",
+            "topicId": "10.1.3",
+            "question": "What is tearing, and how do you prevent it?",
+            "answer": "It is a commit that shows two values of the same data, because a time-sliced render yielded and a mutable external value changed halfway. React state cannot tear since each render works from a fixed snapshot.\n\nI subscribe to outside data through useSyncExternalStore, which re-checks the snapshot and falls back to a synchronous render if it changed. The cost is that those updates cannot be transitions. Alternatively the data is moved into React state.",
+            "keyPoints": [
+                "Concurrent rendering plus mutable source",
+                "useSyncExternalStore",
+                "Forces blocking updates",
+                "Hard to reproduce"
+            ],
+            "followUps": [],
+            "relatedIds": ["10.1.3.1.1"]
+        },
+        {
+            "id": "10-iq-12",
+            "topicId": "10.1.3",
+            "question": "You are writing a small store for a widget. What must it guarantee to work with useSyncExternalStore?",
+            "answer": "A stable subscribe that returns an unsubscribe, and a getSnapshot that returns the identical value until the data changes. That means immutable updates on write, and caching any derived value there instead of computing it in getSnapshot.\n\nFor server rendering I add getServerSnapshot with a value that also matches during hydration. Components select narrow slices so they re-render only when their slice changes.",
+            "keyPoints": ["Stable subscribe", "Cached immutable snapshot", "Server snapshot", "Selectors limit renders"],
+            "followUps": [
+                {
+                    "question": "What error appears if snapshots are not cached?",
+                    "answer": "A warning that getSnapshot should be cached, followed by a maximum update depth error."
+                }
+            ],
+            "relatedIds": ["10.1.3.1.2"]
+        },
+        {
+            "id": "10-iq-13",
+            "topicId": "10.1.3",
+            "question": "Why does StrictMode double-invoke, and how do you respond to what it finds?",
+            "answer": "React may legitimately render more than once before committing and may tear down and recreate Effects, so development exercises both on every run. Doubled output points to mutation in render or in updaters; doubled connections or listeners point to missing cleanup.\n\nI fix the underlying code so that setup, cleanup, setup equals one setup. I do not add a didRun ref, and I move true one-time initialization to module level and user actions to event handlers.",
+            "keyPoints": ["Simulates allowed behavior", "Purity and symmetry", "No ref hacks", "Development only"],
+            "followUps": [],
+            "relatedIds": ["10.1.3.2.1"]
+        },
+        {
+            "id": "10-iq-14",
+            "topicId": "10.1.3",
+            "question": "What does act do, and what can tests using it not tell you?",
+            "answer": "It collects the updates triggered inside it and flushes them with their Effects before assertions, so tests see settled UI. Testing Library wraps its own helpers, so I call it directly only for triggers it does not know about, such as fake timers.\n\nBecause it flushes through its own queue, there is no time slicing or interruption. Loading sequences, tearing and responsiveness need targeted tests in a real browser.",
+            "keyPoints": [
+                "Flushes updates and Effects",
+                "Use the async form",
+                "Library helpers already wrap",
+                "No concurrency coverage"
+            ],
+            "followUps": [],
+            "relatedIds": ["10.1.3.2.2"]
+        },
+        {
+            "id": "10-iq-15",
+            "topicId": "10.1.3",
+            "question": "A test suite is full of act warnings. How do you approach it?",
+            "answer": "The warning means React updated outside any act scope, so the test finished or asserted while work was still pending. I find the source: an unawaited user event, a timer, a resolved mock or a fetch that outlives the test.\n\nUsually I await the user-visible result with findBy or waitFor. I wrap the trigger in act only when no helper covers it, and I avoid silencing the console, since the warnings often reveal real races.",
+            "keyPoints": ["Update outside act", "Await visible results", "Find the async source", "Do not suppress"],
+            "followUps": [],
+            "relatedIds": ["10.1.3.2.2"]
+        },
+        {
+            "id": "10-iq-16",
+            "topicId": "10.2.1",
+            "question": "How do memory leaks happen in a React app?",
+            "answer": "Something long-lived keeps a reference after the component is gone: a window listener, interval, socket, store subscription or observer, whose callback closes over state and props. React cannot see these, and updates after unmount are silently ignored.\n\nI require each Effect to undo exactly what it does, often with one AbortController, and check for cancellation after awaits. StrictMode helps expose missing cleanup early.",
+            "keyPoints": ["Reachability", "Long-lived holders", "Symmetric cleanup", "No unmount warning"],
+            "followUps": [],
+            "relatedIds": ["10.2.1.1.1"]
+        },
+        {
+            "id": "10-iq-17",
+            "topicId": "10.2.1",
+            "question": "A dashboard left open all day becomes slow. What grows, typically?",
+            "answer": "Besides listeners and timers, I look at data that only accumulates: live feed arrays, caches keyed by request, notification lists, chart series and third-party widgets that were never destroyed, plus detached DOM held by a map or library.\n\nEach needs a bound: a ring buffer or window for streams, eviction for caches, destroy calls for widgets and virtualization for what is rendered.",
+            "keyPoints": ["Unbounded collections", "Eviction policy", "Detached DOM", "Destroy third-party instances"],
+            "followUps": [
+                {
+                    "question": "Would WeakMap help?",
+                    "answer": "Only when the key is an object whose lifetime should control the entry; not for string keys."
+                }
+            ],
+            "relatedIds": ["10.2.1.1.2"]
+        },
+        {
+            "id": "10-iq-18",
+            "topicId": "10.2.1",
+            "question": "Walk me through proving and locating a leak.",
+            "answer": "I pick an action that should be memory neutral, warm it up, force garbage collection and take a baseline snapshot. After repeating it ten times and collecting again, I compare, looking for counts that scale with ten and for detached nodes.\n\nThen I follow the retainer chain from a leaked object to the first reference in our code and cut it. I use a production build and a clean profile, and add an automated check if the area is risky.",
+            "keyPoints": ["Baseline and repetition", "Comparison view", "Retainer chain", "Verify after the fix"],
+            "followUps": [],
+            "relatedIds": ["10.2.1.2.1"]
+        },
+        {
+            "id": "10-iq-19",
+            "topicId": "10.2.1",
+            "question": "How would you stop leaks from coming back across a large team?",
+            "answer": "I make the safe path the easy one: shared hooks for subscriptions, intervals and observers that include cleanup, so feature code rarely writes raw ones. Lint rules and review checklists cover the rest, with StrictMode on.\n\nFor critical long-running screens I add a browser test that repeats navigation and asserts that DOM node and listener counts return to a baseline, and watch memory in field data where the browser provides it.",
+            "keyPoints": ["Shared hooks", "StrictMode and review", "Automated repetition test", "Monitoring"],
+            "followUps": [],
+            "relatedIds": ["10.2.1.1.1"]
+        },
+        {
+            "id": "10-iq-20",
+            "topicId": "10.2.1",
+            "question": "Is memoization a memory leak risk?",
+            "answer": "useMemo and useCallback keep one previous value per component instance and release it with the component, so they are bounded. They do cost memory, and a memoized closure can keep a large object alive for as long as the component lives.\n\nThe real risk is memoization outside React: a module-level memoize keyed by arguments never evicts unless I give it a limit, and on a server it is shared between requests.",
+            "keyPoints": ["Per-instance and bounded", "Closures retain values", "Module caches need limits", "Server sharing"],
+            "followUps": [],
+            "relatedIds": ["10.2.1.1.2"]
+        },
+        {
+            "id": "10-iq-21",
+            "topicId": "10.2.2",
+            "question": "When would you use a web worker in a React application?",
+            "answer": "For CPU-bound work that is long and hard to chunk, such as parsing, indexing or aggregating large data, where the result is small. React cannot render there and the worker has no DOM.\n\nI weigh startup and transfer cost: cloning large objects can block as long as the work itself, so I keep data in the worker and send small requests. I handle errors, ignore stale replies and terminate it on cleanup.",
+            "keyPoints": ["CPU-bound work", "No DOM or React", "Transfer cost", "Lifecycle and errors"],
+            "followUps": [
+                {
+                    "question": "How would you cancel a running job?",
+                    "answer": "Terminate the worker and start a new one, or make the job yield and check for a cancel message."
+                }
+            ],
+            "relatedIds": ["10.2.2.1.1"]
+        },
+        {
+            "id": "10-iq-22",
+            "topicId": "10.2.2",
+            "question": "How do you keep communication with a worker safe and efficient?",
+            "answer": "I define discriminated unions for requests and responses with an id and an error variant, shared by both sides, and check exhaustiveness. Data from an untrusted or differently versioned source is validated at run time.\n\nFor efficiency I transfer ArrayBuffers and similar objects instead of copying, accepting that the sender loses them. SharedArrayBuffer is a last resort because it needs cross-origin isolation. A typed RPC library can reduce the boilerplate.",
+            "keyPoints": ["Typed protocol", "Correlation ids and errors", "Transferables", "Clone limitations"],
+            "followUps": [],
+            "relatedIds": ["10.2.2.1.2"]
+        },
+        {
+            "id": "10-iq-23",
+            "topicId": "10.2.2",
+            "question": "How do you break up a long task, and what can go wrong?",
+            "answer": "I show feedback, then process in time-based chunks, yielding with scheduler.yield where available and a timeout fallback. A resolved promise alone does not yield, because microtasks run before rendering and input.\n\nOnce the work is asynchronous the world can change under it, so I support cancellation, prevent double starts and publish the result once at the end.",
+            "keyPoints": ["Time-based chunks", "Macrotask level yield", "Cancellation", "Consistent publication"],
+            "followUps": [],
+            "relatedIds": ["10.2.2.2.1"]
+        },
+        {
+            "id": "10-iq-24",
+            "topicId": "10.2.2",
+            "question": "Field data shows poor INP on one page. How do you fix it?",
+            "answer": "I collect attribution to learn which element is slow and whether time goes to input delay, processing or presentation. Then I reproduce it with CPU throttling and read the trace.\n\nInput delay means other work to defer or split; processing means lighter handlers, transitions or memoization; presentation means a smaller DOM and cheaper layout. I verify in the lab and confirm with p75 field data after release.",
+            "keyPoints": ["Attribution first", "Three phases", "Targeted fix per phase", "Confirm in the field"],
+            "followUps": [
+                {
+                    "question": "What is a good INP?",
+                    "answer": "200 ms or less at the 75th percentile; above 500 ms is poor."
+                }
+            ],
+            "relatedIds": ["10.2.2.2.2"]
+        },
+        {
+            "id": "10-iq-25",
+            "topicId": "10.2.2",
+            "question": "What causes forced synchronous layout, and how do you avoid it?",
+            "answer": "Reading a geometry property such as offsetHeight after changing styles or the DOM forces the browser to calculate layout immediately. In a loop that alternates writes and reads, it recalculates on every iteration.\n\nI batch reads and writes, prefer CSS for layout relationships, and use ResizeObserver rather than polling measurements. In React, measuring belongs in a layout Effect, once, not per row.",
+            "keyPoints": ["Read after write", "Batch operations", "Prefer CSS", "ResizeObserver"],
+            "followUps": [],
+            "relatedIds": ["10.2.2.2.2"]
+        },
+        {
+            "id": "10-iq-26",
+            "topicId": "10.2.3",
+            "question": "What can the Profiler component tell you, and what can it not?",
+            "answer": "Per commit it gives the phase, the actual render time, an estimate without memoization and timestamps. It is good for checking that memoization works and for tracking a critical subtree over time.\n\nIt excludes layout, paint, most Effects and non-React script, so it is not user-perceived latency. It is off in normal production builds.",
+            "keyPoints": [
+                "Render durations and phase",
+                "actual versus base",
+                "Excludes browser work",
+                "Profiling build in production"
+            ],
+            "followUps": [],
+            "relatedIds": ["10.2.3.1.1"]
+        },
+        {
+            "id": "10-iq-27",
+            "topicId": "10.2.3",
+            "question": "How would you measure rendering performance in production?",
+            "answer": "I start with user-centric metrics, INP and custom marks around key flows, because those reflect what users feel. To attribute cost I ship the profiling build to a small sample with a few Profilers around important areas and send batched numbers.\n\nI report percentiles by release and device class, and keep the callback cheap so it does not distort results.",
+            "keyPoints": ["Field metrics first", "Sampled profiling build", "Percentiles per release", "Low overhead"],
+            "followUps": [],
+            "relatedIds": ["10.2.3.1.1"]
+        },
+        {
+            "id": "10-iq-28",
+            "topicId": "10.2.3",
+            "question": "A commit shows nested-update in the Profiler. What does it mean, and is it a problem?",
+            "answer": "An update was scheduled while React was committing, usually setState in a layout Effect, so React rendered again before the browser painted. The user waits for both passes.\n\nIt is right for genuine measure-then-position cases. Otherwise I derive the value during render, or move the work out of the layout Effect.",
+            "keyPoints": [
+                "Update during commit",
+                "Extra pass before paint",
+                "Legitimate for measurement",
+                "Derive during render"
+            ],
+            "followUps": [],
+            "relatedIds": ["10.2.3.1.1"]
+        },
+        {
+            "id": "10-iq-29",
+            "topicId": "10.2.3",
+            "question": "What are Owner Stacks and when do they help?",
+            "answer": "They list the chain of components that created an element, leaving out wrappers that only passed it through. That points at the code that chose the props, which is what I need when tracing a bad value through layouts and providers.\n\ncaptureOwnerStack is development only and returns null outside React's execution, so it serves dev diagnostics, not production error reports.",
+            "keyPoints": [
+                "Creators, not ancestors",
+                "Shorter and actionable",
+                "Development only",
+                "Capture while React is running"
+            ],
+            "followUps": [],
+            "relatedIds": ["10.2.3.1.2"]
+        },
+        {
+            "id": "10-iq-30",
+            "topicId": "10.2.3",
+            "question": "A production error report has an unreadable stack. What do you need?",
+            "answer": "Source maps generated at build time and uploaded privately to the error service, tied to the release identifier, so stacks and component stacks map back to source. I capture componentStack from the root error handlers.\n\nOwner Stacks will not be there, since they exist only in development, so to get them I reproduce locally with the same inputs.",
+            "keyPoints": [
+                "Source maps per release",
+                "Component stack from root handlers",
+                "Owner stacks are dev only",
+                "Reproduce locally"
+            ],
+            "followUps": [],
+            "relatedIds": ["10.2.3.1.2"]
+        },
+        {
+            "id": "10-iq-31",
+            "topicId": "10.3.1",
+            "question": "How do you deliver images efficiently?",
+            "answer": "Right size with srcset and sizes, modern formats with a fallback through picture or format negotiation, and an image service to generate variants. Width and height reserve space, and alt text is chosen by purpose.\n\nTrade-offs include CDN cost, AVIF encoding time and cache fragmentation, so I limit the set of widths.",
+            "keyPoints": ["srcset and sizes", "AVIF or WebP", "Dimensions", "Automated pipeline"],
+            "followUps": [],
+            "relatedIds": ["10.3.1.1.1"]
+        },
+        {
+            "id": "10-iq-32",
+            "topicId": "10.3.1",
+            "question": "LCP is 4 seconds and the LCP element is an image. How do you diagnose it?",
+            "answer": "I split LCP into server response, load delay, load duration and render delay. A large load delay means the browser found or prioritized the image late: lazy loading, a CSS background or client-side data. A long duration means too many bytes, and render delay means blocking CSS or script.\n\nThen I fix that part: render it in HTML or preload it, fetchPriority high, smaller variants, and verify in field data.",
+            "keyPoints": ["Four sub-parts", "Discovery and priority", "Size and format", "Field verification"],
+            "followUps": [
+                {
+                    "question": "Should you lazy load it?",
+                    "answer": "No. That delays the request until layout."
+                }
+            ],
+            "relatedIds": ["10.3.1.1.2"]
+        },
+        {
+            "id": "10-iq-33",
+            "topicId": "10.3.1",
+            "question": "How do you load web fonts without layout shift?",
+            "answer": "Self-host subset WOFF2, preload the one or two critical files with crossorigin, and choose font-display deliberately: optional for stability or swap with a metric-matched fallback using size-adjust and the override descriptors.\n\nI test cold cache on a slow network and check CLS in the field.",
+            "keyPoints": ["font-display choice", "Matched fallback", "Preload with crossorigin", "Subsetting"],
+            "followUps": [],
+            "relatedIds": ["10.3.1.2.1"]
+        },
+        {
+            "id": "10-iq-34",
+            "topicId": "10.3.1",
+            "question": "What is the difference between srcset with density descriptors and with width descriptors?",
+            "answer": "With 1x and 2x the browser picks by screen density only, which suits fixed-size images such as logos and avatars. With width descriptors plus sizes it also considers the layout width, which suits fluid images.\n\nA wrong sizes value silently wastes bytes, so I check which file is chosen in the network panel.",
+            "keyPoints": ["x for fixed size", "w plus sizes for fluid", "Default sizes is 100vw", "Verify chosen file"],
+            "followUps": [],
+            "relatedIds": ["10.3.1.1.1"]
+        },
+        {
+            "id": "10-iq-35",
+            "topicId": "10.3.1",
+            "question": "What does React do about images during server rendering?",
+            "answer": "It emits preload hints for ordinary img elements so the browser can request them early. It skips the hint for images marked loading lazy or with fetchPriority low.\n\nSo I mark below-the-fold and secondary images accordingly, otherwise many hints dilute the important one.",
+            "keyPoints": ["Automatic preload", "lazy and low opt out", "Keep hints meaningful"],
+            "followUps": [],
+            "relatedIds": ["10.3.1.1.2"]
+        },
+        {
+            "id": "10-iq-36",
+            "topicId": "10.3.2",
+            "question": "Compare preconnect, preload and preinit.",
+            "answer": "preconnect opens a connection to an origin without fetching. preload fetches a specific resource but does not use it. preinit fetches and applies: it runs a script or inserts a stylesheet. prefetchDNS is the cheapest, a name lookup only.\n\nI pick by certainty and timing, trigger on intent where possible, and make options match the real request to avoid double downloads.",
+            "keyPoints": ["Increasing commitment", "Fetch versus execute", "Trigger on intent", "Matching options"],
+            "followUps": [],
+            "relatedIds": ["10.3.2.1.1"]
+        },
+        {
+            "id": "10-iq-37",
+            "topicId": "10.3.2",
+            "question": "Can resource hints make a page slower?",
+            "answer": "Yes. They compete for bandwidth and connections, so preloading non-critical files can delay CSS or the LCP image, and unused preconnects waste handshakes. A mismatched preload downloads a file twice.\n\nI add them for a delay I can see in a waterfall, then measure again and remove those that do not help.",
+            "keyPoints": ["Bandwidth contention", "Priority dilution", "Double download", "Measure"],
+            "followUps": [],
+            "relatedIds": ["10.3.2.1.1"]
+        },
+        {
+            "id": "10-iq-38",
+            "topicId": "10.3.2",
+            "question": "How does React 19 handle stylesheets declared in components?",
+            "answer": "With precedence, React hoists the link to the head, deduplicates it by href, groups it by precedence and suspends the component until it loads, avoiding unstyled content. The same applies to style elements with href and precedence.\n\nI plan the precedence order at the root, place Suspense boundaries for it, and remember that sheets may stay after unmount.",
+            "keyPoints": ["Precedence ordering", "Deduplication", "Suspends until loaded", "Not removed reliably"],
+            "followUps": [],
+            "relatedIds": ["10.3.2.1.2"]
+        },
+        {
+            "id": "10-iq-39",
+            "topicId": "10.3.2",
+            "question": "How do you manage document metadata in a React 19 app?",
+            "answer": "Components can render title, meta and link and React hoists them. It does not merge, so each tag has one owner, usually the route. A framework metadata API is better when I need defaults and overrides.\n\nFor SEO and link previews the tags must be in server or static HTML, since many bots do not run JavaScript.",
+            "keyPoints": ["Native hoisting", "No merging", "One owner per tag", "Server rendering for bots"],
+            "followUps": [],
+            "relatedIds": ["10.3.2.1.3"]
+        },
+        {
+            "id": "10-iq-40",
+            "topicId": "10.3.2",
+            "question": "A page has a request waterfall: bundle, then component, then data, then image. How do you flatten it?",
+            "answer": "I move knowledge earlier: fetch data at the route level or on the server in parallel with code, preconnect to the API, and preload the route chunk and key assets on navigation intent.\n\nServer rendering puts the image in the first HTML. Then I compare waterfalls before and after under the same throttling.",
+            "keyPoints": ["Start requests in parallel", "Hoist data needs", "Hints and server rendering", "Compare traces"],
+            "followUps": [],
+            "relatedIds": ["10.3.2.1.1"]
+        },
+        {
+            "id": "10-iq-41",
+            "topicId": "10.3.3",
+            "question": "Explain lab versus field performance data.",
+            "answer": "Lab data is a controlled, repeatable run that I can get before release and debug. Field data is what users experienced and is the basis for Core Web Vitals at the 75th percentile, but it is delayed and noisy.\n\nI prioritize from the field, reproduce in the lab and confirm in the field, segmenting by route and device.",
+            "keyPoints": ["Controlled versus real", "p75", "Complementary use", "Segmentation"],
+            "followUps": [],
+            "relatedIds": ["10.3.3.1.1"]
+        },
+        {
+            "id": "10-iq-42",
+            "topicId": "10.3.3",
+            "question": "What are the Core Web Vitals and their thresholds?",
+            "answer": "LCP for loading, good at 2.5 seconds or less; INP for responsiveness, good at 200 milliseconds or less; CLS for visual stability, good at 0.1 or less, each at the 75th percentile.\n\nFor single-page apps I add route-change timings, because client navigations are not separate page loads to these metrics.",
+            "keyPoints": ["LCP 2.5 s", "INP 200 ms", "CLS 0.1", "p75"],
+            "followUps": [],
+            "relatedIds": ["10.3.3.1.1"]
+        },
+        {
+            "id": "10-iq-43",
+            "topicId": "10.3.3",
+            "question": "How would you introduce a performance budget to a team that has none?",
+            "answer": "I measure the current state and set the limits there, so the first rule is no regression. I start with compressed size per route because it is deterministic, then add lab and field targets and tighten them in steps.\n\nEach budget has an owner and a way to raise it with a written reason. Third-party scripts are included.",
+            "keyPoints": ["Baseline first", "Deterministic checks", "Ownership and exceptions", "Third parties"],
+            "followUps": [
+                {
+                    "question": "A feature must exceed the budget. What now?",
+                    "answer": "Show the cost and the value, look for savings or lazy loading, and if it still wins raise the limit in a reviewed change."
+                }
+            ],
+            "relatedIds": ["10.3.3.1.2"]
+        },
+        {
+            "id": "10-iq-44",
+            "topicId": "10.3.3",
+            "question": "Design a CI gate for front-end performance.",
+            "answer": "On each pull request: build for production, compare compressed entry and route sizes with limits and post the difference, then run Lighthouse CI several times on key routes and assert on median TBT, CLS and LCP with tolerance.\n\nFlaky checks start as warnings. After merge, field monitoring by release catches what the lab cannot, with gradual rollout to limit damage.",
+            "keyPoints": ["Size gate", "Repeated lab runs", "Stable runner and tolerance", "Field follow-up"],
+            "followUps": [],
+            "relatedIds": ["10.3.3.2.1"]
+        },
+        {
+            "id": "10-iq-45",
+            "topicId": "10.3.3",
+            "question": "The team says performance regressed over six months although every pull request passed. Why, and what now?",
+            "answer": "Limits were probably absolute with headroom, so many small increases fit under them, or they missed third parties and real devices. I plot the trend of sizes and field vitals by release to find the steps.\n\nThen I ratchet limits down after improvements, report the delta on each pull request and review the trend regularly with an owner.",
+            "keyPoints": ["Death by small increments", "Trend tracking", "Ratcheting budgets", "Third-party changes"],
+            "followUps": [],
+            "relatedIds": ["10.3.3.2.1"]
+        }
+    ],
+    "sources": [
+        {
+            "name": "React source: react-reconciler",
+            "url": "https://github.com/facebook/react/tree/main/packages/react-reconciler/src",
+            "license": "MIT"
+        },
+        {
+            "name": "React source: scheduler",
+            "url": "https://github.com/facebook/react/tree/main/packages/scheduler/src",
+            "license": "MIT"
+        },
+        {
+            "name": "useTransition caveats (react.dev)",
+            "url": "https://react.dev/reference/react/useTransition",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Understanding Your UI as a Tree (react.dev)",
+            "url": "https://react.dev/learn/understanding-your-ui-as-a-tree",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "lazy (react.dev)",
+            "url": "https://react.dev/reference/react/lazy",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Preserving and Resetting State (react.dev)",
+            "url": "https://react.dev/learn/preserving-and-resetting-state",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Rendering Lists (react.dev)",
+            "url": "https://react.dev/learn/rendering-lists",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Activity (react.dev)",
+            "url": "https://react.dev/reference/react/Activity",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "createPortal (react.dev)",
+            "url": "https://react.dev/reference/react-dom/createPortal",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Render and Commit (react.dev)",
+            "url": "https://react.dev/learn/render-and-commit",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "useLayoutEffect (react.dev)",
+            "url": "https://react.dev/reference/react/useLayoutEffect",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "useDeferredValue (react.dev)",
+            "url": "https://react.dev/reference/react/useDeferredValue",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "MDN: Scheduler.yield()",
+            "url": "https://developer.mozilla.org/en-US/docs/Web/API/Scheduler/yield",
+            "license": "CC BY-SA 2.5"
+        },
+        {
+            "name": "Queueing a Series of State Updates (react.dev)",
+            "url": "https://react.dev/learn/queueing-a-series-of-state-updates",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "flushSync (react.dev)",
+            "url": "https://react.dev/reference/react-dom/flushSync",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Manipulating the DOM with Refs (react.dev)",
+            "url": "https://react.dev/learn/manipulating-the-dom-with-refs",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "useEffect caveats (react.dev)",
+            "url": "https://react.dev/reference/react/useEffect",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "useInsertionEffect (react.dev)",
+            "url": "https://react.dev/reference/react/useInsertionEffect",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "style (react.dev)",
+            "url": "https://react.dev/reference/react-dom/components/style",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "useSyncExternalStore (react.dev)",
+            "url": "https://react.dev/reference/react/useSyncExternalStore",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "StrictMode (react.dev)",
+            "url": "https://react.dev/reference/react/StrictMode",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Synchronizing with Effects (react.dev)",
+            "url": "https://react.dev/learn/synchronizing-with-effects",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "act (react.dev)",
+            "url": "https://react.dev/reference/react/act",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "MDN: Memory management",
+            "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Memory_management",
+            "license": "CC BY-SA 2.5"
+        },
+        {
+            "name": "MDN: addEventListener",
+            "url": "https://developer.mozilla.org/en-US/docs/Web/API/EventTarget/addEventListener",
+            "license": "CC BY-SA 2.5"
+        },
+        {
+            "name": "Common components: ref callback (react.dev)",
+            "url": "https://react.dev/reference/react-dom/components/common",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "MDN: Using Web Workers",
+            "url": "https://developer.mozilla.org/en-US/docs/Web/API/Web_Workers_API/Using_web_workers",
+            "license": "CC BY-SA 2.5"
+        },
+        {
+            "name": "MDN: Structured clone algorithm",
+            "url": "https://developer.mozilla.org/en-US/docs/Web/API/Web_Workers_API/Structured_clone_algorithm",
+            "license": "CC BY-SA 2.5"
+        },
+        {
+            "name": "Vite: Web Workers",
+            "url": "https://github.com/vitejs/vite/blob/main/docs/guide/features.md#web-workers",
+            "license": "MIT"
+        },
+        {
+            "name": "MDN: Transferable objects",
+            "url": "https://developer.mozilla.org/en-US/docs/Web/API/Web_Workers_API/Transferable_objects",
+            "license": "CC BY-SA 2.5"
+        },
+        {
+            "name": "MDN: SharedArrayBuffer",
+            "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/SharedArrayBuffer",
+            "license": "CC BY-SA 2.5"
+        },
+        {
+            "name": "MDN: Long task",
+            "url": "https://developer.mozilla.org/en-US/docs/Web/API/PerformanceLongTaskTiming",
+            "license": "CC BY-SA 2.5"
+        },
+        {
+            "name": "MDN: Using microtasks",
+            "url": "https://developer.mozilla.org/en-US/docs/Web/API/HTML_DOM_API/Microtask_guide",
+            "license": "CC BY-SA 2.5"
+        },
+        {
+            "name": "web-vitals library",
+            "url": "https://github.com/GoogleChrome/web-vitals",
+            "license": "Apache-2.0"
+        },
+        {
+            "name": "MDN: Long animation frame timing",
+            "url": "https://developer.mozilla.org/en-US/docs/Web/API/Performance_API/Long_animation_frame_timing",
+            "license": "CC BY-SA 2.5"
+        },
+        {
+            "name": "React Performance tracks (react.dev)",
+            "url": "https://react.dev/reference/dev-tools/react-performance-tracks",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Profiler (react.dev)",
+            "url": "https://react.dev/reference/react/Profiler",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "captureOwnerStack (react.dev)",
+            "url": "https://react.dev/reference/react/captureOwnerStack",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "MDN: Responsive images",
+            "url": "https://developer.mozilla.org/en-US/docs/Web/HTML/Guides/Responsive_images",
+            "license": "CC BY-SA 2.5"
+        },
+        {
+            "name": "MDN: The img element",
+            "url": "https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/img",
+            "license": "CC BY-SA 2.5"
+        },
+        {
+            "name": "MDN: The picture element",
+            "url": "https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/picture",
+            "license": "CC BY-SA 2.5"
+        },
+        {
+            "name": "img (react.dev)",
+            "url": "https://react.dev/reference/react-dom/components/img",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "MDN: font-display",
+            "url": "https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/At-rules/@font-face/font-display",
+            "license": "CC BY-SA 2.5"
+        },
+        {
+            "name": "MDN: size-adjust",
+            "url": "https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/At-rules/@font-face/size-adjust",
+            "license": "CC BY-SA 2.5"
+        },
+        {
+            "name": "MDN: rel=preload",
+            "url": "https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Attributes/rel/preload",
+            "license": "CC BY-SA 2.5"
+        },
+        {
+            "name": "preload (react.dev)",
+            "url": "https://react.dev/reference/react-dom/preload",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "preinit (react.dev)",
+            "url": "https://react.dev/reference/react-dom/preinit",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "preconnect (react.dev)",
+            "url": "https://react.dev/reference/react-dom/preconnect",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "prefetchDNS (react.dev)",
+            "url": "https://react.dev/reference/react-dom/prefetchDNS",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "link (react.dev)",
+            "url": "https://react.dev/reference/react-dom/components/link",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "title (react.dev)",
+            "url": "https://react.dev/reference/react-dom/components/title",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "meta (react.dev)",
+            "url": "https://react.dev/reference/react-dom/components/meta",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "MDN: Visibility API",
+            "url": "https://developer.mozilla.org/en-US/docs/Web/API/Page_Visibility_API",
+            "license": "CC BY-SA 2.5"
+        },
+        {
+            "name": "Size Limit",
+            "url": "https://github.com/ai/size-limit",
+            "license": "MIT"
+        },
+        {
+            "name": "Lighthouse CI: configuration",
+            "url": "https://github.com/GoogleChrome/lighthouse-ci/blob/main/docs/configuration.md",
+            "license": "Apache-2.0"
+        }
+    ]
+}
