@@ -33,7 +33,15 @@ export function SubsectionView({ node, onPick }: Props) {
             {/* Stays at the top of the view while this subsection is read, so it holds only what is wanted all along. */}
             <header ref={headerRef}>
                 <h4>
-                    <LevelLabel id={node.id} reveal /> {node.title}
+                    <LevelLabel id={node.id} reveal />
+                    <button
+                        type="button"
+                        className="subsection-title"
+                        title="Back to the top of this subsection"
+                        onClick={() => ref.current?.scrollIntoView({ block: "start" })}
+                    >
+                        {node.title}
+                    </button>
                 </h4>
                 {listen && (
                     <div className="subsection-controls">
