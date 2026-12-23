@@ -28,48 +28,126 @@
                                     "level": "subsection",
                                     "title": "Streaming with renderToPipeableStream",
                                     "parentId": "11.1.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "renderToPipeableStream is React's server renderer for Node.js. It returns two functions: pipe, which writes HTML into a Node writable stream, and abort, which stops server rendering. Unlike renderToString, it understands Suspense, so one slow query no longer delays the whole response.\n\nThe idea it is built on is the shell: everything outside every Suspense boundary. React calls onShellReady once the shell can be sent. You set the status code and headers there and call pipe. Boundaries that are still waiting go out as their fallbacks, and their content follows later in the same response with a small inline script that swaps it into place. No client bundle is needed for that swap, so content appears even before hydration starts.\n\nEach callback answers a different question. onShellReady means \"can I start the response?\". onShellError means the shell itself failed and nothing was sent, so you can still answer with status 500 and a fallback page. onAllReady means every boundary has finished; pipe from there for crawlers or generated files, at the cost of all progressive loading. onError receives every server error, recoverable or not, so it is where logging belongs.\n\nThe trade-off is that the status code and headers are frozen at the first byte. Anything that must decide a redirect, a 404 or a cookie has to be resolved in the shell. That creates real tension: every await you move into the shell improves correctness of the status line and worsens time to first byte.\n\nAbort matters in production. Without a timeout, a hung data source keeps the response and its memory open. Calling abort flushes the remaining fallbacks and leaves those parts to be rendered in the browser. Pass the client entry with bootstrapScripts or bootstrapModules, and give the same identifierPrefix to the server and to hydrateRoot if you use one. In a framework you rarely call this function yourself, but its rules explain why the framework behaves as it does when a page is slow or half broken.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A Node server with a shell, a crawler path and a timeout",
+                                            "language": "tsx",
+                                            "code": "import { createServer } from \"node:http\";\nimport { Suspense, use } from \"react\";\nimport { renderToPipeableStream } from \"react-dom/server\";\n\nconst reviews = new Promise<string>((resolve) =>\n    setTimeout(() => resolve(\"Great chair\"), 1000),\n);\n\nfunction Reviews() {\n    return <p>{use(reviews)}</p>;\n}\n\nfunction Page() {\n    return (\n        <html lang=\"en\">\n            <body>\n                <h1>Chair</h1>\n                <Suspense fallback={<p>Loading reviews…</p>}>\n                    <Reviews />\n                </Suspense>\n            </body>\n        </html>\n    );\n}\n\ncreateServer((request, response) => {\n    const isBot = /bot|crawler/i.test(\n        request.headers[\"user-agent\"] ?? \"\",\n    );\n    let failed = false;\n\n    const send = () => {\n        response.statusCode = failed ? 500 : 200;\n        response.setHeader(\"content-type\", \"text/html\");\n        pipe(response);\n    };\n\n    const { pipe, abort } = renderToPipeableStream(<Page />, {\n        bootstrapModules: [\"/client.js\"],\n        onShellReady() {\n            if (!isBot) send();\n        },\n        onAllReady() {\n            if (isBot) send();\n        },\n        onShellError() {\n            response.statusCode = 500;\n            response.end(\"<h1>Something went wrong</h1>\");\n        },\n        onError(error) {\n            failed = true;\n            console.error(error);\n        },\n    });\n\n    // Give up on slow data after ten seconds\n    const timer = setTimeout(() => abort(), 10_000);\n    response.on(\"close\", () => clearTimeout(timer));\n}).listen(3000);"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Calling pipe in onAllReady for ordinary visitors: the page is correct but nothing is streamed, so the user waits for the slowest query.",
+                                        "Setting a status code or cookie after pipe: the headers are already on the wire and the change is lost or throws.",
+                                        "No abort timeout: one hung upstream call pins sockets and memory until the server runs out.",
+                                        "Fetching data in an Effect and expecting it in the HTML: Effects do not run on the server, and only Suspense-enabled sources can suspend."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "A product page awaits price, stock and recommendations before it sends anything. Decide which belong in the shell, add Suspense boundaries for the rest, and choose the status code when the product does not exist.",
+                                        "starterCode": "import { Suspense } from \"react\";\n\nexport function ProductPage() {\n    return (\n        <Suspense fallback={<p>Loading…</p>}>\n            <h1>Product</h1>\n        </Suspense>\n    );\n}",
+                                        "hints": [
+                                            "A missing product must be known before the first byte if you want a real 404.",
+                                            "Recommendations can arrive last; give them a fallback with the same height."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "renderToPipeableStream (react.dev)",
+                                            "url": "https://react.dev/reference/react-dom/server/renderToPipeableStream",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "renderToPipeableStream: Suspense and streaming (react.dev)",
+                                            "url": "https://react.dev/reference/react-dom/server/renderToPipeableStream#streaming-more-content-as-it-loads",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "11.1.1.1.2",
                                     "level": "subsection",
                                     "title": "Web Streams and renderToReadableStream",
                                     "parentId": "11.1.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "renderToReadableStream is the same streaming renderer built on Web Streams, the stream type used by browsers, Deno, Bun and edge runtimes. Its shape follows promises rather than callbacks. Awaiting the call resolves when the shell is ready and gives you a ReadableStream that you can hand straight to a Response. If the shell fails, the promise rejects, so a plain try and catch replaces onShellError.\n\nThe returned stream also has an allReady promise. Await it before building the response when you want the complete document, for a crawler or for writing a file. As with the Node API, waiting removes streaming. Errors inside Suspense boundaries do not reject anything: they reach onError only, so keep a flag there if the status must reflect them and you have not sent the response yet.\n\nCancellation uses an AbortSignal in the signal option. Aborting flushes the fallbacks that are left and lets the client render those parts. Passing request.signal is tempting because it stops work when the visitor leaves; combine it with a timeout so a slow source cannot hold the request open for ever.\n\nWhich one should you use? Both produce the same markup, so choose by runtime. Since React 19.2 the Web Stream APIs also work in Node, but the React team still recommends renderToPipeableStream there: Node streams are faster, and Web Streams do not compress by default. On an edge runtime the Web version is the natural choice.\n\nOne operational detail catches teams out. Streaming only helps if nothing between React and the browser buffers the response. A reverse proxy with buffering on, a compression layer that waits to fill its window, or a serverless adapter that collects the body will turn a stream back into a single late response. Verify it with curl and the no buffer option against production, not only on localhost, and watch whether the fallback arrives before the content.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A fetch-style handler",
+                                            "language": "tsx",
+                                            "code": "import { Suspense, use } from \"react\";\nimport { renderToReadableStream } from \"react-dom/server\";\n\nconst stock = new Promise<number>((resolve) =>\n    setTimeout(() => resolve(3), 500),\n);\n\nfunction Stock() {\n    return <p>{use(stock)} left</p>;\n}\n\nfunction Page() {\n    return (\n        <html lang=\"en\">\n            <body>\n                <Suspense fallback={<p>Checking stock…</p>}>\n                    <Stock />\n                </Suspense>\n            </body>\n        </html>\n    );\n}\n\nexport async function handle(request: Request): Promise<Response> {\n    let status = 200;\n    try {\n        const stream = await renderToReadableStream(<Page />, {\n            signal: AbortSignal.any([\n                request.signal,\n                AbortSignal.timeout(8000),\n            ]),\n            onError(error) {\n                status = 500;\n                console.error(error);\n            },\n        });\n\n        if (request.headers.get(\"user-agent\")?.includes(\"bot\")) {\n            await stream.allReady;\n        }\n        return new Response(stream, {\n            status,\n            headers: { \"content-type\": \"text/html\" },\n        });\n    } catch {\n        return new Response(\"<h1>Something went wrong</h1>\", {\n            status: 500,\n            headers: { \"content-type\": \"text/html\" },\n        });\n    }\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Awaiting allReady for every request: you get the latency of renderToString with more moving parts.",
+                                        "Expecting the await to reject when a boundary fails: only shell errors reject, the rest reach onError.",
+                                        "Testing streaming only locally, then shipping behind a proxy that buffers the whole body."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Turn the handler into one that serves a full static document when the URL has ?print, and streams otherwise. Make sure a failed boundary gives status 500 in the print case.",
+                                        "starterCode": "export async function handle(request: Request): Promise<Response> {\n    const print = new URL(request.url).searchParams.has(\"print\");\n    return new Response(print ? \"print\" : \"stream\");\n}",
+                                        "hints": [
+                                            "Read the status after awaiting allReady, not before.",
+                                            "When you stream, the status is decided as soon as the shell resolves."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "renderToReadableStream (react.dev)",
+                                            "url": "https://react.dev/reference/react-dom/server/renderToReadableStream",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "React 19.2 (react.dev)",
+                                            "url": "https://react.dev/blog/2025/10/01/react-19-2",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "11.1.1.1.3",
                                     "level": "subsection",
                                     "title": "Static Generation with prerender",
                                     "parentId": "11.1.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "prerender from react-dom/static renders a tree for static output. It differs from the streaming renderers in one essential way: it waits for every Suspense boundary to finish before its promise resolves. That is what you want when the HTML is written once, at build time or during revalidation, and then served many times from a CDN. It is also what renderToString cannot do, since renderToString never waits and just emits fallbacks.\n\nThe result has two parts. prelude is a Web Stream of HTML that you can write to a file. postponed is null when the render completed. On Node, prerenderToNodeStream does the same with Node streams. The component must render the whole document, starting at html, and there is no nonce option, because a nonce must be new for each request and a static file cannot provide that.\n\nPassing an AbortSignal changes the meaning of the call. When you abort, the prelude contains whatever was ready, with fallbacks in the unfinished boundaries, and postponed describes what is left. Store that JSON next to the HTML. Later, resume continues it as a stream for a particular request, and resumeAndPrerender continues it into more static HTML. This is partial prerendering, available in react-dom since 19.2: a static shell served instantly from the edge, with the personal or fresh parts filled in by the server.\n\nThe design work is choosing what is static. Anything read from a cookie, a header or a rapidly changing table must sit behind a Suspense boundary that is still pending when you abort, or it will be frozen into the shell and shown to every visitor. The failure is silent and can leak one user's data to another, so treat the static shell as public.\n\nThe cost is operational. You now keep two artifacts that must come from the same build of the same tree; a deployment in between invalidates the postponed state. Frameworks such as Next.js manage that pairing for you, which is the main reason few applications call these functions directly.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Writing a static page",
+                                            "language": "ts",
+                                            "code": "import { createWriteStream } from \"node:fs\";\nimport { createElement } from \"react\";\nimport { prerenderToNodeStream } from \"react-dom/static\";\n\nfunction About() {\n    return createElement(\n        \"html\",\n        { lang: \"en\" },\n        createElement(\"body\", null, createElement(\"h1\", null, \"About\")),\n    );\n}\n\nasync function build() {\n    const { prelude } = await prerenderToNodeStream(\n        createElement(About),\n        { bootstrapModules: [\"/client.js\"] },\n    );\n    prelude.pipe(createWriteStream(\"dist/about.html\"));\n}\n\nvoid build();"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Using prerender to stream a live page: nothing is sent until the slowest boundary has resolved.",
+                                        "Letting per-user data resolve before the abort: it is baked into a file that the CDN serves to everyone.",
+                                        "Keeping postponed state across a deployment: it no longer matches the tree and resuming it fails."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "A blog builds 2,000 article pages. The article body is static; the comment count changes every minute. Describe how you would use prerender, what you would abort, and what runs per request.",
+                                        "starterCode": "export const staticParts = [\"article body\", \"author\"];\nexport const dynamicParts = [\"comment count\"];",
+                                        "hints": [
+                                            "Make the comment count suspend on something that never settles during the build.",
+                                            "Ask whether fetching the count in the browser would be simpler and good enough."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "prerender (react.dev)",
+                                            "url": "https://react.dev/reference/react-dom/static/prerender",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "resumeAndPrerender (react.dev)",
+                                            "url": "https://react.dev/reference/react-dom/static/resumeAndPrerender",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "React 19.2 (react.dev)",
+                                            "url": "https://react.dev/blog/2025/10/01/react-19-2",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -92,32 +170,87 @@
                                     "level": "subsection",
                                     "title": "Suspense Boundaries as Stream Points",
                                     "parentId": "11.1.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "During a streaming render, each Suspense boundary is a point where React may split the HTML. The server first sends the shell with a fallback wherever a child is waiting. When that child's data arrives, React appends the finished markup later in the stream, followed by an inline script that moves it into the fallback's place. The browser can paint the page long before the last byte.\n\nOnly data read from a Suspense-enabled source activates a boundary: a promise read with use, an async Server Component, or lazy code. A fetch inside useEffect suspends nothing, so the server renders the loading state and stops there.\n\nBoundaries are therefore a product decision expressed in code. Each one says \"this part may arrive later, and this is what the page looks like meanwhile\". Too few, and a slow recommendation query holds back the headline. Too many, and the page pops in piece by piece, shifting as it goes. Group things that should appear together under one boundary, nest boundaries from large layout down to slow detail, and give fallbacks the size of the content they stand in for.\n\nNesting gives an order. An inner boundary cannot be revealed before its parent. Siblings resolve independently, in whatever order their data arrives. React 19.2 also batches reveals of server-rendered boundaries for a very short time so that several appear together, and it stops batching as the page approaches the 2.5 second Largest Contentful Paint threshold.\n\nThe most common performance bug is not in the boundaries at all but in how the promises are created. If a parent awaits one query before it even starts the next, streaming cannot help: the work is serialized. Start independent requests together, pass the promises down, and let each boundary wait on its own. Keep the promises stable too. A promise created during render in a Client Component is new on every attempt and suspends for ever, so create it on the server, in a cache or in a data library.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Independent boundaries for independent data",
+                                            "language": "tsx",
+                                            "code": "import { Suspense, use } from \"react\";\n\ntype Order = { id: string; total: number };\n\nfunction Orders({ orders }: { orders: Promise<Order[]> }) {\n    return (\n        <ul>\n            {use(orders).map((order) => (\n                <li key={order.id}>{order.total}</li>\n            ))}\n        </ul>\n    );\n}\n\nfunction Balance({ balance }: { balance: Promise<number> }) {\n    return <strong>{use(balance)}</strong>;\n}\n\nexport function Account({\n    orders,\n    balance,\n}: {\n    orders: Promise<Order[]>;\n    balance: Promise<number>;\n}) {\n    return (\n        <>\n            <h1>Your account</h1>\n            <Suspense fallback={<strong>…</strong>}>\n                <Balance balance={balance} />\n            </Suspense>\n            <Suspense fallback={<p>Loading orders…</p>}>\n                <Orders orders={orders} />\n            </Suspense>\n        </>\n    );\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Wrapping the whole page in one boundary: the shell is empty and users see a single spinner until everything is ready.",
+                                        "Creating the promise inside the component that reads it with use in a client render: it is new each time and never settles for React.",
+                                        "Fallbacks with a different height from the content: every reveal moves the page and hurts layout shift scores.",
+                                        "Awaiting requests one after another above the boundaries, which turns parallel work into a waterfall."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "A dashboard has a header, a revenue chart taking 200 ms, a table taking 3 s and two small counters that should appear together. Draw the Suspense boundaries.",
+                                        "starterCode": "export function Dashboard() {\n    return (\n        <main>\n            <h1>Dashboard</h1>\n        </main>\n    );\n}",
+                                        "hints": [
+                                            "Put the two counters under one boundary.",
+                                            "The header should be in the shell."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "renderToPipeableStream: Suspense and streaming (react.dev)",
+                                            "url": "https://react.dev/reference/react-dom/server/renderToPipeableStream#streaming-more-content-as-it-loads",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "renderToPipeableStream (react.dev)",
+                                            "url": "https://react.dev/reference/react-dom/server/renderToPipeableStream",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "React 19.2 (react.dev)",
+                                            "url": "https://react.dev/blog/2025/10/01/react-19-2",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "11.1.2.1.2",
                                     "level": "subsection",
                                     "title": "Errors After the Shell Is Sent",
                                     "parentId": "11.1.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "An error during server rendering is handled differently on each side of the shell. Before the shell is ready, nothing has been sent: onShellError fires, or the renderToReadableStream promise rejects, and you still control the status code and the whole response. After the shell, the status line says 200 and it is too late to change it.\n\nFor an error inside a Suspense boundary, React does not fail the response. It calls onError, leaves that boundary's fallback in the HTML, and stops rendering that subtree on the server. When the browser hydrates, React renders the subtree again on the client. If it works, the user notices nothing; a flaky server dependency or a use of window shows up only in your logs. If it fails again, the error goes to the closest error boundary, which should therefore wrap the Suspense boundary.\n\nThis design turns server rendering failures into degraded pages rather than broken ones, but it hides problems. You will see them in two places: onError on the server and onRecoverableError on hydrateRoot in the browser. Send both to monitoring, and alert on the rate, because a page that silently falls back to client rendering has lost the speed you built it for.\n\nIn production the client does not receive the server's error message or stack, to avoid leaking internals. Correlate the two sides with your own identifier or the framework's error digest.\n\nStatus codes need deliberate thought. A soft 404, meaning a \"not found\" page served with status 200, confuses search engines and caches. If a condition must change the status, resolve it before the shell. Frameworks add workarounds for the streamed case, for example Next.js inserts a noindex meta tag, but that is not the same as a 404 for an API consumer or an uptime check. Do the lookup that decides existence in the shell and stream only the details. Also remember that abort behaves like an error for pending boundaries, so a timeout appears in the same logs.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Catch, degrade and report",
+                                            "language": "tsx",
+                                            "code": "import { Component, type ReactNode, Suspense, use } from \"react\";\nimport { hydrateRoot } from \"react-dom/client\";\n\nclass Boundary extends Component<\n    { fallback: ReactNode; children: ReactNode },\n    { failed: boolean }\n> {\n    state = { failed: false };\n\n    static getDerivedStateFromError() {\n        return { failed: true };\n    }\n\n    render() {\n        return this.state.failed\n            ? this.props.fallback\n            : this.props.children;\n    }\n}\n\nfunction Reviews({ data }: { data: Promise<string> }) {\n    return <p>{use(data)}</p>;\n}\n\nfunction Page({ data }: { data: Promise<string> }) {\n    return (\n        <Boundary fallback={<p>Reviews are unavailable.</p>}>\n            <Suspense fallback={<p>Loading…</p>}>\n                <Reviews data={data} />\n            </Suspense>\n        </Boundary>\n    );\n}\n\nexport function start(data: Promise<string>) {\n    hydrateRoot(document, <Page data={data} />, {\n        onRecoverableError(error, info) {\n            console.warn(\"recovered\", error, info.componentStack);\n        },\n    });\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Watching only HTTP status codes: streamed failures return 200 and go unnoticed.",
+                                        "Placing the error boundary inside the component that fails: a boundary only catches errors from its children, so wrap it from outside.",
+                                        "Ignoring onRecoverableError: the site quietly becomes client rendered and slow.",
+                                        "Showing raw server error messages to users, which leaks table names and paths."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Your product page returns 200 with \"Not found\" for deleted products. Change the render so it returns a real 404 while reviews still stream.",
+                                        "starterCode": "export async function loadProduct(\n    id: string,\n): Promise<{ name: string } | null> {\n    return id === \"1\" ? { name: \"Chair\" } : null;\n}",
+                                        "hints": [
+                                            "Await the product before you start rendering.",
+                                            "Keep only the reviews behind Suspense."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "renderToPipeableStream (react.dev)",
+                                            "url": "https://react.dev/reference/react-dom/server/renderToPipeableStream",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "hydrateRoot (react.dev)",
+                                            "url": "https://react.dev/reference/react-dom/client/hydrateRoot",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -132,48 +265,123 @@
                                     "level": "subsection",
                                     "title": "Selective Hydration",
                                     "parentId": "11.1.2.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Hydration attaches React to HTML the server already produced: it renders the components, matches them with the existing DOM and adds event handlers. Before React 18 this was one uninterruptible pass that needed all the code and could not start until all the data had arrived. Suspense boundaries break it into pieces.\n\nWith hydrateRoot, each Suspense boundary can hydrate on its own. React hydrates the shell, then works through the boundaries while yielding to the browser, so input stays responsive. A boundary whose code is still downloading, because it contains a lazy component, does not block the others. HTML for a boundary can even arrive after other parts are already interactive.\n\nPriority follows the user. If someone clicks inside a boundary that is not hydrated yet, React moves that boundary to the front of the queue. Do not read this as \"no click is ever lost\". If the code needed to hydrate the target is not there yet, the handler cannot run at that moment, so critical actions should still work as plain links or forms, and you should test on a slow device with a throttled network.\n\nSelective hydration changes what Suspense boundaries are for. They are not only loading states: they are units of hydration work. A large page with one root boundary hydrates as one long task, while the same page divided into header, content, comments and footer yields between them. That can improve Interaction to Next Paint without removing a byte of JavaScript.\n\nIt does not reduce the total work. All Client Components are still downloaded and executed. If hydration cost is the problem, the bigger levers are sending less client code, with Server Components or splitting, and rendering fewer nodes. One subtlety: updating state above a boundary that has not hydrated can force React to abandon the server HTML and show the fallback while it renders on the client. Wrap such updates in startTransition so React can keep the existing content while it catches up.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Boundaries as hydration units",
+                                            "language": "tsx",
+                                            "code": "import { lazy, startTransition, Suspense, useState } from \"react\";\n\nconst Comments = lazy(async () => ({\n    default: function Comments() {\n        return <button type=\"button\">Reply</button>;\n    },\n}));\n\nexport function Article() {\n    const [theme, setTheme] = useState(\"light\");\n\n    return (\n        <div className={theme}>\n            <button\n                type=\"button\"\n                onClick={() => startTransition(() => setTheme(\"dark\"))}\n            >\n                Dark\n            </button>\n            <article>Hydrates with the shell.</article>\n            <Suspense fallback={<p>Loading comments…</p>}>\n                <Comments />\n            </Suspense>\n        </div>\n    );\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Assuming Suspense shrinks the bundle: it schedules hydration, it does not remove code.",
+                                        "One boundary around the whole page: hydration is a single long task and early input waits for all of it.",
+                                        "Updating a context or root state during hydration without a transition: server HTML is replaced by fallbacks.",
+                                        "Relying on onClick for essential navigation instead of a real link."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "A news page has poor Interaction to Next Paint during load. Propose boundaries that let the article become interactive before the comments and the related stories.",
+                                        "starterCode": "export function NewsPage() {\n    return (\n        <main>\n            <h1>Headline</h1>\n        </main>\n    );\n}",
+                                        "hints": [
+                                            "Make each independent widget its own boundary.",
+                                            "Measure the long tasks before and after in a performance profile."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "renderToPipeableStream: Suspense and streaming (react.dev)",
+                                            "url": "https://react.dev/reference/react-dom/server/renderToPipeableStream#streaming-more-content-as-it-loads",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "hydrateRoot (react.dev)",
+                                            "url": "https://react.dev/reference/react-dom/client/hydrateRoot",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "11.1.2.2.2",
                                     "level": "subsection",
                                     "title": "Diagnosing Hydration Mismatches",
                                     "parentId": "11.1.2.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Hydration assumes the first client render produces exactly what the server produced. When it does not, React reports a mismatch. In development React 19 prints a diff that shows the differing element. In production it recovers where it can by rendering the nearest Suspense boundary, or the whole root, on the client again, and reports the error to onRecoverableError. Attribute differences may not be patched at all, so treat every mismatch as a bug rather than a warning.\n\nCauses fall into a few groups. The first is branching on the environment during render: typeof window checks, matchMedia, localStorage. The second is values that differ between runs or machines: Date.now, Math.random, the server's time zone or locale in date and number formatting. The third is different data, when the client fetches again instead of using what the server rendered; serialize the server's data into the page or let the framework do it. The fourth is invalid HTML, such as a div inside a p or an a inside an a: the browser's parser repairs the markup, so React meets a tree it never produced. The fifth comes from outside: browser extensions and third-party scripts that edit the DOM before hydration.\n\nDiagnose in that order. Read the component stack, then compare View Source, which is what the server sent, with the live DOM. Reproduce in a clean browser profile to rule out extensions, and set the machine to another time zone and language.\n\nFor a value that must differ, render the same placeholder on both sides and fill it in after hydration, with an Effect or with useSyncExternalStore and its getServerSnapshot argument. React then performs a second pass on the client. suppressHydrationWarning is for one element whose text or attribute cannot match, such as a timestamp. It works one level deep and hides the difference without fixing it. Putting it high in the tree to silence a warning does nothing for the children that are wrong.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A client-only value without a mismatch",
+                                            "language": "tsx",
+                                            "code": "import { useSyncExternalStore } from \"react\";\n\nconst subscribe = () => () => {};\n\nexport function LocalTime({ iso }: { iso: string }) {\n    const text = useSyncExternalStore(\n        subscribe,\n        // Client snapshot: the visitor's locale and zone\n        () => new Date(iso).toLocaleString(),\n        // Server snapshot, also used while hydrating\n        () => iso,\n    );\n\n    return <time dateTime={iso}>{text}</time>;\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Reading localStorage in the initial state: the server renders one theme and the client another.",
+                                        "Formatting dates without a fixed time zone and locale on the server.",
+                                        "Using suppressHydrationWarning to hide a data mismatch, which leaves stale or wrong content on screen.",
+                                        "Ignoring mismatches because the page looks right: the recovery throws away server HTML and costs performance."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "This header crashes on the server and, after a naive guard, mismatches in the browser. Make it render a stable first pass and show the saved name afterwards.",
+                                        "starterCode": "export function Header() {\n    const name = localStorage.getItem(\"name\") ?? \"Guest\";\n    return <header>Hello {name}</header>;\n}",
+                                        "hints": [
+                                            "The server and the first client render must both say the same thing.",
+                                            "A cookie the server can read avoids the flash altogether."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "hydrateRoot (react.dev)",
+                                            "url": "https://react.dev/reference/react-dom/client/hydrateRoot",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "11.1.2.2.3",
                                     "level": "subsection",
                                     "title": "Browser-Only Code and IDs",
                                     "parentId": "11.1.2.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Some things only exist in the browser: window, storage, viewport size, the visitor's time zone. Server rendering needs an answer for them that does not break hydration.\n\nCode in Effects and event handlers never runs on the server, so it needs no guard. Code at module level or in the render body does run there. A module that touches window when imported must be loaded lazily or only from client code that never renders on the server.\n\nWhen a whole component cannot make sense on the server, React 19.3 offers browser() from react-dom. Calling use(browser()) inside a Suspense boundary suspends during server rendering, so the server writes the fallback, and returns normally in the browser. It states the intent directly, needs no flag in state, and may be called conditionally, as use allows. It requires the boundary, and in a Server Components app it belongs in a Client Component. Before 19.3, teams threw an error on the server or tracked an isMounted flag. The price is the same in every version: that part is missing from the HTML, so it adds nothing for search engines and can shift the layout. Use it for widgets such as maps and editors, not for primary content.\n\nIdentifiers are the other trap. A counter or random value used for id and htmlFor differs between server and client, partly because hydration order need not match render order. useId derives the value from the component's position in the tree, so both sides agree as long as the trees agree. Use one call as a base and add suffixes for related elements.\n\nIf a page holds several React roots, give each a different identifierPrefix, identical on the server call and on hydrateRoot, or their IDs collide. useId is not for list keys or cache keys, and it cannot be called in async Server Components. Its text format is an implementation detail that changed in 19.2, so never hard code it in tests or CSS selectors.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Browser-only map and stable field IDs",
+                                            "language": "tsx",
+                                            "code": "import { Suspense, use, useId } from \"react\";\nimport { browser } from \"react-dom\";\n\nfunction Map() {\n    use(browser());\n    return <p>Window is {window.innerWidth}px wide</p>;\n}\n\nexport function Delivery() {\n    const id = useId();\n\n    return (\n        <>\n            <label htmlFor={`${id}-street`}>Street</label>\n            <input id={`${id}-street`} aria-describedby={`${id}-help`} />\n            <p id={`${id}-help`}>Include the house number.</p>\n            <Suspense fallback={<p>Map loads in the browser.</p>}>\n                <Map />\n            </Suspense>\n        </>\n    );\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Generating IDs with Math.random or a module counter: labels stop matching their inputs after hydration.",
+                                        "Calling use(browser()) without a Suspense boundary above it: the server render has nowhere to fall back to.",
+                                        "Using useId values as list keys, which gives wrong keys when items move.",
+                                        "Making the main content browser-only, so crawlers and slow devices see an empty page."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "A chart library reads window when it is imported. Make a chart component that works in a server-rendered app and shows a same-size placeholder in the HTML.",
+                                        "starterCode": "export function Report() {\n    return <h1>Report</h1>;\n}",
+                                        "hints": [
+                                            "Load the library with lazy so the server never evaluates it.",
+                                            "Give the fallback the height of the chart."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "useId (react.dev)",
+                                            "url": "https://react.dev/reference/react/useId",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "React 19.3 (react.dev)",
+                                            "url": "https://react.dev/blog/2026/09/09/react-19-3",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "hydrateRoot (react.dev)",
+                                            "url": "https://react.dev/reference/react-dom/client/hydrateRoot",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -205,48 +413,123 @@
                                     "level": "subsection",
                                     "title": "What Runs Where",
                                     "parentId": "11.2.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Server Components run in a separate environment before the client bundle and before server rendering to HTML. A framework with React Server Components therefore has three places where your code can execute. Server Components run either once at build time or for each request, and their code is never sent to the browser. Client Components run in the browser, and also on the server during server rendering to produce the initial HTML. The name is misleading: \"client\" means \"can use client features\", not \"runs only there\".\n\nWhat follows from this is a split of abilities. A Server Component can be async, await a database, read the file system, use secrets and import heavy libraries at no cost to the bundle. It cannot use state, Effects, event handlers or browser APIs, because there is no live instance to re-run. A Client Component has all of those, but everything it imports is downloaded.\n\nThere is no \"use server\" marker for Server Components. They are the default in an RSC app, and 'use client' marks the way out. 'use server' means something else: a function that the client may call.\n\nServer Components are not the same as server rendering. SSR turns components into HTML once and then hydrates all of them. Server Components produce a description of the UI that is never hydrated, and can be refetched later and merged into the live tree without losing client state. The two are usually combined, but either works without the other.\n\nThe model pays off for pages that read a lot and interact a little: documentation, catalogues, dashboards with a few controls. It buys less in a highly interactive editor, where most of the tree is stateful anyway, and it adds a server that must run, scale and be secured. The React APIs that frameworks use to implement it do not follow semantic versioning, so depend on them through a framework.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A server page with one interactive island",
+                                            "language": "tsx",
+                                            "code": "import { Suspense } from \"react\";\n\ntype Product = { id: string; name: string; notes: string };\n\ndeclare function getProduct(id: string): Promise<Product>;\ndeclare function AddToCart(props: { id: string }): React.ReactNode;\n\n// Runs on the server only: this code is not in the bundle\nexport default async function ProductPage({ id }: { id: string }) {\n    const product = await getProduct(id);\n\n    return (\n        <article>\n            <h1>{product.name}</h1>\n            <p>{product.notes}</p>\n            <Suspense fallback={null}>\n                <AddToCart id={product.id} />\n            </Suspense>\n        </article>\n    );\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Adding useState to a Server Component: the build fails, and the fix is to move that leaf into a client file, not to mark the whole page.",
+                                        "Believing Client Components skip the server: window in their render body still breaks server rendering.",
+                                        "Treating Server Components as a security boundary for props: whatever is passed to the client is public.",
+                                        "Writing 'use server' at the top of a Server Component file, which exposes its async exports as callable endpoints."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "For a settings page with a profile summary, an avatar uploader, a billing table and a theme toggle, mark each part as server or client and say why.",
+                                        "starterCode": "export const parts = [\n    \"profile summary\",\n    \"avatar uploader\",\n    \"billing table\",\n    \"theme toggle\",\n];",
+                                        "hints": [
+                                            "Ask of each part whether it needs state, events or browser APIs.",
+                                            "A table that only displays data can stay on the server."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Server Components (react.dev)",
+                                            "url": "https://react.dev/reference/rsc/server-components",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "'use client' (react.dev)",
+                                            "url": "https://react.dev/reference/rsc/use-client",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "11.2.1.1.2",
                                     "level": "subsection",
                                     "title": "The use client Boundary",
                                     "parentId": "11.2.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "The 'use client' directive, at the very top of a module, marks the point where the module graph crosses from server to client. That module and everything it imports, directly or indirectly, becomes client code. So the directive belongs on the entry points of interactive areas, not on every file, and placing it high in the tree quietly pulls most of the app into the bundle.\n\nThe boundary is in the module dependency tree, not the render tree. A component defined in a shared file runs on the server when a server module imports it and on the client when a client module imports it. The reverse also holds: a Server Component can appear visually inside a Client Component if a server module creates the element and passes it in as a prop.\n\nAt the boundary there are two rules. Props passed from server to client must be serializable. And a server module that imports from a 'use client' file should use those exports only as components or serializable values: calling one as a function on the server throws, because the server holds a reference, not the implementation.\n\nThird-party packages often lack the directive although they use state or context. The usual fix is a one-line wrapper module of your own that adds it. Context providers are the classic case. Since React 19.3 a Server Component can render a context that was created in a 'use client' module directly, so a provider wrapper is no longer needed just to pass server data down.\n\nTo keep the boundary honest, protect server modules from being imported by client code. The server-only package makes such an import fail at build time, and client-only does the opposite for browser code. Without that guard, a harmless-looking import from a client file can drag a database helper, and whatever constants sit next to it, into the browser bundle. When a bundle grows unexpectedly, look first for a directive placed too high.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "The smallest client boundary",
+                                            "language": "tsx",
+                                            "code": "\"use client\";\n\nimport { useState } from \"react\";\n\nexport function AddToCart({ id }: { id: string }) {\n    const [count, setCount] = useState(0);\n\n    return (\n        <button type=\"button\" onClick={() => setCount(count + 1)}>\n            Add {id} ({count})\n        </button>\n    );\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Putting 'use client' on a layout to fix one hook: every import below it ships to the browser.",
+                                        "Writing the directive after an import or with backticks, so it is ignored.",
+                                        "Calling a function exported by a client module from server code.",
+                                        "Leaving a data access module without server-only, so a stray client import leaks it."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "A whole page file starts with 'use client' because of one \"like\" button. Restructure it so that only the button is client code.",
+                                        "starterCode": "\"use client\";\n\nimport { useState } from \"react\";\n\nexport function Post({ body }: { body: string }) {\n    const [liked, setLiked] = useState(false);\n    return (\n        <article>\n            <p>{body}</p>\n            <button type=\"button\" onClick={() => setLiked(!liked)}>\n                {liked ? \"Liked\" : \"Like\"}\n            </button>\n        </article>\n    );\n}",
+                                        "hints": [
+                                            "Move the state and the button into their own file.",
+                                            "The post file then needs no directive."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "'use client' (react.dev)",
+                                            "url": "https://react.dev/reference/rsc/use-client",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "React 19.3 (react.dev)",
+                                            "url": "https://react.dev/blog/2026/09/09/react-19-3",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "11.2.1.1.3",
                                     "level": "subsection",
                                     "title": "Serializable Props and the Payload",
                                     "parentId": "11.2.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "The server does not send Server Components to the browser. It sends their result, the RSC payload: a streamed description of the rendered tree containing elements, props, and references to the client modules to load for each Client Component. For a first visit the framework also turns it into HTML. For later navigations only the payload is fetched, and React merges it into the existing tree, which is why a search box keeps its text while the server content around it updates.\n\nEverything that crosses must be serializable. Allowed are primitives including bigint, symbols registered with Symbol.for, plain objects, arrays, Maps, Sets, typed arrays, Dates, JSX elements, promises and Server Functions. Not allowed are ordinary functions, classes, instances of your own classes and objects with a null prototype. So a callback cannot be passed from a Server Component: the behaviour has to live in the client component, or be a Server Function.\n\nThe payload is public. It is plain to read in the network tab, so a prop is published even if the component never renders it. Passing a whole database row to show a name also ships the email, the password hash and the internal flags. Map records to small objects at the data layer and pass only those.\n\nIt is also a cost. The same data can travel twice on a first load, once as HTML and once inside the payload that hydration needs. A list of thousands of rows passed to a client table is paid for in both. Paginate on the server, or render static parts as Server Components so only their output is sent.\n\nClass instances from an ORM are a frequent error: a decimal or a custom identifier type fails to serialize. Convert to strings or numbers at the edge, and remember that the client type should describe the converted shape, not the database model, or TypeScript will promise methods that are not there.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Map a record to a small transfer object",
+                                            "language": "tsx",
+                                            "code": "import \"server-only\";\n\ntype UserRow = {\n    id: bigint;\n    name: string;\n    passwordHash: string;\n    createdAt: Date;\n};\n\nexport type UserCard = { id: string; name: string; since: Date };\n\nexport function toCard(row: UserRow): UserCard {\n    return {\n        id: row.id.toString(),\n        name: row.name,\n        since: row.createdAt,\n    };\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Spreading a database record into client props, publishing every column.",
+                                        "Passing an event handler from a Server Component: the render fails because functions cannot be serialized.",
+                                        "Sending a class instance and calling its methods on the client, where only an error or plain data arrives.",
+                                        "Ignoring payload size: large props are sent in the payload as well as rendered into HTML."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "A server page passes an entire order, including the customer's address and an internal margin, to a client component that shows the order number and total. Fix the data flow.",
+                                        "starterCode": "export type Order = {\n    number: string;\n    total: number;\n    margin: number;\n    address: string;\n};",
+                                        "hints": [
+                                            "Define the client type first, then write a function that produces it.",
+                                            "Check the network response, not only the screen."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "'use client' (react.dev)",
+                                            "url": "https://react.dev/reference/rsc/use-client",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Next.js: Data Security",
+                                            "url": "https://nextjs.org/docs/app/guides/data-security",
+                                            "license": "MIT"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -261,32 +544,92 @@
                                     "level": "subsection",
                                     "title": "Passing Server Content Through Client Components",
                                     "parentId": "11.2.1.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A Client Component cannot import a Server Component: the import would turn it into client code. It can still display one. A server module renders the element and passes it to the client component as children or as any other prop. The client component receives finished output, a placeholder in the tree that it can position, show or hide, but cannot inspect or re-render with new props.\n\nThis is why composition matters more here than in a client-only app. An interactive shell, such as a tabbed panel, a collapsible sidebar or a modal, stays small and generic, while the content inside it remains on the server, keeps direct data access and adds nothing to the bundle. The parent that knows both, a Server Component, wires them together.\n\nNamed slots follow the same idea. A layout component can take header, sidebar and footer props and place each one, without caring whether they came from the server or the client.\n\nThere are limits to know. The server content is rendered before the client component decides what to do with it, so a hidden tab's data has already been fetched and sent. If that is expensive, make the tab a route or a server-side choice driven by the URL, so only the selected content is rendered. A client component also cannot pass state to server content through props. To change it in response to interaction, change something the server reads, usually the URL, and let the framework fetch a new payload. Cloning the server element to inject props does not work as it would with a client element and couples the two sides.\n\nContext does not flow from server code to server code either: Server Components cannot read context. Share values between them by passing props or by calling a cached function, which is simple and keeps data dependencies visible.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A client shell that takes server content as children",
+                                            "language": "tsx",
+                                            "code": "\"use client\";\n\nimport { type ReactNode, useState } from \"react\";\n\nexport function Collapsible({\n    title,\n    children,\n}: {\n    title: string;\n    children: ReactNode;\n}) {\n    const [open, setOpen] = useState(false);\n\n    return (\n        <section>\n            <button\n                type=\"button\"\n                aria-expanded={open}\n                onClick={() => setOpen(!open)}\n            >\n                {title}\n            </button>\n            {open && children}\n        </section>\n    );\n}"
+                                        },
+                                        {
+                                            "title": "The server parent that fills the slot",
+                                            "language": "tsx",
+                                            "code": "declare function Collapsible(props: {\n    title: string;\n    children: React.ReactNode;\n}): React.ReactNode;\n\ndeclare function getSpecs(): Promise<string[]>;\n\nasync function Specs() {\n    const specs = await getSpecs();\n    return (\n        <ul>\n            {specs.map((spec) => (\n                <li key={spec}>{spec}</li>\n            ))}\n        </ul>\n    );\n}\n\nexport function Page() {\n    return (\n        <Collapsible title=\"Specifications\">\n            <Specs />\n        </Collapsible>\n    );\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Importing a Server Component inside a client file: it becomes client code and its server imports break the build.",
+                                        "Expecting hidden children to cost nothing: the server still rendered and sent them.",
+                                        "Trying to pass client state into server content instead of putting it in the URL.",
+                                        "Turning a whole page into a client component to share one boolean, when a small wrapper with children would do."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Build a modal that opens from a button and shows server-rendered terms of service inside it. State which file needs the directive.",
+                                        "starterCode": "export function TermsSection() {\n    return <p>Terms text loaded on the server.</p>;\n}",
+                                        "hints": [
+                                            "The modal takes children and owns only the open state.",
+                                            "A native dialog element handles focus for you."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "'use client' (react.dev)",
+                                            "url": "https://react.dev/reference/rsc/use-client",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Server Components (react.dev)",
+                                            "url": "https://react.dev/reference/rsc/server-components",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "11.2.1.2.2",
                                     "level": "subsection",
                                     "title": "Streaming Promises to the Client",
                                     "parentId": "11.2.1.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A Server Component can start a request without awaiting it and pass the promise to a Client Component, which reads it with use. The server's part of the page renders and streams immediately; the client component suspends on the promise, the nearest Suspense fallback shows, and the value streams in later within the same response. Promises are one of the serializable types, which is what makes this possible.\n\nIt is the middle choice between two others. Awaiting in the server component blocks everything below that await but keeps the data handling entirely on the server. Fetching in the client after load keeps the server fast but adds a round trip after the JavaScript arrives. Passing a promise starts the work at the earliest possible moment and lets the screen fill in as it completes. Use it for content below the fold or secondary to the page: comments, related items, slow counts.\n\nThe promise must be created on the server. A promise created during a client render is a new one on every attempt, so use never sees it settle. A server promise keeps its identity across client re-renders.\n\nErrors need a plan. If the promise rejects, use throws in the client component, so an error boundary must sit above it. In production the client does not receive the original message, so render a generic fallback and log the detail on the server. Alternatively catch on the server and resolve to a value that describes the failure, which lets the component show something specific.\n\nThe value still crosses the boundary, so the serialization and privacy rules apply to it exactly as to props. Resolve to the small shape the component needs. And do not forget the fallback: without a boundary close to the consumer, a suspension bubbles up and can replace much more of the page than you intended.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Start on the server, read on the client",
+                                            "language": "tsx",
+                                            "code": "\"use client\";\n\nimport { use } from \"react\";\n\nexport function Comments({\n    comments,\n}: {\n    comments: Promise<string[]>;\n}) {\n    return (\n        <ul>\n            {use(comments).map((text) => (\n                <li key={text}>{text}</li>\n            ))}\n        </ul>\n    );\n}"
+                                        },
+                                        {
+                                            "title": "The server side of the same feature",
+                                            "language": "tsx",
+                                            "code": "import { Suspense } from \"react\";\n\ndeclare function getPost(id: string): Promise<{ body: string }>;\ndeclare function getComments(id: string): Promise<string[]>;\ndeclare function Comments(props: {\n    comments: Promise<string[]>;\n}): React.ReactNode;\n\nexport default async function Post({ id }: { id: string }) {\n    // Not awaited: it starts now and finishes later\n    const comments = getComments(id).catch(() => [\n        \"Comments are unavailable.\",\n    ]);\n    const post = await getPost(id);\n\n    return (\n        <article>\n            <p>{post.body}</p>\n            <Suspense fallback={<p>Loading comments…</p>}>\n                <Comments comments={comments} />\n            </Suspense>\n        </article>\n    );\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Calling fetch during the client component's render and passing it to use, which suspends for ever.",
+                                        "No error boundary and no catch: one failed secondary request takes down the page section above it.",
+                                        "Starting the promise after awaiting the main data, which reintroduces the waterfall.",
+                                        "Resolving with full records, which publishes them in the payload."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "A profile page awaits the user, then the activity feed, then recommendations, before showing anything. Rewrite it so the user blocks and the other two stream.",
+                                        "starterCode": "export default async function Profile() {\n    return <h1>Profile</h1>;\n}",
+                                        "hints": [
+                                            "Call both slow functions before the first await.",
+                                            "Give each its own boundary."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Server Components (react.dev)",
+                                            "url": "https://react.dev/reference/rsc/server-components",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "'use client' (react.dev)",
+                                            "url": "https://react.dev/reference/rsc/use-client",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -309,48 +652,123 @@
                                     "level": "subsection",
                                     "title": "Async Components and Waterfalls",
                                     "parentId": "11.2.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "An async Server Component fetches its data where it is used. There is no loading state to manage and no Effect: the component awaits, and React streams the result when it is ready. Co-locating the query with the markup is a real gain in clarity, and the round trip to the database is short because the code already runs next to it.\n\nThe risk is the waterfall. A component cannot render its children until its own await has finished, so a parent that awaits and then renders a child that awaits runs the two requests one after the other. The same happens with two awaits in a row inside one component. Neither shows up in code review as a performance bug, yet three 200 ms queries in sequence make a 600 ms page.\n\nThere are three fixes. If the requests are independent, start them together and await with Promise.all, or Promise.allSettled when one failure should not discard the other. If they belong to different components, render them as siblings, which React can work on in parallel. If a child needs data early but must be rendered later, call its cached loader in the parent without awaiting, the preload pattern, so the request is in flight when the child asks.\n\nSome sequences are real: the orders query needs the user's ID. Then shorten the chain by joining in the database, or accept it and put a Suspense boundary between the steps so the first result is visible while the second runs.\n\nWatch for the list version too. Rendering fifty rows that each await their own query is the N plus 1 problem in component form. Request memoization removes exact duplicates but not fifty different keys. Load the batch in the parent, or use a loader that collects keys into one query. Measure with server traces; guessing from the component tree is unreliable.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Sequential against parallel",
+                                            "language": "tsx",
+                                            "code": "declare function getArtist(id: string): Promise<{ name: string }>;\ndeclare function getAlbums(id: string): Promise<string[]>;\n\nexport async function Slow({ id }: { id: string }) {\n    const artist = await getArtist(id);\n    // Starts only after the artist has arrived\n    const albums = await getAlbums(id);\n    return (\n        <h1>\n            {artist.name}: {albums.length}\n        </h1>\n    );\n}\n\nexport async function Fast({ id }: { id: string }) {\n    const [artist, albums] = await Promise.all([\n        getArtist(id),\n        getAlbums(id),\n    ]);\n    return (\n        <h1>\n            {artist.name}: {albums.length}\n        </h1>\n    );\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Two independent awaits on consecutive lines, doubling latency.",
+                                        "Promise.all for optional data: one rejection fails the whole component.",
+                                        "One query per row in a list, which grows with the data.",
+                                        "Awaiting in a layout, which delays every page below it."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "A dashboard awaits the session, then projects, then invoices and then news. Only projects and invoices need the session. Reorder it to be as fast as possible.",
+                                        "starterCode": "export async function Dashboard() {\n    return <h1>Dashboard</h1>;\n}",
+                                        "hints": [
+                                            "Start the news request before awaiting anything.",
+                                            "After the session, start the two dependent requests together."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Server Components (react.dev)",
+                                            "url": "https://react.dev/reference/rsc/server-components",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "cache (react.dev)",
+                                            "url": "https://react.dev/reference/react/cache",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "11.2.2.1.2",
                                     "level": "subsection",
                                     "title": "Request Memoization with cache",
                                     "parentId": "11.2.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "cache from react memoizes a function for the duration of one server request. It lets several components ask for the same data independently, and the work happens once. The header can call getUser(id) and so can the sidebar, without passing the user down through every layer.\n\nThe scope is what makes it safe: React invalidates the cache for every new request, so one user's result is not served to another. It is not a data cache with a lifetime, and it does not persist across requests. That is the job of the framework's cache or the database.\n\nThe rules are strict. Arguments are compared with Object.is, so primitives work, while a new object literal is always a miss. Pass an ID, not an options object. Each call to cache creates a separate memo table, so wrap the function once at module level and import that wrapper everywhere; calling cache inside a component creates a new, empty cache on every render. Errors are cached too: if the function throws or rejects for some arguments, every later call in the same request gets the same failure, and a retry inside that request will not run the function again. It works only in Server Components.\n\nBecause the memo stores the returned promise, you can preload. Call the function early without awaiting; later callers receive the same promise, already in flight or settled. This removes a waterfall without restructuring the tree.\n\nIt also solves an authorization habit. A cached getCurrentUser, or a cached permission check, can be called at every data access point at almost no cost, so each function verifies access itself and does not trust its caller. Note that frameworks may already deduplicate identical GET fetches, but database clients are not covered, which is where cache earns its place. In client code use useMemo or a data library instead.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "One query per request, however many callers",
+                                            "language": "tsx",
+                                            "code": "import { cache } from \"react\";\n\ndeclare function queryUser(id: string): Promise<{ name: string }>;\n\nexport const getUser = cache((id: string) => queryUser(id));\n\nexport async function Greeting({ id }: { id: string }) {\n    const user = await getUser(id);\n    return <p>Hello {user.name}</p>;\n}\n\nexport function Page({ id }: { id: string }) {\n    // Preload: start now, Greeting reuses the promise\n    void getUser(id);\n    return <Greeting id={id} />;\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Calling cache(queryUser) inside a component, so nothing is ever shared.",
+                                        "Passing an object argument created at the call site, which never matches.",
+                                        "Expecting results to survive to the next request, or to expire after a time.",
+                                        "Catching an error and calling again in the same request to retry: the cached rejection comes back."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "getPosts({ author, limit }) is called by three server components and hits the database three times. Make it run once.",
+                                        "starterCode": "declare function db(args: {\n    author: string;\n    limit: number;\n}): Promise<string[]>;\n\nexport function getPosts(options: { author: string; limit: number }) {\n    return db(options);\n}",
+                                        "hints": [
+                                            "Cache a function whose parameters are primitives.",
+                                            "Export the wrapper, not a factory."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "cache (react.dev)",
+                                            "url": "https://react.dev/reference/react/cache",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "11.2.2.1.3",
                                     "level": "subsection",
                                     "title": "Aborting with cacheSignal",
                                     "parentId": "11.2.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "cacheSignal returns an AbortSignal tied to the lifetime of React's request cache. It is available while a Server Component renders, and it aborts when that render ends for any reason: it completed, it was aborted, for example because the visitor left or a timeout fired, or it failed. Pass it to fetch or to a database driver, and work that no one can use any more stops instead of holding connections.\n\nIt was added in React 19.2 and is only meaningful in Server Components. In a Client Component it returns null today, and the documentation warns not to rely on that for ever, so write code that handles both. Outside rendering it also returns null. A request started at module level is not tied to any render and will not be cancelled, even if a component later awaits it.\n\nThe natural partner is cache: the signal is captured when the cached function first runs, and all callers in that request share both the work and its cancellation.\n\nCancellation produces rejections, and they are not incidents. Check the signal's aborted flag in the catch block and skip logging and alerting when it is set, otherwise every abandoned page load shows up as an error. For work that must finish, such as writing an audit record or sending an analytics event, do not pass the signal at all.\n\nThe TypeScript types deliberately declare CacheSignal as an opaque interface, because the renderer decides what it is. In a web or Node environment it is an AbortSignal, so augment the interface once in your project, as below, instead of casting at every call site.\n\nAborting the client side of a call does not guarantee the server you called stops working. A database may keep executing a query unless the driver sends a cancel request, so check your driver and set a server-side statement timeout as well.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Cancel work when the render ends",
+                                            "language": "ts",
+                                            "code": "import { cache, cacheSignal } from \"react\";\n\ndeclare module \"react\" {\n    interface CacheSignal extends AbortSignal {}\n}\n\nexport const getRates = cache(async (currency: string) => {\n    try {\n        const response = await fetch(\n            `https://api.example.com/rates/${currency}`,\n            { signal: cacheSignal() },\n        );\n        return (await response.json()) as Record<string, number>;\n    } catch (error) {\n        if (!cacheSignal()?.aborted) {\n            console.error(error);\n        }\n        return null;\n    }\n});"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Calling cacheSignal at module level: it returns null and nothing is cancelled.",
+                                        "Logging abort rejections as failures, which floods alerting.",
+                                        "Passing the signal to writes that must complete, so they are cut off when the render finishes.",
+                                        "Assuming the database stops its query because the client gave up."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "A search component calls a slow API. Visitors often leave before it answers. Add cancellation and make sure only real failures are logged.",
+                                        "starterCode": "export async function search(query: string) {\n    const response = await fetch(\n        `https://api.example.com/search?q=${encodeURIComponent(query)}`,\n    );\n    return response.json() as Promise<string[]>;\n}",
+                                        "hints": [
+                                            "Combine with a timeout using AbortSignal.any if the API can hang.",
+                                            "Handle the null case for code that runs outside a render."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "cacheSignal (react.dev)",
+                                            "url": "https://react.dev/reference/react/cacheSignal",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "React 19.2 (react.dev)",
+                                            "url": "https://react.dev/blog/2025/10/01/react-19-2",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "cache (react.dev)",
+                                            "url": "https://react.dev/reference/react/cache",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -373,48 +791,118 @@
                                     "level": "subsection",
                                     "title": "Declaring use server",
                                     "parentId": "11.2.3.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A Server Function is an async server function that client code can call. Mark it with 'use server', either at the top of the function body, when it is defined inside a Server Component, or at the top of a file, which marks every export. Client files can only import them from a file with the module-level directive. The framework replaces the function on the client with a reference; calling it sends a POST request with the serialized arguments, runs the function on the server and returns the serialized result.\n\nA Server Function used to submit a form or run inside a transition is often called a Server Action. Call them inside startTransition, or through form action, useActionState or useOptimistic, so pending state and errors are handled. They are meant for mutations. Using them to read data is possible but poor: they are not cached, and in Next.js they are dispatched one at a time per client, so reads would queue behind each other.\n\nArguments and return values must be serializable, much as with props, with FormData allowed and JSX, events and class instances rejected as arguments.\n\nThe convenience hides an important fact: this is a public HTTP endpoint. Anyone can call it with any arguments, whether or not your interface ever does, and the TypeScript types on its parameters are not checked at run time.\n\nFunctions defined inside a component can close over variables. Those values travel to the client and back. Next.js encrypts them, but React itself leaves this to the framework, and relying on it for secrets is unwise. Prefer passing an ID and loading the sensitive data again on the server.\n\nDeployments add a subtlety: a page loaded before a release holds references to the old functions. Expect the call to fail, handle it, and configure your platform's version skew protection if it has one.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A file of Server Functions",
+                                            "language": "ts",
+                                            "code": "\"use server\";\n\ndeclare function insertNote(text: string): Promise<{ id: string }>;\n\nexport async function createNote(text: string) {\n    const trimmed = text.trim();\n    if (trimmed.length === 0) {\n        return { ok: false as const, message: \"Write something first.\" };\n    }\n    const note = await insertNote(trimmed);\n    return { ok: true as const, id: note.id };\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Using Server Functions to load page data, which serializes requests and skips caching.",
+                                        "Believing a function not shown in the interface cannot be called.",
+                                        "Trusting the TypeScript parameter types as validation.",
+                                        "Returning a database record from the function, which sends all of it to the browser."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Turn an API route that toggles a favourite, and the fetch call that uses it, into a Server Function called from a button with pending state.",
+                                        "starterCode": "export async function toggleFavourite(productId: string) {\n    return productId;\n}",
+                                        "hints": [
+                                            "Put the directive at the top of the file.",
+                                            "Use useTransition on the client for the pending flag."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "'use server' (react.dev)",
+                                            "url": "https://react.dev/reference/rsc/use-server",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Next.js: Server Actions",
+                                            "url": "https://nextjs.org/docs/app/guides/server-actions",
+                                            "license": "MIT"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "11.2.3.1.2",
                                     "level": "subsection",
                                     "title": "Forms, Actions and Progressive Enhancement",
                                     "parentId": "11.2.3.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Passing a function to a form's action prop makes the submission an Action. React calls it with the FormData inside a transition, so you get pending state, error boundary handling and, for uncontrolled fields, an automatic reset on success. With useActionState you also keep the returned state, such as validation messages; useFormStatus lets a button inside the form read the pending flag.\n\nWhen the action is a Server Function and the form is rendered on the server, it works before hydration and even with JavaScript disabled: the browser performs an ordinary POST, the server runs the function and responds with a new page. This is progressive enhancement, and it matters on slow networks, where people submit before the bundle has arrived.\n\nTo keep it, mind three things. The data must be in the form: hidden inputs or bind for extra arguments, not values held only in React state. The handler must be the Server Function itself or one passed through useActionState, not a client closure wrapping it, which only exists after JavaScript loads. And with useActionState the server function takes the previous state as its first parameter. The hook's third argument, permalink, names the page that should show the result when the submission happens before hydration.\n\nValidation returns, it does not throw, for expected problems. A thrown error reaches an error boundary and the form is gone, along with what the user typed. Return field messages and the submitted values, and render them as default values. Reserve throwing for genuine faults.\n\nNative validation attributes give instant feedback for free, but they are a convenience only: the server must check everything again. Disable double submission with the pending flag, and make the operation idempotent anyway, because a user can reload or resubmit a plain POST.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A form that works before hydration",
+                                            "language": "tsx",
+                                            "code": "\"use client\";\n\nimport { useActionState } from \"react\";\n\ntype State = { error: string; email: string };\n\ndeclare function subscribe(\n    previous: State,\n    data: FormData,\n): Promise<State>;\n\nexport function Newsletter() {\n    const [state, action, pending] = useActionState(subscribe, {\n        error: \"\",\n        email: \"\",\n    });\n\n    return (\n        <form action={action}>\n            <input\n                name=\"email\"\n                type=\"email\"\n                required\n                defaultValue={state.email}\n                aria-label=\"Email\"\n            />\n            <button type=\"submit\" disabled={pending}>\n                Subscribe\n            </button>\n            <p role=\"status\">{state.error}</p>\n        </form>\n    );\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Wrapping the Server Function in an arrow function on the client, which removes the no-JavaScript path.",
+                                        "Throwing for validation errors and losing the user's input.",
+                                        "Forgetting that useActionState adds the previous state as the first argument.",
+                                        "Relying on the disabled button to prevent duplicate orders."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "A comment form uses onSubmit, preventDefault and fetch. Convert it so it submits without JavaScript and shows server validation messages.",
+                                        "starterCode": "export function CommentForm({ postId }: { postId: string }) {\n    return (\n        <form>\n            <textarea name=\"body\" />\n            <button type=\"submit\">Send {postId}</button>\n        </form>\n    );\n}",
+                                        "hints": [
+                                            "Carry postId in a hidden input and verify it on the server.",
+                                            "Return the body in the state so it can be restored."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "'use server' (react.dev)",
+                                            "url": "https://react.dev/reference/rsc/use-server",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "11.2.3.1.3",
                                     "level": "subsection",
                                     "title": "Resetting Forms with requestFormReset",
                                     "parentId": "11.2.3.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "When you pass a function to form action, React resets the form's uncontrolled fields after the Action succeeds, matching what a native submission does. When you handle submission yourself, with onSubmit and startTransition, or call an action from a button, that automatic reset does not happen. requestFormReset from react-dom asks for it.\n\nCall it with the form element inside the transition. It does not clear the fields at that moment: it schedules the reset to happen when the Action finishes, together with the rest of the UI update, so the user does not see empty inputs while the request is still running. Called outside a transition or Action, React warns in development and resets at once.\n\nRead the values first. Build the FormData from the form before anything can reset it, and take currentTarget before the first await, because the event's currentTarget is cleared after the handler returns.\n\nThe reset restores defaults; it does not necessarily empty fields. An uncontrolled input returns to its defaultValue, so after saving a profile the form can show the newly saved values if the defaults come from fresh data. Controlled inputs are not touched at all, since their value comes from state. Clear that state yourself, for example in an onReset handler or after the save.\n\nWhy would you handle submission manually at all? Typical reasons are an existing form library, the need to call preventDefault conditionally, or wanting to keep input after some outcomes. That last case also shows the other side: with form action the reset happens even when your function returns a validation error instead of throwing, so restore the submitted values through defaultValue. With manual handling you can simply request the reset only after a successful result, inside a second startTransition after the await.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Manual submission with React's reset behaviour",
+                                            "language": "tsx",
+                                            "code": "import { startTransition } from \"react\";\nimport { requestFormReset } from \"react-dom\";\n\ndeclare function send(data: FormData): Promise<void>;\n\nexport function Chat() {\n    function handleSubmit(event: React.SubmitEvent<HTMLFormElement>) {\n        event.preventDefault();\n        const form = event.currentTarget;\n        const data = new FormData(form);\n\n        startTransition(async () => {\n            requestFormReset(form);\n            await send(data);\n        });\n    }\n\n    return (\n        <form onSubmit={handleSubmit}>\n            <input name=\"message\" aria-label=\"Message\" />\n            <button type=\"submit\">Send</button>\n        </form>\n    );\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Expecting controlled inputs to be cleared by the reset.",
+                                        "Calling it outside a transition, which resets immediately and logs a warning.",
+                                        "Reading event.currentTarget after an await, when it is already null.",
+                                        "Calling form.reset() at once after submit, which empties the fields before the request has succeeded."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "With form action, a failed sign-up clears every field. Keep the entered values after a validation error but reset after success.",
+                                        "starterCode": "export function SignUp() {\n    return (\n        <form>\n            <input name=\"email\" />\n            <button type=\"submit\">Join</button>\n        </form>\n    );\n}",
+                                        "hints": [
+                                            "Either return the values and feed them to defaultValue, or submit manually.",
+                                            "Request the reset only on success."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "requestFormReset (react.dev)",
+                                            "url": "https://react.dev/reference/react-dom/requestFormReset",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "'use server' (react.dev)",
+                                            "url": "https://react.dev/reference/rsc/use-server",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -429,32 +917,97 @@
                                     "level": "subsection",
                                     "title": "Validating and Authorizing Every Call",
                                     "parentId": "11.2.3.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Treat every Server Function as an API endpoint that happens to have a convenient calling syntax. The client chooses the arguments, the number of calls and their timing. Hiding a button or checking a role in the component that renders the form protects nothing, because an attacker sends the POST directly.\n\nEach function therefore does three things itself. It validates the input at run time, with a schema library or explicit checks, including types, lengths, ranges and allowed values; FormData entries can be files or missing. It authenticates, by reading the session from the cookie on the server, never from an argument. And it authorizes the specific action on the specific object: being signed in does not mean this user may delete this invoice. Skipping that last step is the insecure direct object reference vulnerability, and it is the most common one.\n\nBeware of mass assignment. Spreading the submitted object into an update lets a caller set role or price. Pick the allowed fields by name.\n\nPut these checks in a data access layer marked server-only, so that pages, Server Functions and route handlers all pass through the same rules and the action files stay thin. A proxy or middleware check in front is useful for redirects but is not sufficient: Server Functions are POSTs to the page that uses them, and a changed matcher or a moved component can silently remove the coverage.\n\nThen the usual web concerns apply. Next.js compares the Origin and Host headers to limit cross-site request forgery, but custom route handlers need their own protection. Rate limit expensive and abusable operations such as sign-in and email sending. Return only what the client needs, keep error messages free of internals, and log refusals with enough context to notice probing. Test the function directly with hostile input, not only through the form.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Validate, authenticate, authorize, then act",
+                                            "language": "ts",
+                                            "code": "\"use server\";\n\ndeclare function getSession(): Promise<{ userId: string } | null>;\ndeclare function findPost(\n    id: string,\n): Promise<{ authorId: string } | null>;\ndeclare function updateTitle(id: string, title: string): Promise<void>;\n\nexport async function rename(data: FormData) {\n    const id = data.get(\"id\");\n    const title = data.get(\"title\");\n    if (\n        typeof id !== \"string\" ||\n        typeof title !== \"string\" ||\n        title.trim().length === 0 ||\n        title.length > 120\n    ) {\n        return { error: \"Invalid input.\" };\n    }\n\n    const session = await getSession();\n    if (!session) return { error: \"Sign in first.\" };\n\n    const post = await findPost(id);\n    if (post?.authorId !== session.userId) {\n        return { error: \"Not found.\" };\n    }\n\n    await updateTitle(id, title.trim());\n    return { error: null };\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Accepting userId as an argument and trusting it.",
+                                        "Checking authentication but not ownership of the record.",
+                                        "Spreading Object.fromEntries of the FormData into a database update.",
+                                        "Relying on a proxy matcher or a hidden button as the only guard."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Harden a deleteComment function that takes a comment ID and a userId from the client. Post owners and the comment's author may delete.",
+                                        "starterCode": "declare function remove(id: string): Promise<void>;\n\nexport async function deleteComment(id: string, userId: string) {\n    if (userId) await remove(id);\n}",
+                                        "hints": [
+                                            "Drop the userId parameter and read the session.",
+                                            "Load the comment and its post before deciding."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "'use server' (react.dev)",
+                                            "url": "https://react.dev/reference/rsc/use-server",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Next.js: Data Security",
+                                            "url": "https://nextjs.org/docs/app/guides/data-security",
+                                            "license": "MIT"
+                                        },
+                                        {
+                                            "name": "Next.js: proxy.js",
+                                            "url": "https://nextjs.org/docs/app/api-reference/file-conventions/proxy",
+                                            "license": "MIT"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "11.2.3.2.2",
                                     "level": "subsection",
                                     "title": "Keeping Secrets with Taint APIs",
                                     "parentId": "11.2.3.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "React has experimental APIs that make it an error to send certain values to the client. experimental_taintObjectReference marks an object, so passing that exact object to a Client Component throws with your message. experimental_taintUniqueValue does the same for a secret value such as a token or a key, tied to a lifetime object that decides how long the mark lasts.\n\nThey exist only in Server Components and require React's experimental channel. In Next.js you enable the taint option under experimental in the config. Say \"experimental\" out loud when proposing them: the names and behaviour may change.\n\nTheir reach is deliberately narrow, and knowing the limits is the senior part. Tainting an object follows the reference. A copy made by spread, structuredClone or a mapping function is not tainted, and reading a property out gives an ordinary value. A tainted unique value is matched as that value; a derived one, such as a substring, a hash or a Bearer prefix added in front, passes through. So taint catches the honest mistake of handing a whole record or a raw key to a client component, and does nothing against deliberate or transformed leaks.\n\nThe real defence is the design: a server-only data access layer that returns purpose-built objects, so secrets never reach components at all. Environment variables are another layer, because frameworks only inline specially prefixed ones, such as NEXT_PUBLIC_, into client code; anything with that prefix is public by definition. Taint sits on top as a safety net that turns a silent leak into a loud build or test failure.\n\nAlso remember the other exits that taint does not watch: logs, error reports, analytics events, route handler responses and HTML you build yourself. Scan the built client bundle and the network traffic for known secret patterns in CI, and rotate any secret that has ever reached a browser.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A safety net on top of a data layer",
+                                            "language": "tsx",
+                                            "code": "import { experimental_taintObjectReference } from \"react\";\n\ndeclare function findUser(\n    id: string,\n): Promise<{ id: string; name: string; passwordHash: string }>;\n\nexport async function getUserRecord(id: string) {\n    const user = await findUser(id);\n    experimental_taintObjectReference(\n        \"Do not pass the user record to the client.\",\n        user,\n    );\n    return user;\n}\n\nexport async function getPublicUser(id: string) {\n    const { name } = await getUserRecord(id);\n    return { id, name };\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Treating taint as a security boundary: copies and derived values are not tracked.",
+                                        "Naming a secret with the public environment prefix, which puts it in the bundle.",
+                                        "Using an experimental API in production without pinning versions and reading release notes.",
+                                        "Protecting component props but logging the same token on the server."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "A server component passes config, which contains an API key, to a client map widget that needs only a region name. Fix it and add a second line of defence.",
+                                        "starterCode": "export const config = { apiKey: \"secret\", region: \"eu\" };",
+                                        "hints": [
+                                            "Pass the single string the widget needs.",
+                                            "Mark the config module server-only."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "experimental_taintObjectReference (react.dev)",
+                                            "url": "https://react.dev/reference/react/experimental_taintObjectReference",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "experimental_taintUniqueValue (react.dev)",
+                                            "url": "https://react.dev/reference/react/experimental_taintUniqueValue",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Next.js: taint",
+                                            "url": "https://nextjs.org/docs/app/api-reference/config/next-config-js/taint",
+                                            "license": "MIT"
+                                        },
+                                        {
+                                            "name": "Next.js: Data Security",
+                                            "url": "https://nextjs.org/docs/app/guides/data-security",
+                                            "license": "MIT"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -486,32 +1039,92 @@
                                     "level": "subsection",
                                     "title": "Layouts, Pages and Loading States",
                                     "parentId": "11.3.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "In the Next.js App Router, folders under app define URL segments and special files define what each segment does. page.tsx makes a route reachable. layout.tsx wraps the segment and everything below it. loading.tsx gives a fallback, error.tsx an error boundary and not-found.tsx the missing case. Components are Server Components unless a file says otherwise.\n\nLayouts persist. On navigation between sibling pages the shared layout does not re-render, so its client state and scroll position survive. The price is that a layout cannot read the current search params or pathname, which would go stale; read those in a page, or in a Client Component with useSearchParams or usePathname. If you do want a fresh instance on every navigation, template.tsx is the variant that remounts. In current versions params and searchParams are promises that you await.\n\nloading.tsx is a Suspense boundary the framework writes for you. It wraps the page and nested layouts, but not the layout in the same folder. So an await on cookies or a slow query in that layout is not covered by it, and navigation waits. Move such work into the page or give it its own Suspense boundary.\n\nerror.tsx must be a Client Component. It wraps the page, loading and nested segments, not the layout beside it, so put it one level up to catch layout errors, and use global-error.tsx for the root. In production, errors from Server Components arrive with a generic message and a digest that you match against server logs.\n\nDo not treat layouts as guards. Because they do not re-render on navigation, a session check placed there will not run again as the user moves between pages. Check access where the data is read. The same applies to proxy.ts, the file formerly called middleware: good for redirects and headers, not the only authorization.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "app/products/[id]/page.tsx",
+                                            "language": "tsx",
+                                            "code": "type Product = { name: string; price: number };\n\ndeclare function getProduct(id: string): Promise<Product | null>;\ndeclare function notFound(): never;\n\nexport default async function Page({\n    params,\n}: {\n    params: Promise<{ id: string }>;\n}) {\n    const { id } = await params;\n    const product = await getProduct(id);\n    if (!product) notFound();\n\n    return (\n        <h1>\n            {product.name}: {product.price}\n        </h1>\n    );\n}"
+                                        },
+                                        {
+                                            "title": "app/products/[id]/error.tsx",
+                                            "language": "tsx",
+                                            "code": "\"use client\";\n\nexport default function ProductError({\n    error,\n    retry,\n}: {\n    error: Error & { digest?: string };\n    retry: () => void;\n}) {\n    return (\n        <div role=\"alert\">\n            <p>Could not load the product. Code: {error.digest}</p>\n            <button type=\"button\" onClick={retry}>\n                Try again\n            </button>\n        </div>\n    );\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Reading cookies or slow data in a root layout, which holds up every route that loading.tsx cannot cover.",
+                                        "Putting the only authorization check in a layout or proxy.",
+                                        "Expecting error.tsx to catch errors thrown by the layout in the same folder.",
+                                        "Using params without awaiting it in Next.js 15 and later."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Plan the files for a shop section with a persistent category sidebar, a skeleton while a product loads and a friendly error that keeps the sidebar visible.",
+                                        "starterCode": "export const files = [\"app/shop/[id]/page.tsx\"];",
+                                        "hints": [
+                                            "The sidebar belongs in the shop layout.",
+                                            "Errors and loading states go below that layout."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Next.js: layout.js",
+                                            "url": "https://nextjs.org/docs/app/api-reference/file-conventions/layout",
+                                            "license": "MIT"
+                                        },
+                                        {
+                                            "name": "Next.js: loading.js",
+                                            "url": "https://nextjs.org/docs/app/api-reference/file-conventions/loading",
+                                            "license": "MIT"
+                                        },
+                                        {
+                                            "name": "Next.js: error.js",
+                                            "url": "https://nextjs.org/docs/app/api-reference/file-conventions/error",
+                                            "license": "MIT"
+                                        },
+                                        {
+                                            "name": "Next.js: proxy.js",
+                                            "url": "https://nextjs.org/docs/app/api-reference/file-conventions/proxy",
+                                            "license": "MIT"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "11.3.1.1.2",
                                     "level": "subsection",
                                     "title": "Route Handlers and Request Data",
                                     "parentId": "11.3.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A route.ts file exports functions named after HTTP methods and works with the web standard Request and Response objects. Use it for what is not a page: webhooks, feeds, file downloads, streaming responses, and APIs for mobile apps or third parties. For your own forms and buttons a Server Function is usually shorter, and a Server Component should call the data layer directly instead of fetching your own route over HTTP, which adds a network hop and fails at build time when no server is running.\n\nThe request is a NextRequest, adding parsed cookies and nextUrl to the standard object. Dynamic segments arrive in a second argument whose params property is a promise. cookies and headers from next/headers are async as well. A folder cannot hold both a page and a route at the same segment.\n\nGET handlers are not cached by default since Next.js 15. With Cache Components enabled they follow the same prerendering model as pages: a handler that reads nothing about the request can be prerendered, and cached work goes in a helper marked use cache, not in the route segment exports used by the older model.\n\nA route handler is a raw public endpoint and you own everything that a framework would otherwise do: parse and validate the body, authenticate, authorize, choose status codes, set cache headers and handle CORS. Cross-site request forgery deserves attention for cookie-authenticated POSTs, because the Origin check that Server Actions perform does not apply automatically.\n\nFor webhooks, read the raw text first and verify the signature over those exact bytes before parsing, then answer quickly and make processing idempotent, since providers retry. For streaming, return a Response with a ReadableStream, and remember that the platform's maximum duration still limits it.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "app/api/orders/[id]/route.ts",
+                                            "language": "ts",
+                                            "code": "import type { NextRequest } from \"next/server\";\n\ndeclare function getUserId(token: string): Promise<string | null>;\ndeclare function findOrder(\n    id: string,\n    userId: string,\n): Promise<{ total: number } | null>;\n\nexport async function GET(\n    request: NextRequest,\n    { params }: { params: Promise<{ id: string }> },\n) {\n    const token = request.cookies.get(\"session\")?.value;\n    const userId = token ? await getUserId(token) : null;\n    if (!userId) {\n        return new Response(null, { status: 401 });\n    }\n\n    const { id } = await params;\n    const order = await findOrder(id, userId);\n    if (!order) {\n        return new Response(null, { status: 404 });\n    }\n\n    return Response.json(order, {\n        headers: { \"Cache-Control\": \"private, no-store\" },\n    });\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Fetching your own route handler from a Server Component.",
+                                        "Parsing a webhook body as JSON before checking the signature over the raw text.",
+                                        "Returning personal data without a private or no-store cache header.",
+                                        "Assuming a GET handler is cached, or that it is not, without checking the version and configuration."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write the outline of a payment webhook handler that survives retries and forged requests.",
+                                        "starterCode": "export async function POST(request: Request) {\n    const body = await request.text();\n    return new Response(body.length > 0 ? \"ok\" : \"empty\");\n}",
+                                        "hints": [
+                                            "Verify, then deduplicate by event ID, then queue the work.",
+                                            "Answer 2xx only once the event is safely stored."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Next.js: route.js",
+                                            "url": "https://nextjs.org/docs/app/api-reference/file-conventions/route",
+                                            "license": "MIT"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -526,16 +1139,36 @@
                                     "level": "subsection",
                                     "title": "Static, Dynamic and Partial Prerendering",
                                     "parentId": "11.3.1.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A route can be rendered at build time, on each request, or as a mix. Static output is cheap, fast and cacheable at the edge, and is the same for everyone until it is revalidated. Dynamic rendering can use cookies, headers and current data, at the cost of server work on every visit and a slower first byte.\n\nIn the classic App Router model the decision is per route. A route is prerendered unless something in it needs the request: cookies, headers, searchParams, or an uncached data request. One such call in a shared layout can turn a large part of a site dynamic without anyone intending it, so read the build output, which marks each route.\n\nCache Components, the model enabled with cacheComponents and used by new apps in Next.js 16, moves the decision down to the component. Next prerenders a static shell. Work marked use cache is included in it, according to its cacheLife. Anything that needs the request or fresh data must sit inside Suspense, where its fallback joins the shell and the result streams in per request. This is Partial Prerendering. The framework reports uncached access outside a boundary instead of silently making the whole route dynamic, and Math.random or Date.now must be explicitly cached or deferred.\n\nThe design skill is pushing request-dependent work to the leaves. Pass the params or cookie promise down and await it in the smallest component, so that everything above stays static.\n\nThe status code consequence follows: once a static shell is sent, a later notFound cannot change the 200. And know which model a codebase uses before answering any caching question, because the same code behaves differently: the older segment options such as revalidate and dynamic are not supported with Cache Components.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A static shell with cached and per-request parts",
+                                            "language": "tsx",
+                                            "code": "import { cacheLife } from \"next/cache\";\nimport { cookies } from \"next/headers\";\nimport { Suspense } from \"react\";\n\ndeclare function listProducts(): Promise<string[]>;\n\nasync function Catalogue() {\n    \"use cache\";\n    cacheLife(\"hours\");\n    const products = await listProducts();\n    return <p>{products.join(\", \")}</p>;\n}\n\nasync function Greeting() {\n    const name = (await cookies()).get(\"name\")?.value ?? \"guest\";\n    return <p>Hello {name}</p>;\n}\n\nexport default function Page() {\n    return (\n        <>\n            <h1>Shop</h1>\n            <Catalogue />\n            <Suspense fallback={<p>…</p>}>\n                <Greeting />\n            </Suspense>\n        </>\n    );\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Calling cookies in a root layout and making the whole site depend on the request.",
+                                        "Reading per-user data inside a shared use cache scope instead of passing it as an argument.",
+                                        "Mixing advice from the previous caching model into a Cache Components app.",
+                                        "Not checking the build output, so a page assumed static runs on every request."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "A product page has a description that changes weekly, a price that changes hourly and a cart badge per user. Assign each a rendering strategy.",
+                                        "starterCode": "export const parts = [\"description\", \"price\", \"cart badge\"];",
+                                        "hints": [
+                                            "Cached parts need a lifetime and perhaps a tag.",
+                                            "The badge needs Suspense, or client fetching."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Next.js: Caching",
+                                            "url": "https://nextjs.org/docs/app/getting-started/caching",
+                                            "license": "MIT"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -558,32 +1191,84 @@
                                     "level": "subsection",
                                     "title": "Server Loaders and Actions",
                                     "parentId": "11.3.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "In framework mode, a React Router route module exports its data functions beside its component. loader runs on the server, for the first document request and for later client navigations, which the router fetches for you. action handles mutations: a Form or fetcher submission with a non-GET method calls it, and afterwards the router revalidates the loaders of the matched routes, so the screen updates without manual cache work. Both are removed from the client bundle, and modules named with .server are never allowed into it.\n\nTypes are generated per route. You import Route from the local types path and get typed params, loaderData and actionData, so renaming a loader field breaks the component at compile time.\n\nLoaders receive a standard Request. Return plain data, or wrap it with data() to set a status or headers; throw data() or a redirect to leave early, and let the route's ErrorBoundary render the failure. Form gives a navigation with a new history entry, while useFetcher submits without navigating, which suits like buttons and inline editing and lets several run at once. Forms work before hydration when rendered on the server.\n\nMatched loaders run in parallel, which avoids the nested waterfall. It also means a parent loader cannot protect its children: they are not waiting for it, and each can be requested independently. Authenticate and authorize in every loader and action, or in server middleware on a shared ancestor. Middleware is always on since version 8 and runs before the loaders it covers.\n\nOptionally, clientLoader and clientAction run in the browser, alone or around the server ones, for browser caches or direct API calls. Set hydrate on a clientLoader to run it during hydration and export HydrateFallback to show meanwhile.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "app/routes/task.tsx",
+                                            "language": "tsx",
+                                            "code": "import { data, Form, redirect } from \"react-router\";\n\nimport type { Route } from \"./+types/task\";\n\ndeclare function findTask(id: string): Promise<{ title: string } | null>;\ndeclare function saveTask(id: string, title: string): Promise<void>;\n\nexport async function loader({ params }: Route.LoaderArgs) {\n    const task = await findTask(params.id);\n    if (!task) throw data(\"Not found\", { status: 404 });\n    return task;\n}\n\nexport async function action({ request, params }: Route.ActionArgs) {\n    const title = (await request.formData()).get(\"title\");\n    if (typeof title !== \"string\" || !title.trim()) {\n        return data({ error: \"Title required\" }, { status: 400 });\n    }\n    await saveTask(params.id, title.trim());\n    return redirect(\"/tasks\");\n}\n\nexport default function Task({\n    loaderData,\n    actionData,\n}: Route.ComponentProps) {\n    return (\n        <Form method=\"post\">\n            <input name=\"title\" defaultValue={loaderData.title} />\n            <p role=\"alert\">{actionData?.error}</p>\n            <button type=\"submit\">Save</button>\n        </Form>\n    );\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Protecting child routes only in the parent loader.",
+                                        "Using GET for a change, so prefetching or a crawler performs it.",
+                                        "Returning a whole record from a loader, which is serialized to the browser.",
+                                        "Using Form for a small in-place toggle and adding history entries the user did not expect."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Add a delete button to each row of a task list that does not navigate, shows pending state per row and refuses users who do not own the task.",
+                                        "starterCode": "export async function action() {\n    return { ok: true };\n}",
+                                        "hints": ["Give each row its own fetcher.", "Check ownership inside the action."]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "React Router: Data Loading",
+                                            "url": "https://reactrouter.com/start/framework/data-loading",
+                                            "license": "MIT"
+                                        },
+                                        {
+                                            "name": "React Router: Actions",
+                                            "url": "https://reactrouter.com/start/framework/actions",
+                                            "license": "MIT"
+                                        },
+                                        {
+                                            "name": "React Router: Changelog",
+                                            "url": "https://reactrouter.com/changelog",
+                                            "license": "MIT"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "11.3.2.1.2",
                                     "level": "subsection",
                                     "title": "Choosing SSR, SPA or Prerendering",
                                     "parentId": "11.3.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "React Router framework mode can produce three kinds of output from the same route modules, chosen in react-router.config.ts. With ssr true, the default, the server renders each request. With prerender, listed URLs are rendered at build time, loaders running during the build, and served as files. With ssr false and no prerender list you get SPA mode: one HTML file containing only the root route, with child routes resolved in the browser.\n\nThe options combine. An app can server render most routes and prerender the marketing pages. It can also set ssr false and prerender a set of paths, giving static hosting with real HTML for those and a fallback file for everything else, which the host must be configured to serve instead of a 404.\n\nWithout a runtime server the rules tighten, and the build enforces them. action and headers exports are not allowed. In SPA mode a loader is allowed only on the root route. With prerendering, loaders are allowed on routes matched by a prerendered path. Data for other routes comes from clientLoader, against an API you host elsewhere, which then needs its own CORS and authentication design.\n\nChoose from requirements. Public content that must be found and shared favours prerendering when the set of pages is known and changes rarely, and SSR when it is large, personal or fresh. A signed-in tool behind a login gains little from SSR and SPA mode saves you from running a server, at the cost of a blank first paint until the script loads.\n\nMigration is a practical reason too: an existing client-rendered app can adopt framework mode in SPA mode, gaining route modules and type generation, and switch individual concerns to the server later. Note that server code paths do not exist in the browser build, so switching modes is not only a flag flip.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "react-router.config.ts: static host with some HTML",
+                                            "language": "ts",
+                                            "code": "import type { Config } from \"@react-router/dev/config\";\n\ndeclare function getPostSlugs(): Promise<string[]>;\n\nexport default {\n    ssr: false,\n    async prerender() {\n        const slugs = await getPostSlugs();\n        return [\"/\", ...slugs.map((slug) => `/blog/${slug}`)];\n    },\n} satisfies Config;"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Exporting an action with ssr false and finding out when the build fails.",
+                                        "Forgetting the fallback rewrite, so deep links return 404.",
+                                        "Choosing SSR for a private dashboard and paying for servers nobody benefits from.",
+                                        "Prerendering data that changes hourly without a rebuild trigger."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Pick the configuration for a documentation site with 300 pages and a signed-in account area, hosted on static hosting only.",
+                                        "starterCode": "export default { ssr: true };",
+                                        "hints": [
+                                            "The account area can use clientLoader against an API.",
+                                            "Return the documentation paths from prerender."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "React Router: Rendering Strategies",
+                                            "url": "https://reactrouter.com/start/framework/rendering",
+                                            "license": "MIT"
+                                        },
+                                        {
+                                            "name": "React Router: Pre-Rendering",
+                                            "url": "https://reactrouter.com/how-to/pre-rendering",
+                                            "license": "MIT"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -606,48 +1291,115 @@
                                     "level": "subsection",
                                     "title": "What Gets Cached Where",
                                     "parentId": "11.3.3.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A request passes several caches, and most stale data bugs come from not knowing which one answered. From the user outwards: the browser's HTTP cache; the framework's client router cache of fetched route payloads; a CDN or reverse proxy; the framework's server cache of rendered pages and data; React's per-request cache; and whatever the database or upstream API caches itself.\n\nThey differ in scope and lifetime, and scope is what decides safety. A private cache serves one user. A shared cache serves everyone who produces the same cache key, so anything personal must either be excluded or be part of the key.\n\nIn Next.js with Cache Components, use cache stores a function's or component's output, keyed by its arguments and the values it captures. By default the store is in memory per server instance, so it disappears in serverless environments and differs between instances; use cache: remote moves entries to a shared handler at the price of a network call, which pays off only with a high hit rate. Prerendered output is stored durably and replaced on deployment. React's cache function is different again: it only deduplicates within one request.\n\nThe client keeps its own copy. Next's router reuses prefetched and visited payloads for the stale period, which is why a user can see old data after a change that the server already knows about.\n\nTo debug, identify the layer before clearing anything. Check the response headers, such as Age and any CDN hit header, compare a hard reload with a client navigation, call the origin directly and add a timestamp to the cached function's output. Then decide, for each piece of data, how stale it may be, who may share it and what event invalidates it. If you cannot answer those three, do not cache it yet.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Two different scopes of caching",
+                                            "language": "ts",
+                                            "code": "import { cacheLife, cacheTag } from \"next/cache\";\nimport { cache } from \"react\";\n\ndeclare function queryProduct(id: string): Promise<{ name: string }>;\ndeclare function querySession(): Promise<{ userId: string }>;\n\n// Shared by all users until revalidated\nexport async function getProduct(id: string) {\n    \"use cache\";\n    cacheLife(\"hours\");\n    cacheTag(`product:${id}`);\n    return queryProduct(id);\n}\n\n// Deduplicated inside one request only\nexport const getSession = cache(() => querySession());"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Caching a response that depends on a cookie in a shared cache, which serves one user's page to another.",
+                                        "Assuming the in-memory server cache is shared between instances.",
+                                        "Purging the CDN when the stale copy lives in the browser router cache.",
+                                        "Confusing React's cache with a persistent data cache."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "A user updates their display name but still sees the old one in the header after navigating. List the layers you would check, in order.",
+                                        "starterCode": "export const layers = [\"server data cache\", \"client router cache\"];",
+                                        "hints": ["Does a full reload show the new name?", "What did the mutation invalidate?"]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Next.js: Caching",
+                                            "url": "https://nextjs.org/docs/app/getting-started/caching",
+                                            "license": "MIT"
+                                        },
+                                        {
+                                            "name": "Cache-Control (MDN)",
+                                            "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Cache-Control",
+                                            "license": "CC BY-SA 2.5"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "11.3.3.1.2",
                                     "level": "subsection",
                                     "title": "Revalidating Stale Data",
                                     "parentId": "11.3.3.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Cached data is refreshed by time or by event. Time-based revalidation says how old an entry may be. In Next.js, cacheLife takes a profile such as hours or an object with three values: stale, how long the client may reuse without asking; revalidate, after which the server serves the old value and refreshes in the background; and expire, after which a request must wait for fresh data.\n\nOn-demand revalidation reacts to a change. Tag cached work with cacheTag, then after a mutation choose the call by what the user must see. updateTag, usable only in Server Actions, expires the entry immediately, so the person who made the change reads their own write. revalidateTag with the max profile marks it stale and keeps serving the old value while a new one is built, which suits content where a short delay is fine, and it also works in route handlers, for example from a content system webhook. revalidatePath invalidates a route when you do not know the tags, but tags are more precise.\n\nStale-while-revalidate has a visible consequence: the first visitor after invalidation still gets old content. Say that to whoever expects instant publishing.\n\nDesign tags around entities, such as product:42 and product-list, and invalidate every view that includes the entity; a missed list page is the usual bug. Invalidate after the write has committed, or a concurrent request can refill the cache with old data.\n\nWith several instances and an in-memory store, an invalidation must reach every copy, which needs a shared cache handler or platform support. A CDN in front has its own lifetime that your application's invalidation does not necessarily touch. React Router takes a different route for navigation data: after an action it reruns the loaders, and any server caching is yours to invalidate.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Read your own write, refresh the rest lazily",
+                                            "language": "ts",
+                                            "code": "\"use server\";\n\nimport { revalidateTag, updateTag } from \"next/cache\";\n\ndeclare function savePrice(id: string, price: number): Promise<void>;\n\nexport async function changePrice(id: string, price: number) {\n    // Authorization checks come first in real code\n    await savePrice(id, price);\n    updateTag(`product:${id}`);\n    revalidateTag(\"product-list\", \"max\");\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Using revalidateTag when the user expects to see their change immediately.",
+                                        "Invalidating the detail page but not the lists and search results that show the same record.",
+                                        "Invalidating before the transaction commits.",
+                                        "Very short revalidate times used as a substitute for invalidation, which load the source for no benefit."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Editors publish articles in an external system. Design how the site updates within a minute without rebuilding.",
+                                        "starterCode": "export async function POST(request: Request) {\n    const { slug } = (await request.json()) as { slug: string };\n    return Response.json({ slug });\n}",
+                                        "hints": [
+                                            "Verify the webhook before acting.",
+                                            "Revalidate both the article tag and the index tag."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Next.js: Revalidating",
+                                            "url": "https://nextjs.org/docs/app/getting-started/revalidating",
+                                            "license": "MIT"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "11.3.3.1.3",
                                     "level": "subsection",
                                     "title": "CDN Headers and stale-while-revalidate",
                                     "parentId": "11.3.3.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "HTTP caching is the layer you control with headers, and it works the same for any framework. max-age says how long a response is fresh. s-maxage overrides it for shared caches, so you can keep browsers short and the CDN long. private allows only the browser to store it, no-store forbids storing at all, and no-cache, despite its name, allows storage but requires revalidation before each use, typically with an ETag that lets the server answer 304 without a body.\n\nstale-while-revalidate lets a cache answer with an expired copy for a further period while it fetches a new one in the background. Visitors get fast responses and the origin gets one refresh, not a stampede. stale-if-error does the same when the origin is failing. Support varies by CDN, so confirm what yours does, and whether it offers purging by tag. The CDN-Cache-Control header, where supported, targets the CDN without changing what browsers do.\n\nA common policy has three parts. Build assets with content hashes in their names get a year and immutable, because a change produces a new URL. HTML gets a short browser lifetime or no-cache, so a deployment is picked up, with s-maxage and stale-while-revalidate at the edge. Anything personal gets private or no-store.\n\nThe dangerous case is a personalized response stored in a shared cache. Do not count on a Set-Cookie header or a CDN default to prevent it: say private explicitly. Vary adds request headers to the cache key; varying on Cookie destroys the hit rate, and forgetting to vary on something that changes the response, such as language, serves the wrong content.\n\nKeep old hashed assets available after a deployment. Cached HTML still points to them, and deleting them produces blank pages for exactly the users whose cache is working.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A header policy by kind of response",
+                                            "language": "ts",
+                                            "code": "type Kind = \"asset\" | \"page\" | \"account\";\n\nconst policies: Record<Kind, string> = {\n    asset: \"public, max-age=31536000, immutable\",\n    page: \"public, max-age=0, s-maxage=60, stale-while-revalidate=600\",\n    account: \"private, no-store\",\n};\n\nexport function withCaching(response: Response, kind: Kind) {\n    const headers = new Headers(response.headers);\n    headers.set(\"Cache-Control\", policies[kind]);\n    return new Response(response.body, {\n        status: response.status,\n        headers,\n    });\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Reading no-cache as \"do not store\" and leaving sensitive data on disk.",
+                                        "A long max-age on HTML: browsers keep the old page and you cannot purge them.",
+                                        "Caching a personalized page publicly.",
+                                        "Removing the previous build's assets while cached pages still reference them."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write the headers for a logo with a fixed file name, a hashed script, a public article and an invoice PDF.",
+                                        "starterCode": "export const headers = {\n    logo: \"\",\n    script: \"\",\n    article: \"\",\n    invoice: \"\",\n};",
+                                        "hints": [
+                                            "Only the hashed file can safely be immutable.",
+                                            "The invoice belongs to one person."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Cache-Control (MDN)",
+                                            "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Cache-Control",
+                                            "license": "CC BY-SA 2.5"
+                                        },
+                                        {
+                                            "name": "HTTP caching (MDN)",
+                                            "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Caching",
+                                            "license": "CC BY-SA 2.5"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -662,16 +1414,46 @@
                                     "level": "subsection",
                                     "title": "Metadata, Sitemaps and Structured Data",
                                     "parentId": "11.3.3.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Server rendering helps search and sharing because the content and its metadata are in the response. Google can run JavaScript, but rendering is deferred, and many other crawlers and link preview bots read only the HTML.\n\nIn the Next.js App Router, export a static metadata object or an async generateMetadata function from a page or layout. Set metadataBase so relative image and canonical URLs become absolute. Give each page its own title and description, a canonical URL to merge duplicates from query strings, and Open Graph fields for previews. Data needed by both generateMetadata and the page is fetched once if you wrap the loader in cache. Next can stream metadata after the shell for browsers, while bots that need it in the head get a blocking render, so keep that function fast. React 19 also supports title and meta elements rendered anywhere in a component, which is enough outside a framework.\n\nA sitemap tells crawlers which URLs exist: in Next, a sitemap.ts file returning an array of entries, and robots.ts for crawl rules. robots.txt controls crawling, not indexing or access; use a noindex tag to keep a page out of results, and authentication to keep it private.\n\nStructured data is JSON-LD in a script element describing the thing on the page, such as a product or an article, which can earn richer results. It must match the visible content. Because it is injected as raw HTML, escape the less-than sign; JSON.stringify alone lets a value containing a closing script tag break out and run code.\n\nVerify with the raw response, not the inspector: View Source or curl shows what a bot receives. Check status codes too, since real 404s and permanent redirects matter as much as any tag.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Metadata and escaped JSON-LD",
+                                            "language": "tsx",
+                                            "code": "import type { Metadata } from \"next\";\nimport { cache } from \"react\";\n\ndeclare function queryProduct(id: string): Promise<{ name: string }>;\nconst getProduct = cache((id: string) => queryProduct(id));\n\ntype Props = { params: Promise<{ id: string }> };\n\nexport async function generateMetadata({\n    params,\n}: Props): Promise<Metadata> {\n    const { id } = await params;\n    const product = await getProduct(id);\n    return {\n        title: product.name,\n        alternates: { canonical: `/products/${id}` },\n    };\n}\n\nexport default async function Page({ params }: Props) {\n    const { id } = await params;\n    const product = await getProduct(id);\n    const jsonLd = {\n        \"@context\": \"https://schema.org\",\n        \"@type\": \"Product\",\n        name: product.name,\n    };\n\n    return (\n        <>\n            <script\n                type=\"application/ld+json\"\n                dangerouslySetInnerHTML={{\n                    __html: JSON.stringify(jsonLd).replace(\n                        /</g,\n                        \"\\\\u003c\",\n                    ),\n                }}\n            />\n            <h1>{product.name}</h1>\n        </>\n    );\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Putting user content into a JSON-LD script without escaping, which allows script injection.",
+                                        "Using robots.txt to hide private pages.",
+                                        "The same title and description on every page, or a canonical pointing to the home page.",
+                                        "Setting metadata only in the browser, so preview bots never see it."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "A shared product link shows no image or title in a chat app. Describe how you would diagnose and fix it.",
+                                        "starterCode": "export const metadata = { title: \"Shop\" };",
+                                        "hints": [
+                                            "Fetch the URL with curl and read the head.",
+                                            "Check that the image URL is absolute and publicly reachable."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Next.js: generateMetadata",
+                                            "url": "https://nextjs.org/docs/app/api-reference/functions/generate-metadata",
+                                            "license": "MIT"
+                                        },
+                                        {
+                                            "name": "Next.js: sitemap.xml",
+                                            "url": "https://nextjs.org/docs/app/api-reference/file-conventions/metadata/sitemap",
+                                            "license": "MIT"
+                                        },
+                                        {
+                                            "name": "Next.js: JSON-LD",
+                                            "url": "https://nextjs.org/docs/app/guides/json-ld",
+                                            "license": "MIT"
+                                        }
+                                    ]
                                 }
                             ]
                         }

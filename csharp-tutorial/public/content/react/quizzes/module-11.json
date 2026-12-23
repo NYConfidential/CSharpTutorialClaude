@@ -1,0 +1,1145 @@
+{
+    "moduleId": "11",
+    "quizzes": [
+        {
+            "id": "11-quiz-1",
+            "topicId": "11.1.1",
+            "title": "Server Rendering APIs",
+            "description": "Streaming, Web Streams and static prerendering.",
+            "questions": [
+                {
+                    "id": "11-quiz-1-q1",
+                    "kind": "single",
+                    "prompt": "With renderToPipeableStream, which callback should start the response for an ordinary visitor who should see content as early as possible?",
+                    "options": [
+                        "onShellReady, once the content outside Suspense is ready",
+                        "onAllReady, once every boundary has resolved",
+                        "onError, so failures are included from the start",
+                        "onShellError, then pipe the stream there"
+                    ],
+                    "correct": [0],
+                    "explanation": "onShellReady lets you send the shell and stream the rest. onAllReady also works but waits for all data, which suits crawlers and static files. onShellError means nothing usable was rendered.",
+                    "relatedIds": ["11.1.1.1.1"]
+                },
+                {
+                    "id": "11-quiz-1-q2",
+                    "kind": "output",
+                    "prompt": "In what order are the lines printed?",
+                    "code": "import { Suspense, use } from \"react\";\nimport { renderToPipeableStream } from \"react-dom/server\";\n\nconst data = new Promise<string>((r) => setTimeout(r, 50, \"done\"));\nconst Slow = () => <p>{use(data)}</p>;\n\nrenderToPipeableStream(\n    <Suspense fallback=\"wait\">\n        <Slow />\n    </Suspense>,\n    {\n        onAllReady: () => console.log(\"all\"),\n        onShellReady: () => console.log(\"shell\"),\n    },\n);\nconsole.log(\"called\");",
+                    "language": "tsx",
+                    "options": ["shell\ncalled\nall", "called\nall\nshell", "called\nshell\nall", "shell\nall\ncalled"],
+                    "correct": [2],
+                    "explanation": "The call returns before any callback runs, so \"called\" comes first. The shell (the fallback) is ready before the 50 ms data, and onAllReady waits for it. The order of the properties in the options object is irrelevant.",
+                    "relatedIds": ["11.1.1.1.1"]
+                },
+                {
+                    "id": "11-quiz-1-q3",
+                    "kind": "bug",
+                    "prompt": "Crawlers receive only loading placeholders from this handler. What is the fix?",
+                    "code": "const stream = await renderToReadableStream(<App />);\nconst isBot = request.headers.get(\"user-agent\")?.includes(\"bot\");\n\nreturn new Response(stream, {\n    headers: { \"content-type\": \"text/html\" },\n});",
+                    "language": "tsx",
+                    "options": [
+                        "Remove the await, so that the stream is created lazily",
+                        "Await stream.allReady before responding when isBot is true",
+                        "Use renderToString, which waits for all the data",
+                        "Pass onShellError to delay the shell for crawlers"
+                    ],
+                    "correct": [1],
+                    "explanation": "The awaited call resolves at shell time. allReady resolves when every boundary is finished. renderToString never waits for suspended data, and renderToReadableStream has no onShellError option: the promise rejects instead.",
+                    "relatedIds": ["11.1.1.1.2"]
+                },
+                {
+                    "id": "11-quiz-1-q4",
+                    "kind": "single",
+                    "prompt": "A Suspense boundary throws while a renderToReadableStream response is already being sent. What happens on the server?",
+                    "options": [
+                        "The awaited promise rejects and the response status becomes 500",
+                        "The stream errors and the browser discards the document",
+                        "React retries the component on the server until it succeeds",
+                        "onError receives it, and the response continues with the fallback"
+                    ],
+                    "correct": [3],
+                    "explanation": "The promise already resolved at shell time and the status is on the wire. The client later renders that boundary again. Only shell errors reject the call.",
+                    "relatedIds": ["11.1.1.1.2"]
+                },
+                {
+                    "id": "11-quiz-1-q5",
+                    "kind": "single",
+                    "prompt": "How does prerender differ from renderToReadableStream?",
+                    "options": [
+                        "It streams the shell first but writes the rest to disk",
+                        "It never waits and always emits the fallbacks",
+                        "It resolves after all Suspense data has loaded, for static output",
+                        "It works only with components that fetch in Effects"
+                    ],
+                    "correct": [2],
+                    "explanation": "prerender targets static generation, so it waits. Never waiting describes renderToString. Effects do not run in any server renderer.",
+                    "relatedIds": ["11.1.1.1.3"]
+                },
+                {
+                    "id": "11-quiz-1-q6",
+                    "kind": "single",
+                    "prompt": "You abort a prerender while a per-user greeting is still suspended, and save postponed. What is the greeting's place in the static HTML?",
+                    "options": [
+                        "Its Suspense fallback, to be completed later by resume",
+                        "The greeting of whoever triggered the build",
+                        "Nothing, and the whole document is discarded",
+                        "An error boundary, because aborting is a failure of the build"
+                    ],
+                    "correct": [0],
+                    "explanation": "Unfinished boundaries appear as fallbacks and postponed records what is left. That is the basis of partial prerendering. The danger is the opposite case: per-user data that resolves before the abort is frozen into the file.",
+                    "relatedIds": ["11.1.1.1.3"]
+                }
+            ]
+        },
+        {
+            "id": "11-quiz-2",
+            "topicId": "11.1.2",
+            "title": "Streaming and Hydration",
+            "description": "Suspense stream points, late errors and hydration.",
+            "questions": [
+                {
+                    "id": "11-quiz-2-q1",
+                    "kind": "single",
+                    "prompt": "A product page streams with one Suspense boundary around everything. What is the main problem?",
+                    "options": [
+                        "React refuses to stream a single boundary",
+                        "The boundary makes hydration impossible",
+                        "The fallback is sent twice, doubling the payload",
+                        "Nothing useful is visible until the slowest data has arrived"
+                    ],
+                    "correct": [3],
+                    "explanation": "With everything inside one boundary the shell is empty, so the user sees only the fallback. Split it so the headline is in the shell and slow parts have their own boundaries.",
+                    "relatedIds": ["11.1.2.1.1"]
+                },
+                {
+                    "id": "11-quiz-2-q2",
+                    "kind": "multiple",
+                    "prompt": "Which of these activate a Suspense boundary during a server render? Pick all that apply.",
+                    "options": [
+                        "A fetch inside useEffect",
+                        "A promise read with use",
+                        "A fetch inside a click handler",
+                        "An async Server Component awaiting data"
+                    ],
+                    "correct": [1, 3],
+                    "explanation": "Only Suspense-enabled sources suspend. Effects and event handlers do not run during a server render.",
+                    "relatedIds": ["11.1.2.1.1"]
+                },
+                {
+                    "id": "11-quiz-2-q3",
+                    "kind": "single",
+                    "prompt": "A deleted product must return HTTP 404. Where should the lookup happen?",
+                    "options": [
+                        "Inside a Suspense boundary, throwing when it is missing",
+                        "Before the shell is sent, outside any Suspense boundary",
+                        "In an Effect that changes the status after hydration",
+                        "In onRecoverableError on the client"
+                    ],
+                    "correct": [1],
+                    "explanation": "The status is fixed by the first byte. A failure inside a boundary after that still arrives with status 200.",
+                    "relatedIds": ["11.1.2.1.2"]
+                },
+                {
+                    "id": "11-quiz-2-q4",
+                    "kind": "bug",
+                    "prompt": "Failed boundaries are common in production but no alert ever fires. Why?",
+                    "code": "hydrateRoot(document, <App />, {\n    onRecoverableError() {},\n});",
+                    "language": "tsx",
+                    "options": [
+                        "hydrateRoot cannot be given options",
+                        "The callback must be named onError on the client",
+                        "Recoverable errors only occur in development",
+                        "The override swallows recoverable errors, so nothing is reported"
+                    ],
+                    "correct": [3],
+                    "explanation": "A server failure that the client renders successfully surfaces here. Report it, with the component stack, instead of replacing the default with nothing.",
+                    "relatedIds": ["11.1.2.1.2"]
+                },
+                {
+                    "id": "11-quiz-2-q5",
+                    "kind": "single",
+                    "prompt": "What does splitting a page into several Suspense boundaries change about hydration?",
+                    "options": [
+                        "React can hydrate the parts separately and yield in between",
+                        "React skips hydrating content inside boundaries",
+                        "The JavaScript for later boundaries is never downloaded",
+                        "Hydration now happens on the server"
+                    ],
+                    "correct": [0],
+                    "explanation": "Boundaries are units of hydration work, which keeps input responsive and lets a clicked part go first. They do not reduce the code that must load and run unless you also split it.",
+                    "relatedIds": ["11.1.2.2.1"]
+                },
+                {
+                    "id": "11-quiz-2-q6",
+                    "kind": "single",
+                    "prompt": "State above a not-yet-hydrated boundary changes during page load, and the server HTML is replaced by the fallback. What avoids this?",
+                    "options": [
+                        "Wrapping the update in flushSync",
+                        "Adding suppressHydrationWarning to the boundary",
+                        "Making the update in startTransition",
+                        "Moving the state update into the render body"
+                    ],
+                    "correct": [2],
+                    "explanation": "A transition lets React keep showing the existing content while it hydrates. flushSync makes the update urgent, which is the problem. suppressHydrationWarning concerns text and attribute mismatches.",
+                    "relatedIds": ["11.1.2.2.1"]
+                },
+                {
+                    "id": "11-quiz-2-q7",
+                    "kind": "output",
+                    "prompt": "What does this server render print?",
+                    "code": "import { useSyncExternalStore } from \"react\";\nimport { renderToString } from \"react-dom/server\";\n\nconst subscribe = () => () => {};\n\nfunction Where() {\n    const where = useSyncExternalStore(\n        subscribe,\n        () => \"client\",\n        () => \"server\",\n    );\n    return <p>{where}</p>;\n}\n\nconsole.log(renderToString(<Where />));",
+                    "language": "tsx",
+                    "options": [
+                        "<p>server</p>",
+                        "<p>client</p>",
+                        "<p></p>",
+                        "It throws because there is no store to subscribe to"
+                    ],
+                    "correct": [0],
+                    "explanation": "On the server, and during hydration, React uses getServerSnapshot. It switches to the client snapshot afterwards, which is why this avoids a mismatch.",
+                    "relatedIds": ["11.1.2.2.2"]
+                },
+                {
+                    "id": "11-quiz-2-q8",
+                    "kind": "bug",
+                    "prompt": "This component causes a hydration mismatch. What is wrong?",
+                    "code": "export function Banner() {\n    const narrow =\n        typeof window !== \"undefined\" && window.innerWidth < 600;\n    return <p>{narrow ? \"Get the app\" : \"Welcome\"}</p>;\n}",
+                    "language": "tsx",
+                    "options": [
+                        "window.innerWidth is not available after hydration",
+                        "typeof cannot be applied to window in strict mode",
+                        "The first client render can differ from the server render",
+                        "A conditional expression cannot be rendered as text"
+                    ],
+                    "correct": [2],
+                    "explanation": "On a narrow screen the client renders different text than the server did. Render the same output first and switch after hydration, or use CSS media queries.",
+                    "relatedIds": ["11.1.2.2.2"]
+                },
+                {
+                    "id": "11-quiz-2-q9",
+                    "kind": "single",
+                    "prompt": "Why use useId, and not a module-level counter, for a label and input pair in a server-rendered app?",
+                    "options": [
+                        "It generates a random value that cannot collide",
+                        "Its value follows the tree position, so server and client agree",
+                        "It is shorter than a counter and saves bytes",
+                        "It may also serve as a key when the list is reordered"
+                    ],
+                    "correct": [1],
+                    "explanation": "Hydration order can differ from server output order, so a counter drifts. useId is not random and must not be used for keys.",
+                    "relatedIds": ["11.1.2.2.3"]
+                },
+                {
+                    "id": "11-quiz-2-q10",
+                    "kind": "single",
+                    "prompt": "In React 19.3, what does use(browser()) do during a server render?",
+                    "options": [
+                        "Returns undefined and renders the component normally",
+                        "Throws an error that stops the whole response",
+                        "Delays the response until the browser asks again",
+                        "Suspends, so the nearest Suspense fallback goes into the HTML"
+                    ],
+                    "correct": [3],
+                    "explanation": "It opts that subtree into browser-only rendering and needs a Suspense boundary. In the browser it returns and the component renders.",
+                    "relatedIds": ["11.1.2.2.3"]
+                }
+            ]
+        },
+        {
+            "id": "11-quiz-3",
+            "topicId": "11.2.1",
+            "title": "Server Components",
+            "description": "The server and client model, the boundary and composition.",
+            "questions": [
+                {
+                    "id": "11-quiz-3-q1",
+                    "kind": "single",
+                    "prompt": "Which statement about Client Components is true?",
+                    "options": [
+                        "They run only in the browser, never on the server",
+                        "They can await database queries during render",
+                        "They can also run on the server to produce the initial HTML",
+                        "Their code is left out of the bundle"
+                    ],
+                    "correct": [2],
+                    "explanation": "\"Client\" means they may use state and effects. With SSR they render on the server too, which is why browser globals in render still break.",
+                    "relatedIds": ["11.2.1.1.1"]
+                },
+                {
+                    "id": "11-quiz-3-q2",
+                    "kind": "single",
+                    "prompt": "How do Server Components differ from server-side rendering?",
+                    "options": [
+                        "Their code is never hydrated and can be refetched without losing state",
+                        "They produce HTML once, while SSR produces JSON",
+                        "They require no server, while SSR does",
+                        "They replace hydration for Client Components"
+                    ],
+                    "correct": [0],
+                    "explanation": "SSR renders everything to HTML and hydrates it. Server Components send a description of the UI that merges into the live tree. Client Components still hydrate.",
+                    "relatedIds": ["11.2.1.1.1"]
+                },
+                {
+                    "id": "11-quiz-3-q3",
+                    "kind": "single",
+                    "prompt": "A file with 'use client' imports a formatting library. Where does the library's code go?",
+                    "options": [
+                        "It stays on the server because it has no directive",
+                        "It is loaded from the server on each call",
+                        "Into both, but only its types reach the browser",
+                        "Into the client bundle, with everything the file imports"
+                    ],
+                    "correct": [3],
+                    "explanation": "The directive marks a boundary in the module graph, so all transitive dependencies of the file are client code.",
+                    "relatedIds": ["11.2.1.1.2"]
+                },
+                {
+                    "id": "11-quiz-3-q4",
+                    "kind": "bug",
+                    "prompt": "The server build fails at the last line. What is wrong?",
+                    "code": "// price.tsx starts with \"use client\"\nexport function formatPrice(n: number) {\n    return n.toFixed(2);\n}\n\n// page.tsx is a Server Component\nimport { formatPrice } from \"./price\";\n\nconst label = formatPrice(5);",
+                    "language": "tsx",
+                    "options": [
+                        "formatPrice must be async to be imported",
+                        "Server code is calling a function exported by a client module",
+                        "toFixed is not available on the server",
+                        "A 'use client' file may export only one function"
+                    ],
+                    "correct": [1],
+                    "explanation": "On the server, exports of a client module are references that can be rendered or passed along, not called. Put shared helpers in a file without the directive.",
+                    "relatedIds": ["11.2.1.1.2"]
+                },
+                {
+                    "id": "11-quiz-3-q5",
+                    "kind": "multiple",
+                    "prompt": "Which of these can a Server Component pass to a Client Component? Pick all that apply.",
+                    "options": ["An inline arrow function handler", "A promise", "A Date", "A Map of strings"],
+                    "correct": [1, 2, 3],
+                    "explanation": "Dates, Maps and promises are serializable. An ordinary function is not: keep the behaviour in the client or make it a Server Function.",
+                    "relatedIds": ["11.2.1.1.3"]
+                },
+                {
+                    "id": "11-quiz-3-q6",
+                    "kind": "single",
+                    "prompt": "A client component receives a full user row and displays only the name. What is the risk?",
+                    "options": [
+                        "Only the rendered name leaves the server",
+                        "The build removes unused fields automatically",
+                        "React encrypts the unused fields",
+                        "Every field is readable in the payload sent to the browser"
+                    ],
+                    "correct": [3],
+                    "explanation": "Props are serialized whole. Map the record to the few fields needed, at the data layer.",
+                    "relatedIds": ["11.2.1.1.3"]
+                },
+                {
+                    "id": "11-quiz-3-q7",
+                    "kind": "single",
+                    "prompt": "How can a Client Component display a Server Component?",
+                    "options": [
+                        "A server module renders it and passes it in as children",
+                        "By importing it inside the client file",
+                        "By fetching its source code at run time",
+                        "By adding 'use server' to the Server Component"
+                    ],
+                    "correct": [0],
+                    "explanation": "Importing it would make it client code. 'use server' marks callable functions, not components.",
+                    "relatedIds": ["11.2.1.2.1"]
+                },
+                {
+                    "id": "11-quiz-3-q8",
+                    "kind": "single",
+                    "prompt": "A client Tabs component receives three server-rendered panels and shows one. What has happened to the hidden panels?",
+                    "options": [
+                        "They are rendered when the tab is first opened",
+                        "The client refetches them on every switch",
+                        "The server rendered them and their data was fetched anyway",
+                        "They are dropped from the payload by React"
+                    ],
+                    "correct": [2],
+                    "explanation": "Elements passed as props are rendered on the server before the client decides what to show. If that is expensive, choose the tab on the server from the URL.",
+                    "relatedIds": ["11.2.1.2.1"]
+                },
+                {
+                    "id": "11-quiz-3-q9",
+                    "kind": "bug",
+                    "prompt": "This component suspends again and again and never shows the list. Why?",
+                    "code": "\"use client\";\n\nexport function Comments({ id }: { id: string }) {\n    const comments = use(\n        fetch(`/api/comments/${id}`).then((r) => r.json()),\n    );\n    return <p>{comments.length}</p>;\n}",
+                    "language": "tsx",
+                    "options": [
+                        "A new promise is created on every render, so it never settles for use",
+                        "use cannot be called in a Client Component",
+                        "fetch cannot be used with then in React",
+                        "The component must be async to call use"
+                    ],
+                    "correct": [0],
+                    "explanation": "use needs a stable promise. Create it on the server and pass it down, or use a data library with a cache.",
+                    "relatedIds": ["11.2.1.2.2"]
+                },
+                {
+                    "id": "11-quiz-3-q10",
+                    "kind": "single",
+                    "prompt": "A server promise passed to a client component rejects. What handles it?",
+                    "options": [
+                        "A try and catch around the use call",
+                        "The Suspense fallback, which stays visible for ever",
+                        "An error boundary above the component that calls use",
+                        "The server's onShellError"
+                    ],
+                    "correct": [2],
+                    "explanation": "use throws the rejection to the nearest error boundary. It must not be wrapped in try and catch. Alternatively catch on the server and resolve to a fallback value.",
+                    "relatedIds": ["11.2.1.2.2"]
+                }
+            ]
+        },
+        {
+            "id": "11-quiz-4",
+            "topicId": "11.2.2",
+            "title": "Server Data",
+            "description": "Async components, request memoization and cancellation.",
+            "questions": [
+                {
+                    "id": "11-quiz-4-q1",
+                    "kind": "output",
+                    "prompt": "What does this print?",
+                    "code": "const get = (name: string, ms: number) => {\n    console.log(\"start\", name);\n    return new Promise<string>((r) => setTimeout(r, ms, name));\n};\n\nasync function load() {\n    const a = get(\"a\", 20);\n    const b = get(\"b\", 10);\n    console.log(await a, await b);\n}\n\nvoid load();\nconsole.log(\"sync\");",
+                    "language": "ts",
+                    "options": [
+                        "start a\nsync\nstart b\na b",
+                        "start a\nstart b\nsync\na b",
+                        "start a\nstart b\nsync\nb a",
+                        "sync\nstart a\nstart b\na b"
+                    ],
+                    "correct": [1],
+                    "explanation": "Both requests start before the first await, so they run in parallel. The function yields at the await, which lets \"sync\" print. The results follow the order of the awaits, not of completion.",
+                    "relatedIds": ["11.2.2.1.1"]
+                },
+                {
+                    "id": "11-quiz-4-q2",
+                    "kind": "single",
+                    "prompt": "A parent Server Component awaits its data and then renders a child that awaits its own. The two are independent. What is the effect?",
+                    "options": [
+                        "React runs them in parallel automatically",
+                        "The child's request is cached and costs nothing",
+                        "The page renders the child first",
+                        "The requests run one after the other"
+                    ],
+                    "correct": [3],
+                    "explanation": "A child is not rendered until the parent's await finishes. Start both early, make them siblings or preload.",
+                    "relatedIds": ["11.2.2.1.1"]
+                },
+                {
+                    "id": "11-quiz-4-q3",
+                    "kind": "bug",
+                    "prompt": "The database is still queried once per component. Why?",
+                    "code": "export async function Profile({ id }: { id: string }) {\n    const getUser = cache(queryUser);\n    const user = await getUser(id);\n    return <p>{user.name}</p>;\n}",
+                    "language": "tsx",
+                    "options": [
+                        "cache cannot wrap an async function",
+                        "The id must be an object to be compared",
+                        "cache is called during render, so each call has its own memo table",
+                        "cache works only in Client Components"
+                    ],
+                    "correct": [2],
+                    "explanation": "Define the cached function once at module level and import it everywhere. Arguments compare with Object.is, so a string ID is ideal, and cache is a Server Component API.",
+                    "relatedIds": ["11.2.2.1.2"]
+                },
+                {
+                    "id": "11-quiz-4-q4",
+                    "kind": "single",
+                    "prompt": "A cache-wrapped function rejects for id 7. A second component calls it with 7 in the same request. What happens?",
+                    "options": [
+                        "It receives the same rejection without running the function again",
+                        "The function runs again and may succeed",
+                        "It receives undefined",
+                        "The cache for every id is cleared"
+                    ],
+                    "correct": [0],
+                    "explanation": "Errors are cached like values, for the duration of the request. Retrying needs a new request or a path that bypasses the cache.",
+                    "relatedIds": ["11.2.2.1.2"]
+                },
+                {
+                    "id": "11-quiz-4-q5",
+                    "kind": "single",
+                    "prompt": "What does cacheSignal() return in a Server Component?",
+                    "options": [
+                        "A signal that aborts when the cached value expires in the CDN",
+                        "A boolean that says if the cache was hit",
+                        "A signal that the user must abort by hand",
+                        "An AbortSignal that aborts when React's render ends"
+                    ],
+                    "correct": [3],
+                    "explanation": "It ends when the render completes, is aborted or fails. It is unrelated to HTTP or framework cache lifetimes.",
+                    "relatedIds": ["11.2.2.1.3"]
+                },
+                {
+                    "id": "11-quiz-4-q6",
+                    "kind": "single",
+                    "prompt": "Why check cacheSignal()?.aborted in a catch block?",
+                    "options": [
+                        "To retry the request after the render has ended",
+                        "To avoid logging cancellations as real failures",
+                        "To clear the memoized error from cache",
+                        "To make the signal abort sooner"
+                    ],
+                    "correct": [1],
+                    "explanation": "Abandoned renders reject pending requests on purpose. Only other errors are worth reporting.",
+                    "relatedIds": ["11.2.2.1.3"]
+                }
+            ]
+        },
+        {
+            "id": "11-quiz-5",
+            "topicId": "11.2.3",
+            "title": "Server Functions",
+            "description": "Mutations, forms and the trust boundary.",
+            "questions": [
+                {
+                    "id": "11-quiz-5-q1",
+                    "kind": "single",
+                    "prompt": "What happens when client code calls a Server Function?",
+                    "options": [
+                        "The function body is downloaded and run in the browser",
+                        "A POST request sends the arguments to the server, which runs it",
+                        "It runs during the next server render",
+                        "It opens a WebSocket that stays connected"
+                    ],
+                    "correct": [1],
+                    "explanation": "The client holds only a reference. Arguments and results are serialized, and the endpoint is callable by anyone.",
+                    "relatedIds": ["11.2.3.1.1"]
+                },
+                {
+                    "id": "11-quiz-5-q2",
+                    "kind": "bug",
+                    "prompt": "The build rejects this file. What is wrong?",
+                    "code": "\"use server\";\n\nexport function addNote(text: string) {\n    return text.trim();\n}",
+                    "language": "ts",
+                    "options": [
+                        "The directive must be 'use client' to export functions",
+                        "Server Functions cannot return strings",
+                        "The parameter needs a FormData type",
+                        "Every export in a 'use server' file must be an async function"
+                    ],
+                    "correct": [3],
+                    "explanation": "Calls cross the network, so the functions are asynchronous. Strings and plain arguments are fine.",
+                    "relatedIds": ["11.2.3.1.1"]
+                },
+                {
+                    "id": "11-quiz-5-q3",
+                    "kind": "single",
+                    "prompt": "Which keeps a form working before hydration?",
+                    "options": [
+                        "Passing a Server Function, or useActionState's action, to form action",
+                        "Calling the Server Function from onSubmit",
+                        "Wrapping the Server Function in a client arrow function",
+                        "Submitting with fetch from an Effect"
+                    ],
+                    "correct": [0],
+                    "explanation": "Only an action React can render into the form supports a native POST. The other three need the JavaScript to have loaded.",
+                    "relatedIds": ["11.2.3.1.2"]
+                },
+                {
+                    "id": "11-quiz-5-q4",
+                    "kind": "bug",
+                    "prompt": "The function always reports an empty email. Why?",
+                    "code": "// save is used as useActionState(save, null)\nexport async function save(data: FormData) {\n    const email = data.get(\"email\");\n    return email ? \"ok\" : \"empty email\";\n}",
+                    "language": "tsx",
+                    "options": [
+                        "FormData cannot be sent to a server",
+                        "get returns only file fields",
+                        "With useActionState the first parameter is the previous state",
+                        "The function must not return a string"
+                    ],
+                    "correct": [2],
+                    "explanation": "The signature is (previousState, formData). Here data receives the previous state.",
+                    "relatedIds": ["11.2.3.1.2"]
+                },
+                {
+                    "id": "11-quiz-5-q5",
+                    "kind": "single",
+                    "prompt": "When is requestFormReset needed?",
+                    "options": [
+                        "When you submit manually in a transition and want React's reset",
+                        "After every form action, or fields keep their values",
+                        "To clear controlled inputs that hold their value in state",
+                        "To reset the component's state to its initial values"
+                    ],
+                    "correct": [0],
+                    "explanation": "form action resets uncontrolled fields itself. requestFormReset is for onSubmit with startTransition and it never touches controlled inputs.",
+                    "relatedIds": ["11.2.3.1.3"]
+                },
+                {
+                    "id": "11-quiz-5-q6",
+                    "kind": "single",
+                    "prompt": "requestFormReset(form) is called at the start of an async transition that then saves for two seconds. When are the fields reset?",
+                    "options": [
+                        "Immediately, before the request is sent",
+                        "Only after the next user input",
+                        "When the Action finishes, with the rest of the update",
+                        "Never, unless form.reset() is also called"
+                    ],
+                    "correct": [2],
+                    "explanation": "It schedules the reset, so inputs do not empty while the request is pending. Outside a transition it would reset at once, with a warning.",
+                    "relatedIds": ["11.2.3.1.3"]
+                },
+                {
+                    "id": "11-quiz-5-q7",
+                    "kind": "output",
+                    "prompt": "What does this print?",
+                    "code": "const data = new FormData();\ndata.set(\"title\", \"\");\n\nconsole.log(typeof data.get(\"title\"), data.get(\"owner\"));",
+                    "language": "ts",
+                    "options": ["string undefined", "string null", "undefined null", "object undefined"],
+                    "correct": [1],
+                    "explanation": "An empty field is still a string, so check its length. A missing field is null, not undefined. Server code must handle both, and files too.",
+                    "relatedIds": ["11.2.3.2.1"]
+                },
+                {
+                    "id": "11-quiz-5-q8",
+                    "kind": "bug",
+                    "prompt": "A signed-in user can delete other people's invoices. What is missing?",
+                    "code": "export async function deleteInvoice(id: string) {\n    const session = await getSession();\n    if (!session) throw new Error(\"Sign in first\");\n    await db.invoices.delete(id);\n}",
+                    "language": "ts",
+                    "options": [
+                        "A 'use client' directive on the file",
+                        "A confirmation dialog in the component",
+                        "A TypeScript type for the invoice ID",
+                        "A check that this user may delete this particular invoice"
+                    ],
+                    "correct": [3],
+                    "explanation": "Authentication is not authorization. Load the record and compare its owner or the user's permission before acting. A dialog is skipped by a direct request.",
+                    "relatedIds": ["11.2.3.2.1"]
+                },
+                {
+                    "id": "11-quiz-5-q9",
+                    "kind": "single",
+                    "prompt": "An object is marked with experimental_taintObjectReference. Which of these is still sent to the client without an error?",
+                    "options": [
+                        "The object itself passed as a prop",
+                        "The same reference stored in another variable",
+                        "A copy made with object spread",
+                        "The object passed to two client components"
+                    ],
+                    "correct": [2],
+                    "explanation": "Taint follows the reference. A copy is a new, unmarked object, which is why it is a safety net and not a boundary.",
+                    "relatedIds": ["11.2.3.2.2"]
+                },
+                {
+                    "id": "11-quiz-5-q10",
+                    "kind": "single",
+                    "prompt": "What is the primary defence against leaking secrets to the client?",
+                    "options": [
+                        "A server-only data layer that returns purpose-built objects",
+                        "Tainting every value read from the database",
+                        "Minifying the client bundle",
+                        "Hiding fields with CSS"
+                    ],
+                    "correct": [0],
+                    "explanation": "If the secret never reaches a component it cannot be passed on. Taint is experimental and narrow; minification and CSS hide nothing.",
+                    "relatedIds": ["11.2.3.2.2"]
+                }
+            ]
+        },
+        {
+            "id": "11-quiz-6",
+            "topicId": "11.3.1",
+            "title": "Next.js App Router",
+            "description": "Segment files, route handlers and rendering strategy.",
+            "questions": [
+                {
+                    "id": "11-quiz-6-q1",
+                    "kind": "single",
+                    "prompt": "A layout reads the session to block signed-out users. Why is that not enough?",
+                    "options": [
+                        "Layouts cannot be async",
+                        "Layouts run only in the browser",
+                        "A layout cannot redirect",
+                        "Layouts do not re-render on navigation between their pages"
+                    ],
+                    "correct": [3],
+                    "explanation": "The check does not run again as the user moves around. Check access where data is read and in each mutation.",
+                    "relatedIds": ["11.3.1.1.1"]
+                },
+                {
+                    "id": "11-quiz-6-q2",
+                    "kind": "single",
+                    "prompt": "What must a payment webhook route do before trusting the body?",
+                    "options": [
+                        "Parse the JSON, then compare the amount",
+                        "Verify the signature over the raw body text",
+                        "Check that the request method is POST only",
+                        "Read the user's session cookie"
+                    ],
+                    "correct": [1],
+                    "explanation": "The signature covers the exact bytes, so verify first. Providers have no user session, and anyone can send a POST.",
+                    "relatedIds": ["11.3.1.1.2"]
+                },
+                {
+                    "id": "11-quiz-6-q3",
+                    "kind": "single",
+                    "prompt": "In a Cache Components app, what becomes of a component that reads cookies and is wrapped in Suspense?",
+                    "options": [
+                        "The whole route is rendered dynamically",
+                        "Its fallback joins the static shell and it streams per request",
+                        "The cookie is read once at build time and reused",
+                        "The build fails because cookies cannot be read"
+                    ],
+                    "correct": [1],
+                    "explanation": "That is Partial Prerendering. In the older model one cookies call made the whole route dynamic.",
+                    "relatedIds": ["11.3.1.2.1"]
+                },
+                {
+                    "id": "11-quiz-6-q4",
+                    "kind": "bug",
+                    "prompt": "In a Cache Components app this fails. Why?",
+                    "code": "async function Cart() {\n    \"use cache\";\n    const id = (await cookies()).get(\"cart\")?.value;\n    return <p>{id}</p>;\n}",
+                    "language": "tsx",
+                    "options": [
+                        "use cache is allowed only in route handlers",
+                        "cookies must be read without await",
+                        "A component with use cache cannot be async",
+                        "A shared cache scope cannot read request data such as cookies"
+                    ],
+                    "correct": [3],
+                    "explanation": "Read the cookie outside and pass the value as an argument, so it becomes part of the cache key.",
+                    "relatedIds": ["11.3.1.2.1"]
+                },
+                {
+                    "id": "11-quiz-6-q5",
+                    "kind": "single",
+                    "prompt": "A Server Component needs data that also backs a public route handler. What should it do?",
+                    "options": [
+                        "Call the data function directly",
+                        "Fetch the route handler over HTTP",
+                        "Move the component into the route file",
+                        "Call the handler from a useEffect"
+                    ],
+                    "correct": [0],
+                    "explanation": "Calling your own endpoint adds a network hop and needs a running server at build time. Share the data layer instead.",
+                    "relatedIds": ["11.3.1.1.2"]
+                },
+                {
+                    "id": "11-quiz-6-q6",
+                    "kind": "single",
+                    "prompt": "Which errors can error.tsx in app/shop catch?",
+                    "options": [
+                        "Those from the shop layout and everything above it",
+                        "Only errors thrown in event handlers",
+                        "Those from the page and nested segments, not the shop layout",
+                        "Errors from every route in the app"
+                    ],
+                    "correct": [2],
+                    "explanation": "The boundary sits inside the layout of its own segment. A parent error.tsx or global-error.tsx catches layout failures.",
+                    "relatedIds": ["11.3.1.1.1"]
+                }
+            ]
+        },
+        {
+            "id": "11-quiz-7",
+            "topicId": "11.3.2",
+            "title": "React Router Framework Mode",
+            "description": "Server data functions and rendering choices.",
+            "questions": [
+                {
+                    "id": "11-quiz-7-q1",
+                    "kind": "single",
+                    "prompt": "After a route action succeeds, what does React Router do by default?",
+                    "options": [
+                        "Revalidates the loaders so the matched routes show fresh data",
+                        "Reloads the whole document",
+                        "Nothing until the next navigation",
+                        "Runs only the root loader"
+                    ],
+                    "correct": [0],
+                    "explanation": "This is why many screens need no client cache handling after a mutation. shouldRevalidate can opt out where it costs too much.",
+                    "relatedIds": ["11.3.2.1.1"]
+                },
+                {
+                    "id": "11-quiz-7-q2",
+                    "kind": "single",
+                    "prompt": "A parent route's loader checks authentication. Are child loaders protected?",
+                    "options": [
+                        "Yes, children wait for the parent loader",
+                        "Yes, but only during the first document request",
+                        "No, they run in parallel and can be requested on their own",
+                        "No, because loaders run in the browser"
+                    ],
+                    "correct": [2],
+                    "explanation": "Check in each loader and action, or put server middleware on a shared ancestor.",
+                    "relatedIds": ["11.3.2.1.1"]
+                },
+                {
+                    "id": "11-quiz-7-q3",
+                    "kind": "bug",
+                    "prompt": "Following a link to this route can delete data. What is the fault?",
+                    "code": "export async function loader({ request, params }: Route.LoaderArgs) {\n    const url = new URL(request.url);\n    if (url.searchParams.has(\"delete\")) {\n        await removeTask(params.id);\n    }\n    return findTask(params.id);\n}",
+                    "language": "ts",
+                    "options": [
+                        "loader cannot read the request URL",
+                        "A mutation is done in a loader, which answers GET requests",
+                        "params is not available in loaders",
+                        "The loader must return a redirect"
+                    ],
+                    "correct": [1],
+                    "explanation": "GET must be safe: crawlers, prefetching and revalidation can all run loaders. Put changes in an action and submit with a POST.",
+                    "relatedIds": ["11.3.2.1.1"]
+                },
+                {
+                    "id": "11-quiz-7-q4",
+                    "kind": "single",
+                    "prompt": "With ssr false and no prerender list, what is generated?",
+                    "options": [
+                        "One HTML file for every route",
+                        "A Node server without client code",
+                        "Nothing, because ssr false is invalid",
+                        "One HTML file with the root route, the rest resolved in the browser"
+                    ],
+                    "correct": [3],
+                    "explanation": "That is SPA mode. The host needs a fallback rewrite for deep links.",
+                    "relatedIds": ["11.3.2.1.2"]
+                },
+                {
+                    "id": "11-quiz-7-q5",
+                    "kind": "bug",
+                    "prompt": "The build fails for this app. Why?",
+                    "code": "// react-router.config.ts\nexport default { ssr: false } satisfies Config;\n\n// app/routes/contact.tsx\nexport async function action({ request }: Route.ActionArgs) {\n    return sendMail(await request.formData());\n}",
+                    "language": "ts",
+                    "options": [
+                        "A route module cannot import a mail function",
+                        "ssr must be a list of paths",
+                        "Without a runtime server no route can export a server action",
+                        "action must be named clientLoader"
+                    ],
+                    "correct": [2],
+                    "explanation": "Use a clientAction that calls an API you host, or enable SSR.",
+                    "relatedIds": ["11.3.2.1.2"]
+                },
+                {
+                    "id": "11-quiz-7-q6",
+                    "kind": "single",
+                    "prompt": "A large catalogue changes price many times a day and must be indexed. Which strategy fits best?",
+                    "options": [
+                        "Server rendering, with caching at the edge as needed",
+                        "SPA mode, since crawlers run JavaScript",
+                        "Prerender every product once a month",
+                        "ssr false with loaders on every route"
+                    ],
+                    "correct": [0],
+                    "explanation": "Fresh, public and large points to SSR with a short shared cache. Rebuilding everything is slow and stale, and SPA mode sends no content in the HTML.",
+                    "relatedIds": ["11.3.2.1.2"]
+                }
+            ]
+        },
+        {
+            "id": "11-quiz-8",
+            "topicId": "11.3.3",
+            "title": "Caching and SEO",
+            "description": "Cache layers, revalidation, HTTP headers and metadata.",
+            "questions": [
+                {
+                    "id": "11-quiz-8-q1",
+                    "kind": "single",
+                    "prompt": "A user sees old data after client navigation, but a hard reload shows the new data. Which layer is the likely cause?",
+                    "options": [
+                        "The database",
+                        "React's cache function",
+                        "The build output of the server",
+                        "The client router cache"
+                    ],
+                    "correct": [3],
+                    "explanation": "A reload skips what the client router holds. React's cache lasts one server request only.",
+                    "relatedIds": ["11.3.3.1.1"]
+                },
+                {
+                    "id": "11-quiz-8-q2",
+                    "kind": "single",
+                    "prompt": "On a serverless platform, why might use cache rarely hit at run time?",
+                    "options": [
+                        "use cache only works at build time",
+                        "The default store is in memory and is lost with the instance",
+                        "The arguments are never part of the key",
+                        "React clears it after every component"
+                    ],
+                    "correct": [1],
+                    "explanation": "Use a remote cache handler where a high hit rate justifies the network call.",
+                    "relatedIds": ["11.3.3.1.1"]
+                },
+                {
+                    "id": "11-quiz-8-q3",
+                    "kind": "single",
+                    "prompt": "After saving a profile in a Server Action, the user must see the change on the next screen. Which call fits?",
+                    "options": [
+                        "revalidateTag with the max profile",
+                        "updateTag, which expires the entry immediately",
+                        "React's cache function",
+                        "A shorter CDN max-age"
+                    ],
+                    "correct": [1],
+                    "explanation": "revalidateTag with max serves stale content while refreshing, so the user could see the old name once. updateTag gives read-your-own-writes.",
+                    "relatedIds": ["11.3.3.1.2"]
+                },
+                {
+                    "id": "11-quiz-8-q4",
+                    "kind": "bug",
+                    "prompt": "The old price sometimes comes back after an update. Why?",
+                    "code": "export async function changePrice(id: string, price: number) {\n    updateTag(`product:${id}`);\n    await savePrice(id, price);\n}",
+                    "language": "ts",
+                    "options": [
+                        "updateTag cannot take a template string",
+                        "savePrice must be called with use cache",
+                        "Tags cannot contain a colon",
+                        "The cache is invalidated before the new price is saved"
+                    ],
+                    "correct": [3],
+                    "explanation": "A request in between can refill the cache with the old value. Invalidate after the write has committed.",
+                    "relatedIds": ["11.3.3.1.2"]
+                },
+                {
+                    "id": "11-quiz-8-q5",
+                    "kind": "single",
+                    "prompt": "What does Cache-Control: no-cache mean?",
+                    "options": [
+                        "It may be stored but must be revalidated before each use",
+                        "It must never be stored anywhere",
+                        "Only shared caches may store it",
+                        "It is fresh for one year"
+                    ],
+                    "correct": [0],
+                    "explanation": "\"Never store\" is no-store. With no-cache an ETag lets the server answer 304 cheaply.",
+                    "relatedIds": ["11.3.3.1.3"]
+                },
+                {
+                    "id": "11-quiz-8-q6",
+                    "kind": "single",
+                    "prompt": "Which header suits a page showing the signed-in user's bank balance?",
+                    "options": [
+                        "public, s-maxage=60",
+                        "public, max-age=31536000, immutable",
+                        "private, no-store",
+                        "max-age=0, stale-while-revalidate=600"
+                    ],
+                    "correct": [2],
+                    "explanation": "Personal data must not enter a shared cache, and no-store keeps it off disk too. The last option still allows shared storage and stale reuse.",
+                    "relatedIds": ["11.3.3.1.3"]
+                },
+                {
+                    "id": "11-quiz-8-q7",
+                    "kind": "output",
+                    "prompt": "What does this print?",
+                    "code": "const name = \"</script>\";\nconst json = JSON.stringify({ name }).replace(/</g, \"\\\\u003c\");\n\nconsole.log(json);",
+                    "language": "ts",
+                    "options": [
+                        "{\"name\":\"\\u003c/script>\"}",
+                        "{\"name\":\"</script>\"}",
+                        "{\"name\":\"&lt;/script>\"}",
+                        "{\"name\":\"\\\\u003c/script>\"}"
+                    ],
+                    "correct": [0],
+                    "explanation": "The replacement writes the six characters of a JSON escape, which still parses back to \"<\" but can no longer close the script element.",
+                    "relatedIds": ["11.3.3.2.1"]
+                },
+                {
+                    "id": "11-quiz-8-q8",
+                    "kind": "single",
+                    "prompt": "What does a Disallow rule in robots.txt achieve?",
+                    "options": [
+                        "It guarantees the URL is never indexed",
+                        "It protects the page from unauthorized users",
+                        "It asks crawlers not to fetch the path",
+                        "It removes the page from link previews"
+                    ],
+                    "correct": [2],
+                    "explanation": "It is a request about crawling. A disallowed URL can still be indexed from links, and it is no access control.",
+                    "relatedIds": ["11.3.3.2.1"]
+                }
+            ]
+        }
+    ],
+    "sources": [
+        {
+            "name": "renderToPipeableStream (react.dev)",
+            "url": "https://react.dev/reference/react-dom/server/renderToPipeableStream",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "renderToPipeableStream: Suspense and streaming (react.dev)",
+            "url": "https://react.dev/reference/react-dom/server/renderToPipeableStream#streaming-more-content-as-it-loads",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "renderToReadableStream (react.dev)",
+            "url": "https://react.dev/reference/react-dom/server/renderToReadableStream",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "React 19.2 (react.dev)",
+            "url": "https://react.dev/blog/2025/10/01/react-19-2",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "prerender (react.dev)",
+            "url": "https://react.dev/reference/react-dom/static/prerender",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "resumeAndPrerender (react.dev)",
+            "url": "https://react.dev/reference/react-dom/static/resumeAndPrerender",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "hydrateRoot (react.dev)",
+            "url": "https://react.dev/reference/react-dom/client/hydrateRoot",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "useId (react.dev)",
+            "url": "https://react.dev/reference/react/useId",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "React 19.3 (react.dev)",
+            "url": "https://react.dev/blog/2026/09/09/react-19-3",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Server Components (react.dev)",
+            "url": "https://react.dev/reference/rsc/server-components",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "'use client' (react.dev)",
+            "url": "https://react.dev/reference/rsc/use-client",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Next.js: Data Security",
+            "url": "https://nextjs.org/docs/app/guides/data-security",
+            "license": "MIT"
+        },
+        {
+            "name": "cache (react.dev)",
+            "url": "https://react.dev/reference/react/cache",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "cacheSignal (react.dev)",
+            "url": "https://react.dev/reference/react/cacheSignal",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "'use server' (react.dev)",
+            "url": "https://react.dev/reference/rsc/use-server",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Next.js: Server Actions",
+            "url": "https://nextjs.org/docs/app/guides/server-actions",
+            "license": "MIT"
+        },
+        {
+            "name": "requestFormReset (react.dev)",
+            "url": "https://react.dev/reference/react-dom/requestFormReset",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Next.js: proxy.js",
+            "url": "https://nextjs.org/docs/app/api-reference/file-conventions/proxy",
+            "license": "MIT"
+        },
+        {
+            "name": "experimental_taintObjectReference (react.dev)",
+            "url": "https://react.dev/reference/react/experimental_taintObjectReference",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "experimental_taintUniqueValue (react.dev)",
+            "url": "https://react.dev/reference/react/experimental_taintUniqueValue",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Next.js: taint",
+            "url": "https://nextjs.org/docs/app/api-reference/config/next-config-js/taint",
+            "license": "MIT"
+        },
+        {
+            "name": "Next.js: layout.js",
+            "url": "https://nextjs.org/docs/app/api-reference/file-conventions/layout",
+            "license": "MIT"
+        },
+        {
+            "name": "Next.js: loading.js",
+            "url": "https://nextjs.org/docs/app/api-reference/file-conventions/loading",
+            "license": "MIT"
+        },
+        {
+            "name": "Next.js: error.js",
+            "url": "https://nextjs.org/docs/app/api-reference/file-conventions/error",
+            "license": "MIT"
+        },
+        {
+            "name": "Next.js: route.js",
+            "url": "https://nextjs.org/docs/app/api-reference/file-conventions/route",
+            "license": "MIT"
+        },
+        {
+            "name": "Next.js: Caching",
+            "url": "https://nextjs.org/docs/app/getting-started/caching",
+            "license": "MIT"
+        },
+        {
+            "name": "React Router: Data Loading",
+            "url": "https://reactrouter.com/start/framework/data-loading",
+            "license": "MIT"
+        },
+        {
+            "name": "React Router: Actions",
+            "url": "https://reactrouter.com/start/framework/actions",
+            "license": "MIT"
+        },
+        {
+            "name": "React Router: Changelog",
+            "url": "https://reactrouter.com/changelog",
+            "license": "MIT"
+        },
+        {
+            "name": "React Router: Rendering Strategies",
+            "url": "https://reactrouter.com/start/framework/rendering",
+            "license": "MIT"
+        },
+        {
+            "name": "React Router: Pre-Rendering",
+            "url": "https://reactrouter.com/how-to/pre-rendering",
+            "license": "MIT"
+        },
+        {
+            "name": "Cache-Control (MDN)",
+            "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Cache-Control",
+            "license": "CC BY-SA 2.5"
+        },
+        {
+            "name": "Next.js: Revalidating",
+            "url": "https://nextjs.org/docs/app/getting-started/revalidating",
+            "license": "MIT"
+        },
+        {
+            "name": "HTTP caching (MDN)",
+            "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Caching",
+            "license": "CC BY-SA 2.5"
+        },
+        {
+            "name": "Next.js: generateMetadata",
+            "url": "https://nextjs.org/docs/app/api-reference/functions/generate-metadata",
+            "license": "MIT"
+        },
+        {
+            "name": "Next.js: sitemap.xml",
+            "url": "https://nextjs.org/docs/app/api-reference/file-conventions/metadata/sitemap",
+            "license": "MIT"
+        },
+        {
+            "name": "Next.js: JSON-LD",
+            "url": "https://nextjs.org/docs/app/guides/json-ld",
+            "license": "MIT"
+        }
+    ]
+}

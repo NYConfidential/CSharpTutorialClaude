@@ -1,0 +1,827 @@
+{
+    "moduleId": "11",
+    "questions": [
+        {
+            "id": "11-iq-1",
+            "topicId": "11.1.1",
+            "question": "Compare renderToString, renderToPipeableStream and prerender. When would you use each?",
+            "answer": "renderToString is synchronous and does not wait for data: anything suspended is emitted as its fallback. It survives mainly for simple cases such as rendering a fragment or an email.\n\nrenderToPipeableStream, or renderToReadableStream on Web Streams, sends the shell as soon as it is ready and streams the rest, which is what I use for live requests. prerender waits for everything and produces static HTML, so it suits build time output, and with an abort signal it gives the static half of partial prerendering. The choice follows from who is waiting: a user wants early bytes, a file wants completeness.",
+            "keyPoints": [
+                "renderToString never waits",
+                "Streaming for live requests",
+                "prerender waits, for static output",
+                "Node against Web Streams"
+            ],
+            "followUps": [
+                {
+                    "question": "Why not use prerender for every request?",
+                    "answer": "Nothing is sent until the slowest boundary resolves, so time to first byte and first paint get worse."
+                }
+            ],
+            "relatedIds": ["11.1.1.1"]
+        },
+        {
+            "id": "11-iq-2",
+            "topicId": "11.1.1",
+            "question": "A server-rendered page sometimes hangs for 30 seconds. How do you handle it?",
+            "answer": "First find which data source is slow with server traces, and give each call its own timeout. Then put that part behind a Suspense boundary so it cannot hold back the shell.\n\nAs a backstop I abort the render after a deadline. React flushes fallbacks for unfinished boundaries and the client renders them, so the user gets a usable page and the server releases memory. I log aborts separately and alert on their rate, because a silent fallback hides an outage.",
+            "keyPoints": [
+                "Per-dependency timeouts",
+                "Suspense around the slow part",
+                "abort as backstop",
+                "Monitor the abort rate"
+            ],
+            "followUps": [
+                {
+                    "question": "What does the user see for an aborted boundary?",
+                    "answer": "The fallback in the HTML, then React tries to render that subtree in the browser."
+                }
+            ],
+            "relatedIds": ["11.1.1.1.1"]
+        },
+        {
+            "id": "11-iq-3",
+            "topicId": "11.1.1",
+            "question": "How would you set status codes and headers in a streaming render?",
+            "answer": "They are fixed when the first byte goes out, so everything that determines them has to be known by shell time: authentication redirects, existence of the resource, cookies.\n\nShell failures go to onShellError or reject the promise, where I send 500 with a fallback page. Errors inside boundaries happen too late to change the status, so they go to logging. For crawlers I can wait for onAllReady and then set the status with full knowledge.",
+            "keyPoints": [
+                "Headers frozen at first byte",
+                "Decide in the shell",
+                "onShellError against onError",
+                "onAllReady for bots"
+            ],
+            "followUps": [
+                {
+                    "question": "What is the trade-off of deciding more in the shell?",
+                    "answer": "A more accurate status line, at the cost of a later first byte."
+                }
+            ],
+            "relatedIds": ["11.1.1.1.1"]
+        },
+        {
+            "id": "11-iq-4",
+            "topicId": "11.1.1",
+            "question": "Streaming works locally but not in production. What do you check?",
+            "answer": "Something between React and the browser is buffering. I request the production URL with curl without buffering and watch whether the fallback arrives before the content.\n\nThen I check, one hop at a time: reverse proxy buffering, compression that waits for a full window, a serverless adapter that collects the body before returning it, and any middleware that reads the whole response to rewrite it.",
+            "keyPoints": [
+                "Verify with raw requests",
+                "Proxy buffering",
+                "Compression flushing",
+                "Platform support for streaming"
+            ],
+            "followUps": [
+                {
+                    "question": "Could the code itself be the cause?",
+                    "answer": "Yes: sending from onAllReady or awaiting allReady removes streaming."
+                }
+            ],
+            "relatedIds": ["11.1.1.1.2"]
+        },
+        {
+            "id": "11-iq-5",
+            "topicId": "11.1.1",
+            "question": "What is partial prerendering and what can go wrong with it?",
+            "answer": "A static shell is prerendered and aborted while dynamic parts are still suspended. The shell is served from the edge at once and the server resumes the holes per request.\n\nThe risks are that personal data resolves before the abort and is served to everyone, that the stored postponed state and the deployed code drift apart, and that status codes are already decided by the shell. A framework handles the pairing, but deciding what may be static is still my job.",
+            "keyPoints": [
+                "Static shell plus resumed holes",
+                "Privacy of the shell",
+                "Build and state must match",
+                "Status fixed early"
+            ],
+            "followUps": [
+                {
+                    "question": "How do you keep user data out of the shell?",
+                    "answer": "Read request data only inside Suspense boundaries, keep it out of shared caches and review the built HTML."
+                }
+            ],
+            "relatedIds": ["11.1.1.1.3"]
+        },
+        {
+            "id": "11-iq-6",
+            "topicId": "11.1.2",
+            "question": "Walk me through what happens between a request and an interactive page with streaming SSR.",
+            "answer": "The server renders until the shell is ready and sends it with fallbacks for the suspended boundaries. The browser paints and starts downloading the client scripts. As data arrives, the server appends each finished boundary with a small script that swaps it in.\n\nWhen the React code loads, hydrateRoot attaches to the existing DOM, boundary by boundary, yielding between them and prioritizing the one the user interacts with. Visible and interactive are different moments, and I measure both.",
+            "keyPoints": ["Shell then fallbacks", "Out-of-order reveal", "Hydration per boundary", "Visible before interactive"],
+            "followUps": [
+                {
+                    "question": "Which web vitals does each step affect?",
+                    "answer": "Streaming mostly improves first byte and largest paint; hydration cost shows up in Interaction to Next Paint."
+                }
+            ],
+            "relatedIds": ["11.1.2.1.1"]
+        },
+        {
+            "id": "11-iq-7",
+            "topicId": "11.1.2",
+            "question": "How do you decide where to put Suspense boundaries?",
+            "answer": "From the user's point of view: what has to be there for the page to make sense goes in the shell, and each region that can arrive later gets a boundary with a fallback of the same size.\n\nI group things that should appear together and nest from layout to detail. Then I check the data: boundaries do not help if requests are made one after another.",
+            "keyPoints": ["Design of loading states", "Shell content", "Matching fallback size", "Avoid waterfalls"],
+            "followUps": [
+                {
+                    "question": "Too many boundaries: what happens?",
+                    "answer": "Content pops in piece by piece and the layout may shift."
+                }
+            ],
+            "relatedIds": ["11.1.2.1.1"]
+        },
+        {
+            "id": "11-iq-8",
+            "topicId": "11.1.2",
+            "question": "Explain how React handles a server error inside a Suspense boundary.",
+            "answer": "The response continues. React calls onError, leaves the fallback in the HTML and stops rendering that subtree. In the browser it renders the subtree again; success is reported to onRecoverableError, failure goes to the nearest error boundary.\n\nSo I put an error boundary around the Suspense boundary, report both server and client hooks, and watch the rate, because the user may see nothing while performance quietly degrades.",
+            "keyPoints": [
+                "Fallback plus client retry",
+                "onError and onRecoverableError",
+                "Error boundary outside",
+                "Status stays 200"
+            ],
+            "followUps": [
+                {
+                    "question": "Why are error messages generic on the client?",
+                    "answer": "To avoid leaking server internals; a digest or ID links them to logs."
+                }
+            ],
+            "relatedIds": ["11.1.2.1.2"]
+        },
+        {
+            "id": "11-iq-9",
+            "topicId": "11.1.2",
+            "question": "You get hydration errors only for some users. How do you diagnose it?",
+            "answer": "I collect onRecoverableError reports with component stacks, URL, locale, time zone and browser. A pattern by locale or zone points to date and number formatting; a pattern by browser points to extensions or invalid HTML; a pattern by account points to data that differs between server and client.\n\nThen I reproduce with the same settings and compare the raw server HTML with the DOM. The fix is to render the same output on both sides, or switch after hydration.",
+            "keyPoints": [
+                "Collect context in reports",
+                "Environment-dependent render",
+                "Invalid HTML and extensions",
+                "Compare source and DOM"
+            ],
+            "followUps": [
+                {
+                    "question": "When is suppressHydrationWarning acceptable?",
+                    "answer": "For one element whose text or attribute must differ, such as a timestamp. It applies one level deep."
+                }
+            ],
+            "relatedIds": ["11.1.2.2.2"]
+        },
+        {
+            "id": "11-iq-10",
+            "topicId": "11.1.2",
+            "question": "How do you render something that needs the browser, such as a map?",
+            "answer": "Keep it out of the server render on purpose: lazy load the library, and in React 19.3 call use(browser()) inside a Suspense boundary with a fallback of the same size.\n\nThe cost is that the HTML lacks that content, so I avoid it for anything that search or the first paint depends on. Where the server can know the value, for example from a cookie, rendering it there is better.",
+            "keyPoints": [
+                "Never evaluate browser globals on the server",
+                "Suspense fallback",
+                "SEO and layout cost",
+                "Cookies as alternative"
+            ],
+            "followUps": [
+                {
+                    "question": "Why not typeof window checks in render?",
+                    "answer": "The server and first client render then differ, which is a hydration mismatch."
+                }
+            ],
+            "relatedIds": ["11.1.2.2.3"]
+        },
+        {
+            "id": "11-iq-11",
+            "topicId": "11.2.1",
+            "question": "Explain React Server Components to a colleague who knows SSR.",
+            "answer": "SSR turns your components into HTML for the first view and then ships all their code to hydrate it. Server Components are a second kind of component whose code never ships. They run on the server, can read data directly, and send a serialized description of UI.\n\nThat description can be fetched again and merged into the live page without losing client state. Client Components are what you already know, and SSR still applies to them.",
+            "keyPoints": ["Code stays on the server", "Payload, not only HTML", "Refetch keeps client state", "Complements SSR"],
+            "followUps": [
+                {
+                    "question": "What can a Server Component not do?",
+                    "answer": "Use state, effects, event handlers or browser APIs."
+                }
+            ],
+            "relatedIds": ["11.2.1.1.1"]
+        },
+        {
+            "id": "11-iq-12",
+            "topicId": "11.2.1",
+            "question": "When would you not use Server Components?",
+            "answer": "When the app is a highly interactive tool behind a login, most of the tree needs state and the data already lives behind an API, so the bundle savings are small and I add a server to run.\n\nAlso when hosting must be static and data changes often, or when the team cannot take on a framework that supports them. I would check the actual bundle and data fetching problems first.",
+            "keyPoints": [
+                "Interactive apps gain less",
+                "Server cost and security surface",
+                "Framework dependency",
+                "Measure first"
+            ],
+            "followUps": [
+                {
+                    "question": "Can you adopt them gradually?",
+                    "answer": "Yes, per route in a framework that supports both, starting with read-heavy pages."
+                }
+            ],
+            "relatedIds": ["11.2.1.1.1"]
+        },
+        {
+            "id": "11-iq-13",
+            "topicId": "11.2.1",
+            "question": "How do you keep the client bundle small in an RSC app?",
+            "answer": "Push 'use client' down to the smallest interactive leaves, and pass server content into client wrappers as children instead of importing it.\n\nKeep heavy formatting and parsing on the server, and use a bundle analyzer to find directives placed too high or a barrel file that drags in more than expected. server-only guards catch accidental imports.",
+            "keyPoints": ["Directive at the leaves", "Children composition", "Analyze the bundle", "server-only"],
+            "followUps": [
+                {
+                    "question": "Why can a provider near the root be harmless?",
+                    "answer": "The children passed to it are server elements; only the provider module is client code."
+                }
+            ],
+            "relatedIds": ["11.2.1.1.2"]
+        },
+        {
+            "id": "11-iq-14",
+            "topicId": "11.2.1",
+            "question": "What are the rules for data crossing from server to client?",
+            "answer": "It must be serializable: primitives, plain objects and arrays, Maps, Sets, Dates, typed arrays, promises, JSX and Server Functions, but not ordinary functions or class instances.\n\nBeyond the mechanics, everything sent is public and paid for in bytes, so I map database records to small types at the data layer and paginate large lists.",
+            "keyPoints": ["Serializable types", "No functions or classes", "Payload is public", "Payload size"],
+            "followUps": [
+                {
+                    "question": "How do you pass behaviour then?",
+                    "answer": "Keep it in the client component, or pass a Server Function."
+                }
+            ],
+            "relatedIds": ["11.2.1.1.3"]
+        },
+        {
+            "id": "11-iq-15",
+            "topicId": "11.2.1",
+            "question": "How do you pass data that is slow to a client component?",
+            "answer": "Start the request in the Server Component without awaiting, pass the promise, and read it with use under a Suspense boundary and an error boundary.\n\nThat starts the work as early as possible without blocking the rest. I resolve to a small shape and catch on the server where I want a specific fallback.",
+            "keyPoints": ["Start early, do not await", "use with Suspense", "Error boundary", "Promise created on the server"],
+            "followUps": [
+                {
+                    "question": "Why not create the promise on the client?",
+                    "answer": "It would be new on every render, and it would start only after the code has loaded."
+                }
+            ],
+            "relatedIds": ["11.2.1.2.2"]
+        },
+        {
+            "id": "11-iq-16",
+            "topicId": "11.2.2",
+            "question": "How do you find and remove request waterfalls in Server Components?",
+            "answer": "I look at server traces for spans that run one after another without a data dependency. In code that means sequential awaits or a parent awaiting before rendering a child that fetches.\n\nI start independent requests together, use sibling components, or preload through cached loaders. Real dependencies I solve with a joined query, or I split the screen with Suspense.",
+            "keyPoints": ["Measure with traces", "Parallel start", "Preload with cache", "Suspense for real dependencies"],
+            "followUps": [
+                {
+                    "question": "Promise.all or allSettled?",
+                    "answer": "allSettled when parts are optional, so one failure does not discard the rest."
+                }
+            ],
+            "relatedIds": ["11.2.2.1.1"]
+        },
+        {
+            "id": "11-iq-17",
+            "topicId": "11.2.2",
+            "question": "What does React's cache do, and what does it not do?",
+            "answer": "It memoizes a function for one server request, keyed by arguments compared with Object.is, including errors. It lets components fetch what they need without prop drilling.\n\nIt is not a persistent cache: no time to live, no sharing across requests, and it works only in Server Components. For that I use the framework's cache with tags.",
+            "keyPoints": ["Per-request scope", "Object.is arguments", "Errors cached", "Module-level definition"],
+            "followUps": [
+                {
+                    "question": "Why is request scope important?",
+                    "answer": "It prevents one user's data from being served to another."
+                }
+            ],
+            "relatedIds": ["11.2.2.1.2"]
+        },
+        {
+            "id": "11-iq-18",
+            "topicId": "11.2.2",
+            "question": "Where do you put authorization when many components load the same data?",
+            "answer": "In the data access function itself, using a cached getCurrentUser, so every path is checked and the session is read once per request.\n\nThen no page or action can forget it. Results are shaped there too, so callers receive only what the viewer may see.",
+            "keyPoints": ["Check at the data source", "Cached session lookup", "Shape the result", "Do not trust callers"],
+            "followUps": [
+                {
+                    "question": "Why not check in the layout?",
+                    "answer": "Layouts may not re-run on navigation, and child data can be requested without them."
+                }
+            ],
+            "relatedIds": ["11.2.2.1.2"]
+        },
+        {
+            "id": "11-iq-19",
+            "topicId": "11.2.2",
+            "question": "What is cacheSignal for?",
+            "answer": "It gives Server Components an AbortSignal for the end of the render, so requests that no longer matter are cancelled, and it is shared naturally with cached loaders.\n\nI ignore the resulting abort errors in logging and do not pass it to writes that must finish. The database may still need its own timeout.",
+            "keyPoints": [
+                "Aborts when the render ends",
+                "Server Components only",
+                "Ignore abort errors",
+                "Not for must-finish work"
+            ],
+            "followUps": [
+                {
+                    "question": "What does it return outside rendering?",
+                    "answer": "null."
+                }
+            ],
+            "relatedIds": ["11.2.2.1.3"]
+        },
+        {
+            "id": "11-iq-20",
+            "topicId": "11.2.2",
+            "question": "A list of 100 items each loads its author. What do you do?",
+            "answer": "That is an N plus 1 query. Request memoization helps only for repeated authors.\n\nI load the authors in one query in the list, or use a batching loader that collects IDs within the request and caches per ID. I confirm with the database query log.",
+            "keyPoints": ["Recognize N plus 1", "Batch the query", "cache only removes duplicates", "Verify in logs"],
+            "followUps": [
+                {
+                    "question": "Would streaming fix it?",
+                    "answer": "It hides some latency but keeps the database load."
+                }
+            ],
+            "relatedIds": ["11.2.2.1.1"]
+        },
+        {
+            "id": "11-iq-21",
+            "topicId": "11.2.3",
+            "question": "What are Server Functions and how do they differ from a REST endpoint?",
+            "answer": "They are async server functions the client calls like local ones; the framework turns the call into a POST with serialized arguments. They integrate with transitions, forms and revalidation.\n\nSecurity wise they are endpoints, public and untrusted. I still use route handlers or an API when other clients need a stable, versioned contract, or for cacheable reads.",
+            "keyPoints": ["POST under the hood", "For mutations", "Public endpoint", "Versioned APIs for other clients"],
+            "followUps": [
+                {
+                    "question": "Why not use them for reads?",
+                    "answer": "No HTTP caching, and Next.js runs them one at a time per client."
+                }
+            ],
+            "relatedIds": ["11.2.3.1.1"]
+        },
+        {
+            "id": "11-iq-22",
+            "topicId": "11.2.3",
+            "question": "Review this: a Server Function takes a userId and a new email and updates the database.",
+            "answer": "The userId from the client is the main hole: anyone can change anyone's email. I take the user from the session and drop the parameter.\n\nThen I validate the email at run time, require recent authentication for such a sensitive change, confirm the new address before switching, rate limit, and return a generic result so accounts cannot be enumerated.",
+            "keyPoints": [
+                "Never trust identity from the client",
+                "Runtime validation",
+                "Authorization",
+                "Rate limiting and confirmation"
+            ],
+            "followUps": [
+                {
+                    "question": "Do TypeScript types validate the input?",
+                    "answer": "No, they are erased; the request can contain anything."
+                }
+            ],
+            "relatedIds": ["11.2.3.2.1"]
+        },
+        {
+            "id": "11-iq-23",
+            "topicId": "11.2.3",
+            "question": "How do you keep a form working before JavaScript loads, and why bother?",
+            "answer": "Render a real form whose action is a Server Function, or the action from useActionState, carry extra values in hidden inputs and return validation errors as state.\n\nIt matters on slow networks and devices, where people submit early, and it makes the app resilient if a script fails. The server must still be idempotent against resubmission.",
+            "keyPoints": ["Native POST", "useActionState with permalink", "Return errors as state", "Idempotency"],
+            "followUps": [
+                {
+                    "question": "What breaks it?",
+                    "answer": "Submitting from onSubmit with fetch, or a client closure around the function."
+                }
+            ],
+            "relatedIds": ["11.2.3.1.2"]
+        },
+        {
+            "id": "11-iq-24",
+            "topicId": "11.2.3",
+            "question": "How does React reset forms after an Action, and how do you control it?",
+            "answer": "With form action, uncontrolled fields reset to their default values after the Action succeeds. A returned validation error counts as success, so I feed the submitted values back through defaultValue.\n\nWith manual submission nothing resets unless I call requestFormReset inside the transition. Controlled fields are mine to clear.",
+            "keyPoints": [
+                "Automatic reset with action",
+                "defaultValue restores input",
+                "requestFormReset for manual flows",
+                "Controlled inputs untouched"
+            ],
+            "followUps": [
+                {
+                    "question": "When is the requested reset applied?",
+                    "answer": "When the Action completes."
+                }
+            ],
+            "relatedIds": ["11.2.3.1.3"]
+        },
+        {
+            "id": "11-iq-25",
+            "topicId": "11.2.3",
+            "question": "How would you stop secrets from reaching the client in an RSC codebase?",
+            "answer": "A data access layer marked server-only that returns view-specific objects, environment variables without the public prefix, and reviews focused on what crosses the boundary.\n\nOn top I may enable React's experimental taint APIs as a tripwire, knowing copies and derived values escape it, and scan client bundles and responses in CI.",
+            "keyPoints": ["server-only data layer", "Minimal DTOs", "Public prefix rules", "Taint is a tripwire only"],
+            "followUps": [
+                {
+                    "question": "A key did reach a bundle. What now?",
+                    "answer": "Rotate it first, then fix the path; removing the code does not revoke a published key."
+                }
+            ],
+            "relatedIds": ["11.2.3.2.2"]
+        },
+        {
+            "id": "11-iq-26",
+            "topicId": "11.3.1",
+            "question": "How do layouts, loading and error files compose in the App Router?",
+            "answer": "For a segment the layout is outermost, then the error boundary, then the Suspense boundary from loading, then the page. So the layout stays on screen while the page loads or fails.\n\nIt also means neither file covers the layout beside it, so slow or failing work in a layout needs its own boundary or a parent's.",
+            "keyPoints": ["Nesting order", "Layouts persist", "Same-level layout not covered", "global-error for the root"],
+            "followUps": [
+                {
+                    "question": "When use template instead of layout?",
+                    "answer": "When the subtree must remount on each navigation."
+                }
+            ],
+            "relatedIds": ["11.3.1.1.1"]
+        },
+        {
+            "id": "11-iq-27",
+            "topicId": "11.3.1",
+            "question": "Server Component, Server Function or route handler: how do you choose?",
+            "answer": "Reads for my own UI happen in Server Components calling the data layer. Mutations from my UI are Server Functions. Route handlers are for consumers that speak HTTP: webhooks, other clients, feeds and downloads.\n\nAll three share the same data layer, so authorization is written once.",
+            "keyPoints": ["Reads in components", "Mutations in functions", "HTTP consumers in handlers", "Shared data layer"],
+            "followUps": [
+                {
+                    "question": "What extra care does a handler need?",
+                    "answer": "Validation, authentication, CSRF protection, cache headers and status codes are all yours."
+                }
+            ],
+            "relatedIds": ["11.3.1.1.2"]
+        },
+        {
+            "id": "11-iq-28",
+            "topicId": "11.3.1",
+            "question": "A route you expected to be static renders on every request. How do you investigate?",
+            "answer": "I read the build output, then look for request-time access in the page and every layout above it: cookies, headers, searchParams or uncached fetches.\n\nWith Cache Components I move that access into a Suspense boundary at a leaf; in the older model I remove it, move it to the client or accept a dynamic route.",
+            "keyPoints": ["Check build output", "Look at shared layouts", "Push access to leaves", "Know the caching model"],
+            "followUps": [
+                {
+                    "question": "Why does the model matter for the answer?",
+                    "answer": "Segment options such as revalidate and dynamic apply to the older model only."
+                }
+            ],
+            "relatedIds": ["11.3.1.2.1"]
+        },
+        {
+            "id": "11-iq-29",
+            "topicId": "11.3.1",
+            "question": "Explain static, dynamic and partial prerendering with an example.",
+            "answer": "A docs page is static: same for everyone, built once. A banking overview is dynamic. A product page is partial: description from the static shell, price cached for an hour, cart badge streamed per user.\n\nThe goal is to make as much static as correctness allows.",
+            "keyPoints": ["Static shared output", "Dynamic per request", "Partial mixes both", "Suspense marks the holes"],
+            "followUps": [
+                {
+                    "question": "What is the privacy rule?",
+                    "answer": "Per-user data never goes into the shell or a shared cache."
+                }
+            ],
+            "relatedIds": ["11.3.1.2.1"]
+        },
+        {
+            "id": "11-iq-30",
+            "topicId": "11.3.1",
+            "question": "What would you put in proxy.ts?",
+            "answer": "Cheap work that applies before routing: redirects, locale or experiment rewrites, headers such as CSP, and an early redirect for visitors without a session cookie.\n\nNot the real authorization and not slow database calls, since it runs for many requests and matchers can miss paths.",
+            "keyPoints": ["Redirects and headers", "Keep it fast", "Optimistic auth checks only", "Formerly middleware"],
+            "followUps": [
+                {
+                    "question": "Why can a matcher be dangerous?",
+                    "answer": "Server Functions are POSTs to page paths, so excluding a path also skips them."
+                }
+            ],
+            "relatedIds": ["11.3.1.1.1"]
+        },
+        {
+            "id": "11-iq-31",
+            "topicId": "11.3.2",
+            "question": "How does data flow in React Router framework mode?",
+            "answer": "Matched routes' loaders run in parallel on the server, the components receive typed loaderData, and mutations go through actions, after which loaders revalidate.\n\nSo server state mostly needs no client store: the URL decides what is loaded and actions refresh it.",
+            "keyPoints": ["Loaders and actions", "Parallel execution", "Automatic revalidation", "Generated types"],
+            "followUps": [
+                {
+                    "question": "Form or useFetcher?",
+                    "answer": "Form when the submission is a navigation, useFetcher when the user stays where they are."
+                }
+            ],
+            "relatedIds": ["11.3.2.1.1"]
+        },
+        {
+            "id": "11-iq-32",
+            "topicId": "11.3.2",
+            "question": "Where do you put authentication in a React Router app?",
+            "answer": "In server middleware on the protected branch, plus per-action and per-loader authorization on the specific resource.\n\nA parent loader is not a guard because children run in parallel and can be requested alone. Secrets and database code live in .server modules.",
+            "keyPoints": [
+                "Middleware for shared checks",
+                "Authorize per resource",
+                "Parent loader is not enough",
+                ".server modules"
+            ],
+            "followUps": [
+                {
+                    "question": "What status do you return for a resource the user may not see?",
+                    "answer": "Often 404, so its existence is not revealed."
+                }
+            ],
+            "relatedIds": ["11.3.2.1.1"]
+        },
+        {
+            "id": "11-iq-33",
+            "topicId": "11.3.2",
+            "question": "SSR, SPA mode or prerendering for a new product: how do you decide?",
+            "answer": "I ask who reads it, how fresh it must be, how many pages there are and what we can operate. Public and fresh means SSR; public and stable means prerendering; an internal tool can be a SPA.\n\nThey can be mixed per path, and I would revisit with real performance data.",
+            "keyPoints": ["SEO and first paint needs", "Freshness", "Number of pages", "Operational cost"],
+            "followUps": [
+                {
+                    "question": "What changes with ssr false?",
+                    "answer": "No server actions or headers, and loaders only at build time."
+                }
+            ],
+            "relatedIds": ["11.3.2.1.2"]
+        },
+        {
+            "id": "11-iq-34",
+            "topicId": "11.3.2",
+            "question": "How does React Router framework mode compare with the Next.js App Router?",
+            "answer": "React Router centres on route modules with loaders and actions over web standards, with components that run on both sides. Next.js App Router is built on Server Components with its own caching layers.\n\nReact Router is simpler to reason about and deploy in many places; Next offers finer server and client splitting and static optimization, with more concepts to learn. Team experience and hosting often decide.",
+            "keyPoints": ["Loader model against RSC", "Caching complexity", "Hosting flexibility", "Fit to team"],
+            "followUps": [
+                {
+                    "question": "Does React Router support Server Components?",
+                    "answer": "Yes, but its documentation marks it experimental and open to breaking changes, so I would check its status before relying on it."
+                }
+            ],
+            "relatedIds": ["11.3.2.1.2"]
+        },
+        {
+            "id": "11-iq-35",
+            "topicId": "11.3.2",
+            "question": "How do you keep the UI responsive while an action runs?",
+            "answer": "With useFetcher I read its state and submitted formData and render the expected result optimistically. When the action finishes, revalidation replaces it with server truth, so there is no manual rollback of a cache.\n\nErrors come back as action data, shown next to the control.",
+            "keyPoints": ["Pending state", "Optimistic UI from formData", "Revalidation reconciles", "Errors as data"],
+            "followUps": [
+                {
+                    "question": "What if two fetchers edit the same item?",
+                    "answer": "The router manages cancellation and revalidation order, but the server should still guard with a version check."
+                }
+            ],
+            "relatedIds": ["11.3.2.1.1"]
+        },
+        {
+            "id": "11-iq-36",
+            "topicId": "11.3.3",
+            "question": "A user says they see stale data. How do you find which cache is responsible?",
+            "answer": "I compare a client navigation with a hard reload, then with a direct request to the origin, and read response headers such as Age and the CDN's hit header.\n\nThat narrows it to client router, browser, CDN or server cache. Then I fix the invalidation for that layer instead of disabling caching.",
+            "keyPoints": [
+                "List the layers",
+                "Headers and reload tests",
+                "Scope of each cache",
+                "Fix invalidation at the right layer"
+            ],
+            "followUps": [
+                {
+                    "question": "How can React's cache be ruled out?",
+                    "answer": "It lasts only one request."
+                }
+            ],
+            "relatedIds": ["11.3.3.1.1"]
+        },
+        {
+            "id": "11-iq-37",
+            "topicId": "11.3.3",
+            "question": "Design caching and invalidation for a product catalogue.",
+            "answer": "Cache product and list data on the server with tags per product and per list, a long lifetime, and invalidate from the write path or a webhook after commit. The editor gets immediate expiry; shoppers can have stale-while-revalidate.\n\nPrice and stock get short lifetimes or per-request reads, and personal parts are never shared. I add a shared cache handler if there are many instances.",
+            "keyPoints": ["Entity tags", "Invalidate after commit", "Immediate against lazy expiry", "Personal data excluded"],
+            "followUps": [
+                {
+                    "question": "What is a cache stampede and how is it softened?",
+                    "answer": "Many requests recompute an expired entry at once; serving stale while one refresh runs avoids most of it."
+                }
+            ],
+            "relatedIds": ["11.3.3.1.2"]
+        },
+        {
+            "id": "11-iq-38",
+            "topicId": "11.3.3",
+            "question": "Which Cache-Control headers do you use for assets, HTML and personal API responses?",
+            "answer": "Hashed assets: public, a year, immutable. HTML: browsers revalidate, the CDN holds it briefly with stale-while-revalidate. Personal responses: private or no-store.\n\nI also keep old assets after a deploy and check what the CDN really honours.",
+            "keyPoints": ["immutable for hashed files", "s-maxage for CDN", "private or no-store", "Keep old assets"],
+            "followUps": [
+                {
+                    "question": "no-cache or no-store?",
+                    "answer": "no-cache stores and revalidates; no-store does not store."
+                }
+            ],
+            "relatedIds": ["11.3.3.1.3"]
+        },
+        {
+            "id": "11-iq-39",
+            "topicId": "11.3.3",
+            "question": "What do you need for a server-rendered page to rank and preview well?",
+            "answer": "Content and metadata in the HTML: unique title and description, canonical URL, Open Graph image with an absolute URL, correct status codes and redirects, a sitemap, and structured data that matches the page.\n\nI verify with the raw response and search console tools, and keep performance good since it matters to users and ranking.",
+            "keyPoints": [
+                "Metadata in the response",
+                "Canonical and status codes",
+                "Sitemap and structured data",
+                "Verify raw HTML"
+            ],
+            "followUps": [
+                {
+                    "question": "What is the risk with JSON-LD?",
+                    "answer": "Unescaped values can close the script element and inject code."
+                }
+            ],
+            "relatedIds": ["11.3.3.2.1"]
+        },
+        {
+            "id": "11-iq-40",
+            "topicId": "11.3.3",
+            "question": "What is stale-while-revalidate and what are its drawbacks?",
+            "answer": "A cache serves an expired copy at once and refreshes it in the background, which hides origin latency and collapses refreshes.\n\nThe drawback is that the next visitor still sees the old version, and on a rarely visited page it can be very old within the allowed window. It does not suit prices or permissions where stale is wrong.",
+            "keyPoints": ["Fast stale response", "Background refresh", "One visitor lags", "Not for correctness-critical data"],
+            "followUps": [
+                {
+                    "question": "How does it differ from immediate expiry?",
+                    "answer": "Immediate expiry makes the next request wait for fresh data."
+                }
+            ],
+            "relatedIds": ["11.3.3.1.3"]
+        }
+    ],
+    "sources": [
+        {
+            "name": "renderToPipeableStream (react.dev)",
+            "url": "https://react.dev/reference/react-dom/server/renderToPipeableStream",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "renderToPipeableStream: Suspense and streaming (react.dev)",
+            "url": "https://react.dev/reference/react-dom/server/renderToPipeableStream#streaming-more-content-as-it-loads",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "renderToReadableStream (react.dev)",
+            "url": "https://react.dev/reference/react-dom/server/renderToReadableStream",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "React 19.2 (react.dev)",
+            "url": "https://react.dev/blog/2025/10/01/react-19-2",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "prerender (react.dev)",
+            "url": "https://react.dev/reference/react-dom/static/prerender",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "resumeAndPrerender (react.dev)",
+            "url": "https://react.dev/reference/react-dom/static/resumeAndPrerender",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "hydrateRoot (react.dev)",
+            "url": "https://react.dev/reference/react-dom/client/hydrateRoot",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "useId (react.dev)",
+            "url": "https://react.dev/reference/react/useId",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "React 19.3 (react.dev)",
+            "url": "https://react.dev/blog/2026/09/09/react-19-3",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Server Components (react.dev)",
+            "url": "https://react.dev/reference/rsc/server-components",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "'use client' (react.dev)",
+            "url": "https://react.dev/reference/rsc/use-client",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Next.js: Data Security",
+            "url": "https://nextjs.org/docs/app/guides/data-security",
+            "license": "MIT"
+        },
+        {
+            "name": "cache (react.dev)",
+            "url": "https://react.dev/reference/react/cache",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "cacheSignal (react.dev)",
+            "url": "https://react.dev/reference/react/cacheSignal",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "'use server' (react.dev)",
+            "url": "https://react.dev/reference/rsc/use-server",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Next.js: Server Actions",
+            "url": "https://nextjs.org/docs/app/guides/server-actions",
+            "license": "MIT"
+        },
+        {
+            "name": "requestFormReset (react.dev)",
+            "url": "https://react.dev/reference/react-dom/requestFormReset",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Next.js: proxy.js",
+            "url": "https://nextjs.org/docs/app/api-reference/file-conventions/proxy",
+            "license": "MIT"
+        },
+        {
+            "name": "experimental_taintObjectReference (react.dev)",
+            "url": "https://react.dev/reference/react/experimental_taintObjectReference",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "experimental_taintUniqueValue (react.dev)",
+            "url": "https://react.dev/reference/react/experimental_taintUniqueValue",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Next.js: taint",
+            "url": "https://nextjs.org/docs/app/api-reference/config/next-config-js/taint",
+            "license": "MIT"
+        },
+        {
+            "name": "Next.js: layout.js",
+            "url": "https://nextjs.org/docs/app/api-reference/file-conventions/layout",
+            "license": "MIT"
+        },
+        {
+            "name": "Next.js: loading.js",
+            "url": "https://nextjs.org/docs/app/api-reference/file-conventions/loading",
+            "license": "MIT"
+        },
+        {
+            "name": "Next.js: error.js",
+            "url": "https://nextjs.org/docs/app/api-reference/file-conventions/error",
+            "license": "MIT"
+        },
+        {
+            "name": "Next.js: route.js",
+            "url": "https://nextjs.org/docs/app/api-reference/file-conventions/route",
+            "license": "MIT"
+        },
+        {
+            "name": "Next.js: Caching",
+            "url": "https://nextjs.org/docs/app/getting-started/caching",
+            "license": "MIT"
+        },
+        {
+            "name": "React Router: Data Loading",
+            "url": "https://reactrouter.com/start/framework/data-loading",
+            "license": "MIT"
+        },
+        {
+            "name": "React Router: Actions",
+            "url": "https://reactrouter.com/start/framework/actions",
+            "license": "MIT"
+        },
+        {
+            "name": "React Router: Changelog",
+            "url": "https://reactrouter.com/changelog",
+            "license": "MIT"
+        },
+        {
+            "name": "React Router: Rendering Strategies",
+            "url": "https://reactrouter.com/start/framework/rendering",
+            "license": "MIT"
+        },
+        {
+            "name": "React Router: Pre-Rendering",
+            "url": "https://reactrouter.com/how-to/pre-rendering",
+            "license": "MIT"
+        },
+        {
+            "name": "Cache-Control (MDN)",
+            "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Cache-Control",
+            "license": "CC BY-SA 2.5"
+        },
+        {
+            "name": "Next.js: Revalidating",
+            "url": "https://nextjs.org/docs/app/getting-started/revalidating",
+            "license": "MIT"
+        },
+        {
+            "name": "HTTP caching (MDN)",
+            "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Caching",
+            "license": "CC BY-SA 2.5"
+        },
+        {
+            "name": "Next.js: generateMetadata",
+            "url": "https://nextjs.org/docs/app/api-reference/functions/generate-metadata",
+            "license": "MIT"
+        },
+        {
+            "name": "Next.js: sitemap.xml",
+            "url": "https://nextjs.org/docs/app/api-reference/file-conventions/metadata/sitemap",
+            "license": "MIT"
+        },
+        {
+            "name": "Next.js: JSON-LD",
+            "url": "https://nextjs.org/docs/app/guides/json-ld",
+            "license": "MIT"
+        }
+    ]
+}
