@@ -28,32 +28,96 @@
                                     "level": "subsection",
                                     "title": "The Test Portfolio",
                                     "parentId": "25.1.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A test portfolio is the mix of tests you keep, chosen by what each kind can prove and what it costs to run. A unit test proves that your logic does what you meant, in milliseconds. It cannot prove that your assumptions about a database, a serializer or a container registration are right, because the test double repeats those assumptions back to you. An integration test runs several real parts together and finds exactly that class of bug.\n\nThe familiar pyramid (many unit tests, fewer integration tests, very few end-to-end tests) is a cost heuristic, not a law. A service that mostly moves data between HTTP and SQL has little logic to unit test and much wiring to get wrong, so more of its value sits in integration tests. A pricing engine is the opposite: thousands of combinations of rules, best covered close to the code.\n\nChoose a level by asking where the bug would live. Rounding, state transitions and validation belong in unit tests. Queries, mappings, transactions, serialization contracts and configuration belong in integration tests. Journeys across several deployed services deserve a handful of end-to-end checks, because they are slow and fail for reasons unrelated to your change.\n\nThree properties decide whether a test earns its place: the bugs it can catch, the time it takes, and how often it fails without a real defect. A test that is slow and flaky but catches nothing unique should be deleted or pushed down a level. Testing the same branch at three levels triples maintenance and adds no confidence.\n\nIn practice, split the suite by trait or project, so that the fast set runs on every save and the integration set runs on every pull request. On .NET 10 and later, note how the run is started: projects built on Microsoft.Testing.Platform, including xUnit v3 4.x, need the newer dotnet test mode opted into in global.json, or the command fails.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Where a fake agrees with a wrong assumption",
+                                            "language": "csharp",
+                                            "code": "// A unit test with a fake: fast, but it only knows what the fake knows.\nvar users = new FakeUserStore();\nvar service = new Registration(users);\n\nConsole.WriteLine(service.Register(\"ann@example.com\")); // Output 1: True\nConsole.WriteLine(service.Register(\"ANN@example.com\")); // Output 2: True\n\n// The fake compares text exactly; a database collation may not.\nclass FakeUserStore\n{\n    private readonly HashSet<string> _emails = new(StringComparer.Ordinal);\n\n    public bool TryAdd(string email) => _emails.Add(email);\n}\n\nclass Registration(FakeUserStore store)\n{\n    public bool Register(string email) => store.TryAdd(email);\n}",
+                                            "expectedOutput": "True\nTrue",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Judging the suite by the ratio of unit to integration tests instead of by the bugs that reach production.",
+                                        "Using an in-memory database provider as a stand-in for the real one: it has different collation, constraint and transaction behaviour, so tests pass and production fails.",
+                                        "Repeating every business rule case through HTTP, which makes the suite slow and each failure hard to locate."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "A team has 2,000 unit tests with mocked repositories, yet most production bugs are wrong queries. Decide what to add, what to remove, and how to split the runs.",
+                                        "starterCode": "// List three recent bugs, the lowest level that would catch each,\n// and the tests you would delete to pay for the new ones.",
+                                        "hints": [
+                                            "Ask of each bug which real component had to be present to see it.",
+                                            "Tests that only verify mock calls are candidates for removal."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Unit testing best practices",
+                                            "url": "https://learn.microsoft.com/dotnet/core/testing/unit-testing-best-practices",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Integration tests in ASP.NET Core",
+                                            "url": "https://learn.microsoft.com/aspnet/core/test/integration-tests",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "25.1.1.1.2",
                                     "level": "subsection",
                                     "title": "Testing Through the Host",
                                     "parentId": "25.1.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Testing through the host means building the application the way production does, with the same registration code, configuration binding and options validation, and then replacing only the parts that leave the process. Wiring bugs live exactly there: a missing registration, a singleton that captures a scoped service, a configuration key spelled differently. A test that news up OrderService by hand can see none of them.\n\nThe design that makes this possible is small. Keep registrations in extension methods such as AddOrdering that both the application and the tests call. In the test, call them, then replace the edges with ServiceDescriptor replacements: the mail sender, the payment gateway, the clock. Later registrations win when a single service is resolved, but Replace states the intent and also removes the original from IEnumerable<T> resolution.\n\nThe generic host validates scopes and, with ValidateOnBuild, constructs a call site for every registration, but Host.CreateApplicationBuilder turns both on only in the Development environment. Set the environment name explicitly in tests, or enable them through ConfigureContainer, otherwise a lifetime bug stays hidden. Validation has limits: it cannot see into factory lambdas, and open generics are checked only when closed.\n\nTrade-offs matter. Each host you build costs startup time, so test classes usually share one through a fixture, which then makes shared singletons a source of test coupling. Resolve scoped services from a new scope per test, just as each request or message gets its own.\n\nFor web applications the same idea is WebApplicationFactory<TEntryPoint>, which boots the real pipeline in memory. That belongs to ASP.NET Core, which the separate Web API tutorial covers. Workers and console services use the generic host shown here. Lifetimes themselves are covered with dependency injection earlier in this tutorial.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Real registrations, one replaced edge",
+                                            "language": "csharp",
+                                            "code": "#:package Microsoft.Extensions.Hosting@11.0.1\nusing Microsoft.Extensions.DependencyInjection;\nusing Microsoft.Extensions.DependencyInjection.Extensions;\nusing Microsoft.Extensions.Hosting;\n\nvar builder = Host.CreateApplicationBuilder(\n    new HostApplicationBuilderSettings { EnvironmentName = \"Development\" }\n);\n\n// The same registration method that production calls.\nbuilder.Services.AddOrdering();\n\n// Replace only the edge that leaves the process.\nbuilder.Services.Replace(\n    ServiceDescriptor.Singleton<IMailer, RecordingMailer>()\n);\n\nusing var host = builder.Build();\nusing var scope = host.Services.CreateScope();\n\nawait scope.ServiceProvider.GetRequiredService<OrderService>().PlaceAsync(42);\n\nvar mailer = (RecordingMailer)host.Services.GetRequiredService<IMailer>();\nConsole.WriteLine(mailer.Sent.Single()); // Output 1: Order 42 placed\n\nstatic class OrderingRegistration\n{\n    public static IServiceCollection AddOrdering(\n        this IServiceCollection services\n    ) => services.AddSingleton<IMailer, SmtpMailer>().AddScoped<OrderService>();\n}\n\ninterface IMailer\n{\n    Task SendAsync(string text);\n}\n\nclass SmtpMailer : IMailer\n{\n    public Task SendAsync(string text) =>\n        throw new InvalidOperationException(\"Real SMTP\");\n}\n\nclass RecordingMailer : IMailer\n{\n    public List<string> Sent { get; } = [];\n\n    public Task SendAsync(string text)\n    {\n        Sent.Add(text);\n        return Task.CompletedTask;\n    }\n}\n\nclass OrderService(IMailer mailer)\n{\n    public Task PlaceAsync(int id) => mailer.SendAsync($\"Order {id} placed\");\n}",
+                                            "expectedOutput": "Order 42 placed",
+                                            "runnable": false
+                                        },
+                                        {
+                                            "title": "Catching a captured scoped service",
+                                            "language": "csharp",
+                                            "code": "#:package Microsoft.Extensions.Hosting@11.0.1\nusing Microsoft.Extensions.DependencyInjection;\nusing Microsoft.Extensions.Hosting;\n\nvar builder = Host.CreateApplicationBuilder(\n    new HostApplicationBuilderSettings { EnvironmentName = \"Development\" }\n);\n\n// A singleton that captures a scoped service is a real wiring bug.\nbuilder.Services.AddScoped<Session>();\nbuilder.Services.AddSingleton<Cache>();\n\ntry\n{\n    using var host = builder.Build();\n    Console.WriteLine(\"Built\");\n}\ncatch (AggregateException)\n{\n    Console.WriteLine(\"Invalid wiring\"); // Output 1: Invalid wiring\n}\n\nclass Session;\n\nclass Cache(Session session)\n{\n    public Session Session => session;\n}",
+                                            "expectedOutput": "Invalid wiring",
+                                            "runnable": false
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Writing a second registration list for tests: it drifts from production and hides the missing registration you wanted to find.",
+                                        "Running the test host in the default Production environment, where scope validation is off.",
+                                        "Resolving scoped services from the root provider, which keeps one instance alive across tests."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "A worker fails at startup in production because one handler was never registered, although all tests pass. Write a test that would have caught it.",
+                                        "starterCode": "var builder = Host.CreateApplicationBuilder();\n// Call the production registration, then check every handler resolves.",
+                                        "hints": [
+                                            "Turn on ValidateOnBuild and ValidateScopes.",
+                                            "Also resolve the services that are only looked up at run time, such as handlers found by reflection."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": ".NET Generic Host",
+                                            "url": "https://learn.microsoft.com/dotnet/core/extensions/generic-host",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Dependency injection guidelines",
+                                            "url": "https://learn.microsoft.com/dotnet/core/extensions/dependency-injection/guidelines",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Integration tests in ASP.NET Core",
+                                            "url": "https://learn.microsoft.com/aspnet/core/test/integration-tests",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -76,32 +140,101 @@
                                     "level": "subsection",
                                     "title": "Testcontainers",
                                     "parentId": "25.1.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Testcontainers for .NET starts real dependencies in throwaway containers from test code: a database, a broker, a cache. The point is fidelity. Constraints, collations, isolation levels, query translation and protocol quirks are properties of the real server, and no in-memory substitute reproduces them.\n\nA container is described with a builder, or a module builder such as PostgreSqlBuilder that already knows ports, credentials and how to tell when the server is ready. StartAsync pulls the image if needed, creates the container and waits. That last step matters: a running container is not a ready one. Modules ship a suitable wait strategy; for your own images, wait for a health check, a log message or a successful request rather than sleeping.\n\nHost ports are assigned at random, so parallel runs do not collide. Never hardcode a port or localhost; take the connection string from the module, or Hostname and GetMappedPublicPort. Pin the image tag to the version you run in production, so that a new release cannot change test results overnight.\n\nCleanup is handled twice. Disposing the container removes it, and a companion container called Ryuk, the resource reaper, removes leftovers when the test process dies without disposing anything.\n\nThe costs are a Docker compatible runtime on every developer machine and build agent, image pull time, and a few seconds of startup. So start one container per test run or per class through a fixture, and isolate tests inside it. In xUnit v3 the fixture implements IAsyncLifetime with ValueTask methods. Where no container runtime is available, make the tests skip visibly or fail; never let them pass by silently falling back to a fake.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A real PostgreSQL server in a test run",
+                                            "language": "csharp",
+                                            "code": "#:package Testcontainers.PostgreSql@4.17.0\n#:package Npgsql@10.0.0\nusing Npgsql;\nusing Testcontainers.PostgreSql;\n\n// The tag is pinned, so every machine tests the same server.\nawait using var postgres = new PostgreSqlBuilder(\"postgres:17-alpine\").Build();\nawait postgres.StartAsync();\n\nawait using var db = NpgsqlDataSource.Create(postgres.GetConnectionString());\n\nawait db.CreateCommand(\"CREATE TABLE users (email text UNIQUE)\")\n    .ExecuteNonQueryAsync();\nawait db.CreateCommand(\"INSERT INTO users VALUES ('ann@example.com')\")\n    .ExecuteNonQueryAsync();\nawait db.CreateCommand(\"INSERT INTO users VALUES ('ANN@example.com')\")\n    .ExecuteNonQueryAsync();\n\nvar count = await db.CreateCommand(\"SELECT count(*) FROM users\")\n    .ExecuteScalarAsync();\nConsole.WriteLine(count); // Output 1: 2\n\ntry\n{\n    await db.CreateCommand(\"CREATE UNIQUE INDEX ux ON users (lower(email))\")\n        .ExecuteNonQueryAsync();\n}\ncatch (PostgresException e)\n{\n    Console.WriteLine(e.SqlState); // Output 2: 23505\n}",
+                                            "expectedOutput": "2\n23505",
+                                            "runnable": false
+                                        },
+                                        {
+                                            "title": "Sharing one container through an xUnit v3 fixture",
+                                            "language": "csharp",
+                                            "code": "using Npgsql;\nusing Testcontainers.PostgreSql;\nusing Xunit;\n\npublic sealed class PostgresFixture : IAsyncLifetime\n{\n    private readonly PostgreSqlContainer _container = new PostgreSqlBuilder(\n        \"postgres:17-alpine\"\n    ).Build();\n\n    public string ConnectionString => _container.GetConnectionString();\n\n    public async ValueTask InitializeAsync() => await _container.StartAsync();\n\n    public ValueTask DisposeAsync() => _container.DisposeAsync();\n}\n\npublic class UserTests(PostgresFixture postgres)\n    : IClassFixture<PostgresFixture>\n{\n    [Fact]\n    public async Task Server_answers()\n    {\n        await using var db = NpgsqlDataSource.Create(postgres.ConnectionString);\n        await using var command = db.CreateCommand(\"SELECT 1\");\n\n        Assert.Equal(\n            1,\n            await command.ExecuteScalarAsync(\n                TestContext.Current.CancellationToken\n            )\n        );\n    }\n}",
+                                            "runnable": false
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Binding a fixed host port, which fails as soon as two runs share a build agent.",
+                                        "Using an untagged or latest image, so the tested server version changes without a commit.",
+                                        "Starting a container per test method, which turns a ten second suite into minutes.",
+                                        "Disabling the resource reaper to silence a permissions error, leaving containers behind after crashes."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Add a Redis or RabbitMQ container to an integration test, using a wait strategy instead of a delay.",
+                                        "starterCode": "var container = new ContainerBuilder(\"redis:7-alpine\")\n    // Publish the port and say what ready means.\n    .Build();",
+                                        "hints": [
+                                            "WithPortBinding with true picks a random host port.",
+                                            "Wait.ForUnixContainer() offers log message and command based checks."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Testcontainers for .NET",
+                                            "url": "https://dotnet.testcontainers.org/",
+                                            "license": "MIT"
+                                        },
+                                        {
+                                            "name": "Testcontainers for .NET: best practices",
+                                            "url": "https://dotnet.testcontainers.org/api/best_practices/",
+                                            "license": "MIT"
+                                        },
+                                        {
+                                            "name": "Testcontainers for .NET: wait strategies",
+                                            "url": "https://dotnet.testcontainers.org/api/wait_strategies/",
+                                            "license": "MIT"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "25.1.2.1.2",
                                     "level": "subsection",
                                     "title": "Test Data and Isolation",
                                     "parentId": "25.1.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A shared database is shared mutable state, so isolation decides whether integration tests are trustworthy. Every test should create the data it needs and be indifferent to what other tests leave behind. There are four common strategies, and they trade speed against fidelity.\n\nWrapping each test in a transaction that rolls back is fast, but the code under test must use that same connection and transaction. It hides behaviour that only happens at commit, such as deferred constraints, and it cannot work when the code opens its own connections or commits itself.\n\nResetting tables between tests keeps real commits. Respawn reads the schema, orders tables by foreign keys and deletes their rows, skipping the ones you exclude, such as migration history. Tests that share one database can then not run in parallel.\n\nGiving each test or class its own database removes that limit. PostgreSQL can copy a template database, so migrations run once and each copy is cheap. Nobody may be connected to the template while it is copied, which is why the example turns pooling off for the connection that built it.\n\nUnique keys per test, such as a fresh tenant identifier, need no cleanup at all and suit large shared environments. They fail for assertions such as \"there are exactly three orders\" unless every query is filtered by that key.\n\nFor the data itself, prefer small builder methods that fill in valid defaults and let a test override only what matters. A large shared seed script couples every test to every row: change one record and unrelated tests fail. Keep only true reference data, such as country codes, in the seed. Finally, run the real migrations to build the schema, so that a broken migration fails in tests and not during deployment.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "One database per test from a template",
+                                            "language": "csharp",
+                                            "code": "#:package Testcontainers.PostgreSql@4.17.0\n#:package Npgsql@10.0.0\nusing Npgsql;\nusing Testcontainers.PostgreSql;\n\nawait using var postgres = new PostgreSqlBuilder(\"postgres:17-alpine\").Build();\nawait postgres.StartAsync();\n\nvar admin = postgres.GetConnectionString();\n\n// Build the schema once, in a template database.\nawait Run(admin, \"CREATE DATABASE template_app\");\nawait Run(Database(\"template_app\"), \"CREATE TABLE orders (id int PRIMARY KEY)\");\n\n// Each test gets its own copy, so both can insert id 1.\nforeach (var name in new[] { \"test_a\", \"test_b\" })\n{\n    await Run(admin, $\"CREATE DATABASE {name} TEMPLATE template_app\");\n    await Run(Database(name), \"INSERT INTO orders VALUES (1)\");\n    Console.WriteLine($\"{name} passed\");\n}\n\n// Output 1: test_a passed\n// Output 2: test_b passed\n\n// Pooling is off so that no idle session keeps the template busy.\nstring Database(string name) =>\n    new NpgsqlConnectionStringBuilder(admin)\n    {\n        Database = name,\n        Pooling = false,\n    }.ConnectionString;\n\nstatic async Task Run(string connectionString, string sql)\n{\n    await using var connection = new NpgsqlConnection(connectionString);\n    await connection.OpenAsync();\n    await using var command = new NpgsqlCommand(sql, connection);\n    await command.ExecuteNonQueryAsync();\n}",
+                                            "expectedOutput": "test_a passed\ntest_b passed",
+                                            "runnable": false
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Depending on identity values such as id 1, which change with execution order.",
+                                        "Cleaning up only at the end of a test: a crashed run leaves rows that fail the next one. Reset before the test instead.",
+                                        "Relying on rollback isolation for code that commits or opens its own connection, so data leaks without any error."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Your suite shares one database and fails randomly when run in parallel. Choose an isolation strategy and explain what it costs.",
+                                        "starterCode": "// Describe: what is shared, what each test creates, how it is cleaned,\n// and which tests may run at the same time.",
+                                        "hints": [
+                                            "Parallel classes need separate databases or separate keys.",
+                                            "Ask whether the code under test commits its own transactions."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Respawn",
+                                            "url": "https://github.com/jbogard/Respawn",
+                                            "license": "Apache-2.0"
+                                        },
+                                        {
+                                            "name": "PostgreSQL: template databases",
+                                            "url": "https://www.postgresql.org/docs/current/manage-ag-templatedbs.html",
+                                            "license": "PostgreSQL License"
+                                        },
+                                        {
+                                            "name": "xUnit.net: running tests in parallel",
+                                            "url": "https://xunit.net/docs/running-tests-in-parallel",
+                                            "license": "Apache-2.0"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -116,16 +249,49 @@
                                     "level": "subsection",
                                     "title": "Stubbing HTTP Calls",
                                     "parentId": "25.1.2.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "You rarely want tests to call a third party: it is slow, costs money, rate limits you, and will not fail on demand. Yet the code around the call (status handling, retries, timeouts, parsing) is where the bugs are. A stub plays the remote side so that you can choose its behaviour.\n\nThere are two levels. The first replaces HttpMessageHandler, the object that HttpClient delegates to. It is in process, fast and needs no packages, and it can record requests and return any status or throw. What it skips is everything below: URL encoding over the wire, headers added by the socket handler, decompression, connection limits and real timeouts.\n\nThe second level runs a real HTTP server on a local port. WireMock.Net matches requests by path, method, headers and body, returns scripted responses, keeps a log of what arrived, and models sequences with scenarios, for example fail once and then succeed. It can also delay a response or break the connection, which is how you prove that a timeout or resilience policy works. Your code only needs a configurable base address.\n\nDo not mock HttpClient itself: its convenience methods are not virtual, and a mock of the handler's protected SendAsync is brittle compared with a ten line fake.\n\nThe limit of any stub is that it encodes your belief about the other service. When the provider renames a field, your tests stay green. Close that gap with something that runs against the real contract: a scheduled smoke test against the provider's sandbox, schema checks against their published OpenAPI document, or consumer-driven contract tests, where the provider verifies your expectations in its own build. Recorded responses help too, but scrub tokens and personal data before committing them, and refresh them on a schedule.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A handler stub that records requests",
+                                            "language": "csharp",
+                                            "code": "using System.Net;\n\nvar stub = new StubHandler(\n    HttpStatusCode.ServiceUnavailable,\n    HttpStatusCode.OK\n);\nusing var http = new HttpClient(stub)\n{\n    BaseAddress = new Uri(\"https://rates.test/\"),\n};\n\nvar client = new RatesClient(http);\n\nConsole.WriteLine(await client.GetAsync(\"EUR\")); // Output 1: 1.25\nConsole.WriteLine(stub.Requests.Count); // Output 2: 2\nConsole.WriteLine(stub.Requests[0]); // Output 3: /rates/EUR\n\nclass RatesClient(HttpClient http)\n{\n    // One retry on 503, to have some behaviour worth testing.\n    public async Task<string> GetAsync(string currency)\n    {\n        using var first = await http.GetAsync($\"rates/{currency}\");\n        if (first.StatusCode != HttpStatusCode.ServiceUnavailable)\n        {\n            return await first\n                .EnsureSuccessStatusCode()\n                .Content.ReadAsStringAsync();\n        }\n\n        using var second = await http.GetAsync($\"rates/{currency}\");\n        return await second\n            .EnsureSuccessStatusCode()\n            .Content.ReadAsStringAsync();\n    }\n}\n\nclass StubHandler(params HttpStatusCode[] replies) : HttpMessageHandler\n{\n    private readonly Queue<HttpStatusCode> _replies = new(replies);\n\n    public List<string> Requests { get; } = [];\n\n    protected override Task<HttpResponseMessage> SendAsync(\n        HttpRequestMessage request,\n        CancellationToken cancellationToken\n    )\n    {\n        Requests.Add(request.RequestUri!.AbsolutePath);\n        var response = new HttpResponseMessage(_replies.Dequeue())\n        {\n            Content = new StringContent(\"1.25\"),\n        };\n        return Task.FromResult(response);\n    }\n}",
+                                            "expectedOutput": "1.25\n2\n/rates/EUR",
+                                            "runnable": true
+                                        },
+                                        {
+                                            "title": "A local server that fails once",
+                                            "language": "csharp",
+                                            "code": "#:package WireMock.Net@2.38.0\nusing WireMock.RequestBuilders;\nusing WireMock.ResponseBuilders;\nusing WireMock.Server;\n\nusing var server = WireMockServer.Start();\n\nserver\n    .Given(Request.Create().WithPath(\"/rates/EUR\").UsingGet())\n    .InScenario(\"flaky\")\n    .WillSetStateTo(\"recovered\")\n    .RespondWith(Response.Create().WithStatusCode(503));\n\nserver\n    .Given(Request.Create().WithPath(\"/rates/EUR\").UsingGet())\n    .InScenario(\"flaky\")\n    .WhenStateIs(\"recovered\")\n    .RespondWith(Response.Create().WithStatusCode(200).WithBody(\"1.25\"));\n\nusing var http = new HttpClient { BaseAddress = new Uri(server.Url!) };\n\nvar first = await http.GetAsync(\"/rates/EUR\");\nvar second = await http.GetStringAsync(\"/rates/EUR\");\n\nConsole.WriteLine((int)first.StatusCode); // Output 1: 503\nConsole.WriteLine(second); // Output 2: 1.25\nConsole.WriteLine(server.LogEntries.Count()); // Output 3: 2",
+                                            "expectedOutput": "503\n1.25\n2",
+                                            "runnable": false
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Stubbing only the success path, so retry and error code is first executed in production.",
+                                        "Matching any request: the test still passes when the code calls the wrong URL or forgets a header.",
+                                        "Reusing one HttpResponseMessage for several calls, although the client disposes it and its content can already be consumed."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write a test proving that a client gives up after its timeout when the server is slow, without waiting for a slow real service.",
+                                        "starterCode": "var server = WireMockServer.Start();\n// Make one path respond later than the client's timeout.",
+                                        "hints": [
+                                            "WireMock's response builder has WithDelay.",
+                                            "Keep both numbers small, and assert on the exception type, not the elapsed time."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "WireMock.Net",
+                                            "url": "https://github.com/wiremock/WireMock.Net",
+                                            "license": "Apache-2.0"
+                                        },
+                                        {
+                                            "name": "HttpClient guidelines",
+                                            "url": "https://learn.microsoft.com/dotnet/fundamentals/networking/http/httpclient-guidelines",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -157,32 +323,98 @@
                                     "level": "subsection",
                                     "title": "Writing Properties",
                                     "parentId": "25.2.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "An example test states one input and its expected output. A property states something that must hold for every input, and a library generates hundreds of inputs looking for a counterexample. Generators reach the values people forget: empty collections, duplicates, extreme numbers, odd strings. In .NET the common choices are CsCheck, which is plain C#, and FsCheck, which comes from the F# world and integrates with xUnit and NUnit.\n\nThe hard part is finding properties that are true and not just a copy of the implementation. A few shapes cover most cases. A round trip says that decode after encode returns the input, which suits serializers and parsers. An invariant says that something always holds about the result: a sorted list is ordered and has the same elements as the input. An oracle compares a clever implementation with a slow obvious one, or a new version with the old one during a rewrite. A metamorphic relation compares two runs: reordering the input must not change the maximum, and applying a discount twice must never raise a price.\n\nGenerators deserve as much care as properties. Draw from a small range when collisions matter, as the examples do, because a thousand random integers almost never repeat. Build valid domain objects by composing generators with Select, not by generating anything and filtering most of it away, which wastes iterations and can leave the interesting region untested.\n\nThe trade-off is precision. A weak property such as \"does not throw\" is still useful for parsers, but proves little. Keep a few examples that document intended behaviour, and add properties where the input space is large. CsCheck runs 100 iterations by default; raise iter or run for a set time in a nightly build. CsCheck can also drive sequences of operations against a simple model and check them in parallel, which finds state and race bugs.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Round trip and invariant",
+                                            "language": "csharp",
+                                            "code": "#:package CsCheck@5.0.2\nusing CsCheck;\n\n// Round trip: decoding what was encoded gives back the input.\nGen.Int[0, 5]\n    .Array[0, 50]\n    .Sample(input => Rle.Decode(Rle.Encode(input)).SequenceEqual(input));\n\n// Invariant: neighbouring runs never hold the same value.\nGen.Int[0, 5]\n    .Array[0, 50]\n    .Sample(input =>\n    {\n        var runs = Rle.Encode(input);\n        return runs.Zip(runs.Skip(1))\n            .All(pair => pair.First.Value != pair.Second.Value);\n    });\n\nConsole.WriteLine(\"Both properties held\"); // Output 1: Both properties held\n\nstatic class Rle\n{\n    public static List<(int Value, int Count)> Encode(int[] input)\n    {\n        var runs = new List<(int Value, int Count)>();\n        foreach (var item in input)\n        {\n            if (runs.Count > 0 && runs[^1].Value == item)\n            {\n                runs[^1] = (item, runs[^1].Count + 1);\n            }\n            else\n            {\n                runs.Add((item, 1));\n            }\n        }\n\n        return runs;\n    }\n\n    public static IEnumerable<int> Decode(List<(int Value, int Count)> runs) =>\n        runs.SelectMany(run => Enumerable.Repeat(run.Value, run.Count));\n}",
+                                            "expectedOutput": "Both properties held",
+                                            "runnable": false
+                                        },
+                                        {
+                                            "title": "Oracle and metamorphic properties",
+                                            "language": "csharp",
+                                            "code": "#:package CsCheck@5.0.2\nusing CsCheck;\n\n// An oracle: a slow, obvious version checks the clever one.\nGen.Int[-100, 100]\n    .Array[1, 30]\n    .Sample(values => Fast.Max(values) == values.OrderDescending().First());\n\n// Metamorphic: reordering the input must not change the answer.\nGen.Int[-100, 100]\n    .Array[1, 30]\n    .Sample(values => Fast.Max(values) == Fast.Max(values.Reverse().ToArray()));\n\nConsole.WriteLine(\"Both properties held\"); // Output 1: Both properties held\n\nstatic class Fast\n{\n    public static int Max(int[] values)\n    {\n        var max = values[0];\n        foreach (var value in values.AsSpan(1))\n        {\n            max = Math.Max(max, value);\n        }\n\n        return max;\n    }\n}",
+                                            "expectedOutput": "Both properties held",
+                                            "runnable": false
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Re-implementing the function inside the property, so both share the same mistake.",
+                                        "Generating from a huge range where the bug needs duplicates or boundaries, so it is never hit.",
+                                        "Filtering heavily with Where, which silently narrows what is actually tested."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write two properties for a method that merges overlapping time ranges.",
+                                        "starterCode": "// Given: List<(int Start, int End)> Merge(List<(int Start, int End)> ranges)\n// State what must be true of the result for any input.",
+                                        "hints": [
+                                            "No two ranges in the output overlap.",
+                                            "A point is covered by the output exactly when it is covered by the input.",
+                                            "Merging twice changes nothing."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "CsCheck",
+                                            "url": "https://github.com/AnthonyLloyd/CsCheck",
+                                            "license": "Apache-2.0"
+                                        },
+                                        {
+                                            "name": "FsCheck",
+                                            "url": "https://fscheck.github.io/FsCheck/",
+                                            "license": "BSD-3-Clause"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "25.2.1.1.2",
                                     "level": "subsection",
                                     "title": "Shrinking Failures",
                                     "parentId": "25.2.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A random counterexample is usually too big to understand: a list of forty numbers where two of them matter. Shrinking is the search for a smaller input that still fails. The library keeps simplifying, shorter collections, numbers closer to zero, simpler strings, and keeps a candidate only if the property still fails. What remains tends to show the bug's boundary directly, as in the second example, where the value 100 says more than 8,731.\n\nLibraries do this in different ways. Classic QuickCheck style tools, including FsCheck, derive smaller candidates from the failing value through a shrinker for each type, so a custom type may need one. CsCheck shrinks by generating again: every value has a size, and it keeps drawing until it finds smaller failing cases. That works for composed generators without extra code, but the result depends on the time or iterations allowed. With the default 100 iterations the first example often reports something larger than the true minimum; with many more it reaches a list holding just 100.\n\nShrinking can also lead you astray. If a property can fail for two different reasons, the shrinker may drift from the failure you found to another, smaller one. Assert one thing per property, and check the exception type where it matters.\n\nA failing run prints a seed. Passing that seed back, or setting CsCheck_Seed, replays the same case, which is how a random failure in the build becomes reproducible on your machine. Replay depends on the generator and library version, so it is a debugging tool, not a permanent regression test. Once you understand the failure, write the shrunk value as an ordinary example test with a descriptive name. That keeps the case covered even if the generator later changes, and documents why it matters.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Let CsCheck shrink a failing list",
+                                            "language": "csharp",
+                                            "code": "#:package CsCheck@5.0.2\nusing CsCheck;\n\ntry\n{\n    // False claim: no list ever adds up to 100 or more.\n    Gen.Int[0, 1000]\n        .List[0, 20]\n        .Sample(list => list.Sum() < 100, iter: 100_000);\n}\ncatch (CsCheckException e)\n{\n    // The message holds the shrunk value and a seed that replays it.\n    Console.WriteLine(e.Message);\n}",
+                                            "runnable": false
+                                        },
+                                        {
+                                            "title": "What shrinking does, by hand",
+                                            "language": "csharp",
+                                            "code": "// The bug: quantities of 100 or more are priced wrongly.\nstatic bool Holds(int quantity) => quantity < 100;\n\nvar failing = 8_731;\nConsole.WriteLine(Holds(failing)); // Output 1: False\n\n// Shrink: keep a smaller candidate only while it still fails.\nvar steps = 0;\nfor (var step = failing / 2; step > 0; step /= 2)\n{\n    while (failing - step >= 0 && !Holds(failing - step))\n    {\n        failing -= step;\n        steps++;\n    }\n}\n\nConsole.WriteLine(failing); // Output 2: 100\nConsole.WriteLine(steps > 0); // Output 3: True",
+                                            "expectedOutput": "False\n100\nTrue",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Ignoring a random failure and re-running the build: the seed was the reproduction.",
+                                        "Using a generator built around unrelated random state, such as Random.Shared inside Select, which breaks replay and shrinking.",
+                                        "Leaving the seed fixed in the committed test, which quietly turns a property back into a single example."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "A property over orders fails with a printed seed in the build. Describe the steps from that line to a fixed bug and a lasting test.",
+                                        "starterCode": "// Sample(..., seed: \"...\")\n// What do you run, what do you write down, and what do you commit?",
+                                        "hints": [
+                                            "Replay with the seed first, then raise the iterations to shrink further.",
+                                            "Commit a named example test for the minimal value."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "CsCheck",
+                                            "url": "https://github.com/AnthonyLloyd/CsCheck",
+                                            "license": "Apache-2.0"
+                                        },
+                                        {
+                                            "name": "FsCheck",
+                                            "url": "https://fscheck.github.io/FsCheck/",
+                                            "license": "BSD-3-Clause"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -205,16 +437,48 @@
                                     "level": "subsection",
                                     "title": "Mutation Testing",
                                     "parentId": "25.2.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Code coverage tells you which lines ran during tests, not whether anything checked the result. A test with no assertions can reach full coverage. Mutation testing measures the checking: a tool makes a small deliberate change to your code, a mutant, and runs the tests. If a test fails, the mutant is killed. If all pass, it survived, and you have found behaviour that nobody verifies.\n\nStryker.NET is the usual tool. It changes comparisons such as >= to >, swaps arithmetic and logical operators, empties strings, removes statements and more. Install it with dotnet tool install and run dotnet stryker in the test project folder. It reports killed, survived, timed out and uncovered mutants, and the score is the share of valid mutants that the tests detected.\n\nA surviving mutant calls for judgment. It may show a missing boundary test. It may show code that does nothing and can be deleted. Or it may be an equivalent mutant, whose behaviour is identical to the original, which no test can kill. Because equivalent mutants exist, a target of 100 percent wastes effort.\n\nThe cost is time: in principle one test run per mutant. Stryker uses coverage analysis to run only the relevant tests, and can run mutants concurrently. In a pipeline, limit it further with since, which mutates only code changed from a Git target, and concentrate on rule-heavy code rather than migrations, generated files or logging, using mutate and ignore-methods.\n\nThe thresholds setting has three numbers. high and low only colour the report. break fails the run when the score is strictly below it, and its default of 0 never fails. Start by reading survivors in one important project; introduce a break value later, set just under today's score, and raise it as the gaps close.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Why a boundary test kills a mutant",
+                                            "language": "csharp",
+                                            "code": "Func<int, bool> original = age => age >= 18;\nFunc<int, bool> mutant = age => age > 18;\n\n// These tests run every line, yet cannot tell the two apart.\nConsole.WriteLine(Passes(mutant, (30, true), (5, false))); // Output 1: True\n\n// A test on the boundary kills the mutant.\nConsole.WriteLine(Passes(mutant, (30, true), (5, false), (18, true))); // Output 2: False\nConsole.WriteLine(Passes(original, (30, true), (5, false), (18, true))); // Output 3: True\n\nstatic bool Passes(\n    Func<int, bool> code,\n    params (int Age, bool Expected)[] tests\n) => tests.All(test => code(test.Age) == test.Expected);",
+                                            "expectedOutput": "True\nFalse\nTrue",
+                                            "runnable": true
+                                        },
+                                        {
+                                            "title": "stryker-config.json with a failing threshold",
+                                            "language": "json",
+                                            "code": "{\n  \"stryker-config\": {\n    \"thresholds\": { \"high\": 80, \"low\": 60, \"break\": 50 },\n    \"mutate\": [\"Pricing/**/*.cs\", \"!**/*.Designer.cs\"],\n    \"since\": { \"target\": \"main\" }\n  }\n}",
+                                            "runnable": false
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Treating line coverage as proof that behaviour is tested.",
+                                        "Writing tests that pin irrelevant details, such as log wording, only to raise the score.",
+                                        "Expecting break to fail the build while it is left at 0, or confusing it with low."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "The tests for a discount rule pass with full coverage, but a mutant changing > to >= survives. Find the input that kills it.",
+                                        "starterCode": "decimal Discount(decimal total) => total > 100m ? total * 0.1m : 0m;\n// Tests use 50 and 500. What is missing?",
+                                        "hints": [
+                                            "Ask at which single input the two versions differ.",
+                                            "Assert the value, not only that no exception is thrown."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Mutation testing with Stryker.NET",
+                                            "url": "https://learn.microsoft.com/dotnet/core/testing/mutation-testing",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Stryker.NET configuration",
+                                            "url": "https://stryker-mutator.io/docs/stryker-net/configuration/",
+                                            "license": "Apache-2.0"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -229,16 +493,39 @@
                                     "level": "subsection",
                                     "title": "Snapshot Testing",
                                     "parentId": "25.2.2.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A snapshot test serializes a result, compares it with an approved copy stored in the repository, and fails on any difference. It suits outputs that are large and structured, where writing an assertion per field would be tedious and would still miss new fields: API contracts, generated code, rendered emails, reports, the SQL a query builder produces.\n\nWith Verify, the first run fails and writes a .received file. You inspect it, and accept it by making it the .verified file, which you commit. Later runs compare against that. Received files belong in .gitignore, and verified files should keep the line endings that the Verify documentation sets through .gitattributes.\n\nOutputs often contain values that change on every run, such as identifiers and timestamps. Those must be replaced with stable placeholders before comparing, which is called scrubbing. Verify does this for GUIDs and dates by default, and numbers them, so that two equal identifiers still look equal. Unordered collections and machine-specific paths need the same care.\n\nThe strength is also the weakness. A snapshot asserts everything, including details you do not care about, so harmless changes produce diffs. It also records whatever the code did, right or wrong: approving a first snapshot without reading it just freezes the bug. When diffs are large and frequent, people accept them unread and the test protects nothing. Keep each snapshot small and focused, and keep explicit assertions for the business rules that must never change.\n\nOne practical warning. From version 33, the Verify packages check at build time for a sponsorship or an exemption declaration under the project's maintenance fee, and the build fails without one. Read the terms before upgrading, and budget for it, stay on an older version knowingly, or choose another tool.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Scrubbing before comparing",
+                                            "language": "csharp",
+                                            "code": "using System.Text.RegularExpressions;\n\nvar report = $$\"\"\"\n    { \"id\": \"{{Guid.NewGuid()}}\", \"total\": 30, \"currency\": \"EUR\" }\n    \"\"\";\n\nvar approved = \"\"\"\n    { \"id\": \"<guid>\", \"total\": 30, \"currency\": \"EUR\" }\n    \"\"\";\n\n// Replace what changes on every run before comparing.\nvar scrubbed = Regex.Replace(\n    report,\n    \"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\",\n    \"<guid>\"\n);\n\nConsole.WriteLine(report == approved); // Output 1: False\nConsole.WriteLine(scrubbed == approved); // Output 2: True",
+                                            "expectedOutput": "False\nTrue",
+                                            "runnable": true
+                                        },
+                                        {
+                                            "title": "A Verify snapshot test with xUnit v3",
+                                            "language": "csharp",
+                                            "code": "using VerifyXunit;\nusing Xunit;\n\npublic record Invoice(Guid Id, DateTime Issued, decimal Total);\n\npublic class InvoiceTests\n{\n    [Fact]\n    public Task Invoice_matches_the_approved_shape()\n    {\n        var invoice = new Invoice(Guid.NewGuid(), DateTime.UtcNow, 30m);\n\n        // Verify replaces GUIDs and dates with stable placeholders.\n        return Verifier.Verify(invoice);\n    }\n}",
+                                            "runnable": false
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Accepting received files in bulk without reading the diff.",
+                                        "Snapshotting values that vary by run, culture or machine, which makes the test fail at random.",
+                                        "Forgetting to commit the verified file, so the build agent has nothing to compare with."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "You must refactor a report generator that has no tests. Use snapshots to protect yourself, and say what they cannot tell you.",
+                                        "starterCode": "// Which inputs do you snapshot, what do you scrub,\n// and which rules deserve explicit assertions afterwards?",
+                                        "hints": [
+                                            "Pick inputs that exercise different branches.",
+                                            "A snapshot proves that nothing changed, not that the output is correct."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        { "name": "Verify", "url": "https://github.com/VerifyTests/Verify", "license": "MIT" }
+                                    ]
                                 }
                             ]
                         }
@@ -261,16 +548,45 @@
                                     "level": "subsection",
                                     "title": "Enforcing Dependency Rules",
                                     "parentId": "25.2.3.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Architecture decisions decay one convenient using directive at a time. A diagram says that the domain does not know about the database; six months later an entity calls a repository, and nobody noticed in review. An architecture test turns the rule into a failing test, so it is enforced on every build.\n\nThe strongest enforcement is structural. If the domain is its own project without a reference to data access, the compiler rejects the violation and no test is needed. Projects also have costs, so many rules live at a finer grain: namespaces inside one assembly, naming conventions, which types may implement an interface, or which packages a layer may reference.\n\nFor those, libraries such as ArchUnitNET and NetArchTest analyse compiled assemblies. In ArchUnitNET you load assemblies once, define sets of types by namespace, attribute or name, and state rules such as Types().That().Are(domain).Should().NotDependOnAny(data). A failure names the offending type. Simple cases need no library: reflection over GetReferencedAssemblies can ban a package from an assembly.\n\nKnow what analysis of compiled code cannot see. Constants are copied into the caller, so a dependency through a const can disappear. nameof leaves only a string. Types resolved by name at run time or through a container are invisible. Release builds can differ from Debug, and the ArchUnitNET documentation recommends Debug.\n\nA trap worth remembering: a rule over an empty set of types passes trivially if the library allows it, so a renamed namespace can silently disable the check. Assert that each set is not empty. Add rules one at a time for decisions the team actually agreed on, and give each a reason in its failure message. When adopting them in an existing codebase, list the current violations as explicit exceptions and shrink that list over time.\n\nFor compile-time feedback in the editor, a Roslyn analyzer can enforce the same rules, at a higher cost to write.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A dependency rule that finds a leak",
+                                            "language": "csharp",
+                                            "code": "#:package TngTech.ArchUnitNET@0.13.5\nusing ArchUnitNET.Fluent;\nusing ArchUnitNET.Loader;\nusing static ArchUnitNET.Fluent.ArchRuleDefinition;\n\nvar architecture = new ArchLoader()\n    .LoadAssemblies(typeof(Shop.Domain.Order).Assembly)\n    .Build();\n\nvar domain = Types().That().ResideInNamespace(\"Shop.Domain\");\nvar data = Types().That().ResideInNamespace(\"Shop.Data\");\n\nIArchRule rule = Types().That().Are(domain).Should().NotDependOnAny(data);\n\nConsole.WriteLine(rule.HasNoViolations(architecture)); // Output 1: False\n\nforeach (var result in rule.Evaluate(architecture).Where(r => !r.Passed))\n{\n    Console.WriteLine(result.Description);\n}\n\nnamespace Shop.Domain\n{\n    public class Order\n    {\n        // The leak: the domain creates a data access type.\n        public void Save() => new Shop.Data.OrderTable().Insert();\n    }\n}\n\nnamespace Shop.Data\n{\n    public class OrderTable\n    {\n        public void Insert() { }\n    }\n}",
+                                            "expectedOutput": "False\nShop.Domain.Order does depend on \"Shop.Data.OrderTable\"",
+                                            "runnable": false
+                                        },
+                                        {
+                                            "title": "Banning packages from an assembly",
+                                            "language": "csharp",
+                                            "code": "var references = typeof(Money)\n    .Assembly.GetReferencedAssemblies()\n    .Select(a => a.Name!);\n\nstring[] forbidden =\n[\n    \"Microsoft.EntityFrameworkCore\",\n    \"Microsoft.AspNetCore\",\n    \"Npgsql\",\n];\n\nvar broken = references\n    .Where(name =>\n        forbidden.Any(f => name.StartsWith(f, StringComparison.Ordinal))\n    )\n    .ToList();\n\nConsole.WriteLine(broken.Count); // Output 1: 0\n\npublic record Money(decimal Amount, string Currency);",
+                                            "expectedOutput": "0",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Matching a namespace that no longer exists, so the rule checks nothing and stays green.",
+                                        "Adding dozens of naming rules that nobody agreed on, which trains people to suppress failures.",
+                                        "Expecting GetReferencedAssemblies to list a referenced package that the code never uses: the compiler omits it."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write a rule saying that only the Infrastructure namespace may depend on the database driver.",
+                                        "starterCode": "var infrastructure = Types().That().ResideInNamespace(\"App.Infrastructure\");\n// Which types must not depend on which?",
+                                        "hints": [
+                                            "Select all types that are not in Infrastructure.",
+                                            "Load the driver assembly too, so its types can be matched.",
+                                            "Also assert that the selected sets are not empty."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "ArchUnitNET",
+                                            "url": "https://github.com/TNG/ArchUnitNET",
+                                            "license": "Apache-2.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -302,32 +618,105 @@
                                     "level": "subsection",
                                     "title": "Load, Stress and Soak Tests",
                                     "parentId": "25.3.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Load testing answers questions that functional tests cannot: how much traffic the system serves within its latency goals, what gives out first, and how it behaves while and after it does. Different questions need different shapes of load.\n\nA smoke test uses trivial load to prove that the script and environment work. A load test applies the expected traffic, including the daily peak, to check that goals are met. A stress test goes above that to see how the system degrades and whether it recovers. A spike test jumps suddenly, which exercises autoscaling, connection pools and caches that start cold. A soak test holds normal load for hours and finds what only time reveals: memory leaks, growing tables, exhausted handles, log disks filling up. A breakpoint test ramps until something fails, to learn the real capacity.\n\nThe workload model matters as much as the volume. In a closed model, a fixed number of virtual users each wait for a reply before sending again, so a slow system automatically receives less traffic. In an open model, requests arrive at a set rate whatever the system is doing, which is how independent users on the internet behave. Use the model that matches reality; testing a public endpoint with a closed model hides overload.\n\nTools include k6, with scripts in JavaScript, and NBomber, where scenarios are C# and can reuse your clients. NBomber is free only for personal use; organisations need a licence.\n\nMake the test representative. Use production-like hardware and data volumes, vary keys so that caches are not unrealistically warm, and check response bodies, since errors are often very fast. Watch the load generator's own CPU, because a saturated generator reports its own limit as yours. Agree on pass criteria, such as a percentile and an error rate, before the run.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "An open model scenario in NBomber",
+                                            "language": "csharp",
+                                            "code": "#:package NBomber@6.7.1\nusing NBomber.Contracts;\nusing NBomber.CSharp;\n\nvar scenario = Scenario\n    .Create(\"lookup\", async context =>\n    {\n        // Stands in for a call to the system under test.\n        await Task.Delay(20);\n        return Response.Ok();\n    })\n    .WithoutWarmUp()\n    .WithLoadSimulations(\n        // Open model: 50 new requests each second, however slow replies are.\n        Simulation.Inject(\n            rate: 50,\n            interval: TimeSpan.FromSeconds(1),\n            during: TimeSpan.FromSeconds(5)\n        )\n    )\n    .WithThresholds(\n        Threshold.Create(stats => stats.Ok.Latency.Percent99 < 500)\n    );\n\nvar result = NBomberRunner.RegisterScenarios(scenario).WithoutReports().Run();\n\nvar ok = result.ScenarioStats[0].Ok;\nConsole.WriteLine(\n    $\"{ok.Request.Count} requests, p99 {ok.Latency.Percent99} ms\"\n);",
+                                            "runnable": false
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Testing an empty database, where every query is fast regardless of indexes.",
+                                        "Running load against shared or production systems without agreement, or against third-party services you do not own.",
+                                        "Running only a short load test and calling the system stable, which misses leaks that need hours."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "A shop expects ten times normal traffic for one hour at a sale launch. Plan the tests you would run first.",
+                                        "starterCode": "// For each test: its question, the load shape, and the pass criteria.",
+                                        "hints": [
+                                            "The launch is a spike, followed by sustained high load.",
+                                            "Include recovery: what happens when traffic drops back?"
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Grafana k6: load test types",
+                                            "url": "https://grafana.com/docs/k6/latest/testing-guides/test-types/",
+                                            "license": "AGPL-3.0"
+                                        },
+                                        {
+                                            "name": "Grafana k6: open and closed models",
+                                            "url": "https://grafana.com/docs/k6/latest/using-k6/scenarios/concepts/open-vs-closed/",
+                                            "license": "AGPL-3.0"
+                                        },
+                                        {
+                                            "name": "NBomber: load simulation",
+                                            "url": "https://nbomber.com/docs/nbomber/load-simulation",
+                                            "license": "NBomber documentation"
+                                        },
+                                        {
+                                            "name": "NBomber: license",
+                                            "url": "https://nbomber.com/docs/getting-started/license",
+                                            "license": "NBomber documentation"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "25.3.1.1.2",
                                     "level": "subsection",
                                     "title": "Reading the Results",
                                     "parentId": "25.3.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Averages hide the users who suffer. With 98 requests at 20 ms and 2 at two seconds, the mean is about 60 ms, a time no user actually experienced. Report percentiles: p50 for the typical case, p95 and p99 for the tail. The tail matters more than it looks, because a page or a workflow that makes many calls is likely to hit at least one slow one.\n\nPercentiles cannot be averaged. The p99 of two servers or two minutes is not the mean of their p99 values; you have to combine the underlying measurements or histogram buckets.\n\nRead latency together with throughput and errors. Latency rising while throughput stays flat means a queue is forming at a saturated resource. A sudden drop in latency with rising errors usually means requests are failing fast. Little's law gives a sanity check: requests in flight equal arrival rate times time in the system, so 500 requests per second at 200 ms means about 100 concurrent requests.\n\nBeware coordinated omission. If a tool sends the next request only after the previous reply, a one second stall delays the requests that should have been sent during it, and they are never measured as slow. The second example shows the same system twice: measured from the send, one request looks bad; measured from when each was due, four do. Open models with arrival rates, and tools that time from the schedule, avoid this.\n\nThen find the cause on the server, not in the load tool. Watch CPU, garbage collection, allocation rate, thread pool queue length and connection pool usage with dotnet-counters or your telemetry. A thread pool that grows slowly under blocking calls, or a small database pool, often limits a .NET service well before the CPU does. Change one thing, run again with the same script, and compare.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "The average against the percentiles",
+                                            "language": "csharp",
+                                            "code": "// 98 quick replies and 2 very slow ones, in milliseconds.\nvar latencies = Enumerable\n    .Repeat(20.0, 98)\n    .Concat([2000.0, 2000.0])\n    .Order()\n    .ToArray();\n\nConsole.WriteLine(latencies.Average()); // Output 1: 59.6\nConsole.WriteLine(Percentile(latencies, 50)); // Output 2: 20\nConsole.WriteLine(Percentile(latencies, 99)); // Output 3: 2000\n\n// Nearest rank: the smallest value with at least p percent at or below it.\nstatic double Percentile(double[] sorted, double p) =>\n    sorted[(int)Math.Ceiling(p / 100 * sorted.Length) - 1];",
+                                            "expectedOutput": "59.6\n20\n2000",
+                                            "runnable": true
+                                        },
+                                        {
+                                            "title": "Coordinated omission",
+                                            "language": "csharp",
+                                            "code": "// One request is due every 100 ms. The third one stalls for 1 second.\nint[] service = [10, 10, 1000, 10, 10, 10];\n\nvar free = 0;\nvar fromSend = new List<int>();\nvar fromSchedule = new List<int>();\n\nfor (var i = 0; i < service.Length; i++)\n{\n    var due = i * 100;\n    var sent = Math.Max(due, free);\n    free = sent + service[i];\n    fromSend.Add(free - sent);\n    fromSchedule.Add(free - due);\n}\n\nConsole.WriteLine(string.Join(\" \", fromSend)); // Output 1: 10 10 1000 10 10 10\nConsole.WriteLine(string.Join(\" \", fromSchedule)); // Output 2: 10 10 1000 910 820 730",
+                                            "expectedOutput": "10 10 1000 10 10 10\n10 10 1000 910 820 730",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Reporting only the average or only successful requests.",
+                                        "Including warm-up, where JIT compilation and cold pools dominate, in the measured window.",
+                                        "Comparing runs with different data, scripts or hardware and attributing the difference to your change."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "A run shows p50 of 30 ms, p99 of 4 seconds and flat throughput while load keeps rising. State what you suspect and what you check next.",
+                                        "starterCode": "// Hypotheses, and the counter or trace that would confirm each.",
+                                        "hints": [
+                                            "Flat throughput with rising load means something is saturated.",
+                                            "Look at pool waits and thread pool queue length before CPU."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Grafana k6: open and closed models",
+                                            "url": "https://grafana.com/docs/k6/latest/using-k6/scenarios/concepts/open-vs-closed/",
+                                            "license": "AGPL-3.0"
+                                        },
+                                        {
+                                            "name": "NBomber: load simulation",
+                                            "url": "https://nbomber.com/docs/nbomber/load-simulation",
+                                            "license": "NBomber documentation"
+                                        },
+                                        {
+                                            "name": ".NET diagnostics: metrics",
+                                            "url": "https://learn.microsoft.com/dotnet/core/diagnostics/metrics",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -350,32 +739,103 @@
                                     "level": "subsection",
                                     "title": "Causes of Flakiness",
                                     "parentId": "25.3.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A flaky test passes and fails without any change to the code. Its damage is larger than one red build: once people expect random failures, they re-run until green, and real defects get through. Treat flakiness as a bug with a cause, because it nearly always has one.\n\nShared state is the most common. Static fields, singletons, environment variables, files and database rows carry one test's leftovers into another, so results depend on order. xUnit runs test classes in parallel by default, each class being its own collection, while tests inside a class run one at a time. Version 4.0 adds a mode that runs all tests in parallel, which exposes dependencies that were hidden before.\n\nTime is next: assertions on the current date that break at midnight, at month end or in another time zone, and fixed delays that are too short on a busy build agent. Then environment: current culture changing number and date formats, line endings, file system case sensitivity, and fixed ports. Then unordered results: a query without ORDER BY, or enumeration of a HashSet, has no promised order even if it usually looks stable. Finally, real dependencies: networks and third parties.\n\nSometimes the test is right and the product is wrong. A race condition shows up as intermittent failure, and adding a retry hides a real defect.\n\nTo diagnose, run the test alone and then repeatedly, run the suite in a different order, lower or raise parallelism, and limit CPU to mimic a slow agent. Log the seed for anything random. For policy, quarantine a flaky test so it does not block others, but give it an owner and a deadline, and keep running it. Automatic retries are acceptable only if the retry is reported and counted; a silent retry turns a one in ten failure into one in a thousand, not into a fix.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Order dependence through static state",
+                                            "language": "csharp",
+                                            "code": "// Two tests share one static field. Each passes when it runs first.\nAction add = () =>\n{\n    Cart.Items.Add(\"book\");\n    Check(\"add\", Cart.Items.Count == 1);\n};\nAction empty = () => Check(\"empty\", Cart.Items.Count == 0);\n\nempty(); // Output 1: empty passed\nadd(); // Output 2: add passed\n\nCart.Items.Clear();\nadd(); // Output 3: add passed\nempty(); // Output 4: empty failed\n\nstatic void Check(string name, bool ok) =>\n    Console.WriteLine($\"{name} {(ok ? \"passed\" : \"failed\")}\");\n\nstatic class Cart\n{\n    public static readonly List<string> Items = [];\n}",
+                                            "expectedOutput": "empty passed\nadd passed\nadd passed\nempty failed",
+                                            "runnable": true
+                                        },
+                                        {
+                                            "title": "Culture changes what text means",
+                                            "language": "csharp",
+                                            "code": "using System.Globalization;\n\nvar german = CultureInfo.GetCultureInfo(\"de-DE\");\nvar text = \"1.5\";\n\n// The same text means different numbers on different machines.\nConsole.WriteLine(decimal.Parse(text, CultureInfo.InvariantCulture) == 1.5m); // Output 1: True\nConsole.WriteLine(decimal.Parse(text, german) == 15m); // Output 2: True",
+                                            "expectedOutput": "True\nTrue",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Re-running the pipeline until it passes and never recording the failure.",
+                                        "Fixing order dependence by forcing an order instead of removing the shared state.",
+                                        "Using DateTime.Now in assertions, which depends on the machine's time zone and the moment of the run."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "A test fails about once in twenty builds with the items in the wrong order. Find the cause and fix it without a retry.",
+                                        "starterCode": "var names = await repository.GetNamesAsync();\nAssert.Equal([\"Ann\", \"Bob\"], names);",
+                                        "hints": [
+                                            "What order does the query promise?",
+                                            "Either order in the query, if order is part of the contract, or compare without order."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "xUnit.net: running tests in parallel",
+                                            "url": "https://xunit.net/docs/running-tests-in-parallel",
+                                            "license": "Apache-2.0"
+                                        },
+                                        {
+                                            "name": "Unit testing best practices",
+                                            "url": "https://learn.microsoft.com/dotnet/core/testing/unit-testing-best-practices",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Best practices for comparing strings",
+                                            "url": "https://learn.microsoft.com/dotnet/standard/base-types/best-practices-strings",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "25.3.2.1.2",
                                     "level": "subsection",
                                     "title": "Testing Asynchronous and Timed Code",
                                     "parentId": "25.3.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Asynchronous and timed code is flaky when the test guesses how long something takes. Task.Delay(100) followed by an assertion says that the work finishes within 100 ms, which is true on your laptop and false on a loaded agent. Making the delay longer only makes the suite slower and the failure rarer.\n\nFirst, await the work itself. Test methods should return Task, and the code under test should expose a task or a signal. Avoid async void, because the test cannot await it and its exceptions are not attached to the test. For work that happens in the background, signal completion with a TaskCompletionSource created with RunContinuationsAsynchronously, or read from a channel, and add a generous timeout with WaitAsync so that a broken test fails instead of hanging.\n\nSecond, control time. Since .NET 8, TimeProvider abstracts the clock and timers. Production code takes a TimeProvider and receives TimeProvider.System; tests pass FakeTimeProvider from the Microsoft.Extensions.TimeProvider.Testing package and call Advance. Task.Delay, WaitAsync and CancellationTokenSource have overloads that accept a provider, so a one hour delay or a thirty minute expiry runs instantly. Code that calls DateTime.UtcNow or Stopwatch directly escapes the fake.\n\nAdvance only fires timers that already exist. If the code under test creates its timer after some asynchronous step, the test can advance too early and wait forever, so arrange a signal that the timer has been set, or make sure the method reaches it synchronously, as in the example. Continuations may also run a little after Advance returns, which is why the example awaits a signal instead of checking a flag at once.\n\nProving that something does not happen is harder: advance the fake clock to just before the boundary and check, which is exact, rather than sleeping and hoping.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Expiry without waiting",
+                                            "language": "csharp",
+                                            "code": "#:package Microsoft.Extensions.TimeProvider.Testing@11.1.0\nusing Microsoft.Extensions.Time.Testing;\n\nvar clock = new FakeTimeProvider();\nvar session = new Session(clock, TimeSpan.FromMinutes(30));\n\nclock.Advance(TimeSpan.FromMinutes(29));\nConsole.WriteLine(session.Expired); // Output 1: False\n\nclock.Advance(TimeSpan.FromMinutes(1));\nConsole.WriteLine(session.Expired); // Output 2: True\n\nclass Session(TimeProvider time, TimeSpan lifetime)\n{\n    private readonly DateTimeOffset _expires = time.GetUtcNow() + lifetime;\n\n    public bool Expired => time.GetUtcNow() >= _expires;\n}",
+                                            "expectedOutput": "False\nTrue",
+                                            "runnable": false
+                                        },
+                                        {
+                                            "title": "Fire a one hour timer at once",
+                                            "language": "csharp",
+                                            "code": "#:package Microsoft.Extensions.TimeProvider.Testing@11.1.0\nusing Microsoft.Extensions.Time.Testing;\n\nvar clock = new FakeTimeProvider();\nvar sent = new TaskCompletionSource(\n    TaskCreationOptions.RunContinuationsAsynchronously\n);\n\nvar reminder = RemindAsync(clock, () => sent.SetResult());\nConsole.WriteLine(reminder.IsCompleted); // Output 1: False\n\n// No real hour passes.\nclock.Advance(TimeSpan.FromHours(1));\n\n// Wait for the signal; the timeout only stops a broken test hanging.\nawait sent.Task.WaitAsync(TimeSpan.FromSeconds(5));\nawait reminder;\nConsole.WriteLine(\"Reminder sent\"); // Output 2: Reminder sent\n\nstatic async Task RemindAsync(TimeProvider time, Action send)\n{\n    await Task.Delay(TimeSpan.FromHours(1), time);\n    send();\n}",
+                                            "expectedOutput": "False\nReminder sent",
+                                            "runnable": false
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Using Task.Delay or Thread.Sleep as synchronisation.",
+                                        "Calling Advance before the code has created its timer, which makes the test hang.",
+                                        "Waiting on a signal with no timeout, so a regression stalls the whole build."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "A cache refreshes every five minutes on a PeriodicTimer. Test two refreshes in milliseconds.",
+                                        "starterCode": "class Refresher(TimeProvider time)\n{\n    // new PeriodicTimer(TimeSpan.FromMinutes(5), time)\n}",
+                                        "hints": [
+                                            "PeriodicTimer has a constructor that takes a TimeProvider.",
+                                            "Advance once per tick and await a signal after each."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "What is TimeProvider?",
+                                            "url": "https://learn.microsoft.com/dotnet/standard/datetime/timeprovider-overview",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "xUnit.net: running tests in parallel",
+                                            "url": "https://xunit.net/docs/running-tests-in-parallel",
+                                            "license": "Apache-2.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
