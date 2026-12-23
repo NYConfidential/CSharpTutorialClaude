@@ -28,32 +28,84 @@
                                     "level": "subsection",
                                     "title": "Assembly and Type Loading",
                                     "parentId": "22.1.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "The runtime loads nothing until it needs it. When the JIT compiles a method, it has to know the layout and the method table of every type the method mentions, so it resolves those references then, which may load an assembly. This is why a missing DLL often surfaces as a FileNotFoundException when a particular method is first called, not when the process starts, and why the stack trace points at the caller of the code that really needs it. Moving the reference into a separate method that is not inlined moves the failure with it.\n\nA reference in metadata carries a name, version, culture and public key token. The default load context satisfies it from the list the host builds from the app's deps.json. Within one context there is only one assembly per simple name, and a request succeeds only if the loaded version is the same or higher than the requested one. There are no binding redirects in modern .NET: NuGet picks a single version of each package at build time, and everything runs against that one. A MissingMethodException at run time usually means a library was compiled against a newer version than the one that won, so check the resolved graph with dotnet nuget why or the deps.json file.\n\nType initialization is a separate step from loading. A static constructor runs before the first access to a static member or the first instance creation, and the runtime runs it at most once per constructed type, holding a lock so that other threads wait. A type without an explicit static constructor is marked beforefieldinit, which lets the runtime run field initializers earlier or later, as it sees fit. Adding an empty static constructor changes the timing and adds checks.\n\nThe trade-off of lazy loading is fast startup against late failure. If a static constructor throws, you get a TypeInitializationException wrapping the real one, and the type stays broken for the life of the process: every later access rethrows without running the constructor again. In a service that means one transient failure, such as a configuration file briefly locked at first use, poisons the type until restart. Use Lazy<T> with a suitable thread-safety mode, or an explicit initialization step at startup, when initialization can fail.\n\nGeneric types are constructed per set of type arguments. Each constructed type has its own static fields and static constructor, so Cache<int> and Cache<string> share nothing.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A failing static constructor stays failed",
+                                            "language": "csharp",
+                                            "code": "for (var attempt = 1; attempt <= 2; attempt++)\n{\n    try\n    {\n        _ = Settings.Value;\n    }\n    catch (TypeInitializationException ex)\n    {\n        Console.WriteLine(ex.InnerException!.Message); // Output 1: missing key // Output 2: missing key\n    }\n}\n\n// The constructor ran only once, however often the type was touched.\nConsole.WriteLine(Probe.Runs); // Output 3: 1\n\nstatic class Settings\n{\n    public static readonly string Value;\n\n    static Settings()\n    {\n        if (++Probe.Runs > 0)\n            throw new InvalidOperationException(\"missing key\");\n        Value = \"ready\";\n    }\n}\n\nstatic class Probe\n{\n    public static int Runs;\n}",
+                                            "expectedOutput": "missing key\nmissing key\n1",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Expecting a missing dependency to fail at startup: it fails when the first method that needs it is compiled, possibly hours later on a rare path.",
+                                        "Doing I/O in a static constructor: one failure makes the type unusable until the process restarts.",
+                                        "Catching TypeInitializationException and retrying: the constructor never runs again, so the retry cannot succeed."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "A service caches its configuration in a static readonly field that reads a file. Rewrite it so a failed first read can be retried by a later caller, and prove it with a factory that fails once.",
+                                        "starterCode": "var calls = 0;\nFunc<string> load = () => ++calls == 1 ? throw new IOException(\"locked\") : \"ok\";\n\n// TODO: cache the value so a failure is not remembered",
+                                        "hints": [
+                                            "Lazy<T> with LazyThreadSafetyMode.ExecutionAndPublication also caches exceptions; read the documentation for PublicationOnly.",
+                                            "A lock around a nullable field is the simplest retryable form."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "About AssemblyLoadContext",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/dependency-loading/understanding-assemblyloadcontext",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "22.1.1.1.2",
                                     "level": "subsection",
                                     "title": "AssemblyLoadContext and Plug-ins",
                                     "parentId": "22.1.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "AssemblyLoadContext is the unit of isolation for assemblies that replaced most uses of AppDomains. Each context holds at most one assembly per simple name, so two plug-ins that depend on different versions of the same library can each get their own. The default context holds the application and its framework. A plug-in context usually overrides Load, asks an AssemblyDependencyResolver (built from the plug-in's own deps.json) where each dependency is, and returns null for anything that should come from the default context.\n\nType identity is the part that bites. Two types with the same full name loaded from two Assembly instances are different types. A cast fails with the odd message that an object of type Plugin.IGreeter cannot be converted to type Plugin.IGreeter. The contract assembly must therefore be loaded once, in the default context, and the plug-in context must not load its own copy. In a plug-in project reference the contract with Private set to false, so it is not copied beside the plug-in, or filter it in Load.\n\nUnloading needs a collectible context. Unload() only starts it. The memory is released when the garbage collector finds that nothing still reaches any type, instance or assembly from the context. Common things that keep it alive are a static or cached MethodInfo, an event handler subscribed on a host object, a running thread or timer from the plug-in, a strong GCHandle, and a library in the host that caches by Type, such as a serializer. Also a local variable in the method that called Unload can keep it alive in a debug build, which is why the usual pattern puts load and execute in a method marked NoInlining and keeps only a WeakReference outside.\n\nThe trade-off: contexts isolate versions, not faults or security. A plug-in runs with the full permissions of your process, can crash it with a stack overflow and can read its memory. For untrusted code use a separate process or container. Contexts also cost JIT work, because shared libraries loaded twice are compiled twice.\n\nA real case is a tool that reloads user scripts. Without a collectible context each reload leaks an assembly, and memory grows until restart. With one, a single forgotten event subscription produces the same leak, and you find the root in a dump with SOS gcroot on the LoaderAllocator.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A plug-in context that shares the contract",
+                                            "language": "csharp",
+                                            "code": "using System.Reflection;\nusing System.Runtime.Loader;\n\nsealed class PluginContext(string pluginDll)\n    : AssemblyLoadContext(isCollectible: true)\n{\n    private readonly AssemblyDependencyResolver _resolver = new(pluginDll);\n\n    protected override Assembly? Load(AssemblyName name)\n    {\n        // Returning null defers to the default context, which shares the contract.\n        if (name.Name == \"Contracts\")\n            return null;\n\n        var path = _resolver.ResolveAssemblyToPath(name);\n        return path is null ? null : LoadFromAssemblyPath(path);\n    }\n}"
+                                        },
+                                        {
+                                            "title": "Watching a collectible context unload",
+                                            "language": "csharp",
+                                            "code": "using System.Runtime.CompilerServices;\nusing System.Runtime.Loader;\n\nvar weak = Run();\nfor (var i = 0; weak.IsAlive && i < 10; i++)\n{\n    GC.Collect();\n    GC.WaitForPendingFinalizers();\n}\nConsole.WriteLine($\"alive: {weak.IsAlive}\"); // Output 2: alive: False\n\n// NoInlining keeps no reference to the context in the caller's frame.\n[MethodImpl(MethodImplOptions.NoInlining)]\nstatic WeakReference Run()\n{\n    var context = new AssemblyLoadContext(\"scripts\", isCollectible: true);\n    Console.WriteLine(context.Name); // Output 1: scripts\n    context.Unload();\n    return new WeakReference(context);\n}",
+                                            "expectedOutput": "scripts\nalive: False",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Letting the plug-in load its own copy of the contract assembly: casts to your interface fail although the names match.",
+                                        "Assuming Unload frees memory immediately: any remaining reference keeps the whole context loaded.",
+                                        "Using a load context as a security sandbox: the plug-in has every permission your process has."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write the Load override for a plug-in host where both Contracts and Logging.Abstractions must be shared with the host and everything else must be private to the plug-in.",
+                                        "starterCode": "using System.Reflection;\nusing System.Runtime.Loader;\n\nsealed class Host(string dll) : AssemblyLoadContext(isCollectible: true)\n{\n    protected override Assembly? Load(AssemblyName name)\n    {\n        // TODO\n        return null;\n    }\n}",
+                                        "hints": [
+                                            "Keep the shared names in a HashSet and return null for them.",
+                                            "AssemblyDependencyResolver gives the path for private dependencies."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "About AssemblyLoadContext",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/dependency-loading/understanding-assemblyloadcontext",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "How to use and debug assembly unloadability",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/assembly/unloadability",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -68,32 +120,82 @@
                                     "level": "subsection",
                                     "title": "Tiered JIT and Dynamic PGO",
                                     "parentId": "22.1.1.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Methods are compiled from IL to machine code when first called. Compiling everything with full optimization would slow startup, so tiered compilation, on by default since .NET Core 3.0, compiles a method twice if it earns it. Tier 0 is quick to produce and barely optimized. Call counting then promotes a method called often enough (the threshold is 30 calls) to tier 1, which is compiled in the background with full optimization, and later calls are patched to use it.\n\nA method with a long loop may be called only once, so call counting would never promote it. On-stack replacement handles this: the runtime notices a hot loop in tier 0 code and switches the running frame to an optimized version in the middle of the loop. Before .NET 7 such methods were compiled fully optimized straight away, which is why Quick JIT for loops was off for so long.\n\nDynamic PGO, on by default since .NET 8, adds instrumentation to tier 0 code, records which classes reach each virtual or interface call and which branches are taken, and feeds that into tier 1. The most visible effect is guarded devirtualization: if a call through IComparer almost always lands on one class, the JIT emits a type check followed by the inlined body, with the virtual call as a fallback. It also lays out hot blocks together and can make delegate calls direct.\n\nThe trade-off is that steady-state speed arrives only after warm-up, and it depends on the profile seen during that warm-up. If the first requests are unrepresentative, such as a health check path or one tenant's type, tier 1 is tuned for them. A later change in mix costs a failed guard, not incorrect behaviour. Latency spikes in the first seconds after a deploy are often tier-up, so warm instances with realistic traffic before sending them load.\n\nThis also matters for measurement. A benchmark that runs a method a few times measures tier 0. BenchmarkDotNet runs a pilot and warm-up phase for that reason. Knobs exist to turn tiering off (TieredCompilation false) or PGO off (TieredPGO false). Turning tiering off makes first calls slower and often lowers peak throughput too, because there is no instrumented phase. .NET 11 also compiles runtime-async methods through tiered compilation and devirtualizes more generic virtual methods.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Warm-up is visible from inside the process",
+                                            "language": "csharp",
+                                            "code": "using System.Runtime;\n\nvar before = JitInfo.GetCompiledMethodCount();\nvar total = 0;\nfor (var i = 0; i < 1000; i++)\n    total += Square(i % 10);\n\nConsole.WriteLine(total); // Output 1: 28500\n// Square was compiled during the loop, so the count went up.\nConsole.WriteLine(JitInfo.GetCompiledMethodCount() > before); // Output 2: True\n\nstatic int Square(int x) => x * x;",
+                                            "expectedOutput": "28500\nTrue",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Timing a method in its first few calls: that is tier 0 code and says nothing about steady state.",
+                                        "Disabling tiered compilation to get full speed sooner: you lose the profile that PGO needs and often lose throughput.",
+                                        "Warming a new instance with a single synthetic request: the profile is then tuned for a path users rarely take."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write a small program that times the same virtual-call loop twice in a row, then run it with DOTNET_TieredPGO=0 and compare. State what you expect to change and why.",
+                                        "starterCode": "using System.Diagnostics;\n\ninterface IShape\n{\n    int Area();\n}\n// TODO: two implementations, a loop over IShape[] where one type dominates",
+                                        "hints": [
+                                            "Run in Release configuration and take several samples.",
+                                            "Guarded devirtualization helps most when one type dominates the call site."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Runtime configuration options for compilation",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/runtime-config/compilation",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "What's new in the .NET 11 runtime",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/whats-new/dotnet-11/runtime",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "22.1.1.2.2",
                                     "level": "subsection",
                                     "title": "ReadyToRun",
                                     "parentId": "22.1.1.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "ReadyToRun (R2R) is ahead-of-time compilation that keeps the JIT. A published assembly carries both IL and precompiled native code, so at startup the runtime can use the native code instead of compiling. Enable it with PublishReadyToRun and a runtime identifier, because the native code is specific to an operating system and CPU architecture. The .NET framework libraries already ship this way, which is why an app with little code of its own gains little.\n\nThe gain is startup and first-request latency. The price is size: assemblies typically grow to two or three times their IL-only size, which costs disk, download time and some working set. R2R code is also less optimized than tier 1 JIT output, since it cannot assume anything that might change between assemblies, such as cross-assembly inlining. Tiered compilation closes the gap by recompiling hot R2R methods with the JIT, so steady-state throughput ends up close to an ordinary build.\n\nNot everything can be precompiled. Methods using generic types from other assemblies, some hardware intrinsics, dynamic methods and unusual IL patterns still go to the JIT, so R2R reduces JIT work rather than removing it. Composite mode compiles a set of assemblies into one unit that must be shipped together. It optimizes better across them and leaves fewer methods for the JIT, but build time and size grow noticeably; the documentation recommends it mainly for self-contained Linux apps that want the fastest start, or apps that disable tiering.\n\n.NET 11 changes the baseline that R2R targets. On x64 Windows and Linux it now compiles for x86-64-v3, which includes AVX2, and the JIT baseline is x86-64-v2. Code compiled for a newer instruction set is rejected on older hardware and jitted instead, but below the JIT baseline the runtime will not start at all.\n\nChoose between the three models by what you are optimizing. Plain JIT gives the smallest deployment and the best peak code. R2R cuts cold start for short-lived processes, such as command-line tools, serverless functions and instances scaled out under load, without giving up reflection or plug-ins. Native AOT goes further but forbids runtime code generation. Measure cold start before and after, on the target hardware.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Publishing with ReadyToRun",
+                                            "language": "xml",
+                                            "code": "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <OutputType>Exe</OutputType>\n    <TargetFramework>net11.0</TargetFramework>\n    <RuntimeIdentifier>linux-x64</RuntimeIdentifier>\n    <PublishReadyToRun>true</PublishReadyToRun>\n    <SelfContained>true</SelfContained>\n  </PropertyGroup>\n</Project>"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Expecting R2R to raise throughput: hot methods are re-jitted anyway, so it mainly improves startup.",
+                                        "Publishing for the wrong runtime identifier: the native code is unusable and you pay the size for nothing.",
+                                        "Turning on composite mode without measuring: build time and size grow and the startup gain may be tiny."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "A function app has a two second cold start. List the measurements you would take before enabling ReadyToRun, then write the publish command for linux-arm64.",
+                                        "starterCode": "dotnet publish -c Release # TODO: add the options",
+                                        "hints": [
+                                            "The option names are PublishReadyToRun and the -r switch.",
+                                            "Compare time to first response and package size, on the target architecture."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "ReadyToRun compilation",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/deploying/ready-to-run",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "What's new in the .NET 11 runtime",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/whats-new/dotnet-11/runtime",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -116,32 +218,87 @@
                                     "level": "subsection",
                                     "title": "Publishing With Native AOT",
                                     "parentId": "22.1.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Native AOT compiles the whole application to native code at publish time and links it with a small runtime into a single executable. There is no JIT and no IL at run time. You enable it with PublishAot and publish for a runtime identifier. Because the output is native, the build machine needs a native toolchain, such as the C++ workload on Windows or clang on Linux, and you cannot cross-compile between operating systems in the general case. A binary built on a given Linux version runs on that version or newer, so build on the oldest distribution you support.\n\nThe benefits are startup measured in milliseconds, lower memory use, no runtime install, and a smaller attack surface because nothing can be generated or loaded later. That suits command-line tools, serverless functions, sidecars and high-density containers.\n\nThe costs follow from the closed world. There is no Assembly.LoadFile, so no plug-ins. There is no Reflection.Emit, so libraries that generate code at run time fail. System.Linq.Expressions works only in interpreted form, which is slower. Every generic instantiation over value types must be generated in advance, which can inflate the binary. Debugging and profiling tools are more limited, and some ASP.NET Core features are unsupported. Peak throughput can be lower than the JIT with dynamic PGO, since there is no runtime profile.\n\nPublishing also trims unused code, and the publish step warns about each pattern it cannot prove safe. Treat those warnings as failures: a warning-free publish means the native app behaves like the JIT build, and a warning you ignore is a crash waiting for a particular input. Do not trust a clean dotnet run, because that runs on the JIT. Test the published binary.\n\nFor libraries, set IsAotCompatible, which turns on the trim, single-file and AOT analyzers so problems appear at build time in your own code. .NET 10 added metadata that lets a consumer verify references with VerifyReferenceAotCompatibility. .NET 11 improves interface and generic virtual dispatch and supports runtime async in AOT builds. The CPU baseline rises with .NET 11, so check the oldest hardware you deploy to.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Project settings for an AOT tool",
+                                            "language": "xml",
+                                            "code": "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <OutputType>Exe</OutputType>\n    <TargetFramework>net11.0</TargetFramework>\n    <PublishAot>true</PublishAot>\n    <InvariantGlobalization>true</InvariantGlobalization>\n    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>\n  </PropertyGroup>\n</Project>"
+                                        },
+                                        {
+                                            "title": "Publishing and checking the binary",
+                                            "language": "bash",
+                                            "code": "# Build the native executable for one platform.\ndotnet publish -c Release -r linux-x64 -o out\n\n# Run the published binary, not dotnet run.\n./out/mytool --version"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Testing only with dotnet run: it uses the JIT, so AOT failures appear for the first time in production.",
+                                        "Suppressing AOT warnings without understanding them: the member is then missing or unusable at run time.",
+                                        "Building on the newest Linux image: the binary may not start on older distributions."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "You have a console tool that uses reflection-based JSON serialization. Make it publishable with Native AOT without warnings.",
+                                        "starterCode": "using System.Text.Json;\n\nvar json = JsonSerializer.Serialize(new Item(\"pen\", 2));\nConsole.WriteLine(json);\n\nrecord Item(string Name, int Count);",
+                                        "hints": [
+                                            "Add a JsonSerializerContext with a JsonSerializable attribute for Item.",
+                                            "Pass the generated type info to Serialize."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Native AOT deployment",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/deploying/native-aot/",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "What's new in the .NET 11 runtime",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/whats-new/dotnet-11/runtime",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "22.1.2.1.2",
                                     "level": "subsection",
                                     "title": "Trimming and Reflection Warnings",
                                     "parentId": "22.1.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Trimming removes code that the linker cannot see being used. It starts from the entry point and follows static references, so direct calls, field reads and typeof are safe. Reflection is the problem: Type.GetType with a string from configuration, or GetProperties on a type received as object, gives the analyzer nothing to follow. The member may be removed, and the failure shows up at run time as a missing method or an empty property list, sometimes with no exception at all, such as JSON that serializes to an empty object.\n\nThe warnings tell you where. IL2026 means you called a member marked RequiresUnreferencedCode, which declares that it is not safe to trim. IL2070 and related codes mean that reflection is used on a Type whose required members the analyzer does not know. IL3050 is the AOT counterpart, RequiresDynamicCode, for code that needs runtime code generation such as MakeGenericType over unknown value types.\n\nFix warnings in a fixed order of preference. First, remove the reflection: use a source generator, such as System.Text.Json or LoggerMessage, or an explicit registration list. Second, describe what you need with DynamicallyAccessedMembers on the Type parameter, field or generic argument. The requirement then flows to callers, and where a caller passes typeof(Order), the linker keeps exactly those members. Third, if the code is inherently dynamic, mark your own method RequiresUnreferencedCode so the warning moves up to the public surface and the caller decides. Last, suppress with UnconditionalSuppressMessage only when you can prove the members are kept by other means, and write the proof in the justification. SuppressMessage is not enough, because it is stripped from the compiled assembly.\n\nThe trade-off of annotations is that they are a contract. A library that annotates T with PublicProperties forces all generic callers to carry it too. Rooting whole assemblies with TrimmerRootAssembly silences warnings quickly but gives back the size you were trying to save.\n\nTest the trimmed publish with real payloads. A unit test run against untrimmed assemblies passes even when the published app drops every property. Trimming also applies to self-contained deployments without AOT when PublishTrimmed is set, with the same rules and warnings.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Telling the trimmer what reflection needs",
+                                            "language": "csharp",
+                                            "code": "using System.Diagnostics.CodeAnalysis;\n\nDescribe(typeof(Order)); // Output 1: Id,Total // Output 2: done\n\nstatic void Describe(\n    [DynamicallyAccessedMembers(\n        DynamicallyAccessedMemberTypes.PublicProperties\n    )]\n        Type type\n)\n{\n    var names = type.GetProperties().Select(p => p.Name);\n    Console.WriteLine(string.Join(\",\", names));\n    Console.WriteLine(\"done\");\n}\n\nsealed record Order(int Id, decimal Total)\n{\n    public int Id { get; init; } = Id;\n    public decimal Total { get; init; } = Total;\n}",
+                                            "expectedOutput": "Id,Total\ndone",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Using SuppressMessage for trim warnings: it is not preserved in IL, so the publish still warns or the code still breaks.",
+                                        "Assuming no exception means no problem: trimmed properties can silently serialize as an empty object.",
+                                        "Rooting every assembly to silence warnings: the app is safe but barely smaller."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "This helper creates an instance from a Type. Annotate it so trimming keeps the needed constructor.",
+                                        "starterCode": "static object Make(Type type) => Activator.CreateInstance(type)!;",
+                                        "hints": [
+                                            "The member type you need is PublicParameterlessConstructor.",
+                                            "The attribute goes on the parameter."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Introduction to trim warnings",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/deploying/trimming/fixing-warnings",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Native AOT deployment",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/deploying/native-aot/",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -164,16 +321,42 @@
                                     "level": "subsection",
                                     "title": "Reflection.Emit and DynamicMethod",
                                     "parentId": "22.1.3.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Reflection.Emit writes IL at run time. The two entry points differ in what they create. AssemblyBuilder defines whole types, which you need for proxies that implement interfaces. DynamicMethod creates a single method with no containing type, which is cheaper, can be collected once unreferenced, and can be given access to private members of another type through its owner argument or skipVisibility. You emit opcodes with an ILGenerator and then call CreateDelegate to get a normal, typed delegate.\n\nThe point is to pay for reflection once. PropertyInfo.GetValue checks arguments and boxes value types on each call. A generated getter is compiled by the JIT and then costs about as much as a hand-written method, and the delegate call can be devirtualized by PGO. Object mappers, serializers, mocking libraries and dependency injection containers have used this pattern for years.\n\nIt is also easy to get wrong. IL is a stack machine and the runtime does not validate your stack until the method is compiled, so mistakes surface as InvalidProgramException at first call, with little information. A wrong call opcode, a missing box or an unbalanced stack are typical. Debugging generated code is hard, and breakpoints are not available.\n\nPrefer the alternatives in this order. A source generator (M23.L1) produces ordinary C# at build time, so it is debuggable, trimmable and works with Native AOT. Expression trees compile to delegates with far less room for invalid IL, though on AOT they are only interpreted. UnsafeAccessor (.NET 8) reaches private members without any code generation. Use raw Emit when you need types or constructs that the others cannot express.\n\nConstraints matter for deployment. File-based apps run with dotnet run default to AOT publishing, so they need #:property PublishAot=false before Emit works. Native AOT does not support Reflection.Emit at all; RuntimeFeature.IsDynamicCodeSupported tells you, and libraries use it to fall back to plain reflection. Generated code also adds JIT time at startup, and if you create a new DynamicMethod per call instead of caching the delegate, you replace a reflection cost with a much larger compile cost. Cache by Type in a ConcurrentDictionary, and in a plug-in host use a ConditionalWeakTable so the cache does not keep the plug-in's types alive.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A generated property getter",
+                                            "language": "csharp",
+                                            "code": "// File-based apps default to AOT, which forbids Emit.\n#:property PublishAot=false\nusing System.Reflection.Emit;\n\nvar property = typeof(Person).GetProperty(nameof(Person.Name))!;\nvar method = new DynamicMethod(\"GetName\", typeof(string), [typeof(Person)]);\nvar il = method.GetILGenerator();\nil.Emit(OpCodes.Ldarg_0);\nil.Emit(OpCodes.Callvirt, property.GetMethod!);\nil.Emit(OpCodes.Ret);\n\nvar getName = method.CreateDelegate<Func<Person, string>>();\nConsole.WriteLine(getName(new Person(\"Ada\"))); // Output 1: Ada\n\nsealed record Person(string Name);",
+                                            "expectedOutput": "Ada",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Generating a new method on every call: compile cost dwarfs the reflection cost you meant to remove.",
+                                        "Forgetting that IL is only checked at JIT time: the bug appears as InvalidProgramException on first use.",
+                                        "Shipping Emit in a Native AOT app: it throws PlatformNotSupportedException at run time."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Extend the getter generator to work for a value type property, returning it as object. Explain which opcode you added.",
+                                        "starterCode": "using System.Reflection.Emit;\n\nvar p = typeof(DateTime).GetProperty(nameof(DateTime.Year))!;\n// TODO: Func<DateTime, object>",
+                                        "hints": [
+                                            "A value type result must be boxed before returning as object.",
+                                            "Calls on a struct instance need its address: use ldarga."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "What's new in the .NET 11 runtime",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/whats-new/dotnet-11/runtime",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Native AOT deployment",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/deploying/native-aot/",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -196,16 +379,47 @@
                                     "level": "subsection",
                                     "title": "Runtime Configuration Knobs",
                                     "parentId": "22.1.4.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Runtime behaviour such as the GC mode, tiered compilation and thread-pool minimums can be set without changing code. There are three places, and knowing which wins saves hours. MSBuild properties in the project file (ServerGarbageCollection, TieredPGO, InvariantGlobalization) are written at build time into appname.runtimeconfig.json as configProperties. You can also supply a runtimeconfig.template.json in the project, or edit the generated file next to the app. Environment variables, mostly DOTNET_ prefixed, are read by the runtime at startup.\n\nFor the GC, an environment variable takes precedence over runtimeconfig.json, and number formats differ: environment values such as DOTNET_GCHeapHardLimit are hexadecimal, while the JSON values are decimal. This is the classic mistake in Kubernetes manifests: setting the limit to 200000000 gives about 8.6 GB, not 200 MB. The GC reads its settings only when it initializes, so changing a variable later has no effect.\n\nAppContext.SetSwitch and configuration values read through AppContext are different: libraries read them when they choose to, so they work only if set before first use.\n\nThread-pool minimums are configurable too: System.Threading.ThreadPool.MinThreads in runtimeconfig, or ThreadPool.SetMinThreads in code. Raising the minimum lets the pool create threads immediately during a burst instead of adding them slowly. It can hide blocking code and increase memory and context switching, so treat it as a temporary mitigation while you remove sync-over-async.\n\nThe trade-off between the three places is who owns the decision. Project properties travel with the build and are reviewed with code. A runtimeconfig.json edit changes one deployment without rebuilding, but is lost on the next publish. Environment variables suit per-environment tuning in containers, but are invisible in the repository unless the manifests are. Whatever you use, log the effective values at startup: GCSettings.IsServerGC, GCSettings.LatencyMode and GC.GetConfigurationVariables() show what the process actually got, which is more trustworthy than the intention. .NET 11 adds settings such as runtime-async and removes the preview environment variables that once controlled it, so check old manifests after upgrading.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Reporting the effective settings",
+                                            "language": "csharp",
+                                            "code": "using System.Runtime;\n\nConsole.WriteLine(GCSettings.IsServerGC); // Output 1: False\nConsole.WriteLine(GC.GetConfigurationVariables().ContainsKey(\"ServerGC\")); // Output 2: True",
+                                            "expectedOutput": "False\nTrue",
+                                            "runnable": true
+                                        },
+                                        {
+                                            "title": "Settings in runtimeconfig.json",
+                                            "language": "json",
+                                            "code": "{\n  \"runtimeOptions\": {\n    \"configProperties\": {\n      \"System.GC.Server\": true,\n      \"System.GC.HeapHardLimit\": 209715200,\n      \"System.Threading.ThreadPool.MinThreads\": 32\n    }\n  }\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Writing a decimal number in a DOTNET_GC environment variable: it is read as hexadecimal.",
+                                        "Editing runtimeconfig.json by hand in a deployment: the next publish overwrites it.",
+                                        "Raising ThreadPool minimums to hide blocking calls: latency improves until load grows again."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write the environment variable that gives a container a 256 MB GC heap hard limit, and say how you would check that it took effect.",
+                                        "starterCode": "DOTNET_GCHeapHardLimit=   # TODO",
+                                        "hints": [
+                                            "256 MB is 268435456 bytes; convert that to hexadecimal.",
+                                            "Look at GC.GetConfigurationVariables() or GC.GetGCMemoryInfo().TotalAvailableMemoryBytes."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Runtime configuration options for garbage collection",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/runtime-config/garbage-collector",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Runtime configuration options for compilation",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/runtime-config/compilation",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -220,16 +434,45 @@
                                     "level": "subsection",
                                     "title": "Diagnosing Launch Failures",
                                     "parentId": "22.1.4.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "An app that dies before Main runs is a host problem, not a code problem. The host (the apphost or dotnet muxer) finds the runtime, reads runtimeconfig.json to learn which framework the app needs, resolves dependencies from deps.json, then starts the runtime. Each stage has its own error, so read the message before reaching for a debugger.\n\n\"You must install .NET to run this application\" means no runtime was found. \"You must install or update .NET\" means runtimes exist but none satisfies the framework and version, and the message lists what was found. By default the app needs the same major version it targets, and uses the highest available patch or a later minor. An app built for net10.0 will not run on a machine that only has .NET 11 unless you set roll-forward, through RollForward in the project, the --roll-forward option or DOTNET_ROLL_FORWARD. Rolling to a new major works most of the time but is untested behaviour, so prefer retargeting.\n\nDOTNET_ROOT tells an apphost where to look. If it is set, the default install location is skipped, so a stale value from an old install or a CI script makes a machine with a perfectly good .NET fail. Architecture matters too: an x64 app cannot use an Arm64 runtime, and 32-bit apps have their own variable. On Linux, mixing Microsoft and distribution packages can leave two install trees.\n\nWhen the message is not enough, turn on host tracing with the DOTNET_HOST_TRACE and DOTNET_HOST_TRACEFILE environment variables (COREHOST_TRACE on older versions). The log shows every location probed and why each was rejected. For container images, run dotnet --list-runtimes inside the image; a common error is publishing an ASP.NET Core app onto a runtime-only image, which lacks the Microsoft.AspNetCore.App framework.\n\nFailures after the host succeeds look different. A missing assembly gives FileNotFoundException for a file name; an incompatible CPU in .NET 11 prints that the current CPU is missing one or more of the baseline instruction sets; a native dependency missing on Linux gives DllNotFoundException, which ldd helps with. Self-contained publishing removes the runtime-install class of failures at the cost of size and of patching the runtime yourself.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "First questions to ask a failing host",
+                                            "language": "bash",
+                                            "code": "# Which runtimes does this machine or image have?\ndotnet --list-runtimes\n\n# Is a stale variable redirecting the lookup?\nenv | grep DOTNET_\n\n# Trace what the host probes.\nexport DOTNET_HOST_TRACE=1\nexport DOTNET_HOST_TRACEFILE=/tmp/host.log\n./myapp"
+                                        },
+                                        {
+                                            "title": "Allowing a newer major version",
+                                            "language": "xml",
+                                            "code": "<PropertyGroup>\n  <TargetFramework>net10.0</TargetFramework>\n  <RollForward>Major</RollForward>\n</PropertyGroup>"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Assuming a newer runtime runs any older app: without roll-forward the major version must match.",
+                                        "Leaving DOTNET_ROOT set from an old installation: the host never looks at the default location.",
+                                        "Using a runtime image for a web app: the ASP.NET Core shared framework is missing."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "A container exits with 'Framework: Microsoft.AspNetCore.App was not found'. Write the change to the Dockerfile's final stage.",
+                                        "starterCode": "FROM mcr.microsoft.com/dotnet/runtime:11.0\nCOPY out/ /app\nENTRYPOINT [\"dotnet\", \"/app/Api.dll\"]",
+                                        "hints": [
+                                            "Compare the image names for runtime and aspnet.",
+                                            "Self-contained publishing is the other option."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Troubleshoot app launch failures",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/runtime-discovery/troubleshoot-app-launch",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "What's new in the .NET 11 runtime",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/whats-new/dotnet-11/runtime",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -261,32 +504,84 @@
                                     "level": "subsection",
                                     "title": "Generations and Promotion",
                                     "parentId": "22.2.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "The collector is generational because most objects die young. New objects are allocated in generation 0 by bumping a pointer, so allocation is very cheap. When the generation 0 budget is used up, a GC traces from the roots (stack slots, registers, static fields, GC handles) and keeps only what is reachable. Survivors are promoted to generation 1, and a later collection that they survive promotes them to generation 2. Generation 1 acts as a buffer so that objects which only happened to be alive during one collection do not pile up in the expensive old generation.\n\nThe cost of a young collection is roughly proportional to what survives, not to what was allocated. That is why a server can allocate gigabytes of short-lived objects cheaply, and why the harmful pattern is the object that lives just long enough to be promoted and then dies. Caches with short expiry, buffers held across a slow await and per-request state captured by long-running tasks all do this. The result is frequent generation 2 collections, which trace the whole heap.\n\nBecause a young collection does not trace old objects, it needs to know which old objects point at young ones. The runtime records this with a write barrier on reference assignments that marks a card table. This makes storing a reference in an old object slightly more expensive than storing a value, and a large old array full of references to young objects is costly to scan.\n\nThe budgets are not fixed. The GC tunes each generation's allocation budget from survival rates, processor cache size and the mode in use, and DATAS (on by default since .NET 9 for server GC) adjusts heap count and budgets to the application's size. So do not write code that depends on when a collection happens.\n\nGC.Collect forces a collection and usually hurts: it promotes objects that would have died and interferes with the tuning. The reasonable exceptions are tests of finalization or unloading, and a one-off after releasing a very large object graph in a batch job, where you can use GCCollectionMode.Aggressive. To see what happens in production, watch the collection counts per generation: a healthy service has many generation 0 collections, few generation 1 and very few generation 2.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Watching an object get promoted",
+                                            "language": "csharp",
+                                            "code": "var item = new byte[100];\nConsole.WriteLine(GC.GetGeneration(item)); // Output 1: 0\nGC.Collect();\nConsole.WriteLine(GC.GetGeneration(item)); // Output 2: 1\nGC.Collect();\nConsole.WriteLine(GC.GetGeneration(item)); // Output 3: 2\nGC.KeepAlive(item);",
+                                            "expectedOutput": "0\n1\n2",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Calling GC.Collect to reduce memory: it promotes live objects and makes later collections dearer.",
+                                        "Holding per-request data across long awaits: it is promoted and then dies in generation 2.",
+                                        "Judging allocation cost by volume alone: survival rate matters far more."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Measure how many generation 0, 1 and 2 collections your program causes while allocating a million small objects, then again while keeping the last 100,000 in a list.",
+                                        "starterCode": "var before = (\n    GC.CollectionCount(0),\n    GC.CollectionCount(1),\n    GC.CollectionCount(2)\n);\n// TODO: allocate, then print the differences",
+                                        "hints": [
+                                            "Use a Queue<byte[]> that drops the oldest item to keep a sliding window.",
+                                            "Run in Release; the numbers vary between machines."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Fundamentals of garbage collection",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/garbage-collection/fundamentals",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Runtime configuration options for garbage collection",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/runtime-config/garbage-collector",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "22.2.1.1.2",
                                     "level": "subsection",
                                     "title": "The Large Object Heap",
                                     "parentId": "22.2.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Objects of 85,000 bytes or more are allocated on the large object heap. This is mostly big arrays and strings: a byte array of 85,000 elements, or an object array of around ten thousand references on 64-bit. The threshold can be raised with System.GC.LOHThreshold, but rarely should be.\n\nThe LOH is logically part of generation 2 and is collected only in a full collection. Allocating large objects consumes its own budget, and exceeding it triggers a generation 2 GC even if generation 2 is small. A service that allocates a fresh megabyte buffer per request therefore causes frequent full collections, which shows as high pause time and CPU in GC even though the live data set is tiny.\n\nMoving large objects is expensive, so by default the LOH is swept, not compacted: dead space goes to a free list and later allocations are fitted into it. When allocation sizes vary, free gaps may be too small to reuse, and the heap grows although the total live data is stable. You can ask for one compaction with GCSettings.LargeObjectHeapCompactionMode set to CompactOnce followed by a blocking collection. The runtime also compacts when memory is constrained and when ConserveMemory is set. Related is the pinned object heap (.NET 5), used by GC.AllocateArray with pinned set to true for long-lived buffers passed to native code, so they do not fragment the other generations.\n\nThe fix is almost always to stop allocating large temporaries. Rent from ArrayPool<T>.Shared and return in a finally block, stream data through PipeReader or a chunked loop, or avoid materializing whole payloads as strings. For large responses, serialize directly to the stream. A MemoryStream that grows past the threshold allocates a series of ever bigger large arrays; a pooled or recyclable stream avoids that.\n\nTo diagnose, look at gen2 count and LOH size in runtime metrics, then collect a dump and run dumpheap -stat and dumpheap -type Free in SOS to see the free space between objects. Fragmentation figures are also available from GC.GetGCMemoryInfo().",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Large objects start in generation 2",
+                                            "language": "csharp",
+                                            "code": "var small = new byte[80_000];\nvar large = new byte[90_000];\nConsole.WriteLine(GC.GetGeneration(small)); // Output 1: 0\nConsole.WriteLine(GC.GetGeneration(large)); // Output 2: 2",
+                                            "expectedOutput": "0\n2",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Allocating a large buffer per request: each one pushes towards a full collection.",
+                                        "Compacting the LOH on a timer: it causes long pauses and does not remove the cause.",
+                                        "Assuming a 40,000 element string is small: at two bytes per char it can cross the threshold at about 42,500 characters."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "A file upload handler reads the whole body into a byte array. Rewrite it to process the stream in 64 KB pooled chunks.",
+                                        "starterCode": "static async Task<long> Count(Stream input)\n{\n    var copy = new MemoryStream();\n    await input.CopyToAsync(copy);\n    return copy.ToArray().Length;\n}",
+                                        "hints": [
+                                            "Rent from ArrayPool<byte>.Shared and return it in finally.",
+                                            "Use input.ReadAsync(buffer) in a loop."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "The large object heap",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/garbage-collection/large-object-heap",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Fundamentals of garbage collection",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/garbage-collection/fundamentals",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -301,32 +596,94 @@
                                     "level": "subsection",
                                     "title": "Workstation, Server and Background",
                                     "parentId": "22.2.1.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "The GC has two flavours and a concurrency option. Workstation GC, the default for console apps, uses one heap and runs collections on the thread that triggered them, which keeps the footprint small and suits client apps and sidecars. Server GC creates a heap and a dedicated GC thread per logical processor and collects them in parallel. It gives higher throughput and shorter pauses for allocation-heavy services, at the cost of more memory and more threads. ASP.NET Core web apps turn server GC on by default.\n\nBackground GC is the concurrent mode, on by default. Most of a generation 2 collection is done on background threads while your code keeps running, with short stop-the-world pauses at the start and end. Young collections are always stop-the-world. Turning concurrency off (ConcurrentGarbageCollection false) can raise throughput and lower memory, but full collections then pause for their whole duration.\n\nLatency modes adjust behaviour temporarily. GCSettings.LatencyMode set to SustainedLowLatency discourages blocking full collections while you need responsiveness, and TryStartNoGCRegion reserves enough budget to run a critical section without any collection, failing if the amount cannot be reserved. Both trade memory for latency and must be restored.\n\nDATAS, dynamic adaptation to application sizes, became the default in .NET 9 for server GC. Instead of a heap per core from the start, it grows and shrinks the number of heaps with the live data size and load. On a 64-core machine a small service now uses far less memory. The trade-off is that it spends some effort adapting and can reduce peak throughput for services with bursty allocation; you can turn it off with GarbageCollectionAdaptationMode set to 0.\n\nChoosing is a measurement. Start with the defaults. If many small processes share a host, try workstation GC or DATAS, or cap GCHeapCount. If the service is memory constrained, consider ConserveMemory, which trades more frequent collections for a smaller heap. Compare pause time (dotnet.gc.pause.time), working set and request percentiles before and after, under realistic load, because averages hide the pauses users feel.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Project settings for GC mode",
+                                            "language": "xml",
+                                            "code": "<PropertyGroup>\n  <ServerGarbageCollection>true</ServerGarbageCollection>\n  <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>\n  <!-- 0 turns DATAS off. -->\n  <GarbageCollectionAdaptationMode>0</GarbageCollectionAdaptationMode>\n</PropertyGroup>"
+                                        },
+                                        {
+                                            "title": "A short section with no collections",
+                                            "language": "csharp",
+                                            "code": "using System.Runtime;\n\nif (GC.TryStartNoGCRegion(1_000_000))\n{\n    try\n    {\n        var buffer = new byte[1_000];\n        Console.WriteLine(GCSettings.LatencyMode); // Output 1: NoGCRegion\n        GC.KeepAlive(buffer);\n    }\n    finally\n    {\n        GC.EndNoGCRegion();\n    }\n}",
+                                            "expectedOutput": "NoGCRegion",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Giving every small container server GC with no limit: many heaps reserve far more memory than needed.",
+                                        "Leaving a low latency mode on permanently: the heap grows and a blocking collection eventually comes.",
+                                        "Comparing GC settings on averages: pauses show up only in high percentiles."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "A 32-core host runs 40 small services, and each uses 300 MB at idle. List two GC settings to try and what you would measure.",
+                                        "starterCode": "<PropertyGroup>\n  <!-- TODO -->\n</PropertyGroup>",
+                                        "hints": [
+                                            "GCHeapCount caps server heaps; workstation GC uses one.",
+                                            "Watch working set and p99 latency together."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Runtime configuration options for garbage collection",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/runtime-config/garbage-collector",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Fundamentals of garbage collection",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/garbage-collection/fundamentals",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "22.2.1.2.2",
                                     "level": "subsection",
                                     "title": "Container Memory Limits",
                                     "parentId": "22.2.1.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "In a container the GC does not treat the host's memory as available. It reads the cgroup limit and, if you set nothing else, caps the managed heap at the larger of 20 MB or 75% of that limit. The remaining quarter is for everything that is not the GC heap: JIT code, thread stacks, native libraries, socket and compression buffers, and memory allocated with Marshal or by native dependencies. An orchestrator kills the container when total usage passes the limit, whatever the GC thinks, so this margin matters.\n\nThe same limit feeds CPU decisions. The runtime reads the CPU quota to choose the thread pool size and, with server GC, the number of heaps. DOTNET_PROCESSOR_COUNT overrides what it detects. A limit of half a CPU on a large node therefore gives one heap, not sixty-four.\n\nYou can set the heap limit yourself with System.GC.HeapHardLimit in bytes, or HeapHardLimitPercent. When allocation would exceed the hard limit, the GC collects aggressively, and if that fails you get an OutOfMemoryException inside the process, with a stack trace, instead of a silent kill with exit code 137. That is the reason to set a limit below the container limit, especially for services with heavy native use, where 75% leaves too little.\n\nExit code 137 with no managed exception means the kernel or orchestrator killed you; an OutOfMemoryException means the GC limit was hit. Diagnose them differently. For the first, compare working set to heap size: a large gap points to native memory, many threads or fragmentation. For the second, take a dump and look at what survives.\n\nWhen a limit changes while the process runs, for example through in-place pod resize, the runtime does not notice by itself. GC.RefreshMemoryLimit (.NET 8) re-reads the limits. ConserveMemory between 5 and 7 is a reasonable first try when memory is tight and you can afford more collections. Request and limit values are part of the performance design: a limit set too close to the steady-state working set makes the GC run constantly, which looks like a CPU problem.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "What the GC believes is available",
+                                            "language": "csharp",
+                                            "code": "var info = GC.GetGCMemoryInfo();\nConsole.WriteLine(info.TotalAvailableMemoryBytes > 0); // Output 1: True\n// The CPU count also respects the container's quota.\nConsole.WriteLine(Environment.ProcessorCount > 0); // Output 2: True",
+                                            "expectedOutput": "True\nTrue",
+                                            "runnable": true
+                                        },
+                                        {
+                                            "title": "A limit below the container limit",
+                                            "language": "yaml",
+                                            "code": "services:\n  api:\n    mem_limit: 512m\n    environment:\n      # Hexadecimal: 0x18000000 is 384 MB.\n      DOTNET_GCHeapHardLimit: \"0x18000000\""
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Setting the GC limit equal to the container limit: native memory then pushes the total over and the pod is killed.",
+                                        "Treating exit code 137 as an OutOfMemoryException: there is no managed exception to find.",
+                                        "Writing a decimal byte count in DOTNET_GCHeapHardLimit: it is parsed as hexadecimal."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "A 1 GB container is killed twice a day with exit code 137 while the heap metric peaks at 500 MB. Write down the three next checks.",
+                                        "starterCode": "1. \n2. \n3. ",
+                                        "hints": [
+                                            "Compare working set with the committed GC size.",
+                                            "Count threads and look for native allocations such as compression or image libraries."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Runtime configuration options for garbage collection",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/runtime-config/garbage-collector",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Fundamentals of garbage collection",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/garbage-collection/fundamentals",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -349,32 +706,79 @@
                                     "level": "subsection",
                                     "title": "Finalizers and Their Costs",
                                     "parentId": "22.2.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A finalizer is a method the GC arranges to run after an object becomes unreachable, so that it can release something the GC does not understand, usually a native handle. It is not a destructor in the C++ sense: nothing says when it runs, on which thread it runs beyond the finalizer thread, or in what order, and since .NET Core finalizers are not guaranteed to run at all when the process exits.\n\nThe cost is structural. An object with a finalizer is registered at allocation, which makes allocation slower. When the GC finds it unreachable, it cannot free it: it moves it to a queue for the finalizer thread, which makes it reachable again along with everything it references. Only after the finalizer has run and a later collection happens is the memory reclaimed. So a finalizable object survives at least one extra collection and is usually promoted to generation 1 or 2, taking its object graph with it.\n\nThe finalizer thread is a single point of failure. A finalizer that blocks, for example on a lock or a synchronous I/O call, stalls every other finalizer, and the queue grows without limit. An exception thrown from a finalizer crashes the process. Finalizers must not touch other managed objects that have finalizers, because those may already be finalized, and must cope with a partially constructed object, since the finalizer also runs if the constructor threw.\n\nFor these reasons you almost never write one. Wrap the handle in a SafeHandle, which has a critical finalizer that runs after ordinary ones and prevents handle recycling problems, and let your class implement IDisposable only to dispose the SafeHandle. If you do write a finalizer, treat it as a safety net that reports a bug: log that Dispose was missed, then release the resource.\n\nGC.SuppressFinalize in Dispose removes the object from the finalization queue so it can be collected normally. In production, a large finalization queue or a blocked finalizer thread shows in a dump with the SOS finalizequeue command and a look at the finalizer thread's stack.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A finalizer delays reclamation",
+                                            "language": "csharp",
+                                            "code": "using System.Runtime.CompilerServices;\n\nvar weak = Create();\nGC.Collect();\nGC.WaitForPendingFinalizers();\nConsole.WriteLine(Flag.Ran); // Output 1: True\nConsole.WriteLine(weak.IsAlive); // Output 2: False\n\n[MethodImpl(MethodImplOptions.NoInlining)]\nstatic WeakReference Create() => new(new Resource());\n\nstatic class Flag\n{\n    public static volatile bool Ran;\n}\n\nsealed class Resource\n{\n    ~Resource() => Flag.Ran = true;\n}",
+                                            "expectedOutput": "True\nFalse",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Blocking inside a finalizer: every other finalizer in the process waits behind it.",
+                                        "Letting an exception escape a finalizer: the process terminates.",
+                                        "Relying on a finalizer to flush a file or buffer: it may run late, or never at exit."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Replace this class's finalizer with a SafeHandle wrapper for memory from Marshal.AllocHGlobal.",
+                                        "starterCode": "using System.Runtime.InteropServices;\n\nsealed class Block : IDisposable\n{\n    private IntPtr _ptr = Marshal.AllocHGlobal(1024);\n\n    ~Block() => Marshal.FreeHGlobal(_ptr);\n\n    public void Dispose() => Marshal.FreeHGlobal(_ptr);\n}",
+                                        "hints": [
+                                            "Derive from SafeHandleZeroOrMinusOneIsInvalid and override ReleaseHandle.",
+                                            "The sealed outer class then needs no finalizer, and Dispose cannot free twice."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Implement a Dispose method",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/garbage-collection/implementing-dispose",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Fundamentals of garbage collection",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/garbage-collection/fundamentals",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "22.2.2.1.2",
                                     "level": "subsection",
                                     "title": "The Full Dispose Pattern",
                                     "parentId": "22.2.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Dispose releases resources deterministically. The GC handles memory; IDisposable handles everything whose release time matters, such as file handles, sockets, database connections, locks and event subscriptions. using and await using call it even when an exception is thrown.\n\nThe full pattern exists for one situation: a non-sealed class that others derive from. It has a public non-virtual Dispose that calls Dispose(true) and then GC.SuppressFinalize(this), and a protected virtual Dispose(bool disposing). When disposing is true the method was called by your code, so it may dispose other managed objects. When false it came from a finalizer, so only unmanaged resources may be touched, because the managed objects may already be finalized. A derived class overrides Dispose(bool), releases its own things and calls the base implementation.\n\nThree rules make it robust. Dispose must be idempotent, so guard with a flag and return early. After disposal, methods that need the resource should throw ObjectDisposedException, conveniently with ObjectDisposedException.ThrowIf. And Dispose should not throw, because it often runs while another exception is unwinding and would replace it.\n\nMost classes need less. A sealed class that only owns managed disposables just disposes them in Dispose, with no flag beyond what idempotence needs and no finalizer. Adding the finalizer \"to be safe\" costs allocation speed and promotion, and calling SuppressFinalize without a finalizer is harmless but pointless in a sealed type.\n\nIAsyncDisposable is for resources whose release does I/O, such as flushing a stream over the network. Implement DisposeAsync, and if the class is inheritable add a protected virtual DisposeAsyncCore. A type may implement both interfaces; await using picks the async one.\n\nOwnership is the real design question. Dispose what you create. Do not dispose what was injected into you, because the container owns it, and a disposed shared HttpClient or connection pool breaks every other user. A wrapper that takes a Stream should say in its constructor whether it owns it, as StreamReader does with leaveOpen.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "The pattern on an inheritable class",
+                                            "language": "csharp",
+                                            "code": "using (var writer = new AuditWriter())\n    writer.Write(\"start\"); // Output 1: start\n// The writer was disposed at the end of the using statement.\n\nvar again = new AuditWriter();\nagain.Dispose();\n// A second call does nothing.\nagain.Dispose();\nConsole.WriteLine(\"ok\"); // Output 2: ok\n\nclass Writer : IDisposable\n{\n    private bool _disposed;\n\n    public void Write(string text)\n    {\n        ObjectDisposedException.ThrowIf(_disposed, this);\n        Console.WriteLine(text);\n    }\n\n    public void Dispose()\n    {\n        Dispose(true);\n        GC.SuppressFinalize(this);\n    }\n\n    protected virtual void Dispose(bool disposing) => _disposed = true;\n}\n\nclass AuditWriter : Writer\n{\n    private bool _closed;\n\n    protected override void Dispose(bool disposing)\n    {\n        if (disposing && !_closed)\n            _closed = true;\n        base.Dispose(disposing);\n    }\n}",
+                                            "expectedOutput": "start\nok",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Disposing a dependency that was injected: other consumers then get ObjectDisposedException.",
+                                        "Throwing from Dispose: it hides the exception that was already in flight.",
+                                        "Forgetting to call base.Dispose(disposing) in a derived class: the base resources leak."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Make this sealed class dispose its stream and writer correctly, and async when used with await using.",
+                                        "starterCode": "sealed class Report\n{\n    private readonly FileStream _file = File.Create(\"report.txt\");\n}",
+                                        "hints": [
+                                            "A sealed class needs no Dispose(bool).",
+                                            "Implement IAsyncDisposable and await _file.DisposeAsync()."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Implement a Dispose method",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/garbage-collection/implementing-dispose",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -389,16 +793,42 @@
                                     "level": "subsection",
                                     "title": "Weak References and Leaks",
                                     "parentId": "22.2.2.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A managed memory leak is memory that is still reachable but no longer wanted. The GC is doing its job; something holds a reference. The usual culprits are static collections that only grow, caches without size limits or expiry, event handlers subscribed to long-lived publishers, timers, CancellationToken registrations on a token that lives as long as the app, and closures that capture more than intended. In an event subscription the publisher holds the delegate, which holds the subscriber, so a short-lived view or request object stays alive as long as the publisher does.\n\nWeakReference<T> refers to an object without keeping it alive. TryGetTarget returns false once the object has been collected. It suits caches of things you can rebuild, but it is a weak policy: the collection time depends on GC pressure, so a weak cache may empty at any young collection. A size-limited MemoryCache with expiry is usually better. ConditionalWeakTable attaches data to an object without extending its lifetime, and its entries disappear when the key is collected; this is the right tool for per-Type or per-instance side data, including in plug-in hosts.\n\nWeak event patterns exist, but the simpler cure is symmetric subscribe and unsubscribe, done in Dispose. For CancellationToken, keep the registration returned by Register and dispose it. For timers, dispose them. For static caches, bound them and measure hit rate.\n\nTo find a leak, confirm growth first: watch dotnet.gc.last_collection.heap.size after generation 2 collections, not the working set, which may keep freed memory. Then take two dumps some time apart and compare dumpheap -stat to find the type that grows. Pick an instance and run gcroot, which prints the chain from a root to the object; the chain usually names the cause directly, such as a static event or a dictionary in a singleton.\n\nBe careful with what a weak reference keeps: the WeakReference object itself is allocated and must be removed from your collection, or the list of dead references becomes its own leak.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "An event keeps its subscriber alive",
+                                            "language": "csharp",
+                                            "code": "using System.Runtime.CompilerServices;\n\nvar publisher = new Publisher();\nvar forgotten = Subscribe(publisher, unsubscribe: false);\nvar released = Subscribe(publisher, unsubscribe: true);\nGC.Collect();\nGC.WaitForPendingFinalizers();\nGC.Collect();\n\nConsole.WriteLine(forgotten.IsAlive); // Output 1: True\nConsole.WriteLine(released.IsAlive); // Output 2: False\nGC.KeepAlive(publisher);\n\n[MethodImpl(MethodImplOptions.NoInlining)]\nstatic WeakReference Subscribe(Publisher publisher, bool unsubscribe)\n{\n    var listener = new Listener();\n    publisher.Changed += listener.OnChanged;\n    if (unsubscribe)\n        publisher.Changed -= listener.OnChanged;\n    return new WeakReference(listener);\n}\n\nsealed class Publisher\n{\n    public event EventHandler? Changed;\n\n    public void Raise() => Changed?.Invoke(this, EventArgs.Empty);\n}\n\nsealed class Listener\n{\n    public void OnChanged(object? sender, EventArgs e) { }\n}",
+                                            "expectedOutput": "True\nFalse",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Subscribing to a long-lived publisher without unsubscribing: each subscriber lives as long as the publisher.",
+                                        "Using weak references as a cache policy: entries vanish at unpredictable times.",
+                                        "Judging a leak by working set alone: the runtime may keep freed memory committed."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write a disposable subscription helper so callers cannot forget to unsubscribe.",
+                                        "starterCode": "sealed class Publisher\n{\n    public event Action<int>? Changed;\n    // TODO: IDisposable Subscribe(Action<int> handler)\n}",
+                                        "hints": [
+                                            "Return an object whose Dispose removes the same delegate instance.",
+                                            "Use it with a using declaration."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Fundamentals of garbage collection",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/garbage-collection/fundamentals",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Debug a memory leak",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/diagnostics/debug-memory-leak",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -430,32 +860,66 @@
                                     "level": "subsection",
                                     "title": "Latency, Throughput and Percentiles",
                                     "parentId": "22.3.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Latency is how long one operation takes; throughput is how many operations complete per unit of time. They are related but not interchangeable. Batching raises throughput and worsens latency, and a system at high utilization can keep its throughput while latency explodes, because requests queue. Little's law ties them together: average concurrency equals throughput times average latency. A service handling 500 requests per second at 200 ms average has about 100 requests in flight, which sizes connection pools and thread use.\n\nLatency has a distribution, not a value. The average hides the long tail produced by GC pauses, cold caches, lock contention, retries and noisy neighbours. Percentiles describe it: p50 is the median, p99 means one request in a hundred is slower. Users often see the tail, since a page that makes 50 backend calls hits the p99 of one of them far more often than 1% of the time: 1 - 0.99^50 is about 39%. So set objectives on p95 or p99, with the window and load stated.\n\nPercentiles cannot be averaged. The p99 of ten servers is not the mean of their ten p99 values; combine histograms and compute the percentile from the merged buckets. Histogram bucket boundaries limit accuracy, so choose them around the objective you care about.\n\nMeasurement method distorts results. A load generator that waits for each response before sending the next one, called closed-loop, slows down when the server stalls and so records few slow requests. This is coordinated omission. Use an open model with a fixed arrival rate to see what real users arriving independently would feel. Warm up first, run long enough to include full collections, and measure on hardware like production with realistic data.\n\nBefore optimizing, state the target and find the bottleneck: CPU, memory and GC, locks, thread pool, or a dependency. A profiler on a service that is waiting for the database shows nothing useful about the CPU. Change one thing, measure the same way again and keep the numbers.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Nearest-rank percentiles",
+                                            "language": "csharp",
+                                            "code": "int[] ms = [12, 11, 13, 12, 14, 11, 12, 13, 250, 12];\n\nvar sorted = ms.Order().ToArray();\nint Percentile(double p) =>\n    sorted[(int)Math.Ceiling(p / 100 * sorted.Length) - 1];\n\nConsole.WriteLine(ms.Average()); // Output 1: 36\nConsole.WriteLine(Percentile(50)); // Output 2: 12\nConsole.WriteLine(Percentile(90)); // Output 3: 14\nConsole.WriteLine(Percentile(99)); // Output 4: 250",
+                                            "expectedOutput": "36\n12\n14\n250",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Reporting only the average: one slow request in ten can hide behind it.",
+                                        "Averaging percentiles across instances: the result is not any percentile.",
+                                        "Testing with a closed-loop generator: stalls reduce the request rate and the tail disappears."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Given 1,000 requests per second with an average latency of 40 ms, estimate the requests in flight, then explain what happens to that number if latency rises to 400 ms.",
+                                        "starterCode": "// in flight = throughput * latency",
+                                        "hints": ["Use Little's law with seconds.", "Think about the connection pool size."]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": ".NET runtime metrics",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/diagnostics/built-in-metrics-runtime",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "22.3.1.1.2",
                                     "level": "subsection",
                                     "title": "Reading BenchmarkDotNet Results",
                                     "parentId": "22.3.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "BenchmarkDotNet runs each method in a generated process, finds how many invocations make a measurable iteration, warms up so the JIT reaches steady state, subtracts its own overhead and reports statistics over many iterations. You run it in Release without a debugger, and it warns when either is wrong.\n\nRead the table from the left. Mean is the average time per operation. Error is half of the 99.9% confidence interval, and StdDev is the spread of the measurements. If two means differ by less than their errors, you have not shown a difference. A Median column appears when the distribution is skewed or multimodal, which deserves a look at the histogram. Ratio compares each method with the one marked Baseline, and RatioSD says how stable that comparison is. With MemoryDiagnoser you get Allocated, bytes per operation, which is precise and often more useful than time, and Gen0, Gen1, Gen2, the number of collections per 1,000 operations.\n\nTraps make numbers meaningless. If the result of the work is unused, the JIT may remove it, so return it from the benchmark method. Constant inputs can be folded at compile time, so read inputs from fields initialized in GlobalSetup, and use Params to cover several sizes: a vectorized method that wins at 10,000 elements may lose at 8. State that changes between invocations, such as sorting an already sorted array, needs IterationSetup or a copy inside the benchmark, with its cost understood.\n\nMicrobenchmarks answer a narrow question. They run with warm caches, no contention and little GC pressure from other work, and on a laptop with power management they drift. A 20 ns improvement matters inside a loop that runs a billion times and not at all in a request that spends 50 ms in a database. So decide from a profile what to benchmark, then confirm the gain in the whole system. When comparing runtimes, use the runtimes option so one run covers both, and record the CPU and runtime version printed above the table.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A benchmark with a baseline and sizes",
+                                            "language": "csharp",
+                                            "code": "#:package BenchmarkDotNet@0.15.*\nusing System.Text;\nusing BenchmarkDotNet.Attributes;\nusing BenchmarkDotNet.Running;\n\nBenchmarkRunner.Run<Join>();\n\n[MemoryDiagnoser]\npublic class Join\n{\n    private string[] _items = [];\n\n    [Params(10, 1000)]\n    public int Count;\n\n    [GlobalSetup]\n    public void Setup() => _items = Enumerable.Repeat(\"item\", Count).ToArray();\n\n    [Benchmark(Baseline = true)]\n    public string Concat()\n    {\n        var text = \"\";\n        foreach (var item in _items)\n            text += item;\n        return text;\n    }\n\n    [Benchmark]\n    public string Builder()\n    {\n        var builder = new StringBuilder();\n        foreach (var item in _items)\n            builder.Append(item);\n        return builder.ToString();\n    }\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Not returning the result: the JIT may delete the work and you measure nothing.",
+                                        "Comparing means that overlap within their error: the difference is noise.",
+                                        "Benchmarking only large inputs: the small case that dominates production may be slower."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write a benchmark that compares int.Parse on a substring with int.Parse on a span slice, with allocation figures.",
+                                        "starterCode": "using BenchmarkDotNet.Attributes;\n\n[MemoryDiagnoser]\npublic class Parse\n{\n    private string _line = \"id=12345\";\n    // TODO: two benchmarks, one baseline\n}",
+                                        "hints": ["Use _line.Substring(3) and _line.AsSpan(3).", "Return the parsed number."]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "BenchmarkDotNet documentation",
+                                            "url": "https://benchmarkdotnet.org/articles/overview.html",
+                                            "license": "MIT"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -478,16 +942,37 @@
                                     "level": "subsection",
                                     "title": "Hidden Allocations",
                                     "parentId": "22.3.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Allocation is cheap, but its consequences are not: more young collections, more promotion, more write barrier work and cache misses. On a hot path, the allocations that hurt are usually the ones you cannot see in the source.\n\nBoxing is the classic one. A value type passed as object, stored in a non-generic collection, or called through an interface it implements is copied to the heap. An interpolated string handler avoids boxing when formatting into a buffer, but string.Format with object parameters does not. Calling Equals on a struct that does not implement IEquatable<T> boxes the argument, and the default comparer of a dictionary key does so too.\n\nClosures are next. A lambda that captures a local or parameter creates a display class instance and a delegate, at the start of the scope that declares the captured variable, even on the branch where the lambda is never used. Mark lambdas static to make the compiler refuse captures, and pass state through overloads that take it, such as ConcurrentDictionary.GetOrAdd with a factory argument.\n\nparams arrays allocate on each call, although C# 13 params spans can avoid it. LINQ allocates enumerators and delegates, iterating a List<T> through IEnumerable<T> boxes its struct enumerator, and string operations such as Split, Substring and ToUpper create new strings where a span would do. Async methods that complete synchronously still return a cached Task only for some values, so a high-frequency path may use ValueTask. Logging calls build their arguments even when the level is disabled, which LoggerMessage source generation avoids.\n\nFind them with evidence, not by reading. BenchmarkDotNet MemoryDiagnoser gives bytes per operation, GC.GetAllocatedBytesForCurrentThread brackets a section in a test, and dotnet-trace with the gc-verbose profile shows which stacks allocate in a running service. Then fix only what is hot: replacing clear LINQ code in a startup routine saves nothing and costs readability.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Measuring boxing",
+                                            "language": "csharp",
+                                            "code": "var before = GC.GetAllocatedBytesForCurrentThread();\nobject? last = null;\nfor (var i = 0; i < 1000; i++)\n    last = i;\nvar boxed = GC.GetAllocatedBytesForCurrentThread() - before;\n\nbefore = GC.GetAllocatedBytesForCurrentThread();\nvar sum = 0;\nfor (var i = 0; i < 1000; i++)\n    sum += i;\nvar plain = GC.GetAllocatedBytesForCurrentThread() - before;\n\nConsole.WriteLine(boxed >= 16_000); // Output 1: True\nConsole.WriteLine(plain); // Output 2: 0\nGC.KeepAlive(last);\nConsole.WriteLine(sum); // Output 3: 499500",
+                                            "expectedOutput": "True\n0\n499500",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Assuming a lambda is free: capturing a local allocates a closure per execution of its scope.",
+                                        "Using a struct as a dictionary key without IEquatable<T>: every comparison boxes.",
+                                        "Removing every allocation: the code gets harder to read for no measurable gain."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Remove the allocations from this cache lookup without changing its behaviour.",
+                                        "starterCode": "using System.Collections.Concurrent;\n\nclass Lengths\n{\n    private readonly ConcurrentDictionary<int, string> _cache = new();\n\n    public string Get(int id, string prefix) =>\n        _cache.GetOrAdd(id, key => prefix + key);\n}",
+                                        "hints": [
+                                            "GetOrAdd has an overload that takes a factory argument.",
+                                            "Mark the lambda static."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "dotnet-trace",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/diagnostics/dotnet-trace",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -502,32 +987,88 @@
                                     "level": "subsection",
                                     "title": "Pooling and Buffer Reuse",
                                     "parentId": "22.3.2.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Pooling replaces allocate-and-discard with rent-and-return. ArrayPool<T>.Shared hands out arrays of at least the requested length, often longer, and keeps returned arrays in per-thread and shared buckets. Rent, slice to the length you need, and return in a finally block. The array contents are not cleared, so never read beyond what you wrote, and pass clearArray true if it held secrets or references that must not stay alive.\n\nThe dangers are those of manual memory management brought back. Returning an array and continuing to use it, or returning it twice, gives two owners the same buffer and produces corrupted data far from the cause. Storing a rented array in a field, or in a result that escapes the method, leaves unclear who returns it. Forgetting to return is not a leak, since the GC collects it, but the pool then allocates again and the benefit is lost. MemoryPool<T>.Shared returns an IMemoryOwner<T>, which expresses ownership in the type and works with using.\n\nFor object pooling, use ObjectPool<T> from Microsoft.Extensions.ObjectPool for expensive-to-create objects such as StringBuilder instances, with a reset policy that clears state, and a maximum retained size so one large instance is not held forever.\n\nAlternatives often beat a pool. For small buffers, stackalloc into a Span<T> costs almost nothing, with a length guard so a large input cannot overflow the stack: typically a few hundred bytes, falling back to a rented array. Span-based formatting and TryFormat write into caller-provided memory. System.IO.Pipelines manages buffers for stream parsing. IBufferWriter<T> lets serializers write directly to the output.\n\nPool only where a measurement shows allocation pressure, especially large arrays that would otherwise land on the LOH. A pool holds memory, adds contention and complicates the code, and for short-lived small objects the generational GC is usually as good.\n\nIn a review, ask of every rented buffer who returns it, when, and whether any reference can outlive that point. If that cannot be answered in one sentence, copy the data instead or restructure the code so rent and return sit in the same method.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Rent, use the slice, return",
+                                            "language": "csharp",
+                                            "code": "using System.Buffers;\n\nvar pool = ArrayPool<byte>.Shared;\nvar buffer = pool.Rent(1000);\ntry\n{\n    Console.WriteLine(buffer.Length); // Output 1: 1024\n    var used = buffer.AsSpan(0, 1000);\n    used.Fill(1);\n    Console.WriteLine(used.Length); // Output 2: 1000\n}\nfinally\n{\n    pool.Return(buffer, clearArray: true);\n}",
+                                            "expectedOutput": "1024\n1000",
+                                            "runnable": true
+                                        },
+                                        {
+                                            "title": "Stack for small, pool for large",
+                                            "language": "csharp",
+                                            "code": "using System.Buffers;\nusing System.Text;\n\nConsole.WriteLine(Hex(\"hi\")); // Output 1: 6869\n\nstatic string Hex(string text)\n{\n    var max = Encoding.UTF8.GetMaxByteCount(text.Length);\n    byte[]? rented = null;\n    Span<byte> bytes =\n        max <= 256\n            ? stackalloc byte[256]\n            : (rented = ArrayPool<byte>.Shared.Rent(max));\n    try\n    {\n        var n = Encoding.UTF8.GetBytes(text, bytes);\n        return Convert.ToHexString(bytes[..n]);\n    }\n    finally\n    {\n        if (rented is not null)\n            ArrayPool<byte>.Shared.Return(rented);\n    }\n}",
+                                            "expectedOutput": "6869",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Using buffer.Length as the data length: the array is usually longer than you asked for.",
+                                        "Using a buffer after returning it: another renter overwrites it and the corruption appears elsewhere.",
+                                        "stackalloc with a size taken from input: a large value crashes the process with a stack overflow."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Rewrite this method to use a pooled buffer and to be correct when the stream returns fewer bytes than asked.",
+                                        "starterCode": "static int CountZeros(Stream stream)\n{\n    var buffer = new byte[64 * 1024];\n    var read = stream.Read(buffer);\n    return buffer.Count(b => b == 0);\n}",
+                                        "hints": [
+                                            "Loop until Read returns 0 and look only at the first read bytes.",
+                                            "Return the array in finally."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Fundamentals of garbage collection",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/garbage-collection/fundamentals",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "The large object heap",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/garbage-collection/large-object-heap",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "22.3.2.2.2",
                                     "level": "subsection",
                                     "title": "Frozen Collections and SearchValues",
                                     "parentId": "22.3.2.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Some data is built once and read millions of times: routing tables, keyword sets, header names. .NET 8 added FrozenDictionary<TKey,TValue> and FrozenSet<T> for exactly that. They are immutable after creation and spend extra time when built, analyzing the keys to choose a strategy, such as a perfect hash over a few characters of string keys or a different layout for integers. Lookups are then faster than in Dictionary. Creation is far more expensive, so build them at startup, never per request, and measure: for tiny sets or rarely read data the ordinary collections are fine. They also read safely from many threads because nothing changes.\n\nChoose among the neighbours by the update pattern. Dictionary is for mutable data with one writer or external locking. ConcurrentDictionary handles many writers. ImmutableDictionary supports cheap modified copies at slower lookup. FrozenDictionary is for read-only data; to change it, build a new one and swap the reference, which is atomic.\n\nSearchValues<T>, also from .NET 8, does the same kind of preparation for searching a span for any of a set of values. Create it once in a static readonly field and pass it to IndexOfAny, ContainsAny and similar. It picks a vectorized algorithm suited to the set, which is much faster than a loop with a switch, or IndexOfAny with a char array. .NET 9 extended it to sets of substrings with StringComparison, so you can ask whether text contains any of many words in one pass.\n\nAn important detail is the comparer. A FrozenDictionary keyed by strings uses ordinal comparison by default; pass StringComparer.OrdinalIgnoreCase for case-insensitive keys, and use the same comparison when you build a SearchValues of strings. .NET 9 also added alternate lookup, so a string-keyed frozen or ordinary dictionary can be queried with a ReadOnlySpan<char> without allocating a substring, through GetAlternateLookup.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A frozen dictionary and SearchValues",
+                                            "language": "csharp",
+                                            "code": "using System.Buffers;\nusing System.Collections.Frozen;\n\nvar codes = new Dictionary<string, int>\n{\n    [\"GET\"] = 1,\n    [\"PUT\"] = 2,\n}.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);\n\nConsole.WriteLine(codes[\"get\"]); // Output 1: 1\n\nvar lookup = codes.GetAlternateLookup<ReadOnlySpan<char>>();\nConsole.WriteLine(lookup[\"put /x\".AsSpan(0, 3)]); // Output 2: 2\n\nvar separators = SearchValues.Create([',', ';', '|']);\nConsole.WriteLine(\"a,b;c\".AsSpan().IndexOfAny(separators)); // Output 3: 1",
+                                            "expectedOutput": "1\n2\n1",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Building a frozen collection per request: creation costs far more than it saves.",
+                                        "Creating SearchValues inside the method that searches: the analysis runs every time.",
+                                        "Forgetting the comparer: ordinal keys make case-insensitive lookups miss."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Replace this check with a single cached SearchValues search.",
+                                        "starterCode": "static bool HasForbidden(string s) =>\n    s.Contains('<') || s.Contains('>') || s.Contains('&') || s.Contains('\"');",
+                                        "hints": ["Put the SearchValues in a static readonly field.", "Use AsSpan().ContainsAny."]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "FrozenDictionary class",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.collections.frozen.frozendictionary",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "SearchValues class",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.buffers.searchvalues",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -550,32 +1091,84 @@
                                     "level": "subsection",
                                     "title": "Vector Types",
                                     "parentId": "22.3.3.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "SIMD, single instruction multiple data, processes several elements in one instruction. .NET offers it at two levels of abstraction. Vector<T> in System.Numerics has a width fixed per process by the hardware, so the same code adapts to 128, 256 or more bits. Vector64<T> through Vector512<T> in System.Runtime.Intrinsics have fixed widths, and the documentation suggests starting with Vector128<T>, which is available on both x64 and Arm64. Many BCL methods, such as Span.IndexOf, Sum on arrays and TensorPrimitives, are already vectorized, so try them first.\n\nA vectorized loop has three parts: a guard on IsHardwareAccelerated and on the length, the main loop that advances by Count elements, and a scalar tail for the remainder. The properties IsHardwareAccelerated and Count are JIT constants, so read them directly instead of caching them in a field, and the untaken branch disappears. Read through Vector128.Create on a span or LoadUnsafe, and never read past the end of the data.\n\nThe gain depends on the data. With 4 elements per vector, the ideal is around a 4x speedup, but memory bandwidth, unaligned access and horizontal work such as summing the lanes reduce it. For small inputs the setup costs more than it saves, so a scalar path is often faster. Reductions change the order of floating-point additions, which changes rounding, so a vectorized float sum can differ slightly from a scalar one. Integer sums overflow silently in lanes as scalar code does in unchecked context.\n\nTest every path. A CI machine with AVX2 never runs the SSE or the scalar route. Set DOTNET_EnableAVX2=0 and DOTNET_EnableHWIntrinsic=0 in test runs to force narrower and scalar execution. With the .NET 11 baseline of x86-64-v2, SSE4.2 is guaranteed on x64, but wider instructions still are not.\n\nA realistic use is parsing or validating large buffers, such as counting delimiters in a log line or checking that bytes are ASCII. Compare your version with the built-in span methods first, because they are already tuned and are maintained for new hardware.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Summing with Vector128 and a tail",
+                                            "language": "csharp",
+                                            "code": "using System.Runtime.Intrinsics;\n\nint[] data = Enumerable.Range(1, 10).ToArray();\nConsole.WriteLine(Sum(data)); // Output 1: 55\n\nstatic int Sum(ReadOnlySpan<int> values)\n{\n    var i = 0;\n    var total = 0;\n    if (Vector128.IsHardwareAccelerated)\n    {\n        var acc = Vector128<int>.Zero;\n        for (; i <= values.Length - Vector128<int>.Count; i += 4)\n            acc += Vector128.Create(values[i..]);\n        total = Vector128.Sum(acc);\n    }\n    for (; i < values.Length; i++)\n        total += values[i];\n    return total;\n}",
+                                            "expectedOutput": "55",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Forgetting the scalar tail: elements past the last full vector are silently skipped.",
+                                        "Caching Vector<T>.Count in a static field: the JIT can no longer treat it as a constant.",
+                                        "Testing only on one CPU: the narrower and scalar paths are never run."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write a vectorized CountEquals that counts how many elements of a span equal a given byte.",
+                                        "starterCode": "static int CountEquals(ReadOnlySpan<byte> data, byte value)\n{\n    // TODO\n}",
+                                        "hints": [
+                                            "Compare with Vector128.Equals and count the set lanes with ExtractMostSignificantBits.",
+                                            "Check against MemoryExtensions.Count, which is already vectorized."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Use SIMD and hardware intrinsics in .NET",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/simd",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "What's new in the .NET 11 runtime",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/whats-new/dotnet-11/runtime",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "22.3.3.1.2",
                                     "level": "subsection",
                                     "title": "Hardware Intrinsics",
                                     "parentId": "22.3.3.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Hardware intrinsics are methods that map to specific processor instructions, in namespaces such as System.Runtime.Intrinsics.X86, Arm and Wasm. Each instruction set class has an IsSupported property, for example Avx2.IsSupported or AdvSimd.IsSupported, which is a JIT-time constant. Calling a method from an unsupported class throws PlatformNotSupportedException, so every call must sit behind its check, and there must be a fallback.\n\nUse them only where the portable Vector types cannot express what you need: shuffles with particular semantics, carry-less multiplication, CRC32, AES, population count variants or saturating arithmetic. The portable operations on Vector128 and Vector256 are compiled to the best instructions for the platform and keep one code path for x64 and Arm64. Intrinsics fork your code per architecture, double the testing and tie the behaviour to instruction semantics that differ between families, such as how shuffles treat out-of-range indices.\n\nPerformance is not automatic. Wide vectors can lower the CPU clock on some processors, unaligned loads crossing cache lines cost extra, and mixing legacy and VEX encodings had penalties on older hardware. Measure on the deployment hardware, not only the developer machine. Instruction set support differs between cloud virtual machine types, so a binary may use AVX-512 in one region and not in another.\n\nRuntime versions matter. .NET 8 added Vector512 and AVX-512 support, .NET 10 added AVX10.2 support, and .NET 11 raises the baseline, adds further SVE2 and AVX-VNNI intrinsics and updates the x86 cost model. Some code written to work around old codegen limits is now slower than the plain portable version, so re-benchmark after upgrading.\n\nUnsafe loads with Unsafe.Add or pointers remove bounds checks and also remove safety. A wrong offset reads neighbouring memory and may crash only occasionally. Keep such code small, isolated behind a safe method that validates lengths, and covered by tests with many sizes around the vector width, including zero and one.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Choosing a path by capability",
+                                            "language": "csharp",
+                                            "code": "using System.Numerics;\nusing System.Runtime.Intrinsics.X86;\n\nConsole.WriteLine(Bits(0b1011_0001u)); // Output 1: 4\n\nstatic int Bits(uint value)\n{\n    // Popcnt is guaranteed on x64 from the .NET 11 baseline.\n    if (Popcnt.IsSupported)\n        return (int)Popcnt.PopCount(value);\n    // Portable fallback, also for Arm64.\n    return BitOperations.PopCount(value);\n}",
+                                            "expectedOutput": "4",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Calling an intrinsic without an IsSupported check: it throws on hardware without the instruction.",
+                                        "Assuming identical behaviour on Arm and x86: shuffle and conversion edge cases differ.",
+                                        "Writing intrinsics where BitOperations or a Vector128 method exists: more code for the same instructions."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Explain when you would replace BitOperations.PopCount with Popcnt, and write the test plan for both paths.",
+                                        "starterCode": "// TODO: notes",
+                                        "hints": [
+                                            "The JIT already uses popcnt behind BitOperations where available.",
+                                            "Use DOTNET_EnableHWIntrinsic=0 to run the fallback."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Use SIMD and hardware intrinsics in .NET",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/simd",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "What's new in the .NET 11 runtime",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/whats-new/dotnet-11/runtime",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -607,32 +1200,75 @@
                                     "level": "subsection",
                                     "title": "dotnet-counters",
                                     "parentId": "22.4.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "dotnet-counters is the first tool to reach for, because it is cheap, needs no restart and shows where to look next. It connects to a running .NET process through the diagnostic port and displays metrics, by default the System.Runtime meter. On .NET 9 and later these are OpenTelemetry-style instruments such as dotnet.gc.collections, dotnet.gc.pause.time, dotnet.gc.last_collection.heap.size, dotnet.process.memory.working_set, dotnet.thread_pool.thread.count, dotnet.thread_pool.queue.length, dotnet.monitor.lock_contentions and dotnet.exceptions. On .NET 8 and earlier the tool falls back to the older EventCounters, with different names such as % Time in GC.\n\nUse monitor for a live view and collect to write CSV or JSON over time, which is what you attach to an incident. You can add your own meters and library meters with the --counters option, for instance ASP.NET Core hosting or HttpClient metrics.\n\nRead the numbers as a pattern, not one by one. High CPU with many gen2 collections and pause time points at allocation or memory pressure. A thread count that rises slowly while CPU stays low and the queue length grows points at thread-pool starvation. A heap size that keeps rising after full collections suggests a leak. A working set that grows while the heap stays flat points at native memory or fragmentation. A rising exception count with normal traffic often explains latency before any profiler does.\n\nConnecting has rules. On Linux and macOS the tool and the target must share the same TMPDIR, and you must run as the same user or root, otherwise the command times out. In containers, run it inside the container, share the PID namespace with a sidecar, or use a diagnostic port set with DOTNET_DiagnosticPorts. The diagnostic channel is powerful, so protect access to it, and you can disable it with DOTNET_EnableDiagnostics=0 at the cost of losing these tools.\n\nFor long-term monitoring, export the same meters through OpenTelemetry rather than running the CLI, so you have history before the incident starts.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Live and recorded metrics",
+                                            "language": "bash",
+                                            "code": "# Find the process.\ndotnet-counters ps\n\n# Live view of the runtime meter.\ndotnet-counters monitor -p 1234 --refresh-interval 1\n\n# Record to CSV for the incident report.\ndotnet-counters collect -p 1234 --format csv -o metrics.csv"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Looking at one counter alone: the combination tells starvation, leak and GC pressure apart.",
+                                        "Running the tool as a different user or with a different TMPDIR: it times out.",
+                                        "Only attaching the CLI during incidents: there is no baseline to compare with."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Which three counters would you watch to tell thread-pool starvation from a slow database, and what would each show?",
+                                        "starterCode": "1. \n2. \n3. ",
+                                        "hints": [
+                                            "Thread count and queue length behave differently when threads block.",
+                                            "Look at CPU as well."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "dotnet-counters",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/diagnostics/dotnet-counters",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": ".NET runtime metrics",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/diagnostics/built-in-metrics-runtime",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "22.4.1.1.2",
                                     "level": "subsection",
                                     "title": "dotnet-trace and Profiling",
                                     "parentId": "22.4.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "dotnet-trace records runtime events from a running process into a nettrace file without a native profiler or restart. It answers where the time or the allocations go, not just that there is a problem. Run collect with a process id, choose profiles, stop with Enter or set --duration, then analyze.\n\nProfiles choose which providers are enabled. With none specified, collect enables dotnet-common and dotnet-sampled-thread-time, which samples managed thread stacks. Because it samples all threads, including blocked ones, this shows wall-clock time: a thread waiting on a lock appears in the samples, so do not read every wide bar as CPU cost. gc-verbose adds allocation sampling and GC detail, gc-collect records collections only, and database captures ADO.NET and EF Core commands. On Linux with kernel 6.4 or later and root, .NET 10 and later also support collect-linux, which uses perf events for true CPU sampling including native frames.\n\nFor reading the file, dotnet-trace report topN lists the methods with the most time, exclusive by default or inclusive with --inclusive. For a picture, convert to speedscope format and open it in the speedscope viewer, or open the nettrace in PerfView or Visual Studio. Keep the original nettrace, since conversion loses information. You can also enable specific event providers, such as the runtime's WaitHandle events, which show what threads block on in .NET 9 and later.\n\nOverhead and size matter in production. Sampling is light but verbose events such as allocation tracing on a busy service produce large files and measurable cost. Collect short windows, one profile at a time, during the problem, and record what load was applied. A trace taken when the problem is absent tells you nothing.\n\nTraces can contain sensitive data: URLs, SQL text and custom event payloads. Treat the files like production logs. Symbols matter too: stacks from trimmed or AOT builds need the matching symbol files to be readable.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Capture and summarize",
+                                            "language": "bash",
+                                            "code": "# Thirty seconds of samples from process 1234.\ndotnet-trace collect -p 1234 --duration 00:00:30 -o slow.nettrace\n\n# The methods that took most of the samples.\ndotnet-trace report slow.nettrace topN -n 10\n\n# A flame graph for the speedscope viewer.\ndotnet-trace convert slow.nettrace --format speedscope\n\n# Allocation detail, for a shorter window.\ndotnet-trace collect -p 1234 --profile gc-verbose \\\n    --duration 00:00:10 -o alloc.nettrace"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Reading thread-time samples as CPU time: waiting threads show up as well.",
+                                        "Tracing long with verbose profiles on a busy service: huge files and visible overhead.",
+                                        "Discarding the nettrace after converting: the converted format cannot be turned back."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Your service's p99 doubled after a release. Describe the trace you would capture and what you would compare it with.",
+                                        "starterCode": "Profile: \nDuration: \nCompare with: ",
+                                        "hints": [
+                                            "Capture the same window on the old version under similar load.",
+                                            "Start with topN inclusive on the slow request path."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "dotnet-trace",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/diagnostics/dotnet-trace",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -647,16 +1283,40 @@
                                     "level": "subsection",
                                     "title": "Capturing and Reading a Dump",
                                     "parentId": "22.4.1.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A dump is a snapshot of a process: threads, stacks and memory at one instant. Counters and traces show behaviour over time; a dump shows state, which is what you need for hangs, deadlocks, crashes and leaks. Capture it with dotnet-dump collect, or configure the runtime to write one on crash with DOTNET_DbgEnableMiniDump and related variables. .NET 11 also adds an in-process crash report, enabled with DOTNET_EnableCrashReport, which records the managed stack and module list without a full dump.\n\nThe dump type trades size for content. A full dump includes all memory and supports everything. Smaller heap or mini dumps are faster and smaller but may not answer questions about objects. Capturing pauses the process while the memory is written, so on a big heap expect seconds of unresponsiveness, and make sure the disk has room for a file roughly the size of the process memory. In Kubernetes, write to a volume that survives a restart, and note that capture may need the SYS_PTRACE capability.\n\nAnalyze with dotnet-dump analyze, which runs SOS commands. clrthreads lists threads, clrstack shows a managed stack, pe prints an exception. dumpheap -stat groups objects by type with counts and sizes, dumpheap -mt lists instances of one type, gcroot shows why an object is alive, syncblk shows locks and their owners, dumpasync lists pending async state machines, which is how you find awaits that never complete, since no thread is waiting on them.\n\nAnalyze on a matching operating system and architecture, because a Linux dump must generally be opened on Linux. A dump contains everything in memory, including passwords, tokens and personal data, so restrict access, encrypt it in transit and delete it when done. Visual Studio and WinDbg also open dumps with richer views when the platform allows.\n\nThe order of work is: state the question, run dumpheap -stat or clrthreads, narrow to one suspect, then follow roots or stacks to the code.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Capture and first commands",
+                                            "language": "bash",
+                                            "code": "dotnet-dump collect -p 1234 -o app.dmp\ndotnet-dump analyze app.dmp\n\n# Inside the analyzer prompt:\n# clrthreads\n# dumpheap -stat\n# gcroot <address>\n# syncblk\n# dumpasync"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Leaving dumps lying around: they contain secrets and personal data from memory.",
+                                        "Capturing a full dump of a huge process without checking disk space: the capture fails or fills the volume.",
+                                        "Looking for a stack when an await never completes: no thread holds it, so use dumpasync."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "A service hangs: requests stop completing but CPU is idle. List the SOS commands you would run, in order, and what each would tell you.",
+                                        "starterCode": "1. \n2. \n3. ",
+                                        "hints": [
+                                            "Start with the threads, then locks, then pending async work.",
+                                            "syncblk shows monitor owners."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Debug a memory leak",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/diagnostics/debug-memory-leak",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "What's new in the .NET 11 runtime",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/whats-new/dotnet-11/runtime",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -679,48 +1339,123 @@
                                     "level": "subsection",
                                     "title": "A Memory Leak",
                                     "parentId": "22.4.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A worked case. A service's memory climbs from 300 MB after a deploy to 1.5 GB in two days, then the orchestrator kills it. Treat it as a question to answer in steps.\n\nFirst, confirm it is a managed leak. Watch dotnet.gc.last_collection.heap.size across time: if the heap after full collections rises, something is retaining objects. If the heap is flat while the working set grows, look at native memory, thread count or fragmentation instead, and a dump of the heap will not help.\n\nSecond, compare. Take a dump when memory is at 500 MB and another at 900 MB, and run dumpheap -stat on both. Sort by total size and look at what grew, not at what is largest. Strings and byte arrays top every list, so look below them for application types that increase in count, such as RequestContext or CacheEntry.\n\nThird, find the root. Pick one instance with dumpheap -mt and run gcroot on it. The output is a chain from a root to your object. Typical endings are a static dictionary, an event field on a singleton, a Timer callback, a CancellationTokenRegistration on the application stopping token, or a captured closure inside a cache entry without expiry.\n\nFourth, fix the ownership: bound the cache with a size limit and expiry, unsubscribe in Dispose, dispose the registration, or stop capturing the request object. Fifth, prove it: run a load test long enough to see the curve flatten, and alert on the heap size trend.\n\nTraps along the way are real. A first dump with no baseline tells you what is big, which is not the same as what leaks. The growth may also be a fragmented LOH or pinned buffers, visible as free space between objects. And a cache that is meant to fill up will grow until it reaches its bound, so ask what the steady state should be before calling it a leak. If it never reaches one, there is no bound.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A bounded cache instead of a growing dictionary",
+                                            "language": "csharp",
+                                            "code": "#:package Microsoft.Extensions.Caching.Memory@11.*\nusing Microsoft.Extensions.Caching.Memory;\n\nvar cache = new MemoryCache(new MemoryCacheOptions { SizeLimit = 2 });\nvar entry = new MemoryCacheEntryOptions { Size = 1 };\n\ncache.Set(\"a\", 1, entry);\ncache.Set(\"b\", 2, entry);\ncache.Set(\"c\", 3, entry);\n\n// The third entry did not fit under the size limit.\nConsole.WriteLine(cache.Count); // Output 1: 2\nConsole.WriteLine(cache.TryGetValue(\"c\", out int _)); // Output 2: False",
+                                            "expectedOutput": "2\nFalse",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Blaming the biggest types: strings and arrays are big in every process.",
+                                        "Restarting on a schedule instead of fixing: the leak returns and hides the cause.",
+                                        "Fixing without reproducing: without a load test you cannot tell whether the curve changed."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "In two heap statistics, CacheEntry grew from 2,000 to 90,000 instances. Write the steps to find which code adds them.",
+                                        "starterCode": "1. \n2. \n3. ",
+                                        "hints": [
+                                            "gcroot on one instance shows the holder.",
+                                            "Look for the Set call that omits expiry and size."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Debug a memory leak",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/diagnostics/debug-memory-leak",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Fundamentals of garbage collection",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/garbage-collection/fundamentals",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "22.4.2.1.2",
                                     "level": "subsection",
                                     "title": "Thread-Pool Starvation",
                                     "parentId": "22.4.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A worked case. Latency of an API jumps from 100 ms to several seconds at peak, errors appear as timeouts, yet CPU sits at 20% and the database is fine. This is the shape of thread-pool starvation: work items wait for a thread, because the pool's threads are blocked.\n\nConfirm with counters. dotnet.thread_pool.thread.count climbs slowly and steadily, a thread or two per second, often far beyond the core count, while dotnet.thread_pool.queue.length stays large and completed work items stay low. The slow climb is the pool's hill-climbing adding threads to make progress; each new one is soon blocked too.\n\nFind the blocking code. Take stacks, with dotnet-stack report or clrstack -all in a dump, and look for pool threads under Task.Result, GetResult, Wait, synchronous database or file calls, or a lock held across slow work. In .NET 9 and later, collect the WaitHandle events with dotnet-trace and group by stack to see what the threads wait on. The usual culprit is sync over async: a synchronous method calling an async one and blocking for the result, so one thread waits while another is needed to finish the operation.\n\nFix by making the path async from top to bottom. Do not wrap the blocking call in Task.Run, which only moves it to another pool thread. Where an API is only synchronous, limit concurrency to it or give it a dedicated thread. Raising ThreadPool MinThreads shortens the stall and is a legitimate emergency step, but the queue returns at higher load.\n\nRelated causes look alike. Awaiting inside a semaphore that is held too long, or a connection pool that is exhausted, produces slow requests with a low thread count. A CPU-bound loop on pool threads starves others too, but with high CPU. So check thread count, CPU and stacks together before concluding.\n\nPrevent recurrence with analyzers that flag Result and Wait in async paths, and with a load test that watches queue length, so that a new blocking call is caught before release rather than at the next traffic peak.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Sync over async and its fix",
+                                            "language": "csharp",
+                                            "code": "// Blocks a pool thread while the delay runs.\nstatic int LoadBlocking() => LoadAsync().Result;\n\nstatic async Task<int> LoadAsync()\n{\n    await Task.Delay(50);\n    return 42;\n}\n\nConsole.WriteLine(LoadBlocking()); // Output 1: 42\nConsole.WriteLine(await LoadAsync()); // Output 2: 42",
+                                            "expectedOutput": "42\n42",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Wrapping the blocking call in Task.Run: it still blocks a pool thread, plus a hop.",
+                                        "Raising MinThreads and calling it fixed: the same queue forms at higher load.",
+                                        "Diagnosing starvation from CPU alone: low CPU with timeouts is the hint, not proof."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Find the problem in this service method and rewrite it, including the caller.",
+                                        "starterCode": "public decimal GetTotal(int id)\n{\n    var order = _db.LoadOrderAsync(id).GetAwaiter().GetResult();\n    return order.Total;\n}",
+                                        "hints": ["Return Task<decimal> and await.", "Make the whole call chain async."]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Debug ThreadPool starvation",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/diagnostics/debug-threadpool-starvation",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "dotnet-counters",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/diagnostics/dotnet-counters",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "22.4.2.1.3",
                                     "level": "subsection",
                                     "title": "High CPU",
                                     "parentId": "22.4.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A worked case. CPU on two of eight instances pins at 100% and does not come down when traffic drops. Persisting CPU without traffic points at a loop, not at load.\n\nFirst ask which process and which threads. Check dotnet.process.cpu.time and the GC pause figures: if pause time is high and generation 2 collections are constant, the CPU is in the collector, so investigate memory and allocation, not application code. If not, sample. A thirty second dotnet-trace gives hot stacks; on Linux with .NET 10, collect-linux gives CPU samples including native frames. Without tracing, take two dumps or two dotnet-stack reports a few seconds apart and compare which threads stay in the same method.\n\nCommon causes recur. A regular expression with catastrophic backtracking on a particular input can run for minutes; set a match timeout or use the NonBacktracking option. A Dictionary written from several threads without synchronization can corrupt its chains and spin forever, which shows as threads inside FindValue or TryInsert, and the fix is ConcurrentDictionary or a lock. A retry loop with no delay, a while loop waiting on a flag, or a quadratic algorithm that was fine with a hundred items and not with a hundred thousand are others. Excessive exception throwing also burns CPU and shows in the exception counter.\n\nAfter finding the method, find the input. Log or capture the request that triggers it, reproduce it locally, and write a benchmark or test with that input. Fix the algorithm, add a bound such as a timeout or size limit, and add an alert on CPU with low traffic.\n\nThe trade-off in response is between evidence and recovery. Capture a dump or trace before restarting the instance, otherwise the evidence is gone. A load balancer can take the instance out of rotation while you collect, which keeps users unaffected.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A regex with a time limit",
+                                            "language": "csharp",
+                                            "code": "using System.Text.RegularExpressions;\n\nvar risky = new Regex(\n    \"^(a+)+$\",\n    RegexOptions.None,\n    TimeSpan.FromMilliseconds(100)\n);\ntry\n{\n    risky.IsMatch(new string('a', 40) + \"!\");\n}\ncatch (RegexMatchTimeoutException)\n{\n    Console.WriteLine(\"timeout\"); // Output 1: timeout\n}\n\nvar safe = new Regex(\"^(a+)+$\", RegexOptions.NonBacktracking);\nConsole.WriteLine(safe.IsMatch(new string('a', 40) + \"!\")); // Output 2: False",
+                                            "expectedOutput": "timeout\nFalse",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Restarting before collecting evidence: the loop is gone and will return.",
+                                        "Sharing a Dictionary between writer threads: it can spin forever after corruption.",
+                                        "Running a user-supplied regex without a timeout: one input can occupy a core for minutes."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Two stack reports taken 5 seconds apart show the same thread inside Dictionary.FindValue. What is the likely cause and the fix?",
+                                        "starterCode": "Cause: \nFix: ",
+                                        "hints": [
+                                            "Think about concurrent writes without a lock.",
+                                            "ConcurrentDictionary or a lock around all access."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "dotnet-trace",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/diagnostics/dotnet-trace",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "dotnet-counters",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/diagnostics/dotnet-counters",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }

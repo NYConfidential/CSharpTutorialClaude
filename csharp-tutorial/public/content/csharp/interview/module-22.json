@@ -1,0 +1,907 @@
+{
+    "moduleId": "22",
+    "questions": [
+        {
+            "id": "22-iq-1",
+            "topicId": "22.1.1",
+            "question": "When does the runtime load an assembly and initialize a type, and why does that matter in production?",
+            "answer": "Loading is lazy. The JIT resolves the types a method mentions when it compiles that method, so a missing dependency can surface long after startup, on whichever path first needs it. Type initialization is separate: a static constructor runs once before first use, under a lock.\n\nThe production consequence is that failures hide in rare paths, and a static constructor that throws poisons the type until restart. I keep I/O out of static constructors and do risky initialization explicitly at startup, where it fails loudly.",
+            "keyPoints": [
+                "Lazy JIT-time resolution",
+                "Static constructor runs once",
+                "TypeInitializationException is cached",
+                "Fail at startup when possible"
+            ],
+            "followUps": [
+                {
+                    "question": "What does beforefieldinit change?",
+                    "answer": "It lets the runtime choose when field initializers run, instead of precisely at first use."
+                }
+            ],
+            "relatedIds": ["22.1.1.1.1"]
+        },
+        {
+            "id": "22-iq-2",
+            "topicId": "22.1.1",
+            "question": "How would you design a plug-in system that can reload plug-ins without restarting?",
+            "answer": "I would load each plug-in into a collectible AssemblyLoadContext with an AssemblyDependencyResolver, and keep the contract assembly in the default context so casts work. The host talks to plug-ins only through those interfaces.\n\nUnload is cooperative, so I would make sure nothing roots the context: no static caches by plug-in type, no lingering event subscriptions or threads. I would verify with a WeakReference in a test. If the plug-ins are untrusted, I would use separate processes instead.",
+            "keyPoints": [
+                "Collectible context",
+                "Shared contract in default context",
+                "No lingering references",
+                "Process isolation for untrusted code"
+            ],
+            "followUps": [
+                {
+                    "question": "How do you find what keeps a context alive?",
+                    "answer": "Take a dump and run gcroot on the LoaderAllocator, and check thread stacks."
+                }
+            ],
+            "relatedIds": ["22.1.1.1.2"]
+        },
+        {
+            "id": "22-iq-3",
+            "topicId": "22.1.1",
+            "question": "Explain tiered compilation and dynamic PGO, and what they mean for performance testing.",
+            "answer": "Methods are first compiled quickly with little optimization and counted. Hot ones are recompiled with full optimization in the background, and on-stack replacement handles long loops. PGO instruments the first tier and uses the profile to devirtualize likely targets and lay out hot code.\n\nSo the first calls are slow and steady state depends on the warm-up traffic. In tests I warm up with realistic input and use BenchmarkDotNet, which does that. After deploys I expect a short latency bump and warm instances before shifting load.",
+            "keyPoints": [
+                "Two tiers and call counting",
+                "On-stack replacement",
+                "Guarded devirtualization",
+                "Warm up with realistic traffic"
+            ],
+            "followUps": [
+                {
+                    "question": "When would you disable tiering?",
+                    "answer": "Rarely; perhaps a short-lived job with little hot code, after measuring, and knowing PGO goes with it."
+                }
+            ],
+            "relatedIds": ["22.1.1.2.1"]
+        },
+        {
+            "id": "22-iq-4",
+            "topicId": "22.1.1",
+            "question": "A service is slow for the first minute after every deploy. How do you investigate?",
+            "answer": "First I separate causes: JIT and tier-up, cold caches, connection pool creation and lazy initialization. I compare dotnet.jit.compilation.time and latency over that minute, and trace startup.\n\nDepending on the answer I warm the instance with representative requests before it receives traffic, publish with ReadyToRun to cut JIT time, or move initialization to startup. I would measure each change separately.",
+            "keyPoints": ["Measure which cost dominates", "JIT time counter", "Warm-up traffic", "ReadyToRun"],
+            "followUps": [
+                {
+                    "question": "Would more CPU help?",
+                    "answer": "It can speed background JIT, so a very low CPU limit often makes startup much worse."
+                }
+            ],
+            "relatedIds": ["22.1.1.2.1"]
+        },
+        {
+            "id": "22-iq-5",
+            "topicId": "22.1.1",
+            "question": "Compare plain JIT, ReadyToRun and Native AOT. How do you choose?",
+            "answer": "Plain JIT gives the smallest deployment and best peak code thanks to runtime profiles. ReadyToRun precompiles native code next to IL, which cuts startup and costs size, while keeping reflection and dynamic features. Native AOT compiles everything ahead of time with no JIT: fastest start and smallest memory, with a closed world.\n\nI choose by the constraint. Long-running services usually stay on the JIT. Cold-start sensitive ones try ReadyToRun first. Command-line tools and high-density functions can use AOT if their dependencies publish without warnings.",
+            "keyPoints": ["Startup versus peak", "Size", "Dynamic features", "Verify with measurement"],
+            "followUps": [
+                {
+                    "question": "What would block AOT?",
+                    "answer": "Plug-in loading, Reflection.Emit and libraries that are not annotated for trimming."
+                }
+            ],
+            "relatedIds": ["22.1.1.2.2"]
+        },
+        {
+            "id": "22-iq-6",
+            "topicId": "22.1.2",
+            "question": "What changes when you publish a service with Native AOT?",
+            "answer": "The app becomes a native binary with a small runtime and no JIT. Startup and memory improve, and no runtime needs to be installed. But dynamic loading and code generation stop working, expression trees are interpreted, and profiling tools are more limited.\n\nI also need a per-platform build on a suitable base image, warning-free publishing, and tests against the published binary. I would check peak throughput too, since there is no dynamic PGO.",
+            "keyPoints": ["No JIT or dynamic code", "Per-RID builds", "Treat warnings as errors", "Test the binary"],
+            "followUps": [
+                {
+                    "question": "How do you keep a library AOT friendly?",
+                    "answer": "Set IsAotCompatible so the analyzers run, avoid unannotated reflection and use source generators."
+                }
+            ],
+            "relatedIds": ["22.1.2.1.1"]
+        },
+        {
+            "id": "22-iq-7",
+            "topicId": "22.1.2",
+            "question": "Your team wants to move a CLI tool to Native AOT. What is your plan?",
+            "answer": "I would add PublishAot and fix the warnings, replacing reflection-based serialization and DI scanning with source generators. Then I would publish for each target platform in CI and run the end-to-end tests against the binaries.\n\nI would compare startup time and size with the current build so the change is justified, and keep symbol files for diagnosing crashes.",
+            "keyPoints": ["Fix warnings first", "CI matrix per platform", "End-to-end tests", "Measure the gain"],
+            "followUps": [
+                {
+                    "question": "What if a dependency is not compatible?",
+                    "answer": "Replace it, isolate it behind a process boundary, or stay on ReadyToRun."
+                }
+            ],
+            "relatedIds": ["22.1.2.1.1"]
+        },
+        {
+            "id": "22-iq-8",
+            "topicId": "22.1.2",
+            "question": "How does trimming decide what to keep, and why does reflection cause trouble?",
+            "answer": "It follows static references from the entry points. Anything reached only by reflection with runtime values is invisible, so it may be removed.\n\nThe fix is to remove the reflection with source generators, or describe it with DynamicallyAccessedMembers so the requirement flows to callers. Marking a method RequiresUnreferencedCode pushes the decision up. Suppression is a last resort that needs a written proof.",
+            "keyPoints": [
+                "Static analysis of references",
+                "Silent failures possible",
+                "Annotations flow to callers",
+                "Suppression last"
+            ],
+            "followUps": [
+                {
+                    "question": "What is IL2026?",
+                    "answer": "A call to a member marked RequiresUnreferencedCode, so trimming safety is not guaranteed."
+                }
+            ],
+            "relatedIds": ["22.1.2.1.2"]
+        },
+        {
+            "id": "22-iq-9",
+            "topicId": "22.1.2",
+            "question": "A published app silently returns empty JSON. Walk me through the diagnosis.",
+            "answer": "I check whether it is trimmed or AOT and whether the publish had warnings. Then I reproduce with the published output, since dotnet run uses untrimmed assemblies.\n\nMost likely the serializer could not see the properties. I switch to a source-generated JsonSerializerContext and add a test on the published artifact so it cannot regress.",
+            "keyPoints": [
+                "Check publish settings",
+                "Reproduce on published output",
+                "Source-generated serialization",
+                "Regression test"
+            ],
+            "followUps": [
+                {
+                    "question": "Why no exception?",
+                    "answer": "Reflection simply returns fewer members, which the serializer treats as valid."
+                }
+            ],
+            "relatedIds": ["22.1.2.1.2"]
+        },
+        {
+            "id": "22-iq-10",
+            "topicId": "22.1.2",
+            "question": "How would you make a library of your own safe to trim?",
+            "answer": "Set IsAotCompatible so the trim analyzers run in my build, then fix each warning by removing reflection or annotating the types it needs.\n\nI also publish a small sample app trimmed in CI and run it, because analyzers only see what they are annotated for.",
+            "keyPoints": ["IsAotCompatible", "Fix or annotate", "Sample app in CI", "No blanket suppression"],
+            "followUps": [
+                {
+                    "question": "What about a warning you cannot fix?",
+                    "answer": "Mark the public method RequiresUnreferencedCode so callers know."
+                }
+            ],
+            "relatedIds": ["22.1.2.1.2"]
+        },
+        {
+            "id": "22-iq-11",
+            "topicId": "22.1.3",
+            "question": "When is runtime code generation justified, and what are the alternatives?",
+            "answer": "It is justified when the shape is known only at run time and the operation is hot, such as a mapper or a proxy. DynamicMethod pays the reflection cost once and then runs as compiled code.\n\nI would prefer a source generator, then expression trees, then UnsafeAccessor, and write raw IL only if none fits. Generated IL is hard to debug and unavailable under Native AOT.",
+            "keyPoints": ["Hot and dynamic", "Cache delegates", "Prefer source generators", "Not for AOT"],
+            "followUps": [
+                {
+                    "question": "How would a library behave on AOT?",
+                    "answer": "It checks RuntimeFeature.IsDynamicCodeSupported and falls back to reflection."
+                }
+            ],
+            "relatedIds": ["22.1.3.1.1"]
+        },
+        {
+            "id": "22-iq-12",
+            "topicId": "22.1.3",
+            "question": "What are the risks of emitting IL?",
+            "answer": "The runtime validates it only when compiling, so errors appear as InvalidProgramException at first use. Debugging support is poor.\n\nI keep emitted code tiny, test every type shape including value types, and cache the delegates so compilation happens once.",
+            "keyPoints": ["Late errors", "Hard debugging", "Boxing and stack balance", "Cache results"],
+            "followUps": [
+                {
+                    "question": "What about memory?",
+                    "answer": "DynamicMethod is collectible once unreferenced; dynamic assemblies need collectible builders."
+                }
+            ],
+            "relatedIds": ["22.1.3.1.1"]
+        },
+        {
+            "id": "22-iq-13",
+            "topicId": "22.1.3",
+            "question": "A mapper is slow on its first call for each type. Why, and what would you do?",
+            "answer": "It generates and compiles code on first use, which is expensive. That is normal but shows as latency on first requests.\n\nI would warm the known types at startup, or move to a source generator so the mapping exists at build time.",
+            "keyPoints": ["Compile cost on first use", "Warm at startup", "Source generation", "Measure"],
+            "followUps": [
+                {
+                    "question": "How to know which types?",
+                    "answer": "From the registration list, or by scanning explicit configuration."
+                }
+            ],
+            "relatedIds": ["22.1.3.1.1"]
+        },
+        {
+            "id": "22-iq-14",
+            "topicId": "22.1.3",
+            "question": "How do you reach private state in a performance-sensitive serializer today?",
+            "answer": "UnsafeAccessor declares a static extern method bound to a private field or method, with no reflection or generated IL at run time.\n\nIt works with AOT, but it depends on internal names, so a library update can break it. I would pin versions and cover it with a test.",
+            "keyPoints": ["UnsafeAccessor", "AOT friendly", "Depends on internals", "Test it"],
+            "followUps": [
+                {
+                    "question": "Versus FieldInfo?",
+                    "answer": "FieldInfo boxes and checks on each call."
+                }
+            ],
+            "relatedIds": ["22.1.3.1.1"]
+        },
+        {
+            "id": "22-iq-15",
+            "topicId": "22.1.3",
+            "question": "How does a generated delegate compare with a direct call?",
+            "answer": "Once compiled it is ordinary code, invoked through a delegate, so it costs about as much as a virtual call.\n\nPGO can even devirtualize delegate calls in hot sites. The overhead that matters is creating it, not calling it.",
+            "keyPoints": ["Delegate invocation", "Creation cost dominates", "PGO devirtualization", "Cache"],
+            "followUps": [
+                {
+                    "question": "Where would you cache it?",
+                    "answer": "In a dictionary keyed by type, weakly if types can unload."
+                }
+            ],
+            "relatedIds": ["22.1.3.1.1"]
+        },
+        {
+            "id": "22-iq-16",
+            "topicId": "22.1.4",
+            "question": "How can you configure runtime behaviour without changing code, and how do you verify it?",
+            "answer": "Through MSBuild properties that write runtimeconfig.json, edits to that file, or DOTNET_ environment variables, which override for GC settings. Environment values are often hexadecimal.\n\nI log GCSettings.IsServerGC and GC.GetConfigurationVariables at startup, so I know what the process actually got.",
+            "keyPoints": ["Three places", "Hex in env variables", "Read at startup", "Log effective values"],
+            "followUps": [
+                {
+                    "question": "Which would you use in Kubernetes?",
+                    "answer": "Environment variables in the manifest, reviewed with code."
+                }
+            ],
+            "relatedIds": ["22.1.4.1.1"]
+        },
+        {
+            "id": "22-iq-17",
+            "topicId": "22.1.4",
+            "question": "Would you set ThreadPool minimum threads in production?",
+            "answer": "Only as a mitigation for bursts or unavoidable blocking calls. It makes the pool create threads without the usual delay.\n\nI would then remove the blocking and watch queue length and context switches, since too many threads cost memory and scheduling.",
+            "keyPoints": ["Burst mitigation", "Hides blocking", "Cost of threads", "Measure"],
+            "followUps": [
+                {
+                    "question": "What else helps?",
+                    "answer": "Making the path async and limiting concurrency to slow dependencies."
+                }
+            ],
+            "relatedIds": ["22.1.4.1.1"]
+        },
+        {
+            "id": "22-iq-18",
+            "topicId": "22.1.4",
+            "question": "An option behaves differently in one environment. How do you find out why?",
+            "answer": "I compare the effective values logged at startup, then the runtimeconfig.json, environment variables and project properties that could set them.\n\nI remember that environment variables override for GC settings and are read as hexadecimal, and that an edited runtimeconfig.json is overwritten by a publish.",
+            "keyPoints": ["Effective values", "Precedence", "Hex pitfall", "Overwritten edits"],
+            "followUps": [
+                {
+                    "question": "Where should the setting live?",
+                    "answer": "In reviewed configuration: the project or the deployment manifest."
+                }
+            ],
+            "relatedIds": ["22.1.4.1.1"]
+        },
+        {
+            "id": "22-iq-19",
+            "topicId": "22.1.4",
+            "question": "An app fails to start with a framework-not-found error. How do you debug it?",
+            "answer": "I read the message for the required framework, version and architecture, then run dotnet --list-runtimes on that machine or image, and check DOTNET_ROOT.\n\nIf still unclear I turn on host tracing to see the probed locations. Fixes are installing the runtime, choosing the right base image, setting roll-forward deliberately or publishing self-contained.",
+            "keyPoints": ["Read the message", "List runtimes", "DOTNET_ROOT", "Host tracing"],
+            "followUps": [
+                {
+                    "question": "Is roll-forward to a new major safe?",
+                    "answer": "Usually works, but is untested; retarget for production."
+                }
+            ],
+            "relatedIds": ["22.1.4.2.1"]
+        },
+        {
+            "id": "22-iq-20",
+            "topicId": "22.1.4",
+            "question": "Framework-dependent or self-contained: how do you decide?",
+            "answer": "Framework-dependent is small and gets runtime patches from the platform. Self-contained carries its runtime, so no host setup, but I own patching.\n\nIn containers I usually use the aspnet image; for tools on unmanaged machines I publish self-contained.",
+            "keyPoints": ["Size", "Patching ownership", "Host requirements", "Containers"],
+            "followUps": [
+                {
+                    "question": "What does self-contained not include?",
+                    "answer": "Some native system libraries on Linux, such as ICU, may still be needed."
+                }
+            ],
+            "relatedIds": ["22.1.4.2.1"]
+        },
+        {
+            "id": "22-iq-21",
+            "topicId": "22.2.1",
+            "question": "Explain the generational garbage collector and why it is designed that way.",
+            "answer": "Most objects die young, so new ones go in generation 0 and collection cost depends on survivors. Survivors move to generation 1 then 2, which are collected less often.\n\nCard marking tracks old-to-young references so young collections avoid scanning everything. The expensive pattern is mid-life objects that get promoted and then die.",
+            "keyPoints": ["Weak generational hypothesis", "Promotion", "Card marking", "Mid-life crisis"],
+            "followUps": [
+                {
+                    "question": "Should you call GC.Collect?",
+                    "answer": "Almost never; it promotes live objects and disturbs tuning."
+                }
+            ],
+            "relatedIds": ["22.2.1.1.1"]
+        },
+        {
+            "id": "22-iq-22",
+            "topicId": "22.2.1",
+            "question": "How would you lower GC pressure in a hot service?",
+            "answer": "Measure allocations per request and gen2 counts first. Then remove the biggest sources: large temporaries, boxing, closures, unnecessary materialization.\n\nI also avoid keeping request data across long awaits so it is not promoted. Then re-measure pause time and percentiles.",
+            "keyPoints": ["Measure", "Reduce allocation", "Reduce survival", "Verify percentiles"],
+            "followUps": [
+                {
+                    "question": "Would server GC help?",
+                    "answer": "It can cut pauses with parallel collection, at a memory cost."
+                }
+            ],
+            "relatedIds": ["22.2.1.1.1"]
+        },
+        {
+            "id": "22-iq-23",
+            "topicId": "22.2.1",
+            "question": "What is the large object heap and what problems does it cause?",
+            "answer": "Objects of 85,000 bytes or more go there and are collected with generation 2. It is swept rather than compacted by default.\n\nSo frequent large allocations trigger full collections, and varied sizes can fragment it. Pooling, streaming and pre-sizing are the fixes.",
+            "keyPoints": ["85,000 bytes", "Collected with gen2", "Fragmentation", "Pool or stream"],
+            "followUps": [
+                {
+                    "question": "How do you see fragmentation?",
+                    "answer": "Dump the process and look at free space with dumpheap -type Free, or GetGCMemoryInfo."
+                }
+            ],
+            "relatedIds": ["22.2.1.1.2"]
+        },
+        {
+            "id": "22-iq-24",
+            "topicId": "22.2.1",
+            "question": "Server versus workstation GC, and what is DATAS?",
+            "answer": "Workstation uses one heap and suits client apps and small sidecars. Server GC has a heap and thread per processor, giving throughput at a memory cost. Background GC does most gen2 work concurrently.\n\nDATAS, default since .NET 9 for server GC, scales the heap count with the application's size, which saves memory on many-core hosts. I would compare pause percentiles if I changed any of this.",
+            "keyPoints": ["Heaps per processor", "Background collection", "DATAS adapts heaps", "Measure"],
+            "followUps": [
+                {
+                    "question": "When would you disable DATAS?",
+                    "answer": "A steady high-allocation service where measured throughput drops with it on."
+                }
+            ],
+            "relatedIds": ["22.2.1.2.1"]
+        },
+        {
+            "id": "22-iq-25",
+            "topicId": "22.2.1",
+            "question": "How does the .NET GC behave in a container, and what would you configure?",
+            "answer": "It reads the cgroup limits, caps the heap at 75% by default, and sizes heaps by the CPU quota. The rest covers JIT, stacks and native memory.\n\nI set a sensible memory limit with headroom, lower the hard limit when native use is high, and monitor working set against committed heap. Exit 137 and OutOfMemoryException are different failures.",
+            "keyPoints": ["Cgroup awareness", "75% default", "Native headroom", "137 versus OOM"],
+            "followUps": [
+                {
+                    "question": "What after an in-place resize?",
+                    "answer": "Call GC.RefreshMemoryLimit so the new limit is used."
+                }
+            ],
+            "relatedIds": ["22.2.1.2.2"]
+        },
+        {
+            "id": "22-iq-26",
+            "topicId": "22.2.2",
+            "question": "What happens to a finalizable object, and why avoid finalizers?",
+            "answer": "It is registered at allocation, and on becoming unreachable is queued for one finalizer thread, surviving at least one more collection.\n\nIt adds cost and promotion, has no ordering or timing guarantee, and a blocked finalizer stalls all. SafeHandle handles the native case better.",
+            "keyPoints": ["Extra collection", "Single thread", "No ordering", "SafeHandle"],
+            "followUps": [
+                {
+                    "question": "What does SuppressFinalize do?",
+                    "answer": "It removes the object from the finalization queue after Dispose has done the work."
+                }
+            ],
+            "relatedIds": ["22.2.2.1.1"]
+        },
+        {
+            "id": "22-iq-27",
+            "topicId": "22.2.2",
+            "question": "A process's memory grows and the finalization queue is long. What is happening?",
+            "answer": "Finalizers are not keeping up, often because one is blocked on a lock or slow I/O. Every object behind it stays alive.\n\nI would look at the finalizer thread stack in a dump, fix the blocking finalizer and make callers Dispose.",
+            "keyPoints": ["Inspect finalizer thread", "Blocked finalizer", "Dispose properly", "SafeHandle"],
+            "followUps": [
+                {
+                    "question": "Which command?",
+                    "answer": "finalizequeue in SOS, plus clrstack on the finalizer thread."
+                }
+            ],
+            "relatedIds": ["22.2.2.1.1"]
+        },
+        {
+            "id": "22-iq-28",
+            "topicId": "22.2.2",
+            "question": "Explain the dispose pattern and when you need the full version.",
+            "answer": "Dispose releases resources deterministically. The full pattern, with Dispose(bool) and SuppressFinalize, is for inheritable classes.\n\nFor a sealed class owning managed disposables, just dispose them. Add a finalizer only for raw unmanaged handles, preferably by using SafeHandle instead.",
+            "keyPoints": ["Deterministic release", "Dispose(bool) for base classes", "Idempotent", "No finalizer by default"],
+            "followUps": [
+                {
+                    "question": "And async resources?",
+                    "answer": "Implement IAsyncDisposable and use await using."
+                }
+            ],
+            "relatedIds": ["22.2.2.1.2"]
+        },
+        {
+            "id": "22-iq-29",
+            "topicId": "22.2.2",
+            "question": "Who owns disposal in a dependency-injected application?",
+            "answer": "The creator. The container disposes what it creates at the end of its scope or lifetime.\n\nA class should not dispose injected services, and wrappers over streams should state whether they own the stream.",
+            "keyPoints": ["Creator owns", "Container disposes", "Leave-open options", "Do not dispose injected"],
+            "followUps": [
+                {
+                    "question": "What about transient disposables resolved from the root?",
+                    "answer": "They are held until the container is disposed, which can leak; resolve them in a scope."
+                }
+            ],
+            "relatedIds": ["22.2.2.1.2"]
+        },
+        {
+            "id": "22-iq-30",
+            "topicId": "22.2.2",
+            "question": "How do you find a managed memory leak?",
+            "answer": "Confirm heap growth after full collections, then take two dumps and compare dumpheap -stat.\n\nPick a growing type and use gcroot to follow the reference chain to the cause, typically a static collection, event or timer. Fix ownership and prove it under load.",
+            "keyPoints": ["Heap trend", "Two dumps", "gcroot", "Fix and verify"],
+            "followUps": [
+                {
+                    "question": "When is a weak reference right?",
+                    "answer": "For caches of rebuildable data or per-object side data, with ConditionalWeakTable preferred for the latter."
+                }
+            ],
+            "relatedIds": ["22.2.2.2.1"]
+        },
+        {
+            "id": "22-iq-31",
+            "topicId": "22.3.1",
+            "question": "Why report percentiles instead of averages, and how do you measure them properly?",
+            "answer": "Latency has a long tail that averages hide, and users hit it often when one page makes many calls. So I state p95 or p99 with a load.\n\nI avoid averaging percentiles across servers, merge histograms, and use an open-model load generator so stalls are counted.",
+            "keyPoints": ["Tail latency", "Fan-out amplifies", "Do not average percentiles", "Coordinated omission"],
+            "followUps": [
+                {
+                    "question": "What is Little's law for?",
+                    "answer": "Estimating concurrency from throughput and latency, to size pools."
+                }
+            ],
+            "relatedIds": ["22.3.1.1.1"]
+        },
+        {
+            "id": "22-iq-32",
+            "topicId": "22.3.1",
+            "question": "Throughput is fine but p99 is terrible. Where do you look?",
+            "answer": "Things that stall some requests: GC pauses, lock contention, thread-pool queueing, slow dependency calls and cold paths.\n\nI line up the tail requests in traces with runtime counters to see which correlates, then profile that one.",
+            "keyPoints": ["Correlate tail with counters", "GC pause", "Queueing", "Dependencies"],
+            "followUps": [
+                {
+                    "question": "Would more instances help?",
+                    "answer": "Only if queueing from load is the cause."
+                }
+            ],
+            "relatedIds": ["22.3.1.1.1"]
+        },
+        {
+            "id": "22-iq-33",
+            "topicId": "22.3.1",
+            "question": "How would you set a performance budget for an endpoint?",
+            "answer": "From the user need and dependencies: a p99 target at a stated load, split across database, serialization and code.\n\nI enforce it with a load test in CI or a canary with alerts, so regressions show early.",
+            "keyPoints": ["p99 at load", "Split budget", "Automated check", "Alerts"],
+            "followUps": [
+                {
+                    "question": "What if a dependency uses most of it?",
+                    "answer": "Cache, parallelize or renegotiate the target."
+                }
+            ],
+            "relatedIds": ["22.3.1.1.1"]
+        },
+        {
+            "id": "22-iq-34",
+            "topicId": "22.3.1",
+            "question": "How do you write a trustworthy microbenchmark?",
+            "answer": "Use BenchmarkDotNet in Release, return results, read inputs from fields, cover realistic sizes and include a baseline.\n\nI compare means against their error, look at allocations, and confirm the win in the running system.",
+            "keyPoints": ["BenchmarkDotNet", "No dead code", "Realistic inputs", "Check error"],
+            "followUps": [
+                {
+                    "question": "What does Allocated tell you?",
+                    "answer": "Bytes allocated per operation, which is stable and often the clearer signal."
+                }
+            ],
+            "relatedIds": ["22.3.1.1.2"]
+        },
+        {
+            "id": "22-iq-35",
+            "topicId": "22.3.1",
+            "question": "A benchmark shows 3x speedup but production is unchanged. Why?",
+            "answer": "The method may not be on the hot path, or the benchmark used unrealistic data and warm caches.\n\nI profile production to see what share of time it is, since Amdahl's law bounds the gain.",
+            "keyPoints": ["Share of total time", "Data realism", "Profile first", "Amdahl"],
+            "followUps": [
+                {
+                    "question": "What next?",
+                    "answer": "Profile the whole request and target the largest cost."
+                }
+            ],
+            "relatedIds": ["22.3.1.1.2"]
+        },
+        {
+            "id": "22-iq-36",
+            "topicId": "22.3.2",
+            "question": "Where do hidden allocations come from in C#?",
+            "answer": "Boxing, closures and delegates, params arrays, LINQ enumerators, string operations and async state on slow paths.\n\nI find them with MemoryDiagnoser, GetAllocatedBytesForCurrentThread or an allocation trace, and fix only hot ones.",
+            "keyPoints": ["Boxing", "Closures", "LINQ and strings", "Measure first"],
+            "followUps": [
+                {
+                    "question": "How does static help a lambda?",
+                    "answer": "It forbids captures, so no closure can appear by accident."
+                }
+            ],
+            "relatedIds": ["22.3.2.1.1"]
+        },
+        {
+            "id": "22-iq-37",
+            "topicId": "22.3.2",
+            "question": "Review this: a service uses LINQ everywhere in a request path. Do you rewrite it?",
+            "answer": "Not on principle. I profile and look at allocation rate first.\n\nIf one query is hot, I replace it with a loop or a span and keep the rest readable.",
+            "keyPoints": ["Profile first", "Targeted change", "Readability", "Verify"],
+            "followUps": [
+                {
+                    "question": "Which LINQ patterns allocate?",
+                    "answer": "Captured lambdas and enumerators over interfaces."
+                }
+            ],
+            "relatedIds": ["22.3.2.1.1"]
+        },
+        {
+            "id": "22-iq-38",
+            "topicId": "22.3.2",
+            "question": "When is ArrayPool worth it, and what can go wrong?",
+            "answer": "For large or frequent short-lived buffers, especially ones that would land on the LOH.\n\nRented arrays may be longer and dirty; returning twice or using after return corrupts data. I keep rent and return in one method with finally.",
+            "keyPoints": ["Large temporaries", "Use a slice", "Return once", "finally"],
+            "followUps": [
+                {
+                    "question": "When stackalloc instead?",
+                    "answer": "Small bounded buffers, with a length check."
+                }
+            ],
+            "relatedIds": ["22.3.2.2.1"]
+        },
+        {
+            "id": "22-iq-39",
+            "topicId": "22.3.2",
+            "question": "How would you process a multi-gigabyte file with little memory?",
+            "answer": "Stream it in chunks with a pooled buffer or System.IO.Pipelines and parse with spans.\n\nI handle records split across chunks and avoid creating a string per field unless needed.",
+            "keyPoints": ["Streaming", "Pooled buffers", "Span parsing", "Chunk boundaries"],
+            "followUps": [
+                {
+                    "question": "What is Pipelines' advantage?",
+                    "answer": "It manages buffering and partial reads for you."
+                }
+            ],
+            "relatedIds": ["22.3.2.2.1"]
+        },
+        {
+            "id": "22-iq-40",
+            "topicId": "22.3.2",
+            "question": "What are FrozenDictionary and SearchValues for?",
+            "answer": "Both spend time up front to make later reads or searches faster. Frozen collections suit data built once; SearchValues suits repeated searches for a set of values.\n\nI create them once and keep them static, choose the right comparer and verify the gain.",
+            "keyPoints": ["Build once", "Read often", "Comparer matters", "Static cache"],
+            "followUps": [
+                {
+                    "question": "How do you update a frozen map?",
+                    "answer": "Build a new one and swap the reference."
+                }
+            ],
+            "relatedIds": ["22.3.2.2.2"]
+        },
+        {
+            "id": "22-iq-41",
+            "topicId": "22.3.3",
+            "question": "When would you vectorize code by hand?",
+            "answer": "When a measured hot loop works on large contiguous data and the BCL does not already cover it.\n\nI write it with Vector128 or wider, keep a scalar tail and path, and benchmark several sizes.",
+            "keyPoints": ["Hot loop", "Check BCL first", "Tail and fallback", "Benchmark sizes"],
+            "followUps": [
+                {
+                    "question": "Why can small inputs be slower?",
+                    "answer": "Setup costs outweigh the lanes processed."
+                }
+            ],
+            "relatedIds": ["22.3.3.1.1"]
+        },
+        {
+            "id": "22-iq-42",
+            "topicId": "22.3.3",
+            "question": "How do you test SIMD code?",
+            "answer": "Compare against a scalar reference on random data of many lengths, including 0 and width plus one.\n\nRun tests with DOTNET_EnableAVX2=0 and DOTNET_EnableHWIntrinsic=0 to cover other paths, and on Arm64 if deployed there.",
+            "keyPoints": ["Scalar oracle", "Edge lengths", "Disable instruction sets", "Test each platform"],
+            "followUps": [
+                {
+                    "question": "What about floats?",
+                    "answer": "Allow a tolerance, since the order of additions differs."
+                }
+            ],
+            "relatedIds": ["22.3.3.1.1"]
+        },
+        {
+            "id": "22-iq-43",
+            "topicId": "22.3.3",
+            "question": "How does Vector<T> differ from Vector128<T>?",
+            "answer": "Vector<T>'s width depends on the hardware and is fixed per process; Vector128<T> is always 128 bits.\n\nVector<T> adapts automatically but makes layout less predictable, so for exact algorithms I use fixed widths.",
+            "keyPoints": ["Variable width", "Fixed width", "Count is constant", "Choose by algorithm"],
+            "followUps": [
+                {
+                    "question": "Which to start with?",
+                    "answer": "Vector128, as the documentation suggests."
+                }
+            ],
+            "relatedIds": ["22.3.3.1.1"]
+        },
+        {
+            "id": "22-iq-44",
+            "topicId": "22.3.3",
+            "question": "Portable vectors or hardware intrinsics?",
+            "answer": "Portable first: one code path compiled well for each architecture.\n\nIntrinsics only for operations the portable API lacks, guarded by IsSupported with a fallback.",
+            "keyPoints": ["Portable first", "IsSupported", "Fallback", "Measure"],
+            "followUps": [
+                {
+                    "question": "What did .NET 11 change for x64?",
+                    "answer": "The baseline rose to x86-64-v2, so SSE4.2 and popcnt can be assumed."
+                }
+            ],
+            "relatedIds": ["22.3.3.1.2"]
+        },
+        {
+            "id": "22-iq-45",
+            "topicId": "22.3.3",
+            "question": "A binary using AVX-512 is fast on your laptop and not in the cloud. Why might that be?",
+            "answer": "The VM type may not expose AVX-512, so the fallback path runs.\n\nI check the IsSupported values on the target and benchmark there; wide vectors can also reduce clock speed on some CPUs.",
+            "keyPoints": ["Check target hardware", "Fallback path", "Frequency effects", "Benchmark there"],
+            "followUps": [
+                {
+                    "question": "How to log it?",
+                    "answer": "Write the capability flags at startup."
+                }
+            ],
+            "relatedIds": ["22.3.3.1.2"]
+        },
+        {
+            "id": "22-iq-46",
+            "topicId": "22.4.1",
+            "question": "Which counters do you look at first for a slow service?",
+            "answer": "CPU, GC collections and pause time, heap size and working set, thread-pool thread count and queue length, lock contentions and exceptions.\n\nThe combination points to a cause, after which I pick trace or dump.",
+            "keyPoints": ["CPU", "GC", "Thread pool", "Pattern matching"],
+            "followUps": [
+                {
+                    "question": "Why collect to CSV?",
+                    "answer": "To compare over time and attach to the incident."
+                }
+            ],
+            "relatedIds": ["22.4.1.1.1"]
+        },
+        {
+            "id": "22-iq-47",
+            "topicId": "22.4.1",
+            "question": "How do you diagnose an intermittent problem that is gone by the time you look?",
+            "answer": "Keep metrics exported continuously and set triggers, such as dumps on crash.\n\nI correlate the time window with deploys and traffic, and add logging around suspects.",
+            "keyPoints": ["Continuous metrics", "Crash dumps", "Correlate", "Instrument"],
+            "followUps": [
+                {
+                    "question": "What beats CLI tools here?",
+                    "answer": "OpenTelemetry export with retention."
+                }
+            ],
+            "relatedIds": ["22.4.1.1.1"]
+        },
+        {
+            "id": "22-iq-48",
+            "topicId": "22.4.1",
+            "question": "How would you profile a production service safely?",
+            "answer": "Short dotnet-trace windows with a light profile, during the problem, with the file treated as sensitive.\n\nI watch overhead, add verbose providers only when needed, and compare with a healthy baseline.",
+            "keyPoints": ["Short window", "Light profile", "Sensitive data", "Baseline"],
+            "followUps": [
+                {
+                    "question": "What does thread-time include?",
+                    "answer": "Time waiting as well as running."
+                }
+            ],
+            "relatedIds": ["22.4.1.1.2"]
+        },
+        {
+            "id": "22-iq-49",
+            "topicId": "22.4.1",
+            "question": "When do you take a dump rather than a trace?",
+            "answer": "For state: hangs, deadlocks, leaks and crashes. A trace shows behaviour over time.\n\nI weigh the pause and file size, keep the dump secure and analyze on a matching platform.",
+            "keyPoints": ["State versus time", "Pause and size", "Security", "Matching platform"],
+            "followUps": [
+                {
+                    "question": "First command for a hang?",
+                    "answer": "clrthreads and clrstack -all, then syncblk and dumpasync."
+                }
+            ],
+            "relatedIds": ["22.4.1.2.1"]
+        },
+        {
+            "id": "22-iq-50",
+            "topicId": "22.4.1",
+            "question": "How do you capture a dump from a crashing container?",
+            "answer": "Set DOTNET_DbgEnableMiniDump and point the file to a mounted volume.\n\nMake sure there is disk space and the needed capability, and remove dumps after analysis.",
+            "keyPoints": ["Env variables", "Volume", "Permissions", "Cleanup"],
+            "followUps": [
+                {
+                    "question": "What does .NET 11 add?",
+                    "answer": "An in-process crash report with the managed stack and modules."
+                }
+            ],
+            "relatedIds": ["22.4.1.2.1"]
+        },
+        {
+            "id": "22-iq-51",
+            "topicId": "22.4.2",
+            "question": "Memory grows until the pod is killed. Walk me through your response.",
+            "answer": "Mitigate first by restarting or scaling, but capture evidence. Then decide whether the heap or native memory grows.\n\nFor a heap leak I compare two dumps and follow roots, fix ownership and verify under load.",
+            "keyPoints": ["Mitigate and capture", "Heap versus native", "gcroot", "Verify"],
+            "followUps": [
+                {
+                    "question": "What alert would you add?",
+                    "answer": "A trend alert on heap size after full collections."
+                }
+            ],
+            "relatedIds": ["22.4.2.1.1"]
+        },
+        {
+            "id": "22-iq-52",
+            "topicId": "22.4.2",
+            "question": "A cache was added and memory became unbounded. What should a cache always have?",
+            "answer": "A size limit, expiry and a measured hit rate.\n\nWithout them it is a leak with good intentions; I also think about stampedes on expiry.",
+            "keyPoints": ["Size limit", "Expiry", "Hit rate", "Stampede"],
+            "followUps": [
+                {
+                    "question": "Would weak references fix it?",
+                    "answer": "No, their lifetime depends on GC timing and is unpredictable."
+                }
+            ],
+            "relatedIds": ["22.4.2.1.1"]
+        },
+        {
+            "id": "22-iq-53",
+            "topicId": "22.4.2",
+            "question": "What is thread-pool starvation and how do you fix it?",
+            "answer": "Pool threads are blocked, so queued work waits while the pool adds threads slowly. CPU is low and latency high.\n\nFind the blocking calls in stacks or WaitHandle events and make them async end to end. MinThreads is a temporary patch.",
+            "keyPoints": ["Queue and thread count", "Sync over async", "Async all the way", "MinThreads temporary"],
+            "followUps": [
+                {
+                    "question": "Why can it deadlock-like?",
+                    "answer": "The work that would free a blocked thread is waiting for a thread."
+                }
+            ],
+            "relatedIds": ["22.4.2.1.2"]
+        },
+        {
+            "id": "22-iq-54",
+            "topicId": "22.4.2",
+            "question": "How would you prevent sync-over-async from coming back?",
+            "answer": "Analyzers that flag blocking calls, async interfaces and code review.\n\nA load test that asserts on queue length catches what review misses.",
+            "keyPoints": ["Analyzers", "Async APIs", "Load test", "Review"],
+            "followUps": [
+                {
+                    "question": "And third-party sync APIs?",
+                    "answer": "Limit their concurrency and isolate them."
+                }
+            ],
+            "relatedIds": ["22.4.2.1.2"]
+        },
+        {
+            "id": "22-iq-55",
+            "topicId": "22.4.2",
+            "question": "CPU is pinned at 100% on some instances. How do you find the cause?",
+            "answer": "Check whether it is GC or application code, then sample or take repeated stack snapshots before restarting.\n\nTypical causes are regex backtracking, a corrupted Dictionary, spin loops and exception storms. I fix it and add a bound and an alert.",
+            "keyPoints": ["GC or code", "Sample stacks", "Known causes", "Preserve evidence"],
+            "followUps": [
+                {
+                    "question": "How to protect the regex?",
+                    "answer": "A match timeout or the NonBacktracking option."
+                }
+            ],
+            "relatedIds": ["22.4.2.1.3"]
+        }
+    ],
+    "sources": [
+        {
+            "name": "About AssemblyLoadContext",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/dependency-loading/understanding-assemblyloadcontext",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "How to use and debug assembly unloadability",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/assembly/unloadability",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Runtime configuration options for compilation",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/runtime-config/compilation",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "What's new in the .NET 11 runtime",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/whats-new/dotnet-11/runtime",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "ReadyToRun compilation",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/deploying/ready-to-run",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Native AOT deployment",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/deploying/native-aot/",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Introduction to trim warnings",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/deploying/trimming/fixing-warnings",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Runtime configuration options for garbage collection",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/runtime-config/garbage-collector",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Troubleshoot app launch failures",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/runtime-discovery/troubleshoot-app-launch",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Fundamentals of garbage collection",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/garbage-collection/fundamentals",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "The large object heap",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/garbage-collection/large-object-heap",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Implement a Dispose method",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/garbage-collection/implementing-dispose",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Debug a memory leak",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/diagnostics/debug-memory-leak",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": ".NET runtime metrics",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/diagnostics/built-in-metrics-runtime",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "BenchmarkDotNet documentation",
+            "url": "https://benchmarkdotnet.org/articles/overview.html",
+            "license": "MIT"
+        },
+        {
+            "name": "dotnet-trace",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/diagnostics/dotnet-trace",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "FrozenDictionary class",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.collections.frozen.frozendictionary",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "SearchValues class",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.buffers.searchvalues",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Use SIMD and hardware intrinsics in .NET",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/simd",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "dotnet-counters",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/diagnostics/dotnet-counters",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Debug ThreadPool starvation",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/diagnostics/debug-threadpool-starvation",
+            "license": "CC BY 4.0"
+        }
+    ]
+}
