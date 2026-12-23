@@ -28,48 +28,113 @@
                                     "level": "subsection",
                                     "title": "Feature Slices and Public Entry Points",
                                     "parentId": "14.1.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A feature slice is a folder that owns everything one product capability needs: components, hooks, API calls, types and tests. It contrasts with folders by technical kind (components/, hooks/, services/), where a single change to \"invoices\" touches four distant directories and no directory has an owner. Slicing by feature makes the unit of change, the unit of ownership and the unit of deletion the same thing. A useful test: could you delete the folder and break only the places that imported its public API?\n\nThat public API is the point. Each slice exposes one entry file (features/invoices/index.ts) that lists what outsiders may use. Everything else is private by convention, and by lint rule once you enforce it. The benefit is the same as for a class with private members: you can rename, split or rewrite internals without asking every consumer. The cost is friction. Adding an export is a deliberate act, and teams under deadline are tempted to reach past the entry point. That friction is useful, because every new export is a new promise.\n\nKeep the public surface small and intention-revealing. Export a component such as InvoiceList and a hook such as useInvoiceTotal, not the fetch function, the query keys and the reducer. If another feature needs your query keys to invalidate data, export an invalidation function instead, so that the key shape stays yours.\n\nEdge cases decide whether this works in practice. Code used by two features should not be imported sideways from one of them; either lift it into a shared layer or decide that one feature depends on the other explicitly. Routes and pages usually sit above features and compose them. Do not create a slice for every noun: ten slices of two files each cost more than they give. A good moment to slice is when a team starts to own an area, or when a change in one place keeps breaking another.\n\nIn a real codebase with several teams, pair slices with code ownership (a CODEOWNERS entry per folder). A pull request that changes a public entry file then gets review from the owning team, which is where compatibility questions belong.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A slice and its public entry point",
+                                            "language": "ts",
+                                            "code": "// features/invoices/model.ts (private to the slice)\nexport type Invoice = { id: string; cents: number; paid: boolean };\n\nexport const outstandingCents = (invoices: Invoice[]) =>\n    invoices.reduce((sum, i) => (i.paid ? sum : sum + i.cents), 0);\n\nexport const invoiceKeys = {\n    all: [\"invoices\"] as const,\n    detail: (id: string) => [\"invoices\", id] as const,\n};\n\n// features/invoices/index.ts would re-export only these:\n//   export type { Invoice } from \"./model\";\n//   export { outstandingCents, invalidateInvoices } from \"./model\";\nexport function invalidateInvoices(\n    invalidate: (key: readonly unknown[]) => void,\n) {\n    // Callers never learn the key shape.\n    invalidate(invoiceKeys.all);\n}",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Exporting everything from the entry file with export *: internals become public by accident and can no longer change.",
+                                        "Putting shared code in one feature and importing it from another: the two features are now coupled and often end up in a cycle.",
+                                        "Creating deep slices before there is an owner or a reason: the structure is paid for and nothing is protected."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Turn a checkout feature spread over components/, hooks/ and api/ into one slice. Decide what its index file exports, and replace a direct import of its internal query keys from another feature.",
+                                        "starterCode": "// Today, in features/cart:\n// import { checkoutKeys } from \"../../hooks/useCheckout\";",
+                                        "hints": [
+                                            "List what outsiders actually need before writing the index file.",
+                                            "Offer a function that performs the operation instead of exporting the data it needs."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Sharing State Between Components (react.dev)",
+                                            "url": "https://react.dev/learn/sharing-state-between-components",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "14.1.1.1.2",
                                     "level": "subsection",
                                     "title": "Dependency Direction",
                                     "parentId": "14.1.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Folders alone do not stop coupling; the direction of imports does. A layered structure says that code may depend only on layers below it. A common front-end stack, from top to bottom, is app (routing, providers), pages, features, entities (domain types and rules) and shared (UI kit, utilities). A feature may import from entities and shared, never from pages or app. Imports between sibling features are either banned or limited to their public entry points.\n\nThe reason is change propagation. If shared imports from a feature, every consumer of shared now depends on that feature, and a harmless edit can ripple through the application. It also creates cycles, which cause confusing failures: with ES modules a cycle can leave a binding uninitialized at the moment it is read, so you get a ReferenceError that depends on which module was imported first. Test tools and bundlers may load in a different order than production, so the bug appears in only one of them.\n\nThe main tool for keeping direction right is dependency inversion. When a low layer needs behaviour from above, it declares what it needs as a type, and the higher layer passes it in: as props, a callback, context, or a function argument. A shared data table does not import the invoice feature to render a row; it accepts a renderRow function. An analytics helper does not import the auth store to learn the user; the app gives it a getUserId function at startup. The dependency now points from concrete to abstract, and tests can pass a fake.\n\nThe trade-off is indirection. Injected behaviour is harder to follow with \"go to definition\", and context-based injection can fail only at runtime when a provider is missing. Use props and arguments first, context for values many levels down, and make a missing provider throw with a clear message.\n\nType-only imports are a special case. An import type is erased at build time and creates no runtime cycle, but it still couples the design. Decide whether your rules allow it, and write that decision down, because lint tools can treat the two differently.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Inverting a dependency in a shared component",
+                                            "language": "tsx",
+                                            "code": "import { type ReactNode } from \"react\";\n\n// shared/DataTable.tsx knows nothing about invoices.\ntype DataTableProps<T> = {\n    rows: T[];\n    getKey: (row: T) => string;\n    renderRow: (row: T) => ReactNode;\n};\n\nexport function DataTable<T>({ rows, getKey, renderRow }: DataTableProps<T>) {\n    return (\n        <ul>\n            {rows.map((row) => (\n                <li key={getKey(row)}>{renderRow(row)}</li>\n            ))}\n        </ul>\n    );\n}\n\n// features/invoices supplies the specifics, so imports point downward.\ntype Invoice = { id: string; total: string };\n\nexport function InvoiceList({ invoices }: { invoices: Invoice[] }) {\n    return (\n        <DataTable\n            rows={invoices}\n            getKey={(i) => i.id}\n            renderRow={(i) => <span>{i.total}</span>}\n        />\n    );\n}",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Letting shared/ import from features/ \"just this once\": it becomes the hub of a dependency cycle.",
+                                        "Solving a cycle with a lazy require or dynamic import: the design problem stays and the failure moves to runtime.",
+                                        "Injecting everything through context: missing providers fail only when the screen renders."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "A logger in shared/ imports the auth store from features/auth to add the user ID to each line. Invert the dependency so that shared/ imports nothing from a feature.",
+                                        "starterCode": "// shared/logger.ts\nimport { authStore } from \"../features/auth/store\";\n\nexport function log(message: string) {\n    console.log(authStore.userId, message);\n}",
+                                        "hints": [
+                                            "Let the logger accept a function that returns the context to attach.",
+                                            "Wire the function once in the app layer, which may import both."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Sharing State Between Components (react.dev)",
+                                            "url": "https://react.dev/learn/sharing-state-between-components",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "14.1.1.1.3",
                                     "level": "subsection",
                                     "title": "Barrel Files and Their Costs",
                                     "parentId": "14.1.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A barrel is an index file that re-exports from many modules so that consumers can write one short import. As a feature's public entry point it is useful. As a habit in every folder, or as one giant components/index.ts, it has real costs that grow with the codebase.\n\nThe first cost is work. ES module imports are not selective at load time: importing one name from a barrel evaluates the barrel and every module it re-exports, unless a tool can prove the rest are unused and skip them. In a dev server such as Vite, which serves modules on demand, a barrel turns one request into hundreds, and in a test runner each test file pays for the whole graph in its own environment. Vite's performance guide recommends importing the file directly for this reason.\n\nThe second cost is bundle size. Tree shaking can drop unused exports from a production build, but only when modules are free of side effects. A module that registers something, patches a global or imports CSS at the top level must be kept. Bundlers cannot always tell, so library authors declare \"sideEffects\" in package.json. A wrong declaration is worse than none: styles can silently disappear from the build.\n\nThe third cost is structural. Barrels make cycles easy: a module inside a folder imports a sibling through the folder's own barrel, which imports the module again. They also blur dependencies, since a dependency graph shows \"imports components\" instead of which component.\n\nThe practical position is narrow barrels at real boundaries (a package entry, a slice's public API) and direct imports inside the boundary. Avoid export * from in barrels, because you cannot see what is public, and two star exports with the same name are silently excluded as ambiguous. Before a big cleanup, measure: run the dev server with a profile, count the modules loaded by one test file, or inspect the bundle. The fix that matters is usually a few large barrels, such as an icon set or a shared UI index, not every small one.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Explicit public exports, direct imports inside",
+                                            "language": "ts",
+                                            "code": "// features/reports/format.ts\nexport const formatCents = (cents: number) => (cents / 100).toFixed(2);\n\n// features/reports/index.ts would name each export, never \"export * from\":\n//   export { formatCents } from \"./format\";\n//   export { ReportTable } from \"./ReportTable\";\n\n// Inside the slice, import the file, not the barrel (no cycle):\n//   import { formatCents } from \"./format\";",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Importing a sibling through your own folder's index file: it creates a cycle that can leave a value undefined at load.",
+                                        "Setting \"sideEffects\": false in a package that imports CSS or registers polyfills: the bundler may remove them.",
+                                        "Assuming tree shaking also speeds up dev and tests: unbundled tools still load everything the barrel names."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "A test for one button takes four seconds to start because it imports from a UI barrel with 200 components. Explain why, and change the import and the lint configuration so it cannot come back.",
+                                        "starterCode": "import { Button } from \"@/shared/ui\";",
+                                        "hints": [
+                                            "Count which modules the test runner evaluates for that import.",
+                                            "A restricted import pattern can ban the barrel path while allowing per-component paths."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Vite: Performance (avoid barrel files)",
+                                            "url": "https://vite.dev/guide/performance",
+                                            "license": "MIT"
+                                        },
+                                        {
+                                            "name": "ESLint: no-restricted-imports",
+                                            "url": "https://eslint.org/docs/latest/rules/no-restricted-imports",
+                                            "license": "MIT"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -84,16 +149,47 @@
                                     "level": "subsection",
                                     "title": "Lint Rules for Import Boundaries",
                                     "parentId": "14.1.1.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Architecture that lives only in a document erodes, because nobody rereads it while fixing a bug at five o'clock. An import rule checked by the linter and in CI turns a convention into a build failure with a message that says what to do instead. It also works as documentation that cannot drift from the code.\n\nThere are three levels of tooling. The core ESLint rule no-restricted-imports bans specific paths or glob patterns, with a custom message; in flat config you apply different patterns to different folders with the files key. It is enough for \"features may not be imported from shared\" and \"no deep imports into a slice\". eslint-plugin-boundaries goes further: you classify folders into element types and write policies about which type may depend on which, including captured names, so a rule can say \"a feature may import its own internals but only the entry of another\". Tools such as dependency-cruiser and the Nx module boundaries rule work on the whole dependency graph, which makes cycle detection and reporting across packages practical.\n\nKnow what each one sees. Lint rules read import statements, so an alias must be resolved correctly or the file is classified as unknown and silently passes. Configure the resolver, and turn on the rules that report unknown files. A rule that matches nothing looks exactly like a codebase with no violations, so prove it works by adding one deliberate bad import.\n\nIntroducing rules to an old codebase needs a ratchet. Thousands of errors get the rule disabled. Instead, record the existing violations (ESLint supports bulk suppressions, stored in a file) so that CI fails only on new ones, then reduce the list over time. Inline eslint-disable comments are a poor substitute, since they spread and lose their reason.\n\nFinally, keep the policy small. Three or four clear rules that match how the team thinks are followed. Twenty rules that encode every preference get bypassed, and the important ones lose authority with the rest.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Boundary policies in a flat config",
+                                            "language": "ts",
+                                            "code": "import boundaries from \"eslint-plugin-boundaries\";\n\nexport default [\n    {\n        files: [\"src/**/*.{ts,tsx}\"],\n        plugins: { boundaries },\n        settings: {\n            \"boundaries/elements\": [\n                { type: \"shared\", pattern: \"src/shared/*\" },\n                { type: \"feature\", pattern: \"src/features/*\" },\n                { type: \"app\", pattern: \"src/app\" },\n            ],\n        },\n        rules: {\n            \"boundaries/dependencies\": [\n                \"error\",\n                {\n                    default: \"disallow\",\n                    policies: [\n                        {\n                            from: { element: { type: \"app\" } },\n                            allow: { to: { element: { types: [\"feature\", \"shared\"] } } },\n                        },\n                        {\n                            from: { element: { type: \"feature\" } },\n                            allow: { to: { element: { type: \"shared\" } } },\n                        },\n                        {\n                            from: { element: { type: \"shared\" } },\n                            allow: { to: { element: { type: \"shared\" } } },\n                        },\n                    ],\n                },\n            ],\n        },\n    },\n];",
+                                            "runnable": true
+                                        },
+                                        {
+                                            "title": "The built-in rule, for a smaller need",
+                                            "language": "ts",
+                                            "code": "export default [\n    {\n        files: [\"src/shared/**/*.{ts,tsx}\"],\n        rules: {\n            \"no-restricted-imports\": [\n                \"error\",\n                {\n                    patterns: [\n                        {\n                            group: [\"**/features/**\", \"@/features/**\"],\n                            message: \"shared/ must not depend on a feature.\",\n                        },\n                    ],\n                },\n            ],\n        },\n    },\n];",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Trusting a green run without testing the rule: an unresolved alias or wrong glob means nothing is checked.",
+                                        "Enabling a strict rule on a large codebase with no baseline: the team turns it off within a week.",
+                                        "Forgetting that dynamic imports with computed paths are invisible to static analysis."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Add a rule that lets a feature import another feature only through its index file, and prove that it fails on a deep import.",
+                                        "starterCode": "// src/features/cart/Cart.tsx\nimport { priceRules } from \"../checkout/internal/priceRules\";",
+                                        "hints": [
+                                            "A pattern can ban paths that go deeper than the slice name.",
+                                            "Keep the deliberate violation as a small test of the lint configuration."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "JS Boundaries (eslint-plugin-boundaries)",
+                                            "url": "https://github.com/javierbrea/eslint-plugin-boundaries",
+                                            "license": "MIT"
+                                        },
+                                        {
+                                            "name": "ESLint: no-restricted-imports",
+                                            "url": "https://eslint.org/docs/latest/rules/no-restricted-imports",
+                                            "license": "MIT"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -116,32 +212,88 @@
                                     "level": "subsection",
                                     "title": "Choosing an Owner for Each Kind of State",
                                     "parentId": "14.1.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "\"Which state library?\" is the wrong first question. Different kinds of state have different sources of truth and lifetimes, and the right owner follows from those. Sort each value into one of a few kinds.\n\nServer state is a cached copy of data owned elsewhere. It can be stale, needs refetching, deduplication and invalidation, and belongs in a data cache such as TanStack Query, RTK Query or a framework loader, not in a hand-written global store. URL state is anything a user should be able to bookmark, share or restore with the back button: filters, pagination, the selected tab. Form state is short-lived input that the form or the browser can own. Local UI state, such as an open menu, belongs in the component, lifted only as far as the closest common parent. Only what is left is real client state shared across distant parts of the app: a theme, a draft that spans screens, a multi-step selection. That is often small enough for context plus a reducer, or a small store when updates are frequent.\n\nTwo rules prevent most bugs. First, keep one owner for each fact. Copying server data into local state creates two versions that drift, usually visible after a refetch. Store the ID of the selected item, not the item, and derive the object during render. Second, derive instead of storing: a filtered list or a total computed in render cannot be out of date.\n\nPerformance belongs in the decision. A React context has no selector: every consumer re-renders when the value changes identity. External stores let a component subscribe to a slice. So a rarely changing theme suits context, while cursor position does not. Also consider what happens on navigation and on reload: in-memory state is gone, and persisted state needs a version and a migration path, or an old shape will crash a new release.\n\nOwnership is also an organizational question. A global store that every feature writes to is a shared mutable interface between teams. Prefer slices owned by features, exposing selectors and actions, so that the shape stays private.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Derive the selection from server data",
+                                            "language": "tsx",
+                                            "code": "import { useState } from \"react\";\n\ntype User = { id: string; name: string };\n\nexport function UserPicker({ users }: { users: User[] }) {\n    // Store the ID only; the user objects belong to the data cache.\n    const [selectedId, setSelectedId] = useState<string | null>(null);\n\n    // Derived each render, so it cannot go stale after a refetch.\n    const selected = users.find((u) => u.id === selectedId) ?? null;\n\n    return (\n        <>\n            {users.map((u) => (\n                <button key={u.id} onClick={() => setSelectedId(u.id)}>\n                    {u.name}\n                </button>\n            ))}\n            <p>{selected ? selected.name : \"Nothing selected\"}</p>\n        </>\n    );\n}",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Mirroring query results into useState or a store: the copy keeps the old data after a refetch.",
+                                        "Keeping filters in component state: the back button, reload and shared links lose them.",
+                                        "Putting fast-changing values in one large context: every consumer re-renders on each change."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "An orders screen keeps the fetched orders, the status filter, the page number, the selected order object and a modal flag in one Redux slice. Move each to the best owner and say why.",
+                                        "starterCode": "type OrdersState = {\n    orders: { id: string; status: string }[];\n    statusFilter: string;\n    page: number;\n    selectedOrder: { id: string; status: string } | null;\n    isModalOpen: boolean;\n};",
+                                        "hints": [
+                                            "Ask who is the source of truth and how long the value should live.",
+                                            "Two of these values can live in the URL, and one should not be stored at all."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Choosing the State Structure (react.dev)",
+                                            "url": "https://react.dev/learn/choosing-the-state-structure",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Sharing State Between Components (react.dev)",
+                                            "url": "https://react.dev/learn/sharing-state-between-components",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "14.1.2.1.2",
                                     "level": "subsection",
                                     "title": "Modeling Flows with State Machines",
                                     "parentId": "14.1.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A flow with steps, waiting and failure is a state machine whether you write it as one or not. Written as separate booleans (isLoading, isError, isDone) it has eight combinations, most of them meaningless, and every handler must keep them consistent. A machine names the states that can exist and, for each, the events it accepts. Impossible states cannot be represented, and an event that does not belong to the current state is ignored by construction, which removes double submits and late responses as a class of bugs.\n\nThe lightest form needs no library: a discriminated union for the state, and a reducer that switches on state first and event second. TypeScript then guarantees that an error message exists only in the failed state. Reducers must stay pure, so effects such as the request live outside, started by an event handler or an effect that reacts to the state.\n\nA library such as XState earns its weight when the flow has nested or parallel states, delays and timeouts, cancellation, or when the diagram is something you want to discuss with product and design. Its version 5 uses setup to declare types, actions and actors, createMachine for the chart and useMachine from @xstate/react in components. An invoked actor is stopped automatically when the machine leaves the state, so a cancelled payment request does not report back to a screen that moved on. The costs are a new vocabulary, bundle size and a level of indirection that a two-state toggle does not justify.\n\nThe design work is the same either way. List the states, then ask of each event what happens in each state, including the awkward ones: cancel while submitting, retry after failure, a response arriving after cancel. That table is a good review artifact and a test plan. Remember that a machine in the browser does not make the server safe: a retried payment still needs an idempotency key, because the client cannot know whether a lost response meant failure.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A typed machine as a plain reducer",
+                                            "language": "ts",
+                                            "code": "type State =\n    | { status: \"editing\" }\n    | { status: \"submitting\" }\n    | { status: \"failed\"; message: string }\n    | { status: \"done\"; orderId: string };\n\ntype Event =\n    | { type: \"submit\" }\n    | { type: \"resolved\"; orderId: string }\n    | { type: \"rejected\"; message: string };\n\nexport function checkout(state: State, event: Event): State {\n    switch (state.status) {\n        case \"editing\":\n        case \"failed\":\n            return event.type === \"submit\" ? { status: \"submitting\" } : state;\n        case \"submitting\":\n            if (event.type === \"resolved\") {\n                return { status: \"done\", orderId: event.orderId };\n            }\n            if (event.type === \"rejected\") {\n                return { status: \"failed\", message: event.message };\n            }\n            // A second submit is ignored here.\n            return state;\n        case \"done\":\n            return state;\n    }\n}",
+                                            "runnable": true
+                                        },
+                                        {
+                                            "title": "The same flow with XState 5",
+                                            "language": "ts",
+                                            "code": "import { assign, fromPromise, setup } from \"xstate\";\n\nexport const checkoutMachine = setup({\n    types: {\n        context: {} as { orderId: string | null },\n        events: {} as { type: \"submit\" } | { type: \"cancel\" },\n    },\n    actors: {\n        placeOrder: fromPromise<{ id: string }>(async ({ signal }) => {\n            const res = await fetch(\"/orders\", { method: \"POST\", signal });\n            return await res.json();\n        }),\n    },\n}).createMachine({\n    context: { orderId: null },\n    initial: \"editing\",\n    states: {\n        editing: { on: { submit: \"submitting\" } },\n        submitting: {\n            // Leaving this state stops the actor and aborts the request.\n            on: { cancel: \"editing\" },\n            invoke: {\n                src: \"placeOrder\",\n                onDone: {\n                    target: \"done\",\n                    actions: assign({ orderId: ({ event }) => event.output.id }),\n                },\n                onError: \"editing\",\n            },\n        },\n        done: { type: \"final\" },\n    },\n});",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Modelling a flow with several booleans: invalid combinations appear and each handler must reset the others.",
+                                        "Running the request inside the reducer: StrictMode calls reducers twice in development, so it fires twice.",
+                                        "Treating a client-side guard against double submit as a replacement for server idempotency."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Model a file upload that can be idle, uploading, paused, failed or finished. Decide what every event does in every state and write the reducer.",
+                                        "starterCode": "type State = { status: \"idle\" };\ntype Event = { type: \"start\" | \"pause\" | \"resume\" | \"cancel\" | \"fail\" | \"finish\" };\n\nexport function upload(state: State, event: Event): State {\n    return state;\n}",
+                                        "hints": [
+                                            "Draw a table of states against events before writing code.",
+                                            "Keep data such as progress only on the states where it means something."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Extracting State Logic into a Reducer (react.dev)",
+                                            "url": "https://react.dev/learn/extracting-state-logic-into-a-reducer",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "XState documentation",
+                                            "url": "https://stately.ai/docs/setup",
+                                            "license": "Stately documentation terms"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -164,32 +316,75 @@
                                     "level": "subsection",
                                     "title": "Architecture Decision Records",
                                     "parentId": "14.1.3.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "An Architecture Decision Record is a short document that captures one significant decision: the context that forced a choice, the decision itself, and its consequences. Michael Nygard's original format is exactly that, plus a title and a status. Records live in the repository next to the code (for example docs/adr/0007-server-state-in-query-cache.md), so they are reviewed like code and found by the person reading the code.\n\nThe value shows up later. A year on, someone sees an odd constraint and must choose between removing it and keeping it blindly. The record says which forces produced it, so they can check whether those forces still apply. That is why the context section matters most: state the constraints, the options you considered and what you knew at the time. A record that only says \"we use X\" is a style guide, not a decision.\n\nWrite one for choices that are costly to reverse or surprising to a newcomer: a state management approach, a rendering strategy, a module boundary rule, a dependency that touches many files. Do not write one for every library upgrade or naming preference, or the log becomes noise that nobody reads.\n\nRecords are immutable once accepted. When a decision changes, write a new record that supersedes the old one and update only the old status, so the history of reasoning stays intact. Statuses commonly run proposed, accepted, deprecated, superseded.\n\nConsequences should be honest, including the bad ones. \"Every list now needs a cache key convention\" is what makes a record trustworthy, and it tells a future reader which pain was accepted on purpose. Include a revisit trigger when you can: \"reconsider if we need offline writes\" turns a permanent-looking rule into a conditional one.\n\nAs a senior engineer you also use records to lower the cost of disagreement. A two-page proposal in a pull request lets people comment asynchronously, and once merged, the debate has a reference point instead of restarting every few months. The record does not make the decision correct; it makes it visible and revisable.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A complete record",
+                                            "language": "md",
+                                            "code": "# 7. Keep server data in the query cache\n\nStatus: accepted (supersedes 3)\n\n## Context\n\nThree features copy fetched data into the Redux store. Each one has had a\nbug where the screen showed old data after a mutation. We do not need\noffline writes. Alternatives: RTK Query, or keeping the copies and adding\nrefetch logic.\n\n## Decision\n\nServer data lives only in TanStack Query. Redux keeps client state.\nComponents derive selections from IDs.\n\n## Consequences\n\n- Stale copies can no longer happen.\n- Every list needs a documented query key.\n- Two libraries to learn until the old slices are removed.\n\nRevisit if we need offline writes."
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Editing an accepted record to match a new decision: the reasoning behind the old choice is lost.",
+                                        "Writing only the decision: without context, nobody can tell whether it still applies.",
+                                        "Recording trivial choices: the log becomes long and the important records are never found."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write a record for moving a single-page app from client-side rendering to server rendering for its marketing pages.",
+                                        "starterCode": "# 12. Title\n\nStatus: proposed\n\n## Context\n\n## Decision\n\n## Consequences",
+                                        "hints": [
+                                            "Name the measurable problem, such as a slow first paint on mobile.",
+                                            "List at least one negative consequence and a condition for revisiting."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Documenting Architecture Decisions (Michael Nygard)",
+                                            "url": "https://cognitect.com/blog/2011/11/15/documenting-architecture-decisions",
+                                            "license": "CC0 1.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "14.1.3.1.2",
                                     "level": "subsection",
                                     "title": "Writing an RFC",
                                     "parentId": "14.1.3.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "An RFC (request for comments) is a proposal you write before building, to get the design criticised while changing it is cheap. An ADR records a decision in a page; an RFC argues for one and explores it. Large teams often do both: discuss in an RFC, then summarise the outcome in a record. The React project itself uses public RFCs for substantial API changes.\n\nA useful structure is: summary, motivation, goals and non-goals, proposed design, alternatives considered, migration and rollout, risks, and open questions. Non-goals are the most underused part. \"This does not change routing\" stops half the comments before they start. The motivation should describe a problem with evidence (incident count, build time, the number of places copying the same logic), because a solution without an agreed problem gets debated forever.\n\nThe migration section is where senior work shows. A new data layer is easy to design for new screens; the hard part is how 200 existing screens move, whether old and new can coexist, who does the work, how you roll back, and how you know you are finished. If old and new must coexist for a year, say what that costs.\n\nWrite for a reader who is busy. Put the decision you need and the deadline at the top. Show a small code sample of the proposed API, since people review usage far better than abstractions. Send it first to two or three people likely to object, so the obvious gaps close before the wide review.\n\nHandle feedback visibly: answer each thread, record what changed, and move unresolved points to open questions with an owner. Set a closing date and a named decider, because consensus without a decider can stall indefinitely. \"Disagree and commit\" works only if objections were heard and written down.\n\nNot everything needs an RFC. Reversible, local changes are faster to try in a branch. The signal for one is that a change crosses team boundaries, is hard to undo, or will set a pattern others copy.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "RFC skeleton with a usage sample",
+                                            "language": "md",
+                                            "code": "# RFC: One data-access layer for all features\n\nDecision needed by 15 March. Decider: the platform lead.\n\n## Motivation\n14 features build their own fetch wrappers. Two incidents this quarter came\nfrom missing auth refresh.\n\n## Non-goals\nNo change to routing or to the server API.\n\n## Proposed usage\n\n    const user = useApiQuery(\"/users/{id}\", { id });\n\n## Alternatives\nKeep wrappers and add lint rules. Adopt GraphQL.\n\n## Rollout\nNew code first; migrate the three busiest features; delete wrappers when\nthe lint rule reports zero.\n\n## Risks and open questions"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Writing the RFC after the code is built: reviewers can only approve or block, and they know it.",
+                                        "Skipping the migration and rollback plan: the old and new systems then coexist indefinitely.",
+                                        "No decider or closing date: comments continue and nothing is decided."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Draft the motivation, non-goals and rollout sections of an RFC that introduces import boundary rules to a codebase with 900 existing violations.",
+                                        "starterCode": "# RFC: Enforce import boundaries\n\n## Motivation\n\n## Non-goals\n\n## Rollout",
+                                        "hints": [
+                                            "Give one number that shows the problem.",
+                                            "Explain how existing violations are baselined so that only new ones fail."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "React RFC process",
+                                            "url": "https://github.com/reactjs/rfcs",
+                                            "license": "MIT"
+                                        },
+                                        {
+                                            "name": "Documenting Architecture Decisions (Michael Nygard)",
+                                            "url": "https://cognitect.com/blog/2011/11/15/documenting-architecture-decisions",
+                                            "license": "CC0 1.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -221,48 +416,113 @@
                                     "level": "subsection",
                                     "title": "Clients from OpenAPI",
                                     "parentId": "14.2.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "When a back end publishes an OpenAPI description, hand-written request and response types are a second source of truth that drifts silently. Generating from the description makes a renamed field a compile error in the front end instead of undefined at runtime.\n\nThere are two broad styles. Type-only generation (openapi-typescript) emits a paths type and nothing else; a tiny runtime such as openapi-fetch checks the URL, method, parameters and body against it, and openapi-react-query adds TanStack Query hooks on top. The output is small and the runtime is almost nothing. Full client generators (Orval, Hey API, the OpenAPI Generator project) emit functions, hooks and sometimes runtime validators. That is convenient, but you get more generated code to review and you inherit the generator's opinions.\n\nThe important limitation is that types are a promise, not a check. The server can send anything: an older deployment, a proxy error page, a null the description forgot. At boundaries where wrong data is costly, validate at runtime, either with generated schemas or with a few hand-written ones, and keep it to the fields you actually depend on.\n\nThe quality of the types is the quality of the description. Fields that are not listed as required become optional, so a sloppy description produces noise that teams silence with non-null assertions. Fix the description, not the client. Ask that descriptions are produced from the server code or tested against it, so they cannot lie.\n\nMake generation part of the pipeline. Commit the generated file or generate it in CI, and add a check that regenerating produces no diff, so a stale copy cannot merge. Pin the generator version, since an upgrade can change many lines. Errors deserve attention too: openapi-fetch returns data or error rather than throwing on a 4xx, typed from the description's error responses, while network failures still reject. Decide in one place how that maps to your error boundaries and retry rules, so every feature does not invent it.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Typed requests from a generated paths type",
+                                            "language": "ts",
+                                            "code": "import createFetchClient from \"openapi-fetch\";\n\n// Normally generated:\n//   npx openapi-typescript ./api.yaml -o ./src/api/schema.d.ts\ntype paths = {\n    \"/users/{id}\": {\n        parameters: { query?: never; path: { id: string }; header?: never; cookie?: never };\n        get: {\n            parameters: { query?: never; path: { id: string }; header?: never; cookie?: never };\n            responses: {\n                200: {\n                    headers: Record<string, unknown>;\n                    content: { \"application/json\": { id: string; name: string } };\n                };\n                404: {\n                    headers: Record<string, unknown>;\n                    content: { \"application/json\": { message: string } };\n                };\n            };\n        };\n    };\n};\n\nconst api = createFetchClient<paths>({ baseUrl: \"https://api.example.com\" });\n\nexport async function getUserName(id: string): Promise<string> {\n    const { data, error } = await api.GET(\"/users/{id}\", {\n        params: { path: { id } },\n    });\n\n    // A 4xx or 5xx response arrives as error, not as a thrown exception.\n    if (error) {\n        throw new Error(error.message);\n    }\n\n    return data.name;\n}",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Treating generated types as validation: a response with a different shape still flows through the app.",
+                                        "Committing generated files without a freshness check: the client silently describes last month's API.",
+                                        "Silencing optional fields with ! instead of marking them required in the description."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Add a CI step that fails when the committed API types differ from what the description produces.",
+                                        "starterCode": "# .github/workflows/ci.yml\n# TODO: regenerate and compare",
+                                        "hints": [
+                                            "Regenerate into the committed path, then ask git whether anything changed.",
+                                            "Pin the generator version in package.json so the output is stable."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "openapi-react-query documentation",
+                                            "url": "https://openapi-ts.dev/openapi-react-query/",
+                                            "license": "MIT"
+                                        },
+                                        {
+                                            "name": "OpenAPI Specification",
+                                            "url": "https://spec.openapis.org/oas/latest.html",
+                                            "license": "Apache 2.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "14.2.1.1.2",
                                     "level": "subsection",
                                     "title": "GraphQL Queries and Code Generation",
                                     "parentId": "14.2.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "In GraphQL the schema describes what exists and each query selects what one screen needs, so a result type depends on the query text, not on a server model. Writing those types by hand is tedious and wrong the moment a field is removed from the selection. GraphQL Code Generator with the client preset reads your schema and the operations in your source, and gives each graphql() document a TypedDocumentNode, which carries the result and variable types. Clients such as Apollo Client or urql then infer both at the call site.\n\nThe strongest feature is fragment masking. A component declares the fields it needs as a fragment, and receives an opaque prop that it opens with useFragment (despite the name, this is a plain type-level unwrap, not a React hook, and some setups rename it to avoid confusing lint rules). The parent passes the data through without being able to read those fields. That means a child can add or remove a field without touching the parent, and the parent cannot accidentally depend on data the child happened to request. It solves over-fetching drift: fields that nobody uses but nobody dares delete.\n\nBuild-time checks are half the value. The generator fails when a query asks for a field that does not exist, and a schema diff tool can fail a server change that breaks known operations. For public or mobile clients, remember that old operations keep running after you ship new ones.\n\nThe trade-offs are a generation step in development and CI, generated code to keep in sync, and the usual GraphQL concerns that types do not solve. Errors can arrive in an errors array alongside partial data, with HTTP status 200, so checking the status code is not enough. Nullability is wide by default: a nullable field must be handled even if it is never null in practice. A normalized cache also needs stable IDs, or updates from one query do not reach another that shows the same object.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A colocated fragment",
+                                            "language": "tsx",
+                                            "code": "// The graphql tag and useFragment come from the generated src/gql folder.\nimport { graphql, useFragment, type FragmentType } from \"./gql\";\n\nconst UserBadge_user = graphql(/* GraphQL */ `\n    fragment UserBadge_user on User {\n        name\n        avatarUrl\n    }\n`);\n\nexport function UserBadge(props: { user: FragmentType<typeof UserBadge_user> }) {\n    // Unwraps the masked prop; only this component can read these fields.\n    const user = useFragment(UserBadge_user, props.user);\n\n    return <img src={user.avatarUrl} alt={user.name} />;\n}",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Checking only the HTTP status: a GraphQL error usually returns 200 with an errors array and partial data.",
+                                        "Forgetting to run the generator in CI: types describe queries that no longer exist.",
+                                        "Omitting id from selections: a normalized cache cannot merge the object with the same one elsewhere."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Split a page query into two fragments owned by the two child components that render the data.",
+                                        "starterCode": "const PageQuery = graphql(/* GraphQL */ `\n    query Page {\n        viewer {\n            name\n            avatarUrl\n            plan\n            renewsAt\n        }\n    }\n`);",
+                                        "hints": [
+                                            "Each component declares only the fields it renders.",
+                                            "The page query spreads both fragments and passes the masked object down."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "GraphQL Code Generator: React guide",
+                                            "url": "https://the-guild.dev/graphql/codegen/docs/guides/react",
+                                            "license": "MIT"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "14.2.1.1.3",
                                     "level": "subsection",
                                     "title": "End-to-End Types with tRPC",
                                     "parentId": "14.2.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "When client and server are both TypeScript and owned by the same people, tRPC removes the description file entirely. You define procedures on the server, export only the router's type, and the client infers inputs, outputs and errors from it. There is no generation step: change a return shape and the editor underlines every affected call immediately.\n\nThe mechanism is simple and worth understanding. The client imports type AppRouter, which is erased at build time, so no server code reaches the bundle. At runtime a call is an HTTP request to a URL derived from the procedure path. Input validators such as Zod schemas run on the server and are both the runtime check and the source of the input type. In version 11 the recommended React integration produces query and mutation options for TanStack Query itself (useQuery(trpc.user.byId.queryOptions(input))), rather than wrapping the hooks, so you use the library you already know.\n\nThe trade-off is coupling. There is no language-neutral contract, so a Swift app or a partner cannot consume it without extra work (an OpenAPI plugin, or a separate public API). Client and server types move together in the repository, but deployments do not: a tab opened yesterday calls today's server, so procedures still need backward-compatible changes. Type inference over very large routers can also slow the editor and type check; splitting routers and measuring helps.\n\nErrors are typed but not automatically meaningful. Throw TRPCError with a code, keep internal details out of messages, and do authorization inside procedures or middleware, never on the assumption that only your client calls them: every procedure is a public HTTP endpoint.\n\nChoose by ownership. One team, one TypeScript stack: tRPC or framework server functions cost the least. Several consumers or languages: OpenAPI or GraphQL, where the contract is an artifact that others can read and that you can diff for breaking changes.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A procedure and its typed client",
+                                            "language": "ts",
+                                            "code": "import { createTRPCClient, httpBatchLink } from \"@trpc/client\";\nimport { initTRPC } from \"@trpc/server\";\nimport { z } from \"zod\";\n\nconst t = initTRPC.create();\n\nconst appRouter = t.router({\n    userById: t.procedure\n        // Checked at runtime on the server and used for the input type.\n        .input(z.object({ id: z.string() }))\n        .query(({ input }) => ({ id: input.id, name: \"Ada\" })),\n});\n\nexport type AppRouter = typeof appRouter;\n\n// In the browser, import only the type: import type { AppRouter } ...\nconst client = createTRPCClient<AppRouter>({\n    links: [httpBatchLink({ url: \"/trpc\" })],\n});\n\nexport async function greet(id: string) {\n    const user = await client.userById.query({ id });\n\n    return `Hello, ${user.name}`;\n}",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Importing the router value instead of import type: server code and secrets can end up in the client bundle.",
+                                        "Skipping input validation because the types match: any HTTP client can send any payload.",
+                                        "Renaming a procedure in one release: open tabs still call the old name and fail."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Add an updateName mutation with validated input that rejects callers who are not the owner.",
+                                        "starterCode": "export const userRouter = t.router({\n    updateName: t.procedure.mutation(() => {\n        // TODO: validate input and authorize\n    }),\n});",
+                                        "hints": [
+                                            "Put the session on the context and compare it with the input ID on the server.",
+                                            "Throw TRPCError with the FORBIDDEN code."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "tRPC: TanStack React Query setup",
+                                            "url": "https://trpc.io/docs/client/tanstack-react-query/setup",
+                                            "license": "MIT"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -277,16 +537,41 @@
                                     "level": "subsection",
                                     "title": "Versioning and Backward Compatibility",
                                     "parentId": "14.2.1.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A web client and its API are never deployed at the same instant. Browser tabs stay open for days, a CDN may serve an older bundle, mobile apps update when users choose, and a rollback can put an old server behind a new client. So the question is not whether versions will mix but which mixes you support.\n\nThe default rule is to make changes additive. New optional request fields, new response fields and new endpoints are safe when clients ignore what they do not know. Removing or renaming a field, changing a type, making an optional input required, narrowing accepted values or changing a default are breaking. Adding a value to an enum in a response is breaking for a client with an exhaustive switch, so clients need a fallback for unknown values.\n\nFor a real breaking change, use expand and contract. Expand: the server adds the new field and keeps the old one. Migrate: clients move to the new field. Contract: remove the old one once telemetry shows no traffic uses it. Each step is deployable and reversible on its own. Without usage data, \"nobody calls it any more\" is a guess.\n\nExplicit versioning (/v2, a header, or a date) is for when two behaviours must be supported for a long time, usually for external consumers. It costs duplicated code and tests, so define a retirement date and announce it, for instance with the Deprecation and Sunset headers. GraphQL favours one evolving schema with deprecated markers; the same discipline applies.\n\nOn the client, be a tolerant reader: validate only what you use, do not reject unknown properties, and provide defaults. Detect stale clients deliberately. A response header carrying the minimum supported client version lets the app prompt a reload at a safe moment, and a failed dynamic import after a deploy (the old chunk is gone) should trigger the same path instead of a blank screen. Test compatibility by running the previous client against the new server in CI for critical flows.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Tolerating values you do not know yet",
+                                            "language": "ts",
+                                            "code": "type OrderStatus = \"open\" | \"shipped\" | \"cancelled\";\n\nconst labels: Record<OrderStatus, string> = {\n    open: \"Open\",\n    shipped: \"Shipped\",\n    cancelled: \"Cancelled\",\n};\n\nconst isKnown = (value: string): value is OrderStatus =>\n    Object.hasOwn(labels, value);\n\n// The wire type is string: a newer server may send \"returned\".\nexport function statusLabel(value: string): string {\n    return isKnown(value) ? labels[value] : \"Updating\";\n}",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Renaming a response field in one deploy: tabs still running the old bundle render undefined.",
+                                        "Using value in labels for the guard: inherited names such as toString pass the check.",
+                                        "Removing a deprecated field without measuring who still calls it."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Plan the steps to replace a price field (a float in dollars) with priceCents (an integer) without breaking open tabs or a mobile app.",
+                                        "starterCode": "type Product = { id: string; price: number };",
+                                        "hints": [
+                                            "Add the new field before any client reads it.",
+                                            "Name the signal that tells you the old field is safe to remove."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "GraphQL: Schema Design (versioning)",
+                                            "url": "https://graphql.org/learn/schema-design/",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "OpenAPI Specification",
+                                            "url": "https://spec.openapis.org/oas/latest.html",
+                                            "license": "Apache 2.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -309,32 +594,83 @@
                                     "level": "subsection",
                                     "title": "Polling and Server-Sent Events",
                                     "parentId": "14.2.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Before reaching for WebSockets, ask what the screen needs: how fresh, how often it changes and in which direction. Many \"real-time\" features only need server-to-client updates a few times a minute.\n\nPolling is a request on a timer. It works through every proxy, is stateless, uses your existing auth and caching, and recovers from failure by simply trying again. Its costs are latency of up to one interval and wasted requests when nothing changed. Reduce both: pause when the tab is hidden, use conditional requests (ETag with If-None-Match gives a 304 with no body), add jitter so that thousands of clients do not align after an outage, and back off on errors. Long polling holds the request open until there is news, trading fewer empty responses for held connections.\n\nServer-sent events (SSE) keep one HTTP response open and stream text events. The browser's EventSource reconnects automatically, and sends the last received event ID in a Last-Event-ID header, so the server can resume; the server can set the reconnect delay with a retry line. That is a lot of reliability for free. Limits: it is one direction, text only, and EventSource cannot set custom headers such as Authorization, so you rely on cookies or a fetch-based reader. Over HTTP/1.1 browsers allow about six connections per origin across all tabs, so a few open streams can starve the site; HTTP/2 multiplexes them. Proxies that buffer responses also break streaming, so disable buffering on that route and send periodic comment lines as heartbeats, which also keep idle connections from being closed.\n\nA sensible progression is polling, then SSE when latency or server load justifies it, then WebSockets when the client also sends frequently. Whatever the transport, treat the stream as a hint that something changed and keep a way to fetch the current state, because messages sent while the client was away may be lost.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A hook over EventSource",
+                                            "language": "tsx",
+                                            "code": "import { useEffect, useState } from \"react\";\n\nexport function useLatestPrice(symbol: string) {\n    const [latest, setLatest] = useState<{ symbol: string; price: number }>();\n\n    useEffect(() => {\n        const source = new EventSource(`/prices?symbol=${encodeURIComponent(symbol)}`);\n\n        // The browser reconnects by itself and sends Last-Event-ID.\n        source.onmessage = (event: MessageEvent<string>) => {\n            setLatest({ symbol, price: Number(event.data) });\n        };\n\n        return () => source.close();\n    }, [symbol]);\n\n    // Never show the previous symbol's price under a new name.\n    return latest?.symbol === symbol ? latest.price : undefined;\n}",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Leaving EventSource open after unmount: connections pile up and hit the HTTP/1.1 per-origin limit.",
+                                        "Polling in hidden tabs with a fixed interval: cost grows with tabs nobody is looking at.",
+                                        "Assuming the stream is complete: events sent while offline are lost unless the server replays from the last ID."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write a polling hook that stops when the tab is hidden and doubles its delay after an error, up to a limit.",
+                                        "starterCode": "export function usePolling(load: () => Promise<void>, baseMs: number) {\n    // TODO\n}",
+                                        "hints": [
+                                            "Schedule the next run only after the previous one settles, so requests never overlap.",
+                                            "Listen for visibilitychange and clear the timer in cleanup."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "HTML Standard: Server-sent events",
+                                            "url": "https://html.spec.whatwg.org/multipage/server-sent-events.html",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Using server-sent events (MDN)",
+                                            "url": "https://developer.mozilla.org/en-US/docs/Web/API/Server-sent_events/Using_server-sent_events",
+                                            "license": "CC BY-SA 2.5"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "14.2.2.1.2",
                                     "level": "subsection",
                                     "title": "WebSockets and Reconnection",
                                     "parentId": "14.2.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A WebSocket is a long-lived, two-way, message-based connection, started by an HTTP upgrade. It suits chat, collaboration and trading screens, where the client sends often and latency matters. The price is that everything HTTP gave you for free is now yours: authentication, reconnection, heartbeats, backpressure, message formats and recovery.\n\nThe browser API cannot set request headers, so authenticate with cookies or a short-lived token sent in the first message. Avoid long-lived tokens in the URL, which end up in logs. Cookies bring cross-site WebSocket hijacking: the server must check the Origin header.\n\nA connection can be dead while looking open, for example after a laptop sleeps or a mobile network changes. Detect it with application-level ping and pong and a timeout, since the browser API exposes no ping frames. When it closes, code 1006 means it dropped without a closing handshake, and the browser deliberately gives no more detail.\n\nReconnect with exponential backoff and random jitter. Without jitter, a server restart is followed by every client returning in the same second, which can knock it over again. Cap the delay, stop when the user logs out or the close code says authentication failed, and try again at once on the online event or when the tab becomes visible.\n\nAfter reconnecting you have a gap. Either resume from a sequence number that the server can replay, or refetch a snapshot and then apply newer events. Queue outgoing messages while disconnected only if they are safe to send late, and give each an ID so the server can ignore repeats.\n\nWatch bufferedAmount when sending a lot: send does not block, so a slow link grows memory. Finally, share one connection per app, not one per component, and consider how many tabs a user opens: a SharedWorker or a leader tab with BroadcastChannel can reduce server load when that matters.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Backoff with full jitter",
+                                            "language": "ts",
+                                            "code": "export function backoffMs(\n    attempt: number,\n    random: () => number = Math.random,\n): number {\n    const cap = 30_000;\n    const exponential = Math.min(cap, 1000 * 2 ** attempt);\n\n    // Anywhere from zero to the exponential value spreads clients out.\n    return Math.floor(random() * exponential);\n}",
+                                            "runnable": true
+                                        },
+                                        {
+                                            "title": "A connection that reconnects and can be closed",
+                                            "language": "ts",
+                                            "code": "export function connect(url: string, onMessage: (data: string) => void) {\n    let socket: WebSocket;\n    let attempt = 0;\n    let timer: ReturnType<typeof setTimeout> | undefined;\n    let closed = false;\n\n    const open = () => {\n        socket = new WebSocket(url);\n        socket.onopen = () => {\n            attempt = 0;\n        };\n        socket.onmessage = (event) => onMessage(String(event.data));\n        socket.onclose = () => {\n            if (closed) {\n                return;\n            }\n            const delay = Math.random() * Math.min(30_000, 1000 * 2 ** attempt++);\n            timer = setTimeout(open, delay);\n        };\n    };\n\n    open();\n\n    return () => {\n        closed = true;\n        clearTimeout(timer);\n        socket.close();\n    };\n}",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Reconnecting immediately in onclose: a failing server is flooded by its own clients.",
+                                        "Not clearing the retry timer on teardown: a closed component opens a new socket later.",
+                                        "Assuming readyState OPEN means the peer is reachable: half-open connections need heartbeats."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Extend the connect function with a heartbeat that closes the socket if no message arrives for 45 seconds.",
+                                        "starterCode": "let lastSeen = Date.now();\n// TODO: check on an interval and close when stale",
+                                        "hints": [
+                                            "Update the timestamp in onmessage and have the server send pings as messages.",
+                                            "Clear the interval both on close and on teardown."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "WebSocket API (MDN)",
+                                            "url": "https://developer.mozilla.org/en-US/docs/Web/API/WebSocket",
+                                            "license": "CC BY-SA 2.5"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -349,32 +685,83 @@
                                     "level": "subsection",
                                     "title": "Merging Live Updates into a Cache",
                                     "parentId": "14.2.2.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "The hard part of real-time UI is not receiving messages but fitting them into data you already fetched. If your screen reads from a query cache, live events should update that cache, so there is one source of truth. A second store for \"live\" data soon disagrees with the fetched one.\n\nThere are two strategies. Invalidate: the event only says that something changed, and you refetch. It is simple, always consistent with server logic (sorting, permissions, computed fields), and costs a request per burst; debounce or batch events if they are frequent. Patch: the event carries the new entity and you write it with setQueryData. It is instant and cheap, but you are now reimplementing server rules on the client. Does the updated item still match the filter? Where does it sort? Does a new item belong on page one? A common hybrid patches the fields that are safe and invalidates lists whose membership may change.\n\nUpdates must be immutable. Return a new object for what changed and the same reference for what did not, so that structural sharing and memoization still work. Mutating cached data in place leaves React unaware.\n\nWatch for races with fetching. A refetch that started before an event can finish after your patch and overwrite it with older data. Cancel in-flight queries before patching, or compare versions when you apply either one. Patching a key that nothing has fetched should be ignored rather than creating a partial entry that the UI treats as complete: the updater can return undefined to leave the cache untouched.\n\nOptimistic mutations interact with events too. Your own change often comes back over the socket. If you already applied it, applying it again must be harmless, which is a reason to prefer \"set to this value\" events over \"increment by one\". And after any reconnect, invalidate everything the channel fed, because you cannot know what you missed.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Patch an entity and invalidate lists",
+                                            "language": "ts",
+                                            "code": "import { QueryClient } from \"@tanstack/react-query\";\n\ntype Task = { id: string; title: string; version: number };\n\nexport function applyTaskEvent(client: QueryClient, task: Task) {\n    client.setQueryData<Task>([\"task\", task.id], (old) => {\n        // Nothing cached: leave it, do not invent an entry.\n        if (!old) {\n            return undefined;\n        }\n        // Keep the newer of the two.\n        return task.version > old.version ? task : old;\n    });\n\n    // Sorting and filtering are server rules, so refetch the lists.\n    void client.invalidateQueries({ queryKey: [\"tasks\"] });\n}",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Mutating the cached array with push: the reference is unchanged and components do not re-render.",
+                                        "Inserting every new item into every cached list: filtered and paginated lists become wrong.",
+                                        "Ignoring in-flight refetches: an older response can overwrite a newer live value."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "A socket reports that a comment was deleted. Update the cached comment list and the comment count without a refetch.",
+                                        "starterCode": "type Comment = { id: string; postId: string; text: string };\n// Cache keys: [\"comments\", postId] and [\"post\", postId]",
+                                        "hints": [
+                                            "Filter into a new array and keep the old one if nothing was removed.",
+                                            "Deleting twice must not decrement twice: derive the change from whether the item was present."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "TanStack Query: Updates from mutation responses and optimistic updates",
+                                            "url": "https://tanstack.com/query/latest/docs/framework/react/guides/optimistic-updates",
+                                            "license": "MIT"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "14.2.2.2.2",
                                     "level": "subsection",
                                     "title": "Ordering and Duplicate Messages",
                                     "parentId": "14.2.2.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Networks deliver at most once, at least once, or in an order you did not expect, depending on how the system is built. A single WebSocket preserves order, but reconnects, multiple server instances, fan-out through a queue and a parallel HTTP fetch all break the assumption. Robust clients make the order and the count of deliveries not matter.\n\nVersions solve ordering. If each entity carries a monotonically increasing version assigned by the server, apply an update only when it is newer than what you hold. Do not use client clocks, and be careful with server timestamps from several machines, which skew. Versions per entity are enough for \"latest value wins\". A sequence number per stream lets you also detect gaps: if you expect 41 and receive 43, something is missing, so request a replay or refetch a snapshot.\n\nDeduplication solves repeats. Give every event an ID and remember recently seen ones in a bounded structure, since an unbounded set is a leak in a page open all week. Better still, make applying an event idempotent: \"status is now paid\" can be applied any number of times, while \"add 5 to the total\" cannot.\n\nThe snapshot-plus-stream start-up has its own race. If you fetch first and then subscribe, events in between are lost. Subscribe first, buffer, fetch the snapshot with its version, then apply buffered events newer than it.\n\nFor your own writes, send a client-generated ID with the request. The server stores it and returns the original result on a retry, and echoes it in the broadcast, so you can match the event to your optimistic entry instead of showing the item twice.\n\nThese rules cost little when designed in and a great deal later, because the symptoms (a status that flips back, a duplicated message) appear only under load or poor networks. Test them directly: feed your merge function shuffled and duplicated events and assert the same final state.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A merge that ignores order and repeats",
+                                            "language": "ts",
+                                            "code": "type Item = { id: string; version: number; status: string };\n\nexport function merge(\n    current: ReadonlyMap<string, Item>,\n    incoming: Item,\n): ReadonlyMap<string, Item> {\n    const held = current.get(incoming.id);\n\n    // Older or repeated events change nothing, not even the reference.\n    if (held && held.version >= incoming.version) {\n        return current;\n    }\n\n    return new Map(current).set(incoming.id, incoming);\n}",
+                                            "runnable": true
+                                        },
+                                        {
+                                            "title": "Detecting a gap in a stream",
+                                            "language": "ts",
+                                            "code": "export function createSequencer(onGap: () => void) {\n    let last = 0;\n\n    return (seq: number): boolean => {\n        // Already applied.\n        if (seq <= last) {\n            return false;\n        }\n        // Something is missing, so the caller must resynchronise.\n        if (seq > last + 1) {\n            onGap();\n        }\n        last = seq;\n        return true;\n    };\n}",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Ordering by the client's clock: devices disagree by minutes.",
+                                        "Applying delta events without deduplication: one redelivery corrupts a counter until reload.",
+                                        "Fetching the snapshot before subscribing: events in the gap are lost."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write a test that shuffles and duplicates a list of versioned events and checks that merge always ends in the same state.",
+                                        "starterCode": "const events = [\n    { id: \"a\", version: 1, status: \"new\" },\n    { id: \"a\", version: 2, status: \"paid\" },\n];",
+                                        "hints": [
+                                            "Reduce the events in several permutations and compare the results.",
+                                            "Include a repeat of an old version after the newest one."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "WebSocket API (MDN)",
+                                            "url": "https://developer.mozilla.org/en-US/docs/Web/API/WebSocket",
+                                            "license": "CC BY-SA 2.5"
+                                        },
+                                        {
+                                            "name": "HTML Standard: Server-sent events",
+                                            "url": "https://html.spec.whatwg.org/multipage/server-sent-events.html",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -397,32 +784,82 @@
                                     "level": "subsection",
                                     "title": "Service Workers and Caching Strategies",
                                     "parentId": "14.2.3.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A service worker is a script that runs apart from your page and can intercept its network requests. It is what lets an app open with no network. It needs HTTPS (localhost is allowed), has no DOM, and can be stopped by the browser at any time, so keep state in the Cache API or IndexedDB, not in variables.\n\nChoose a strategy per resource. Cache first suits files whose name contains a content hash, because they never change. Network first suits HTML and data that should be fresh, with the cache as the offline fallback; set a timeout so that a poor connection does not feel worse than no connection. Stale while revalidate answers from the cache at once and updates it in the background, good for avatars or catalogues where slightly old is fine. Network only suits writes and anything sensitive. Precaching stores the application shell during install, so the first offline load works; tools such as Workbox or vite-plugin-pwa generate the file list with revisions.\n\nThe lifecycle is where bugs live. A new worker installs in the background and then waits until every tab controlled by the old one is closed; a reload is not enough. That protects you from a page running old code against new caches. Calling skipWaiting and clients.claim takes over immediately, but then an open page may request chunks that the new cache no longer holds. A safer pattern shows \"a new version is ready\" and activates when the user accepts.\n\nPlan for removal. A broken worker that serves cached HTML can trap users on an old release, so serve the worker script with revalidation, keep HTML network first, and be able to deploy a worker that unregisters itself. Delete old caches in activate, respect storage quotas, and never cache personalised responses in a shared cache key: the next user on the same device could receive them. Clear them on logout.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Strategy per request with Workbox",
+                                            "language": "ts",
+                                            "code": "import { registerRoute } from \"workbox-routing\";\nimport { CacheFirst, NetworkFirst, StaleWhileRevalidate } from \"workbox-strategies\";\n\n// Hashed build assets never change under the same name.\nregisterRoute(\n    ({ url }) => url.pathname.startsWith(\"/assets/\"),\n    new CacheFirst({ cacheName: \"assets\" }),\n);\n\n// Pages: fresh when possible, cached when offline or slow.\nregisterRoute(\n    ({ request }) => request.mode === \"navigate\",\n    new NetworkFirst({ cacheName: \"pages\", networkTimeoutSeconds: 3 }),\n);\n\nregisterRoute(\n    ({ url }) => url.pathname.startsWith(\"/avatars/\"),\n    new StaleWhileRevalidate({ cacheName: \"avatars\" }),\n);",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Serving HTML cache first: users can be stuck on an old release indefinitely.",
+                                        "Calling skipWaiting without handling open tabs: lazy chunks from the old build fail to load.",
+                                        "Caching authenticated responses and keeping them after logout."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Choose a strategy for the app shell, hashed scripts, a product list, a user's invoices and a POST request. Justify each.",
+                                        "starterCode": "// shell: ?\n// hashed scripts: ?\n// product list: ?\n// invoices: ?\n// POST /orders: ?",
+                                        "hints": [
+                                            "Ask what happens to the user if the answer is an hour old.",
+                                            "Writes are not cached; they are queued by a different mechanism."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Service Worker API (MDN)",
+                                            "url": "https://developer.mozilla.org/en-US/docs/Web/API/ServiceWorker_API",
+                                            "license": "CC BY-SA 2.5"
+                                        },
+                                        {
+                                            "name": "The service worker lifecycle (web.dev)",
+                                            "url": "https://web.dev/articles/service-worker-lifecycle",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "14.2.3.1.2",
                                     "level": "subsection",
                                     "title": "Queuing Writes and Resolving Conflicts",
                                     "parentId": "14.2.3.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Offline reading is caching; offline writing is distributed systems. A queued write must survive reloads, be sent once in effect, keep its order where order matters, and cope with the data having changed in the meantime.\n\nStore the queue in IndexedDB as intentions (\"rename task 7 to X\"), not as closures, since functions cannot be serialized. Each entry carries a client-generated idempotency key, so a retry after a lost response does not create a second record. New entities need a temporary client ID that later entries can refer to, mapped to the server ID when it arrives, or let the client generate the final UUID. Flush on reconnect and on startup. The Background Sync API can flush from a service worker, but browser support is limited (chiefly Chromium), so treat it as an extra.\n\nTanStack Query covers much of this: with the default network mode, mutations pause when offline; persisting the cache and registering the mutation function with setMutationDefaults lets them resume after a reload with resumePausedMutations; a scope ID makes related mutations run one at a time. The online signal means \"there is a network interface\", not \"the server is reachable\", so failures must still retry with backoff.\n\nConflicts need a product decision, not just code. Send the version you edited (for HTTP, If-Match with an ETag) and let the server reject a stale write with 412 or 409. Then choose: last write wins (simple, silently loses work), merge non-overlapping fields, or show both and ask. Data that many people edit concurrently may need CRDTs or operational transforms, which libraries such as Yjs or Automerge provide at the cost of size and a different data model.\n\nShow the truth in the UI: mark pending items, let the user see and discard failures, and never drop a permanently rejected write without telling them. A 400 should leave the queue; a 503 should stay and retry.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Resumable mutations with TanStack Query",
+                                            "language": "ts",
+                                            "code": "import { QueryClient, onlineManager } from \"@tanstack/react-query\";\n\ntype Rename = { id: string; title: string; key: string };\n\nexport const queryClient = new QueryClient();\n\n// A default function lets a restored mutation run after a reload.\nqueryClient.setMutationDefaults([\"renameTask\"], {\n    mutationFn: async ({ id, title, key }: Rename) => {\n        const res = await fetch(`/tasks/${id}`, {\n            method: \"PUT\",\n            headers: { \"Idempotency-Key\": key },\n            body: JSON.stringify({ title }),\n        });\n        if (!res.ok) {\n            throw new Error(`HTTP ${res.status}`);\n        }\n    },\n    // Renames are sent one at a time, in order.\n    scope: { id: \"tasks\" },\n});\n\nonlineManager.subscribe((online) => {\n    if (online) {\n        void queryClient.resumePausedMutations();\n    }\n});",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Retrying without an idempotency key: a lost response turns into a duplicate order.",
+                                        "Persisting a mutation without a default mutationFn: after reload it cannot run.",
+                                        "Treating navigator.onLine as proof that the server is reachable."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Design the queue entry and flush loop for creating a note offline and then editing it before it was ever sent.",
+                                        "starterCode": "type QueueEntry = { op: \"create\" | \"update\" };",
+                                        "hints": [
+                                            "Give the note its ID on the client.",
+                                            "Stop the loop on a temporary error, and remove the entry only on success or a permanent rejection."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "TanStack Query: Mutations",
+                                            "url": "https://tanstack.com/query/latest/docs/framework/react/guides/mutations",
+                                            "license": "MIT"
+                                        },
+                                        {
+                                            "name": "TanStack Query: Network mode",
+                                            "url": "https://tanstack.com/query/latest/docs/framework/react/guides/network-mode",
+                                            "license": "MIT"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -454,48 +891,118 @@
                                     "level": "subsection",
                                     "title": "Design Tokens and Theming",
                                     "parentId": "14.3.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Design tokens are named design decisions (colours, spacing, type sizes, radii, durations) stored as data, so that code and design tools share one source. A token name should describe intent, not appearance. Teams usually layer them: primitive tokens (blue.600), semantic tokens that refer to primitives (color.action.background), and occasionally component tokens for real exceptions. Components use only semantic tokens. That indirection is what makes theming cheap: a dark or brand theme changes which primitive a semantic name points to, and no component changes.\n\nThe Design Tokens Community Group published the first stable version of its format in October 2025 (a W3C community report, not a W3C standard). Each token is a JSON object with $value and $type, aliases use braces such as \"{color.blue.600}\", and colour and dimension values are structured objects. Tools like Style Dictionary transform such files into CSS variables, TypeScript constants and native platform code. Check which version of the format your tool supports.\n\nOn the web, emit CSS custom properties and switch themes by changing an attribute on a root element. Unlike a React context theme, this does not re-render the tree, works in server-rendered HTML, and nests naturally for a dark panel inside a light page. Apply the stored or system preference with a small script before first paint, or users see a flash of the wrong theme. Set color-scheme so native controls and scrollbars match.\n\nTheming is also an accessibility contract. Contrast must be checked for each theme and state, since a pair that passes in light mode may fail in dark. Honour prefers-reduced-motion through motion tokens, and remember forced colors mode, where the system replaces your palette.\n\nThe governance question matters more than the file format: who may add a token, how a rename is released, and how raw hex values are kept out of components (a lint rule helps). A token set that grows one value per design request stops being a system and becomes a list.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Tokens in the 2025.10 format",
+                                            "language": "json",
+                                            "code": "{\n    \"color\": {\n        \"$type\": \"color\",\n        \"blue-600\": {\n            \"$value\": { \"colorSpace\": \"srgb\", \"components\": [0.145, 0.388, 0.922] }\n        },\n        \"action-background\": { \"$value\": \"{color.blue-600}\" }\n    },\n    \"space\": {\n        \"$type\": \"dimension\",\n        \"md\": { \"$value\": { \"value\": 1, \"unit\": \"rem\" } }\n    }\n}"
+                                        },
+                                        {
+                                            "title": "Switching themes without re-rendering",
+                                            "language": "tsx",
+                                            "code": "type Theme = \"light\" | \"dark\";\n\nexport function ThemeToggle() {\n    const set = (theme: Theme) => {\n        // CSS reacts to the attribute; React does not re-render the tree.\n        document.documentElement.dataset.theme = theme;\n        localStorage.setItem(\"theme\", theme);\n    };\n\n    return (\n        <>\n            <button onClick={() => set(\"light\")}>Light</button>\n            <button onClick={() => set(\"dark\")}>Dark</button>\n        </>\n    );\n}",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Naming tokens after their appearance, such as blueText: a theme that changes the colour makes the name lie.",
+                                        "Letting components use primitive tokens: themes then need component changes.",
+                                        "Reading the theme in an effect only: the first paint flashes the default theme."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Define semantic tokens for a button in light and dark themes, with CSS variables and no hex values in the component.",
+                                        "starterCode": ".button {\n    background: #2563eb;\n    color: #ffffff;\n}",
+                                        "hints": [
+                                            "Declare the variables on :root and override them under [data-theme=\"dark\"].",
+                                            "Check the contrast of both pairs."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Design Tokens Format Module 2025.10",
+                                            "url": "https://w3c.github.io/cg-reports/design-tokens/CG-FINAL-format-20251028/",
+                                            "license": "W3C Community Final Specification Agreement"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "14.3.1.1.2",
                                     "level": "subsection",
                                     "title": "Component API Guidelines",
                                     "parentId": "14.3.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A shared component's props are a public API with many consumers you cannot see. Changing it later is expensive, so design for the uses you can predict and leave escape hatches for the rest.\n\nStart from the native element. A Button should accept everything a button accepts, using ComponentProps<\"button\">, spread the rest onto the element, and merge className and event handlers instead of replacing them. That keeps type, disabled, aria attributes, form behaviour and analytics hooks working without a new prop for each. In React 19, ref is an ordinary prop on function components, so forwardRef is no longer needed for new code.\n\nPrefer composition over configuration. A Card with title, subtitle, footerButtons and showDivider props grows forever. A Card that takes children, or compound parts such as Dialog.Title and Dialog.Actions, lets consumers arrange content you did not foresee. Compound components cost more to build and can be misused, so use context to fail loudly when a part is outside its parent.\n\nMake invalid combinations impossible with types. A variant union beats booleans such as primary and danger that can both be true. A discriminated union can require href when the component renders a link. Do not go so far that error messages become unreadable.\n\nDecide the state model. Stateful components should work both controlled (value plus onChange) and uncontrolled (defaultValue), like native inputs, and must not switch between the two during their life. Accessibility is part of the API: keyboard behaviour, focus management and labelling should be correct by default, which is why teams often build on headless libraries such as React Aria, Radix or Base UI. Require an accessible name for icon-only buttons in the types.\n\nFinally, write down consistency rules (onChange versus onValueChange, size names, how to pass an icon). Predictability across fifty components matters more than the elegance of any one.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A button that stays a button",
+                                            "language": "tsx",
+                                            "code": "import { type ComponentProps } from \"react\";\n\ntype ButtonProps = ComponentProps<\"button\"> & {\n    variant?: \"primary\" | \"secondary\" | \"danger\";\n};\n\nexport function Button({\n    variant = \"secondary\",\n    className,\n    type = \"button\",\n    ...rest\n}: ButtonProps) {\n    return (\n        <button\n            // ref is inside rest: React 19 passes it as a normal prop.\n            {...rest}\n            type={type}\n            className={[\"btn\", `btn-${variant}`, className]\n                .filter(Boolean)\n                .join(\" \")}\n        />\n    );\n}",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Spreading rest after your own handlers: a consumer's onClick silently replaces yours.",
+                                        "Modelling variants as several booleans: contradictory combinations compile.",
+                                        "Removing the native focus outline without a visible replacement."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Design the props of a TextField that supports a label, an error message and both controlled and uncontrolled use.",
+                                        "starterCode": "type TextFieldProps = {\n    label: string;\n};",
+                                        "hints": [
+                                            "Build on ComponentProps<\"input\"> so value and defaultValue already work.",
+                                            "Connect the error to the input with aria-describedby and aria-invalid, using useId."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "React 19 release notes (react.dev)",
+                                            "url": "https://react.dev/blog/2024/12/05/react-19",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "14.3.1.1.3",
                                     "level": "subsection",
                                     "title": "Documenting with Storybook",
                                     "parentId": "14.3.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Storybook renders components in isolation, one story per meaningful state: loading, empty, error, long text, right-to-left, disabled. Stories are ordinary modules in Component Story Format: a default export (meta) naming the component, and named exports with args. Because args are data, the controls panel can change them, and the autodocs feature can generate a reference page from stories and prop types.\n\nThe deeper value is that a story is a reusable test fixture. A play function can click and type, then assert with the testing utilities from storybook/test, and the Vitest addon runs stories as tests in a real browser. The accessibility addon checks each story. So one artifact serves documentation, development, interaction tests and, with a screenshot service, visual regression. Write a state once and use it four ways.\n\nVersion notes matter here. Storybook 10 is ESM-only and introduced CSF factories (preview.meta and meta.story) that infer types without annotations; Storybook 11 made them stable, and the older test-runner package is incompatible with it, so tests move to the Vitest addon. CSF 3 with satisfies Meta remains common, so read the version in package.json before copying examples.\n\nThe failure mode is decay. Stories that are not run become wrong. Run them in CI, keep them next to the component, and delete those that repeat each other. Components that fetch data or read a router need providers; put them in decorators and mock the network (for example with Mock Service Worker) rather than adding test-only props to the component.\n\nDocumentation is more than props tables. Say when to use the component and when not to, show one correct and one incorrect usage, and state the accessibility contract. That is what stops three teams from building a second dropdown. Measure adoption too: a design system that teams bypass is a signal about its API or its support, not only about their discipline.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A story with an interaction test (CSF 3)",
+                                            "language": "tsx",
+                                            "code": "import { type Meta, type StoryObj } from \"@storybook/react-vite\";\nimport { expect, fn } from \"storybook/test\";\n\nfunction SaveButton({ onSave }: { onSave: () => void }) {\n    return <button onClick={onSave}>Save</button>;\n}\n\nconst meta = {\n    component: SaveButton,\n    // fn() is a spy, so the test can check the call.\n    args: { onSave: fn() },\n} satisfies Meta<typeof SaveButton>;\n\nexport default meta;\n\nexport const CallsOnSave: StoryObj<typeof meta> = {\n    play: async ({ args, canvas, userEvent }) => {\n        await userEvent.click(canvas.getByRole(\"button\", { name: \"Save\" }));\n        await expect(args.onSave).toHaveBeenCalledOnce();\n    },\n};",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Writing only the happy-path story: empty, error and long-content bugs stay hidden.",
+                                        "Never running stories in CI: they drift from the component and mislead readers.",
+                                        "Adding props only for stories instead of using decorators and mocks."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write stories for a UserList component covering loading, empty, error and 100 items.",
+                                        "starterCode": "export default { component: UserList };",
+                                        "hints": [
+                                            "Make the state an arg, or mock the request per story.",
+                                            "Name each story after the situation, not after the props."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Storybook: Component Story Format",
+                                            "url": "https://storybook.js.org/docs/api/csf",
+                                            "license": "MIT"
+                                        },
+                                        {
+                                            "name": "Storybook 11 announcement coverage (InfoQ)",
+                                            "url": "https://www.infoq.com/news/2026/12/storybook-11-agent-skills/",
+                                            "license": "InfoQ terms"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -518,48 +1025,132 @@
                                     "level": "subsection",
                                     "title": "Exports Map and Module Formats",
                                     "parentId": "14.3.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "The exports field of package.json is the front door of a library. It lists which paths consumers may import and which file each condition gets. Once it exists, any path not listed is inaccessible, so adding exports to a published package is itself a breaking change for people who deep imported.\n\nConditions are matched in the order written, so put the most specific first and default last. \"types\" should come first within its branch. \"import\" and \"require\" select by the syntax of the consumer; \"react-server\" lets a package offer a different build to Server Components. Provide subpaths such as \"./button\" for separate entry points, and include \"./package.json\" only if tools need it.\n\nThe big decision is module format. Publishing only ES modules is now practical: require(esm) is enabled by default in current Node releases (20.19 and 22.12 onward), so CommonJS consumers can require an ESM package, provided it has no top-level await. Shipping both ESM and CommonJS still helps older environments but risks the dual package hazard: two copies of a module are loaded, so a React context, a singleton or an instanceof check silently fails. For a component library this shows up as \"the provider is there but useTheme says it is missing\".\n\nSet \"type\": \"module\", and emit relative imports with file extensions, because Node's ESM resolver requires them. Preserve module structure (one output file per source file) so bundlers can drop unused components, and keep \"use client\" directives in the output, since some bundlers strip them and server components then fail to import your library.\n\nTest the published artifact, not the source. Run npm pack, install the tarball in a small consumer app for each environment you support, and build it. Workspace links hide mistakes such as a missing file in \"files\", or a dependency that only resolves because the monorepo root has it.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "An ESM-only library manifest",
+                                            "language": "json",
+                                            "code": "{\n    \"name\": \"@acme/ui\",\n    \"version\": \"2.0.0\",\n    \"type\": \"module\",\n    \"files\": [\"dist\"],\n    \"exports\": {\n        \".\": {\n            \"types\": \"./dist/index.d.ts\",\n            \"default\": \"./dist/index.js\"\n        },\n        \"./button\": {\n            \"types\": \"./dist/button.d.ts\",\n            \"default\": \"./dist/button.js\"\n        },\n        \"./styles.css\": \"./dist/styles.css\"\n    },\n    \"sideEffects\": [\"**/*.css\"],\n    \"peerDependencies\": {\n        \"react\": \"^18.0.0 || ^19.0.0\",\n        \"react-dom\": \"^18.0.0 || ^19.0.0\"\n    }\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Putting default before types: the later condition is never reached.",
+                                        "Shipping ESM and CJS builds that each create a context: consumers can load both and the provider is not found.",
+                                        "Adding an exports map in a minor release: deep imports that worked before now fail."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Publish the icons of a library under @acme/ui/icons/<name> without listing 400 entries.",
+                                        "starterCode": "\"exports\": {\n    \".\": \"./dist/index.js\"\n}",
+                                        "hints": [
+                                            "Exports supports a * pattern on both sides.",
+                                            "Give the pattern its own types condition."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Node.js: Package entry points",
+                                            "url": "https://nodejs.org/api/packages.html",
+                                            "license": "MIT"
+                                        },
+                                        {
+                                            "name": "require(esm) in Node.js: from experiment to stability",
+                                            "url": "https://joyeecheung.github.io/blog/2025/12/30/require-esm-in-node-js-from-experiment-to-stability/",
+                                            "license": "Author's terms"
+                                        },
+                                        {
+                                            "name": "TypeScript: Modules reference",
+                                            "url": "https://www.typescriptlang.org/docs/handbook/modules/reference.html",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "14.3.2.1.2",
                                     "level": "subsection",
                                     "title": "Shipping Types and Checking Them",
                                     "parentId": "14.3.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "For TypeScript consumers the declaration files are part of your API, and they can be broken while your own build is green. Emit them with declaration (and declarationMap, so \"go to definition\" lands in source if you ship it). isolatedDeclarations makes exports require explicit types, which keeps public types deliberate and lets fast tools emit them.\n\nTypes must describe the JavaScript that will run. TypeScript resolves a declaration according to the consumer's moduleResolution setting, and the format of a .d.ts file follows the package type and extension just like a .js file. Pointing a CommonJS require branch at an ESM declaration, or omitting file extensions in declaration imports, produces errors that only some consumers see: \"resolution works in my app and fails in yours\". So check the packed artifact with a tool such as Are The Types Wrong, which resolves your package the way different TypeScript modes would, and publint for manifest mistakes. Run both in CI against npm pack output.\n\nTest the types as behaviour. A generic component whose inference degrades to unknown compiles fine inside the library. Keep type tests that use the library as a consumer would, with @ts-expect-error on the usages that must fail, and run them against the minimum TypeScript version you claim to support.\n\nWatch for leaks. An exported function that returns a type from a devDependency breaks consumers who do not have it; make it a dependency or define your own type. Inferred types can expand into large anonymous structures that are slow and unreadable, so name and export the types that appear in your public surface, including the props of every exported component.\n\nskipLibCheck in a consumer's project hides errors inside declaration files but not wrong resolution or wrong shapes, so do not rely on it. And treat a type-only change that makes previously valid code fail as a breaking change, or at least announce it, since it breaks someone's build.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Checking the packed package in CI",
+                                            "language": "bash",
+                                            "code": "npm run build\nnpm pack\n# Resolve the tarball as different TypeScript consumers would\nnpx @arethetypeswrong/cli ./acme-ui-2.0.0.tgz --profile esm-only\nnpx publint"
+                                        },
+                                        {
+                                            "title": "A type test",
+                                            "language": "tsx",
+                                            "code": "type SelectProps<T> = {\n    options: T[];\n    onChange: (value: T) => void;\n};\n\ndeclare function Select<T>(props: SelectProps<T>): null;\n\nexport const ok = (\n    <Select options={[1, 2]} onChange={(n) => n.toFixed()} />\n);\n\nexport const bad = (\n    // @ts-expect-error: the value is a number, not a string\n    <Select options={[1, 2]} onChange={(n) => n.toUpperCase()} />\n);",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Testing only against workspace source: the published declarations are never exercised.",
+                                        "Exporting a component without exporting its props type: consumers cannot wrap it cleanly.",
+                                        "Relying on consumers' skipLibCheck: wrong resolution still breaks their build."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Add a type test proving that your Button rejects variant=\"huge\" and accepts native button attributes.",
+                                        "starterCode": "import { Button } from \"@acme/ui\";",
+                                        "hints": [
+                                            "Use @ts-expect-error on the line that must fail; it errors if the line ever becomes valid.",
+                                            "Include the test file in a tsc --noEmit run."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Are The Types Wrong?",
+                                            "url": "https://github.com/arethetypeswrong/arethetypeswrong.github.io",
+                                            "license": "MIT"
+                                        },
+                                        {
+                                            "name": "TypeScript: Modules reference",
+                                            "url": "https://www.typescriptlang.org/docs/handbook/modules/reference.html",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "14.3.2.1.3",
                                     "level": "subsection",
                                     "title": "Peer Dependencies and Tree Shaking",
                                     "parentId": "14.3.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "React must exist exactly once in an application. Two copies give \"Invalid hook call\" errors and contexts that do not connect, because each copy has its own dispatcher and identities. A library therefore lists react and react-dom in peerDependencies: the app provides them. Also list them in devDependencies so you can build and test, and mark them external in the bundler so they are not copied into your output. Forgetting external is the classic mistake: the peer declaration is correct, yet the bundle contains React.\n\nChoose ranges honestly. \"^18.0.0 || ^19.0.0\" is a claim you must test, for example with a CI matrix. Include react/jsx-runtime in the externals. Put a peer only on things the consumer must share or choose (React, a router, a styling runtime); ordinary utilities belong in dependencies, where the package manager can dedupe them. Optional integrations use peerDependenciesMeta with optional: true, and their code must not be imported from the main entry, or the build fails for people without the package. npm 7 and later install peers automatically and report conflicts, so an overly narrow range blocks installs.\n\nTree shaking lets a consumer keep only what they use. It depends on static import and export syntax, on separate modules rather than one large bundled file, and on the bundler knowing that importing a module has no side effects. Top-level code such as calling createStyles, assigning a displayName or registering an icon can keep a module alive. Declare sideEffects in package.json and list the files that really have them, usually CSS. A call that creates a value can be annotated with /*#__PURE__*/.\n\nVerify with evidence: build a sample app that imports one small component and inspect the output. A size budget in CI (size-limit, or a bundle analyzer) catches the day someone adds a shared import that drags in a date library for every button.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Externalising peers in a Vite library build",
+                                            "language": "ts",
+                                            "code": "import { defineConfig } from \"vite\";\n\nexport default defineConfig({\n    build: {\n        lib: { entry: \"src/index.ts\", formats: [\"es\"] },\n        rolldownOptions: {\n            // Matches react, react-dom and their subpaths.\n            external: [/^react($|\\/)/, /^react-dom($|\\/)/],\n            output: { preserveModules: true, preserveModulesRoot: \"src\" },\n        },\n    },\n});",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Listing React in dependencies: the app can end up with two copies and invalid hook calls.",
+                                        "Externalising \"react\" only as a string: react/jsx-runtime is still bundled.",
+                                        "Declaring sideEffects: false while components import CSS files."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "A consumer sees Invalid hook call only when using your library through npm link. Explain the cause and fix it for development.",
+                                        "starterCode": "// consumer/vite.config.ts\nexport default {};",
+                                        "hints": [
+                                            "The linked folder resolves React from its own node_modules.",
+                                            "resolve.dedupe in the consumer, or testing with a packed tarball, avoids the second copy."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Node.js: Package entry points",
+                                            "url": "https://nodejs.org/api/packages.html",
+                                            "license": "MIT"
+                                        },
+                                        {
+                                            "name": "Vite: Performance (avoid barrel files)",
+                                            "url": "https://vite.dev/guide/performance",
+                                            "license": "MIT"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -574,32 +1165,91 @@
                                     "level": "subsection",
                                     "title": "Semantic Versioning and Changesets",
                                     "parentId": "14.3.2.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Semantic versioning encodes compatibility: MAJOR for breaking changes, MINOR for added features, PATCH for fixes. Consumers' caret ranges depend on that promise, since ^2.3.0 accepts every later 2.x release automatically. Below 1.0.0 the rules loosen, and caret treats a minor bump as breaking.\n\nFor a UI library, \"breaking\" is wider than the TypeScript signature. Changing DOM structure that consumers style or test, renaming a CSS class or token, altering focus behaviour, raising the minimum React or Node version, or removing an export path can all break people. Write down what your public API includes, so the argument happens once.\n\nChangesets moves the version decision to the moment a change is made. A contributor adds a small markdown file naming the affected packages, the bump type and a sentence for users. The file is reviewed in the pull request, when the author still knows the impact. On release, changeset version consumes the files, updates versions and changelogs, and bumps internal dependents; changeset publish publishes packages whose version is not yet on the registry. A CI action can maintain a \"Version Packages\" pull request so that releasing is one merge. Prerelease mode produces next tags for risky changes.\n\nPublish from CI, not a laptop. npm trusted publishing uses OpenID Connect from a supported CI provider instead of a long-lived token; it needs a recent npm (11.5.1 or later) and Node, plus id-token: write on GitHub Actions, and adds provenance automatically for public packages from public repositories.\n\nPlan deprecation as part of releasing. Mark old APIs with @deprecated in JSDoc, warn in development, provide a codemod for mechanical migrations, and keep the old path for at least one major version when you can. A published version cannot be overwritten, so a bad release is fixed by publishing a new one and, if needed, npm deprecate on the old.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A changeset file",
+                                            "language": "md",
+                                            "code": "---\n\"@acme/ui\": major\n\"@acme/tokens\": minor\n---\n\nRemove the `primary` boolean from Button. Use `variant=\"primary\"`.\nRun `npx @acme/codemods button-variant` to migrate."
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Shipping a breaking change as a minor: every caret range pulls it in on the next install.",
+                                        "Deciding bump types at release time from commit messages alone: the impact is forgotten.",
+                                        "Storing a long-lived npm token in CI when trusted publishing is available."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Decide the bump type for: a new optional prop, a fixed focus bug, a new required peer dependency, and a renamed CSS variable.",
+                                        "starterCode": "# new optional prop: ?\n# focus fix: ?\n# new required peer: ?\n# renamed CSS variable: ?",
+                                        "hints": [
+                                            "Ask whether an existing consumer can upgrade without changing anything.",
+                                            "Styling hooks that consumers rely on are part of the API."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Semantic Versioning 2.0.0",
+                                            "url": "https://semver.org/",
+                                            "license": "CC BY 3.0"
+                                        },
+                                        {
+                                            "name": "Changesets",
+                                            "url": "https://github.com/changesets/changesets",
+                                            "license": "MIT"
+                                        },
+                                        {
+                                            "name": "npm: Trusted publishing",
+                                            "url": "https://docs.npmjs.com/trusted-publishers",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "14.3.2.2.2",
                                     "level": "subsection",
                                     "title": "Compiling a Library with React Compiler",
                                     "parentId": "14.3.2.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "React Compiler memoizes components and hooks at build time. For a library, compile before publishing: consumers then get the optimised output whether or not they run the compiler, and you never ask their build to process your source.\n\nThe main question is React version support. The compiler's output uses a memo cache from the runtime. React 19 provides it; for React 17 or 18 set the target option to your minimum major version and add react-compiler-runtime to dependencies (not devDependencies), so that the import in your published code resolves. If you claim support for 17 and 18 and forget this, consumers on those versions get \"cannot find module\" or a missing-function error that your React 19 development setup never shows. Keep the runtime external or bundled consistently and check the packed output.\n\nThe compiler assumes your code follows the Rules of React: pure rendering, no mutation of props or state, hooks called unconditionally. Code that breaks them may behave differently once memoized, for example a value read from a mutable external object during render that no longer updates. The React ESLint plugin reports many violations, and the compiler skips functions it can see it cannot optimise. It cannot detect everything, so test the compiled build.\n\nThe React documentation advises running the test suite against the compiled code and also in a configuration that bypasses the compiler, which catches both compiler-specific problems and code that only works because of it. Run the matrix of supported React versions against the built package.\n\nWeigh the costs: slightly more code per component, output that is harder to read when debugging (ship source maps), and a build step that now depends on Babel even if the rest of your pipeline does not. Do not remove manual useMemo blindly from a published library: where a stable identity is part of the contract, such as a value put in context or passed to consumers' effects, keep it explicit or prove by test that compiled output preserves it.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Compiler options for a library that supports React 18",
+                                            "language": "ts",
+                                            "code": "import { transformAsync } from \"@babel/core\";\n\nexport async function compile(code: string, filename: string) {\n    const result = await transformAsync(code, {\n        filename,\n        plugins: [[\"babel-plugin-react-compiler\", { target: \"18\" }]],\n        presets: [\n            \"@babel/preset-typescript\",\n            [\"@babel/preset-react\", { runtime: \"automatic\", development: false }],\n        ],\n        sourceMaps: true,\n    });\n\n    return result;\n}",
+                                            "runnable": true
+                                        },
+                                        {
+                                            "title": "The matching manifest",
+                                            "language": "json",
+                                            "code": "{\n    \"dependencies\": { \"react-compiler-runtime\": \"^1.0.0\" },\n    \"peerDependencies\": { \"react\": \"^18.0.0 || ^19.0.0\" }\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Putting react-compiler-runtime in devDependencies: the published import cannot be resolved.",
+                                        "Testing only the uncompiled source: consumers run code your tests never executed.",
+                                        "Claiming React 18 support while leaving the default target of 19."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Add a CI matrix that runs your tests against the built package with React 18 and React 19.",
+                                        "starterCode": "strategy:\n  matrix:\n    react: []",
+                                        "hints": [
+                                            "Install the React version after npm ci, then run tests that import from dist.",
+                                            "Include react-dom and the type packages of the same major."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Compiling Libraries (react.dev)",
+                                            "url": "https://react.dev/reference/react-compiler/compiling-libraries",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "React Compiler target option (react.dev)",
+                                            "url": "https://react.dev/reference/react-compiler/target",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -622,32 +1272,80 @@
                                     "level": "subsection",
                                     "title": "Workspaces and Internal Packages",
                                     "parentId": "14.3.3.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A monorepo keeps several applications and packages in one repository, so a change to a shared component and its consumers is one pull request, reviewed and tested together. Workspaces (in npm, pnpm, Yarn or Bun) link local packages into node_modules and install once, so apps import \"@acme/ui\" like any dependency. The monorepo is about source control; it does not mean one build or one deployment.\n\nInternal packages come in two styles. A just-in-time package exports TypeScript source, and each consuming app compiles it. There is no build step and changes appear instantly, but every consumer must understand its syntax and type checking repeats in each app. A compiled package builds to dist with declarations, which scales better and works with any consumer, at the cost of a watch process and build ordering. Publishable libraries must be compiled.\n\nTreat internal packages as real packages: an exports map, declared dependencies and no relative imports across package folders. Hoisting can hide a missing dependency (a phantom dependency): it works locally because another workspace installed it, then fails in a container that installs only one app. pnpm's strict layout surfaces this earlier. Use the workspace protocol (workspace:*) where your manager supports it to force local resolution, and keep one version of React across the repo, or you get two copies and hook errors.\n\nThe costs are real. CI must avoid building everything, the editor needs project references or per-package configs to stay fast, and access control is coarse, though CODEOWNERS helps. \"Everything in one repo\" also makes it easy to change many consumers at once, which removes the pressure to keep APIs stable and then hurts when something must be released outside the repository.\n\nA monorepo fits teams that share code heavily and can invest in tooling. Independent teams with little shared code may be better off with separate repositories and published packages.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Root and internal package manifests",
+                                            "language": "json",
+                                            "code": "{\n    \"name\": \"acme\",\n    \"private\": true,\n    \"workspaces\": [\"apps/*\", \"packages/*\"],\n    \"scripts\": {\n        \"test\": \"npm run test --workspaces --if-present\"\n    }\n}"
+                                        },
+                                        {
+                                            "title": "packages/ui/package.json",
+                                            "language": "json",
+                                            "code": "{\n    \"name\": \"@acme/ui\",\n    \"private\": true,\n    \"type\": \"module\",\n    \"exports\": { \"./button\": \"./src/button.tsx\" },\n    \"peerDependencies\": { \"react\": \"^19.0.0\" }\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Importing ../../packages/ui/src from an app: the package boundary and its dependencies are bypassed.",
+                                        "Relying on hoisted modules: a build that installs one workspace fails.",
+                                        "Letting apps drift to different React versions while sharing components."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "An app builds locally but fails in Docker with 'Cannot find module date-fns' imported by a shared package. Explain and fix it.",
+                                        "starterCode": "// packages/ui/src/date.ts\nimport { format } from \"date-fns\";",
+                                        "hints": [
+                                            "Check which package.json declares the dependency.",
+                                            "Declare it where it is imported, not where it happens to be installed."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "npm: Workspaces",
+                                            "url": "https://docs.npmjs.com/cli/v11/using-npm/workspaces",
+                                            "license": "Artistic-2.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "14.3.3.1.2",
                                     "level": "subsection",
                                     "title": "Task Caching and Affected Builds",
                                     "parentId": "14.3.3.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A monorepo without smart task running gets slower with every package. Task runners such as Turborepo and Nx model tasks as a graph: build in an app depends on build in the packages it uses. They run independent tasks in parallel, in the right order, and skip work whose result they already have.\n\nCaching works by hashing everything that can change a result: the package's source files, its dependencies, the task configuration and declared environment variables. On a hit, the runner restores the declared outputs and replays the logs. A remote cache shares results between CI and developers. The guarantee is only as good as the declarations. Forget an environment variable that the build reads and you can restore a build made for another environment: a staging API URL deployed to production. Forget an output and a cache hit leaves dist missing. Undeclared inputs, such as a file outside the package or the current date, give wrong hits.\n\nSo treat cache configuration as code. Mark long-running tasks persistent and not cached. Do not cache tasks with side effects such as deploy. Protect the remote cache, since anyone who can write to it can inject output; signature verification helps with integrity.\n\n\"Affected\" runs select only packages changed since a base commit, plus everything that depends on them. It needs enough git history in CI (a shallow clone breaks the comparison) and accurate dependency declarations. A change to the lockfile or a root config can rightly affect everything. Keep a scheduled full run as a safety net against graph mistakes and flakiness.\n\nMeasure before tuning: look at which tasks miss the cache and why. Often one package that everything imports changes daily, so every downstream task reruns. Splitting that package, or separating its types from its implementation, can help more than any runner setting.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "turbo.json",
+                                            "language": "json",
+                                            "code": "{\n    \"$schema\": \"https://turborepo.dev/schema.json\",\n    \"tasks\": {\n        \"build\": {\n            \"dependsOn\": [\"^build\"],\n            \"outputs\": [\"dist/**\"],\n            \"env\": [\"VITE_API_URL\"]\n        },\n        \"test\": { \"dependsOn\": [\"^build\"], \"outputs\": [] },\n        \"dev\": { \"cache\": false, \"persistent\": true }\n    }\n}"
+                                        },
+                                        {
+                                            "title": "Running only affected packages",
+                                            "language": "bash",
+                                            "code": "# CI needs history to compare against the base branch\ngit fetch --no-tags origin main\nnpx turbo run build test --affected"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Leaving an environment variable out of env: a cached build for one environment is shipped to another.",
+                                        "Forgetting outputs: the task is skipped on a cache hit and its files are not restored.",
+                                        "Using a shallow clone with affected runs: the comparison fails or runs everything."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "A production deploy showed staging URLs although the pipeline built 'for production'. Find the cache mistake and fix the configuration.",
+                                        "starterCode": "\"build\": { \"dependsOn\": [\"^build\"], \"outputs\": [\"dist/**\"] }",
+                                        "hints": [
+                                            "Which value differs between the two builds but is not part of the hash?",
+                                            "Add it to env for that task."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Turborepo: Configuration",
+                                            "url": "https://turborepo.dev/docs/reference/configuration",
+                                            "license": "MIT"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -662,32 +1360,87 @@
                                     "level": "subsection",
                                     "title": "Module Federation",
                                     "parentId": "14.3.3.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Module Federation lets separately built and deployed applications share code at runtime. A remote exposes modules and publishes a manifest or entry file; a host loads them by URL while the page runs. Releasing the remote changes what users see without rebuilding the host. It began in webpack and is now available as a runtime used by Rspack, webpack and a Vite plugin (Module Federation 2.0 and later).\n\nShared dependencies are the crux. Listing react and react-dom as shared singletons makes host and remotes negotiate one copy at runtime. Without that, you ship React twice and hit invalid hook calls. But a singleton means every team is bound to compatible versions: a requiredVersion mismatch produces a warning or a loaded-but-wrong version, so a React major upgrade becomes a coordinated event. That is the independence you gave up to share.\n\nA remote is a network dependency and can fail. Lazy load it behind Suspense and an error boundary with a useful fallback and a retry, set timeouts, and decide what the page does without it. Pin or version remote URLs so you can roll back, and serve the entry file with short caching while hashed chunks cache long. Because types are not checked across builds, publish them (Module Federation 2.0 can generate and consume remote types) and add contract tests: the host's build cannot know that a remote changed a prop.\n\nSecurity matters: a remote runs with the full privileges of your page. Load only origins you control, and restrict them with Content Security Policy. Keep the contract narrow: mount points and a few typed props or events, rather than shared global stores, which recreate the monolith with a network in the middle. Also check CSS isolation, routing ownership and how local development runs a host with one remote while the others come from a shared environment.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A remote that shares React",
+                                            "language": "ts",
+                                            "code": "import { federation } from \"@module-federation/vite\";\nimport react from \"@vitejs/plugin-react\";\nimport { defineConfig } from \"vite\";\n\nexport default defineConfig({\n    plugins: [\n        react(),\n        federation({\n            name: \"billing\",\n            filename: \"remoteEntry.js\",\n            exposes: { \"./Invoices\": \"./src/Invoices.tsx\" },\n            shared: {\n                react: { singleton: true },\n                \"react-dom\": { singleton: true },\n            },\n        }),\n    ],\n});",
+                                            "runnable": true
+                                        },
+                                        {
+                                            "title": "Loading a remote defensively",
+                                            "language": "tsx",
+                                            "code": "import { Component, type ComponentType, lazy, type ReactNode, Suspense } from \"react\";\n\ndeclare function loadRemoteInvoices(): Promise<{ default: ComponentType }>;\n\nconst Invoices = lazy(loadRemoteInvoices);\n\nclass RemoteBoundary extends Component<\n    { children: ReactNode },\n    { failed: boolean }\n> {\n    state = { failed: false };\n    static getDerivedStateFromError() {\n        return { failed: true };\n    }\n    render() {\n        return this.state.failed ? (\n            <p>Invoices are unavailable.</p>\n        ) : (\n            this.props.children\n        );\n    }\n}\n\nexport function BillingRoute() {\n    return (\n        <RemoteBoundary>\n            <Suspense fallback={<p>Loading invoices</p>}>\n                <Invoices />\n            </Suspense>\n        </RemoteBoundary>\n    );\n}",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Not sharing React as a singleton: two copies load and hooks fail.",
+                                        "Assuming the host's type check covers the remote: a changed prop fails only in the browser.",
+                                        "Loading a remote without an error boundary: its outage blanks the whole page."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "The billing remote upgraded to a newer React major than the host. Describe what goes wrong with singleton sharing and how to roll the upgrade out.",
+                                        "starterCode": "shared: { react: { singleton: true, requiredVersion: \"^19.0.0\" } }",
+                                        "hints": [
+                                            "Only one version can win at runtime; which one, and who tested with it?",
+                                            "Upgrade the host first or keep the remote compatible with both until all have moved."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Module Federation: Vite plugin",
+                                            "url": "https://github.com/module-federation/vite",
+                                            "license": "MIT"
+                                        },
+                                        {
+                                            "name": "Module Federation documentation",
+                                            "url": "https://module-federation.io/",
+                                            "license": "MIT"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "14.3.3.2.2",
                                     "level": "subsection",
                                     "title": "When Micro-Frontends Hurt",
                                     "parentId": "14.3.3.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Micro-frontends solve an organisational problem: many teams that block each other on one deployment. They do not make code better or faster by themselves, and they move complexity from the repository to runtime, where it is harder to test and debug.\n\nThe costs add up. Users download duplicated dependencies or share them and accept version lock-step. Visual and behavioural consistency erodes, since teams upgrade the design system at different times. Cross-cutting work such as authentication, routing, analytics, error handling and accessibility needs agreed contracts. Local development requires several apps or a shared environment. An incident may involve a combination of versions that was never tested together, and \"which release broke it?\" gets harder. Performance suffers from waterfalls: load the host, then the manifest, then the remote, then its data.\n\nSignals that they will hurt: one or two teams; features that constantly share state; screens composed of pieces from several teams that must change together; no platform team to own the shell and contracts; a monolith that is slow mainly because of poor boundaries or slow CI. Splitting a tangled codebase at runtime gives you a distributed tangle.\n\nTry cheaper steps first: enforced module boundaries, code ownership, a faster pipeline with caching and affected builds, and feature flags to separate deploy from release. A modular monolith gives much of the independence with one type check and one test run. Split by route into separate applications behind one domain when areas are truly independent: navigation becomes a full page load, but the teams share almost nothing and failures stay contained.\n\nIf you do adopt them, split along business domains rather than technical layers, keep integration points few, require a fallback for every remote, set performance and version budgets, and decide in writing how you would merge them back. A senior answer names the problem and the measurement that would show it was solved.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Route-level split, the simplest composition",
+                                            "language": "bash",
+                                            "code": "# One domain, separate apps, routed at the edge\n# /shop/*      -> shop app\n# /account/*   -> account app\n# Crossing apps is a normal page load: no shared runtime to coordinate\ncurl -sI https://example.com/shop/ | head -n 1\ncurl -sI https://example.com/account/ | head -n 1"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Adopting micro-frontends to fix a slow build or a messy codebase: the causes remain and now cross the network.",
+                                        "Sharing a global store between remotes: they must be released together again.",
+                                        "No owner for the shell and shared contracts: every team changes them in an incompatible way."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "A company with three front-end teams proposes micro-frontends because CI takes 40 minutes. Write the counter-proposal.",
+                                        "starterCode": "# Problem:\n# Cheaper options:\n# Evidence that would justify micro-frontends:",
+                                        "hints": [
+                                            "Separate the complaint (slow CI) from the proposed cure.",
+                                            "State a measurable target and when to revisit the decision."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Micro Frontends (martinfowler.com)",
+                                            "url": "https://martinfowler.com/articles/micro-frontends.html",
+                                            "license": "Author's terms"
+                                        },
+                                        {
+                                            "name": "Module Federation documentation",
+                                            "url": "https://module-federation.io/",
+                                            "license": "MIT"
+                                        }
+                                    ]
                                 }
                             ]
                         }
