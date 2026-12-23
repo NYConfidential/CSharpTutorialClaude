@@ -412,6 +412,203 @@
                             ]
                         }
                     ]
+                },
+                {
+                    "id": "14.1.4",
+                    "level": "topic",
+                    "title": "Models, Versions and Effort in Requests",
+                    "parentId": "14.1",
+                    "children": [
+                        {
+                            "id": "14.1.4.1",
+                            "level": "section",
+                            "title": "Choosing per request",
+                            "parentId": "14.1.4",
+                            "children": [
+                                {
+                                    "id": "14.1.4.1.1",
+                                    "level": "subsection",
+                                    "title": "Model IDs and aliases",
+                                    "parentId": "14.1.4.1",
+                                    "explanation": "The model is a **parameter of each request**, so your service can use different models for different tasks: a small, cheap one for classification, a stronger one for code review.\n\nA model ID names a **fixed version**. From the 4.6 generation on, IDs have no date, such as claude-sonnet-5-6. That looks like a floating name, but it is not: it always means the same model weights. A new release gets a **new ID**. For some older models there are dated IDs and shorter **aliases** that point to the newest snapshot. An alias can change what your code gets.\n\nTwo things can still differ over time, even with a fixed ID. Anthropic can change the **serving infrastructure** around the model, and every ID has a **retirement date** of its own.\n\nSo treat model IDs like any external dependency:\n\n- Keep them in **configuration**, not scattered through the code.\n- **Validate them at startup** with the Models API, which also reports limits and capabilities.\n- **Log the model** that answered, which the response tells you. With fallbacks or routing it can differ from what you asked for.\n- Run your **evaluation set** before you move to a new ID. A newer model can behave differently: stricter instruction following, longer answers, another default effort, or a setting that is now rejected.\n- Watch the **deprecation page** and plan the move before the date, not on it.\n\nOn other clouds, the same model can have a **different ID format**, for example with a provider prefix. That belongs in configuration too.\n\nChoosing a model per task is an engineering decision, not a matter of taste. Start with the model that should be good enough, measure quality, latency and **cost per completed task**, and move up or down. A cheaper model that needs two retries and a manual correction is not cheaper.\n\nA **canary** helps when you switch: send a small share of traffic to the new ID, compare, then move the rest. Keep the old value ready so that rollback is a configuration change.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Checking configured model IDs at startup",
+                                            "language": "csharp",
+                                            "code": "using Anthropic;\nusing Anthropic.Models.Messages;\n\nAnthropicClient client = new();\n\n// Model IDs live in configuration, one for each task.\nvar models = new Dictionary<string, string>\n{\n    [\"classify\"] = \"claude-haiku-5-5\",\n    [\"review\"] = \"claude-sonnet-5-6\",\n};\n\n// Fail at startup, not at the first customer, if an ID is wrong.\nforeach (var (task, id) in models)\n{\n    var info = await client.Models.Retrieve(id);\n    Console.WriteLine($\"{task}: {info.DisplayName}, {info.MaxInputTokens}\");\n}\n\nvar response = await client.Messages.Create(new MessageCreateParams\n{\n    Model = models[\"classify\"],\n    MaxTokens = 1000,\n    Messages = [new UserMessageParam { Content = \"Spam or not: WIN NOW\" }],\n});\n\n// Record which model answered.\nConsole.WriteLine(response.Model.Raw());"
+                                        },
+                                        {
+                                            "title": "The same choice as configuration",
+                                            "language": "json",
+                                            "code": "{\n  \"Claude\": {\n    \"Models\": {\n      \"classify\": \"claude-haiku-5-5\",\n      \"review\": \"claude-sonnet-5-6\"\n    }\n  }\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Hard-coding an ID in many places. A retirement becomes a code change under pressure.",
+                                        "Assuming a dateless ID follows the newest model. It does not, so upgrades are your decision.",
+                                        "Switching models without running evaluations first."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Write the configuration for a service with three tasks, and the check that runs at startup.",
+                                        "starterCode": "",
+                                        "hints": [
+                                            "One entry per task, not per class.",
+                                            "Fail fast with a clear message if an ID is unknown."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Model IDs and versioning",
+                                            "url": "https://platform.claude.com/docs/en/about-claude/models/model-ids-and-versions",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Models overview",
+                                            "url": "https://platform.claude.com/docs/en/models/overview",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "14.1.4.1.2",
+                                    "level": "subsection",
+                                    "title": "Setting effort and thinking",
+                                    "parentId": "14.1.4.1",
+                                    "explanation": "Two settings decide how much work the model puts into a request: **thinking** and **effort**.\n\n**Thinking** is the model's working-out before the answer. On current models it is **adaptive**: the model decides for each request whether to think and how long. On the newest Opus, Sonnet and Fable models it cannot be turned off. Older manual budgets of thinking tokens are deprecated or rejected.\n\n**Effort** is your main control. It goes in the output configuration, with the levels **low, medium, high, xhigh and max**. It affects everything the model generates: thinking, text and tool calls. Lower effort also means fewer and shorter tool calls.\n\nSome things to know:\n\n- The **default differs by model**. Several current models default to medium, others to high. Set it explicitly, so that a model change does not silently change behavior.\n- It is a **signal**, not a hard budget. On a difficult problem the model still thinks at low effort.\n- Thinking **counts toward the output limit**, even when its text is not returned. A limit that was fine for short answers can cut a response off before the answer starts.\n- At high levels, use **streaming**, because the request can run for a long time.\n\nChoose by **measurement**. Run your test set at two or three levels and compare quality, latency and cost. Typical results: low for classification, extraction and lookups; medium for most work; high for hard debugging or design questions. Do not start at max. It can use far more tokens for no gain.\n\nChanging effort between requests can **invalidate the prompt cache**, depending on the model. In a long cached conversation, a newer beta feature lets you change effort with a system message and keep the cache.\n\nIf you must have the answer sooner and not cheaper, effort is one lever; model choice and streaming are others. And check the **stop reason**: max tokens means that your limit was too small for the thinking, not that the model failed.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A quick question and a hard one",
+                                            "language": "csharp",
+                                            "code": "using Anthropic;\nusing Anthropic.Models.Messages;\n\nAnthropicClient client = new();\n\nasync Task<Message> Ask(string question, Effort effort, long maxTokens) =>\n    await client.Messages.Create(new MessageCreateParams\n    {\n        Model = Model.ClaudeSonnet5_6,\n        MaxTokens = maxTokens,\n        OutputConfig = new OutputConfig { Effort = effort },\n        Messages = [new UserMessageParam { Content = question }],\n    });\n\nvar quick = await Ask(\"Is 'ORD-204113' a valid order number?\", Effort.Low, 2_000);\nvar hard = await Ask(\"Why can these two jobs deadlock?\", Effort.High, 16_000);\n\nforeach (var answer in new[] { quick, hard })\n{\n    Console.WriteLine($\"{answer.StopReason?.Raw()}: {answer.Usage.OutputTokens}\");\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Keeping a small output limit at high effort. The answer is cut off or missing.",
+                                        "Relying on the default, which differs between models.",
+                                        "Using max effort everywhere, which costs much more and often changes little."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "A nightly job classifies 50,000 tickets and a support engineer asks for root causes. Choose model and effort for each, and say what you would measure.",
+                                        "starterCode": "",
+                                        "hints": [
+                                            "The two have different needs: cost against depth.",
+                                            "Use a labelled sample to compare."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Effort",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/effort",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Adaptive thinking",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/thinking/adaptive",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "id": "14.1.5",
+                    "level": "topic",
+                    "title": "Tokens and Rate Limits",
+                    "parentId": "14.1",
+                    "children": [
+                        {
+                            "id": "14.1.5.1",
+                            "level": "section",
+                            "title": "Staying within limits",
+                            "parentId": "14.1.5",
+                            "children": [
+                                {
+                                    "id": "14.1.5.1.1",
+                                    "level": "subsection",
+                                    "title": "Counting tokens before you send",
+                                    "parentId": "14.1.5.1",
+                                    "explanation": "The **token counting** endpoint tells you how many input tokens a request would use, **without running the model**. It accepts the same input as a normal request: system prompt, messages, tools, images and PDFs.\n\nIt is useful for:\n\n- **Guarding** a feature against input that is too large, with a clear message instead of an API error.\n- **Routing**: a short input goes one way, a long one gets split or summarized.\n- **Budgeting** a request before you start an expensive run.\n- Seeing what **tools** cost. Their definitions are part of the input on every request.\n\nKnow its limits:\n\n- The result is an **estimate**. Small differences from the billed number are possible, so keep a margin.\n- It does **not count everything**. Server tools such as web search, the MCP connector, and images or documents given by URL or file ID are rejected. Count those as base64, or read the usage of real responses.\n- The count belongs to **one model**. Newer models use a different tokenizer and produce noticeably more tokens for the same text than older ones. Recount when you change the model.\n- It does not predict **output**, which you limit with max tokens.\n\nIt is free, but it has its **own rate limit**, separate from message creation.\n\nDo not count before every request without need. It adds a network round trip. For normal chat input of a few hundred tokens, a limit on characters in your own API is enough. Count when input can be **very large or unpredictable**, such as uploads.\n\nNever estimate with a tokenizer made for another vendor's models. The numbers will be wrong in a way that only shows near the limit.\n\nA practical pattern is to count once, when a document is uploaded, **store the number**, and use it for routing afterward. That is cheaper than counting at each question, and you can show the user early that a file is too large.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Checking size before sending",
+                                            "language": "csharp",
+                                            "code": "using Anthropic;\nusing Anthropic.Models.Messages;\n\nAnthropicClient client = new();\nconst long Budget = 150_000;\nvar document = await File.ReadAllTextAsync(\"report.txt\");\n\nvar count = await client.Messages.CountTokens(new MessageCountTokensParams\n{\n    Model = Model.ClaudeSonnet5_6,\n    System = \"You summarize reports.\",\n    Messages = [new UserMessageParam { Content = document }],\n});\n\nif (count.InputTokens > Budget)\n{\n    Console.WriteLine($\"Too large: {count.InputTokens} tokens. Split it first.\");\n    return;\n}\n\nConsole.WriteLine($\"Within budget: {count.InputTokens} tokens.\");"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Counting with another model's tokenizer and trusting the number.",
+                                        "Keeping no margin, although the count is only an estimate.",
+                                        "Counting every small chat message, which adds latency for nothing."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Add a guard to an upload feature so that a too-large document gets a helpful message.",
+                                        "starterCode": "",
+                                        "hints": [
+                                            "Count once when the file arrives.",
+                                            "Say what the user can do, such as splitting the file."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Token counting",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/token-counting",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Rate limits",
+                                            "url": "https://platform.claude.com/docs/en/api/rate-limits",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "14.1.5.1.2",
+                                    "level": "subsection",
+                                    "title": "Rate limits and usage tiers",
+                                    "parentId": "14.1.5.1",
+                                    "explanation": "The API limits each organization in three ways per model class: **requests per minute**, **input tokens per minute** and **output tokens per minute**. There is also a monthly **spend limit**. The organization's **usage tier** sets the standard values, and you can set lower limits per workspace.\n\nDetails that decide your design:\n\n- Capacity refills **continuously**, so a burst within a few seconds can fail even if the minute's total is fine.\n- **Cache reads do not count** toward input tokens per minute on most models. A high cache hit rate therefore raises your throughput.\n- A setting of max tokens does not reserve output capacity. Real output counts.\n- A sudden rise in traffic can hit a **ramp limit**, even below your normal limits.\n\nA 429 response usually carries **retry-after**. The SDK already retries 429, connection errors and server errors, two times by default, and waits as asked. Do not wrap a second retry loop around it, because the attempts multiply.\n\nOne 429 is different: reaching the **spend cap** has no retry-after, and retrying cannot help until the limit is raised or the month changes. Alert on it.\n\nFor real control, **do not only react**:\n\n- Read the rate limit **headers** and send them to your metrics. Alert when the remaining capacity runs low.\n- Put a **queue** in front of bulk work, with a limit on parallel requests.\n- Keep interactive users and batch jobs in **separate workspaces**, so that a job cannot starve them.\n- Move work that can wait to the **Batches API**, which has its own limits.\n- Decide what users see when you are limited: a wait, a smaller model, or a message.\n\nSpread large jobs over time instead of starting thousands of calls at once. And ask for a higher limit **before** a launch, not during it.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Exporting the rate limit headers",
+                                            "language": "csharp",
+                                            "code": "using Anthropic;\nusing Anthropic.Models.Messages;\n\n// The SDK already retries 429 and waits for retry-after.\nAnthropicClient client = new() { MaxRetries = 4 };\n\nvar raw = await client.WithRawResponse.Messages.Create(new MessageCreateParams\n{\n    Model = Model.ClaudeHaiku5_5,\n    MaxTokens = 500,\n    Messages = [new UserMessageParam { Content = \"Hello\" }],\n});\n\n// Export these as metrics and alert before the limit, not after it.\nforeach (var header in raw.RawMessage.Headers)\n{\n    if (header.Key.StartsWith(\"anthropic-ratelimit-\", StringComparison.OrdinalIgnoreCase))\n    {\n        Console.WriteLine($\"{header.Key}: {string.Join(\",\", header.Value)}\");\n    }\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Adding your own retry loop on top of the SDK's, which multiplies requests during an outage.",
+                                        "Retrying a spend limit error forever.",
+                                        "Running a bulk job with the same workspace limit as your users."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "A nightly import of 100,000 documents must not slow your chat feature. Describe the design.",
+                                        "starterCode": "",
+                                        "hints": [
+                                            "Separate workspaces, a queue, or batches.",
+                                            "Watch the remaining tokens headers."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Rate limits",
+                                            "url": "https://platform.claude.com/docs/en/api/rate-limits",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "C# SDK",
+                                            "url": "https://platform.claude.com/docs/en/cli-sdks-libraries/sdks/csharp",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
                 }
             ]
         },
@@ -629,6 +826,102 @@
                                         {
                                             "name": "Handle tool calls",
                                             "url": "https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "id": "14.2.3",
+                    "level": "topic",
+                    "title": "Tool Choice and Strict Tools",
+                    "parentId": "14.2",
+                    "children": [
+                        {
+                            "id": "14.2.3.1",
+                            "level": "section",
+                            "title": "Controlling tool calls",
+                            "parentId": "14.2.3",
+                            "children": [
+                                {
+                                    "id": "14.2.3.1.1",
+                                    "level": "subsection",
+                                    "title": "Forcing or forbidding a tool",
+                                    "parentId": "14.2.3.1",
+                                    "explanation": "**Tool choice** says whether the model may, must or must not call tools on this request:\n\n- **auto**: the model decides. It is the default when you send tools.\n- **any**: it must call one of them.\n- **tool**: it must call the one you name.\n- **none**: it must not call any.\n\nForcing looks attractive, for example to make sure that a lookup happens before an answer. There is an important limit: several of the **newest models reject any and tool** with a 400 error, including current Sonnet, Opus 5.5 and later, and newer Fable models. Older models accept forcing, but not together with manual extended thinking. A forced reply also skips thinking and explanation.\n\nSo design with **auto**, which works everywhere:\n\n- Ask for the tool in the **user message**, such as \"Use the lookup_order tool.\" The model may still answer without it.\n- **Check the response** for a tool call, and handle the case that there is none.\n- If you need a fixed **JSON shape**, use **structured outputs** instead of a forced fake tool.\n- If a step must always happen, **do it in your code** before calling the model, and put the result into the request. That is cheaper and certain.\n\n**none** is useful for a final turn: the agent has gathered enough and should now write its answer. It is better than removing the tools, because the tool list stays the same.\n\nChanging tool choice between requests **invalidates the cached messages**. Tool definitions and the system prompt stay cached.\n\nA related switch turns **parallel tool use** off, so that there is at most one call per turn. It helps when calls depend on each other or have side effects that must happen in order. It also makes a run slower, so use it where order matters, not by default.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Allowing a call without forcing it",
+                                            "language": "csharp",
+                                            "code": "using System.Text.Json;\nusing Anthropic;\nusing Anthropic.Models.Messages;\n\nAnthropicClient client = new();\n\nvar tool = new Tool\n{\n    Name = \"lookup_order\",\n    Description = \"Returns status and delivery date of one order.\",\n    InputSchema = new InputSchema\n    {\n        Properties = new Dictionary<string, JsonElement>\n        {\n            [\"orderId\"] = JsonSerializer.SerializeToElement(new { type = \"string\" }),\n        },\n        Required = [\"orderId\"],\n    },\n};\n\nvar response = await client.Messages.Create(new MessageCreateParams\n{\n    Model = Model.ClaudeSonnet5_6,\n    MaxTokens = 4000,\n    Tools = [tool],\n    // Auto works on every model. None switches tools off for one turn.\n    ToolChoice = new ToolChoiceAuto { DisableParallelToolUse = true },\n    Messages =\n    [\n        new UserMessageParam\n        {\n            Content = \"Where is ORD-204113? Use the lookup_order tool.\",\n        },\n    ],\n});\n\n// Asking is not forcing, so check what came back.\nvar called = response.Content.Any(block => block.TryPickToolUse(out _));\nConsole.WriteLine(called ? \"Tool requested\" : \"No call: handle it\");"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Writing code that forces a tool and then changing to a model that rejects forcing.",
+                                        "Assuming that asking for a tool in text guarantees a call.",
+                                        "Forcing a fake tool only to get JSON, where structured outputs are meant for it."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "An assistant must always check stock before it promises a delivery date. Find two designs that do not rely on forced tool use.",
+                                        "starterCode": "",
+                                        "hints": [
+                                            "One design calls the stock service before the model.",
+                                            "The other checks the response and the final answer."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Define tools",
+                                            "url": "https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Strict tool use",
+                                            "url": "https://platform.claude.com/docs/en/agents-and-tools/tool-use/strict-tool-use",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "14.2.3.1.2",
+                                    "level": "subsection",
+                                    "title": "Strict tool use and schema guarantees",
+                                    "parentId": "14.2.3.1",
+                                    "explanation": "Without extra measures, tool arguments are **usually** right. Sometimes a number arrives as text, or a required field is missing. In a tool that writes data, \"usually\" is not enough.\n\nSetting **strict** on a tool definition makes the API constrain the model's output to your **JSON Schema**. When the response stops with the reason **tool use**, the arguments have the declared types, the required fields, and only allowed enum values.\n\nTo use it well:\n\n- Set **additional properties to false** on objects and list what is required.\n- Use **enums** for closed sets of values.\n- Keep schemas **simple**. Strict mode supports a subset of JSON Schema.\n\nWhat it does **not** guarantee:\n\n- **Truth**. The date is a valid date, but it may be the wrong one. A booking for a past day still has the right shape.\n- **Business rules**, such as a maximum of eight guests, unless the schema keyword is supported. Check in code.\n- A complete result when the turn **did not finish**, for example at the token limit or after a refusal. Check the stop reason first.\n- That the model **calls** the tool at all.\n\nThere are costs. The API **compiles** each schema, which adds delay the first time, and it caches the compiled form for a while. A very complex set of schemas, with many optional fields and unions, can be rejected as **too complex**. The explicit limit is on the number of strict tools per request, and there are internal limits too. Make strict the tools whose mistakes hurt, and keep them small.\n\nOne privacy detail is easy to miss: the **schema itself is cached** separately from the messages, so never put personal data into property names or enum values. A list of customer names as an enum would be a mistake.\n\nYour handler still validates **authorization** and existence. Strict mode replaces parsing errors, not security.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A strict booking tool",
+                                            "language": "csharp",
+                                            "code": "using System.Text.Json;\nusing Anthropic;\nusing Anthropic.Models.Messages;\n\nAnthropicClient client = new();\n\nvar book = new Tool\n{\n    Name = \"book_table\",\n    Description = \"Books a table.\",\n    Strict = true,\n    InputSchema = new InputSchema(new Dictionary<string, JsonElement>\n    {\n        [\"type\"] = JsonSerializer.SerializeToElement(\"object\"),\n        [\"properties\"] = JsonSerializer.SerializeToElement(new\n        {\n            guests = new { type = \"integer\" },\n            day = new { type = \"string\", format = \"date\" },\n            area = new { type = \"string\", @enum = new[] { \"inside\", \"terrace\" } },\n        }),\n        [\"required\"] = JsonSerializer.SerializeToElement(new[] { \"guests\", \"day\", \"area\" }),\n        [\"additionalProperties\"] = JsonSerializer.SerializeToElement(false),\n    }),\n};\n\nvar response = await client.Messages.Create(new MessageCreateParams\n{\n    Model = Model.ClaudeSonnet5_6,\n    MaxTokens = 4000,\n    Tools = [book],\n    Messages =\n    [\n        new UserMessageParam { Content = \"Table for two, 2027-01-09, outside.\" },\n    ],\n});\n\n// The shape is guaranteed only for a finished tool call.\nif (response.StopReason == StopReason.ToolUse)\n{\n    foreach (var block in response.Content)\n    {\n        if (block.TryPickToolUse(out var call))\n        {\n            Console.WriteLine(call.Input[\"guests\"].GetInt32());\n        }\n    }\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Skipping checks in code because the schema is strict. Shape is not truth.",
+                                        "Reading arguments without looking at the stop reason.",
+                                        "Putting customer data into enum values, which are cached with the schema."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Make the arguments of a refund tool strict, and list the checks that remain in your handler.",
+                                        "starterCode": "",
+                                        "hints": [
+                                            "Order ID as string, amount as number, reason as enum.",
+                                            "Ownership, limit and duplicate checks stay in code."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Strict tool use",
+                                            "url": "https://platform.claude.com/docs/en/agents-and-tools/tool-use/strict-tool-use",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Schema rules",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/structured-outputs/schema-rules",
                                             "license": "© Anthropic"
                                         }
                                     ]
@@ -935,6 +1228,187 @@
                                         {
                                             "name": "Handle tool calls",
                                             "url": "https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "id": "14.3.4",
+                    "level": "topic",
+                    "title": "Cache Lifetimes and Diagnostics",
+                    "parentId": "14.3",
+                    "children": [
+                        {
+                            "id": "14.3.4.1",
+                            "level": "section",
+                            "title": "Making the cache hit",
+                            "parentId": "14.3.4",
+                            "children": [
+                                {
+                                    "id": "14.3.4.1.1",
+                                    "level": "subsection",
+                                    "title": "Cache lifetimes and breakpoints",
+                                    "parentId": "14.3.4.1",
+                                    "explanation": "M14.L3 showed the idea of caching. Now the details that decide whether it pays.\n\nA cache entry lives for **5 minutes** by default, and each use refreshes it at no extra cost. The clock starts when the request **starts**, so a long streamed answer eats into it. A **1-hour** lifetime costs more to write: about twice the normal input price instead of 1.25 times. Reading is a small fraction of the price in both cases.\n\nChoose by the **gap between requests**:\n\n- Requests every minute or two: 5 minutes is right, because it keeps refreshing.\n- Gaps of ten or thirty minutes, such as a user who reads and thinks: 1 hour.\n- Once a day: caching does not help.\n\nA **breakpoint** marks the end of a cached prefix. The order of the prompt is tools, then system, then messages, and a change at one level invalidates that level and all later ones. You have at most **four** breakpoints. There are two styles:\n\n- **Automatic**: one setting on the request, which moves the breakpoint forward as the conversation grows.\n- **Explicit**: cache control on particular blocks, for parts that change at different rates.\n\nTwo rules explain most surprises:\n\n1. A write happens **only at a breakpoint**. If the block with the breakpoint changes on every request, such as a timestamp, nothing is ever reused.\n2. When looking for an earlier entry, the API checks only about **20 blocks** backward. A long agent turn with many blocks can jump past it. A second breakpoint helps.\n\nMixing lifetimes is allowed, with the **longer one first** in the prompt.\n\nA prompt below the model's **minimum length** is processed without caching and without an error. So check the usage numbers. Caches are also separated by **model** and by organization, and on the Claude API by **workspace**. Routing half your traffic to another model halves your hits.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "An hour for the manual, five minutes for the chat",
+                                            "language": "csharp",
+                                            "code": "using Anthropic;\nusing Anthropic.Models.Messages;\n\nAnthropicClient client = new();\nvar manual = await File.ReadAllTextAsync(\"manual.txt\");\n\nvar response = await client.Messages.Create(new MessageCreateParams\n{\n    Model = Model.ClaudeSonnet5_6,\n    MaxTokens = 2000,\n    // Automatic breakpoint on the conversation, with the default 5 minutes.\n    CacheControl = new CacheControlEphemeral(),\n    System = new List<TextBlockParam>\n    {\n        // Explicit breakpoint on the stable manual, kept for an hour.\n        // Longer lifetimes must come before shorter ones.\n        new()\n        {\n            Text = manual,\n            CacheControl = new CacheControlEphemeral { Ttl = Ttl.Ttl1h },\n        },\n    },\n    Messages = [new UserMessageParam { Content = \"How do I reset it?\" }],\n});\n\nConsole.WriteLine($\"Read {response.Usage.CacheReadInputTokens}\");\nConsole.WriteLine($\"Written {response.Usage.CacheCreationInputTokens}\");"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Putting a breakpoint after content that changes each time.",
+                                        "Choosing the 1-hour lifetime for traffic that already refreshes the 5-minute cache.",
+                                        "Assuming that caching works because no error appeared."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "A system prompt and manual are used by users who send a message about every 20 minutes. Choose the lifetime and the breakpoints.",
+                                        "starterCode": "",
+                                        "hints": [
+                                            "Compare the write price with how often the entry would be read.",
+                                            "The stable part comes first."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Prompt caching",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "14.3.4.1.2",
+                                    "level": "subsection",
+                                    "title": "Diagnosing cache misses",
+                                    "parentId": "14.3.4.1",
+                                    "explanation": "A cache miss does not raise an error. The only sign is that **cache read tokens** are zero or small, and the bill goes up. Then you must find what changed in a prompt of 50,000 tokens.\n\n**Cache diagnostics** helps. You add a diagnostics object to each request and pass the **ID of the previous response**. The API compares the two requests and reports the **first** place where they differ. In the current C# SDK it lives in the beta namespace.\n\nThe reasons it names are usually one of these:\n\n- **model changed**: a router or fallback picked another model. Keep one model per cached conversation.\n- **system changed**: often a date, a request ID or a user name in the system prompt. Move it into the latest user message.\n- **tools changed**: tools added, removed or in another order, or a schema serialized with keys in a different order.\n- **messages changed**: history was trimmed, edited or serialized differently. Treat it as append-only.\n\nIt reports only the **earliest** difference. Fix it and run again, because a second one may hide behind it.\n\nA result of **not found** does not mean that something changed. It means there was nothing to compare with, for example the previous request did not ask for diagnostics or was too long ago.\n\nRead diagnostics **together with usage**. No divergence but no hit can mean the lifetime passed, the prompt was below the minimum, or the breakpoint was out of reach.\n\nMake this part of your **testing**:\n\n1. Send the same conversation twice in a test and assert that the second call reads from the cache.\n2. Watch the **hit rate** in production and alert when it drops after a deployment.\n\nA typical real case is a harmless change: someone adds the current date to the system prompt for a new feature. All tests pass, the answers are fine, and the **cost rises** quietly until someone reads the invoice.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Asking the API where the prompt diverged",
+                                            "language": "csharp",
+                                            "code": "using Anthropic;\nusing Anthropic.Models.Beta.Messages;\nusing Model = Anthropic.Models.Messages.Model;\n\nAnthropicClient client = new();\nconst string system = \"You answer questions about our product manual.\";\nList<BetaMessageParam> history = [];\nstring? previousId = null;\n\nforeach (var question in new[] { \"How is it reset?\", \"And error 7?\" })\n{\n    history.Add(new BetaUserMessageParam { Content = question });\n\n    var response = await client.Beta.Messages.Create(new MessageCreateParams\n    {\n        Model = Model.ClaudeSonnet5_6,\n        MaxTokens = 2000,\n        CacheControl = new(),\n        System = system,\n        Messages = history,\n        Diagnostics = new() { PreviousMessageID = previousId },\n    });\n\n    if (response.Diagnostics?.CacheMissReason is { Type: var reason })\n    {\n        Console.WriteLine($\"Cache miss: {reason.Raw()}\");\n    }\n\n    history.Add(new BetaAssistantMessageParam\n    {\n        Content = response.Content.Select(b => new BetaContentBlockParam(b.Json)).ToList(),\n    });\n    previousId = response.ID;\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Fixing by guesswork instead of comparing two requests.",
+                                        "Serializing tool schemas from an unordered dictionary, so that the bytes differ each time.",
+                                        "Watching only total tokens, which hides a drop in cache reads."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Your hit rate fell from 90 to 5 percent after a release. Name three likely causes and how to confirm each.",
+                                        "starterCode": "",
+                                        "hints": ["Compare two consecutive requests.", "Look for values that change per request."]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Cache diagnostics",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/cache-diagnostics",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Prompt caching",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "id": "14.3.5",
+                    "level": "topic",
+                    "title": "Reducing Latency",
+                    "parentId": "14.3",
+                    "children": [
+                        {
+                            "id": "14.3.5.1",
+                            "level": "section",
+                            "title": "Faster responses",
+                            "parentId": "14.3.5",
+                            "children": [
+                                {
+                                    "id": "14.3.5.1.1",
+                                    "level": "subsection",
+                                    "title": "Measuring time to first token",
+                                    "parentId": "14.3.5.1",
+                                    "explanation": "Before you optimize latency, **measure** it, and measure the right thing.\n\nTwo numbers matter:\n\n- **Time to first token**: from sending the request to the first piece of output. A person feels this one.\n- **Total time**: until the answer is complete. A pipeline that needs the whole result cares about this one.\n\nIn between is the **output rate**, the speed at which tokens arrive. Total time is roughly the first number plus the output length divided by the rate.\n\nWith **streaming**, you can measure both, as in the example. Note a trap: with thinking, the first events can be thinking blocks without visible text. So measure the first **text** delta, which is what your user sees. A model that thinks for eight seconds feels slow even if events arrive at once. If your interface shows progress or a summary of the thinking during that time, record that moment too, as its own number, so that the two are never mixed up.\n\nFor honest numbers:\n\n- Measure with **real prompts** and realistic history lengths. A ten-word test tells you nothing about a 50,000-token request.\n- Report **percentiles**, such as the median and the 95th. An average hides the slow requests that users complain about.\n- Separate **cold** and **cached** requests. A cache hit starts much sooner for long prompts.\n- Log model, effort, input and output tokens with each timing, so that you can explain changes.\n- Include **your own** time: database lookups, tool calls and waiting in your queue. Often the model is not the slowest part.\n\nIn an agent, the user waits for **many calls** in a row. Measure the whole task, and show progress on the way.\n\nSet a **target** before you start, for example first text within two seconds for chat. Without one you cannot say when you are done, and you may trade quality for speed that nobody needed.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Timing the first text and the whole answer",
+                                            "language": "csharp",
+                                            "code": "using System.Diagnostics;\nusing Anthropic;\nusing Anthropic.Models.Messages;\n\nAnthropicClient client = new();\nvar watch = Stopwatch.StartNew();\nTimeSpan? firstText = null;\n\nvar parameters = new MessageCreateParams\n{\n    Model = Model.ClaudeSonnet5_6,\n    MaxTokens = 4000,\n    Messages = [new UserMessageParam { Content = \"Explain idempotency.\" }],\n};\n\nawait foreach (var streamEvent in client.Messages.CreateStreaming(parameters))\n{\n    if (streamEvent.TryPickContentBlockDelta(out var delta)\n        && delta.Delta.TryPickText(out _))\n    {\n        firstText ??= watch.Elapsed;\n    }\n}\n\n// What the user waits for, and the whole duration.\nConsole.WriteLine($\"First text: {firstText?.TotalSeconds:F2} s\");\nConsole.WriteLine($\"Total: {watch.Elapsed.TotalSeconds:F2} s\");"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Measuring only the total time of a short test prompt.",
+                                        "Reporting the average and missing the slow tail.",
+                                        "Counting the first stream event as first text, although it may be thinking."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Define the latency metrics and targets for a chat feature and for a batch summarizer.",
+                                        "starterCode": "",
+                                        "hints": ["The chat user sees the first text.", "The batch job cares about throughput."]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Reducing latency",
+                                            "url": "https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/reduce-latency",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Effort",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/effort",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "14.3.5.1.2",
+                                    "level": "subsection",
+                                    "title": "Model, prompt and output levers",
+                                    "parentId": "14.3.5.1",
+                                    "explanation": "Once you have numbers, pull the levers in the order of **effect against risk**.\n\n**1. Model.** A smaller model answers much faster. For classification, extraction and routing, it is often good enough. Test quality before you switch.\n\n**2. Effort.** Lower effort means less thinking and fewer tool calls, so less time. Thinking is often the largest part of a slow reply.\n\n**3. Output length.** The model writes token by token, so a shorter answer finishes sooner. Ask for it in the prompt: \"three bullet points\" works better than a word count. A max tokens limit only cuts off and is not a way to get short answers.\n\n**4. Input size.** Remove documents and history that the answer does not need. **Caching** the stable prefix also shortens the wait before the first token.\n\n**5. Structure.** Often the biggest gain:\n\n- **Stream** to the user. Total time stays, perceived time drops.\n- Run independent tool calls **in parallel**.\n- Do cheap steps in **code** instead of a model call.\n- Split a task so that a fast model handles the common case and a strong one the rest.\n- Prepare results **ahead of time** for predictable questions.\n\nEach lever has a price. A smaller model and lower effort can lower **quality**, and you only see it if you have an evaluation set. Run it before and after. Change **one thing at a time**, so that you know what helped.\n\nDo not add latency of your own. A new HTTP client for each call, a synchronous database query before the request, or waiting for the full answer before sending anything to the browser can cost more than the model. Register the client once and pass the **cancellation token** through.\n\nThere are also faster serving options for some models at a higher price. Check availability and cost, and use them where time is worth money, not as a default.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A fast configuration for a simple task",
+                                            "language": "csharp",
+                                            "code": "using Anthropic;\nusing Anthropic.Models.Messages;\n\nAnthropicClient client = new();\n\nvar response = await client.Messages.Create(new MessageCreateParams\n{\n    // A small, fast model, little thinking, a short answer.\n    Model = Model.ClaudeHaiku5_5,\n    MaxTokens = 1000,\n    OutputConfig = new OutputConfig { Effort = Effort.Low },\n    System = \"Answer in one sentence.\",\n    Messages =\n    [\n        new UserMessageParam { Content = \"Summarize: the parcel arrived wet.\" },\n    ],\n});\n\nConsole.WriteLine(response.Usage.OutputTokens);"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Lowering max tokens to speed up, which only truncates answers.",
+                                        "Changing model, effort and prompt at once and not knowing what helped.",
+                                        "Improving speed without checking quality."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "A reply takes nine seconds. Make a plan with three changes, in order, and the check after each.",
+                                        "starterCode": "",
+                                        "hints": [
+                                            "Look at where the time goes first.",
+                                            "Run the evaluation set after every change."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Reducing latency",
+                                            "url": "https://platform.claude.com/docs/en/test-and-evaluate/strengthen-guardrails/reduce-latency",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Effort",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/effort",
                                             "license": "© Anthropic"
                                         }
                                     ]
