@@ -1,5 +1,5 @@
 import { useAppSelector } from "../../app/hooks";
-import { setSpeechRate } from "../narration/speech";
+import { setSpeechRate, setSpeechVoice } from "../narration/speech";
 import { findFont, type FontOption, resolveWeight, strongWeight } from "./fonts";
 import { type FontGroupSettings, fontsFor, resolveGroups } from "./fontSettingsSlice";
 import { useEffect, useMemo } from "react";
@@ -36,6 +36,10 @@ export function useApplyFontSettings() {
     const speechRate = layers.speechRate;
 
     useEffect(() => setSpeechRate(speechRate), [speechRate]);
+
+    const speechVoice = layers.speechVoice;
+
+    useEffect(() => setSpeechVoice(speechVoice), [speechVoice]);
 
     useEffect(() => {
         const style = document.documentElement.style;

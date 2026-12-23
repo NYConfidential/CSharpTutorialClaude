@@ -1,6 +1,16 @@
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import { LevelLabel } from "../curriculum/LevelLabel";
-import { canSpeak } from "../narration/speech";
+import {
+    canSpeak,
+    getVoiceList,
+    SAMPLE_ID,
+    speak,
+    statusOf,
+    stopIfSpeaking,
+    stopSpeaking,
+    subscribe,
+    subscribeVoices,
+} from "../narration/speech";
 import { findFont, resolveWeight, strongWeight, WEIGHT_NAMES, WEIGHT_STEPS } from "../settings/fonts";
 import {
     changesApplied,
@@ -54,10 +64,11 @@ import {
     SPEECH_RATE_MIN,
     SPEECH_RATE_STEP,
     speechRateChanged,
+    speechVoiceChanged,
     weightChanged,
 } from "../settings/fontSettingsSlice";
 import { InstructionsPanel } from "./InstructionsPanel";
-import { type CSSProperties, type KeyboardEvent, useId, useRef } from "react";
+import { type CSSProperties, type KeyboardEvent, useEffect, useId, useRef, useSyncExternalStore } from "react";
 
 const SCOPE_LABELS: Record<FontScopeId, { tab: string; heading: string; hint: string }> = {
     app: {
@@ -198,6 +209,7 @@ function AppFields() {
             <ScopeHeading scope="app" />
             <ShowFields />
             {canSpeak && <SpeechRateField />}
+            {canSpeak && <SpeechVoiceField />}
             <FontFields
                 scope="app"
                 values={layers.app}
@@ -576,7 +588,51 @@ function SpeechRateField() {
                 </button>
                 <output htmlFor={`${id}-rate`}>{shown}</output>
             </div>
-            <p className="field-note">The speed of the voice behind the Listen button, from the next sentence it reads.</p>
+            <p className="field-note">The speed of the voice behind the Play button, from the next sentence it reads.</p>
+        </div>
+    );
+}
+
+const SAMPLE_TEXT = "This is how the tutorial will sound when it is read aloud.";
+
+/** Which of the device's voices reads. Beside the speed, on the Application tab. */
+function SpeechVoiceField() {
+    const dispatch = useAppDispatch();
+    const chosen = useAppSelector((state) => state.fontSettings.current.speechVoice);
+    const voices = useSyncExternalStore(subscribeVoices, getVoiceList);
+    const id = useId();
+    const playing = useSyncExternalStore(subscribe, () => statusOf(SAMPLE_ID)) !== "idle";
+
+    // The sample stops when the voice changes, by a pick, Cancel or Reset, and when the tab is left.
+    useEffect(() => () => stopIfSpeaking(SAMPLE_ID), [chosen]);
+
+    // A voice this device doesn't have shows as Default, which is what speaks in its place.
+    const shown = voices.some((voice) => voice.voiceURI === chosen) ? chosen : "";
+
+    return (
+        <div className="field speech-voice-field">
+            <div className="field-label-row">
+                <label htmlFor={`${id}-voice`}>Voice</label>
+                {chosen !== "" && <span className="field-source custom">Custom</span>}
+            </div>
+            <div className="voice-control">
+                <select id={`${id}-voice`} value={shown} onChange={(e) => dispatch(speechVoiceChanged(e.target.value))}>
+                    <option value="">Default</option>
+                    {voices.map((voice) => (
+                        <option key={voice.voiceURI} value={voice.voiceURI}>
+                            {voice.name} ({voice.lang})
+                        </option>
+                    ))}
+                </select>
+                <button
+                    type="button"
+                    className="reset-button"
+                    onClick={() => (playing ? stopSpeaking() : speak({ id: SAMPLE_ID, chunks: [SAMPLE_TEXT] }, () => null))}
+                >
+                    {playing ? "Stop sample" : "Play sample"}
+                </button>
+            </div>
+            <p className="field-note">The English voices on this device, from the next sentence read.</p>
         </div>
     );
 }

@@ -103,6 +103,8 @@ export interface FontLayers {
     codeComments: CodeComments;
     /** The reading speed of the Listen button, on the Application tab alone. */
     speechRate: number;
+    /** The voice that reads, by its voiceURI; "" for the device's default. On the Application tab alone. */
+    speechVoice: string;
 }
 
 /**
@@ -148,6 +150,7 @@ export const factoryFontLayers: FontLayers = {
     codeWidth: FACTORY_CODE_WIDTH,
     codeComments: FACTORY_CODE_COMMENTS,
     speechRate: FACTORY_SPEECH_RATE,
+    speechVoice: "",
 };
 
 export const initialFontSettings: FontSettingsState = {
@@ -201,6 +204,11 @@ export function normaliseSpeechRate(raw: unknown): number {
     const perUnit = Math.round(1 / SPEECH_RATE_STEP);
     const stepped = Math.round(value * perUnit) / perUnit;
     return Math.min(SPEECH_RATE_MAX, Math.max(SPEECH_RATE_MIN, stepped));
+}
+
+/** A stored voice made valid. One this device lacks is kept: the default speaks in its place. */
+export function normaliseSpeechVoice(raw: unknown): string {
+    return typeof raw === "string" ? raw : "";
 }
 
 export function normaliseCodeFullScreen(raw: unknown): boolean {
@@ -286,6 +294,7 @@ export function sameLayers(a: FontLayers, b: FontLayers): boolean {
         a.codeWidth === b.codeWidth &&
         a.codeComments === b.codeComments &&
         a.speechRate === b.speechRate &&
+        a.speechVoice === b.speechVoice &&
         FONT_SCOPE_IDS.every((scope) => sameSettings(a[scope], b[scope]))
     );
 }
@@ -307,6 +316,7 @@ function copyLayers(layers: FontLayers): FontLayers {
         codeWidth: layers.codeWidth,
         codeComments: layers.codeComments,
         speechRate: layers.speechRate,
+        speechVoice: layers.speechVoice,
     };
 }
 
@@ -380,6 +390,9 @@ const fontSettingsSlice = createSlice({
         speechRateChanged(state, action: PayloadAction<number>) {
             state.current.speechRate = normaliseSpeechRate(action.payload);
         },
+        speechVoiceChanged(state, action: PayloadAction<string>) {
+            state.current.speechVoice = normaliseSpeechVoice(action.payload);
+        },
         /** Makes one field of a part follow the Application again. */
         fieldInherited(state, action: PayloadAction<FieldPayload>) {
             delete state.current[action.payload.group][action.payload.field];
@@ -421,6 +434,7 @@ export const {
     codeWidthChanged,
     codeCommentsChanged,
     speechRateChanged,
+    speechVoiceChanged,
     fieldInherited,
     fieldCustomised,
     changesApplied,

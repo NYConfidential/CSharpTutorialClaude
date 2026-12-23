@@ -6,16 +6,22 @@
 export const canSpeak = typeof window !== "undefined" && "speechSynthesis" in window;
 
 let speakingId: string | null = null;
-/** Goes up on every start and stop, so late events from a cancelled reading are ignored. */
-let run = 0;
+let paused = false;
+/** Goes up whenever an utterance starts or is dropped, so late events from a cancelled one are ignored. */
+let turn = 0;
+/** Speaks on from the place reached; set by each reading. */
+let carryOn = () => {};
 /** Taken up by each sentence as it starts, so a change is heard from the next one. */
 let rate = 1;
+/** The chosen voice's voiceURI, "" for the device's default; taken up like the rate. */
+let voiceUri = "";
 /** Chrome can drop the events of an utterance nothing refers to. */
 const held: SpeechSynthesisUtterance[] = [];
 const listeners = new Set<() => void>();
 
-function setSpeaking(id: string | null) {
+function setSpeaking(id: string | null, isPaused = false) {
     speakingId = id;
+    paused = isPaused;
     listeners.forEach((listener) => listener());
 }
 
@@ -24,15 +30,52 @@ export function subscribe(listener: () => void) {
     return () => listeners.delete(listener);
 }
 
-export const getSpeakingId = () => speakingId;
+export type Status = "idle" | "playing" | "paused";
+
+export const statusOf = (id: string): Status => (speakingId !== id ? "idle" : paused ? "paused" : "playing");
 
 export function setSpeechRate(value: number) {
     rate = value;
 }
 
+export function setSpeechVoice(value: string) {
+    voiceUri = value;
+}
+
+/** The tutorials are in English, so only English voices are offered, unless the device has none. */
+function readVoices(): SpeechSynthesisVoice[] {
+    const all = window.speechSynthesis.getVoices?.() ?? [];
+    const english = all.filter((voice) => voice.lang.toLowerCase().startsWith("en"));
+    const offered = english.length > 0 ? english : all;
+
+    return [...new Map(offered.map((voice) => [voice.voiceURI, voice])).values()];
+}
+
+let voices: SpeechSynthesisVoice[] = [];
+
+/** The same array until the voices change, as useSyncExternalStore needs. */
+export function getVoiceList() {
+    const found = canSpeak ? readVoices() : [];
+
+    if (found.length !== voices.length || found.some((voice, i) => voice.voiceURI !== voices[i].voiceURI)) {
+        voices = found;
+    }
+
+    return voices;
+}
+
+/** Browsers may load their voices after the page. */
+export function subscribeVoices(listener: () => void) {
+    window.speechSynthesis.addEventListener?.("voiceschanged", listener);
+    return () => window.speechSynthesis.removeEventListener?.("voiceschanged", listener);
+}
+
+/** The name a voice sample is read under. */
+export const SAMPLE_ID = "voice-sample";
+
 export function stopSpeaking() {
     if (speakingId !== null) {
-        run += 1;
+        turn += 1;
         held.length = 0;
         window.speechSynthesis.cancel();
         setSpeaking(null);
@@ -52,41 +95,72 @@ export interface Reading {
 }
 
 /**
+ * The engine's own pause() is not used: Chrome on Android drops the reading instead. Pausing cancels, and resuming
+ * speaks the rest of the sentence from the last word begun, or all of it with a voice that reports no words.
+ */
+export function pauseSpeaking() {
+    if (speakingId !== null && !paused) {
+        turn += 1;
+        held.length = 0;
+        window.speechSynthesis.cancel();
+        setSpeaking(speakingId, true);
+    }
+}
+
+/** Call from a tap or key press, as for speak. */
+export function resumeSpeaking() {
+    if (speakingId !== null && paused) {
+        setSpeaking(speakingId);
+        carryOn();
+    }
+}
+
+/**
  * Call from a tap or key press: iOS only starts speech from one. When a reading ends by itself, `after` names the one
  * to go on with, or null to stop there.
  */
 export function speak(first: Reading, after: (id: string) => Reading | null) {
-    const mine = ++run;
     window.speechSynthesis.cancel();
 
-    const finish = () => {
-        if (mine === run) {
-            stopSpeaking();
-        }
-    };
-
     // One sentence is handed over at a time, so each takes the speed chosen by then.
-    const speakFrom = (reading: Reading, index: number) => {
-        const utterance = new SpeechSynthesisUtterance(reading.chunks[index]);
+    const speakFrom = (reading: Reading, index: number, offset: number) => {
+        const mine = ++turn;
+        const utterance = new SpeechSynthesisUtterance(reading.chunks[index].slice(offset));
         // The tutorials are in English, whatever the device's own language.
         utterance.lang = "en-US";
         utterance.rate = rate;
-        utterance.onerror = finish;
+        const voice = getVoiceList().find((v) => v.voiceURI === voiceUri);
+
+        if (voice) {
+            utterance.voice = voice;
+            utterance.lang = voice.lang;
+        }
+        carryOn = () => speakFrom(reading, index, offset);
+        utterance.onboundary = (event) => {
+            if (mine === turn && event.name === "word") {
+                carryOn = () => speakFrom(reading, index, offset + event.charIndex);
+            }
+        };
+        utterance.onerror = () => {
+            if (mine === turn) {
+                stopSpeaking();
+            }
+        };
         utterance.onend = () => {
-            if (mine !== run) {
+            if (mine !== turn) {
                 return;
             }
             if (index + 1 < reading.chunks.length) {
-                speakFrom(reading, index + 1);
+                speakFrom(reading, index + 1, 0);
                 return;
             }
             const next = after(reading.id);
 
             if (next) {
                 setSpeaking(next.id);
-                speakFrom(next, 0);
+                speakFrom(next, 0, 0);
             } else {
-                finish();
+                stopSpeaking();
             }
         };
         held.splice(0, held.length, utterance);
@@ -94,7 +168,7 @@ export function speak(first: Reading, after: (id: string) => Reading | null) {
     };
 
     setSpeaking(first.id);
-    speakFrom(first, 0);
+    speakFrom(first, 0, 0);
 }
 
 // Some browsers go on speaking after the page is left or reloaded. Back and Forward leave the place being read too.

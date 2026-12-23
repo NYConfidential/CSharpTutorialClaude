@@ -1,6 +1,7 @@
 import { Dialog } from "../../components/Dialog";
+import { SAMPLE_ID, stopIfSpeaking } from "../narration/speech";
 import { FontDefaultsButtons, FontSettingsPanel, type OptionsTab } from "./FontSettingsPanel";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 interface OptionsDialogProps {
     open: boolean;
@@ -9,6 +10,13 @@ interface OptionsDialogProps {
 
 export function OptionsDialog({ open, onClose }: OptionsDialogProps) {
     const [active, setActive] = useState<OptionsTab>("app");
+
+    // A voice sample doesn't outlast the window.
+    useEffect(() => {
+        if (!open) {
+            stopIfSpeaking(SAMPLE_ID);
+        }
+    }, [open]);
 
     return (
         <Dialog

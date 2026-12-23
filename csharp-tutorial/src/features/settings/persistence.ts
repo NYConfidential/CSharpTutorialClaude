@@ -16,6 +16,7 @@ import {
     normaliseRevision,
     normaliseShow,
     normaliseSpeechRate,
+    normaliseSpeechVoice,
 } from "./fontSettingsSlice";
 
 /** The defaults, which the app opens with on every visit. */
@@ -41,6 +42,7 @@ type StoredLayers = Partial<Record<"app" | FontGroupId, Partial<FontGroupSetting
     codeWidth?: unknown;
     codeComments?: unknown;
     speechRate?: unknown;
+    speechVoice?: unknown;
 };
 
 interface V3FontSettings {
@@ -75,6 +77,7 @@ function parseLayers(raw: StoredLayers | undefined): FontLayers {
         codeWidth: normaliseCodeWidth(raw?.codeWidth),
         codeComments: normaliseCodeComments(raw?.codeComments),
         speechRate: normaliseSpeechRate(raw?.speechRate),
+        speechVoice: normaliseSpeechVoice(raw?.speechVoice),
     };
 }
 
