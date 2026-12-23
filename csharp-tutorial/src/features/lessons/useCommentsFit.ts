@@ -44,8 +44,12 @@ export function useCommentsFit(box: RefObject<HTMLPreElement | null>, html: stri
             );
 
             const columns = Math.floor(inner / charWidth + 0.01);
+            // A narrow screen shows a wide indent at half the size (App.css), so that line takes fewer columns.
+            const halved = window.matchMedia("(max-width: 800px)").matches;
             for (const end of ends) {
-                end.classList.toggle("too-long", Number(end.dataset.length) > columns);
+                const line = end.closest<HTMLElement>(".code-line.wide");
+                const saved = halved && line ? parseInt(line.style.getPropertyValue("--indent"), 10) / 2 : 0;
+                end.classList.toggle("too-long", Number(end.dataset.length) - saved > columns);
             }
         }
 

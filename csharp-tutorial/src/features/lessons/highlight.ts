@@ -36,7 +36,16 @@ export function highlightCode(code: string, language: string): string | null {
         return null;
     }
     const lines = splitLines(hljs.highlight(code, { language: name, ignoreIllegals: true }).value);
-    return lines.map((line, i) => codeLine(markEndComments(line), i < lines.length - 1)).join("");
+    const wide = indentsWide(code);
+    return lines.map((line, i) => codeLine(markEndComments(line), i < lines.length - 1, wide)).join("");
+}
+
+/**
+ * Whether the code indents by four characters or more, as C# does, so that a narrow screen can show its indents at half
+ * the size. Code with a line indented by two keeps its indents. The " *" lines of a block comment don't count.
+ */
+export function indentsWide(code: string): boolean {
+    return !code.split("\n").some((line) => /^ {1,3}(?![\s*])/.test(line));
 }
 
 /**
@@ -64,8 +73,12 @@ export function splitLines(html: string): string[] {
  * line wrap there, between names, rather than in the middle of one; it adds nothing to the text that is copied. The
  * line break is in a .code-eol span, which App.css hides where each line is a block of its own, except on a blank line,
  * so a copy has the code's blank lines and no others.
+ *
+ * A line can also wrap after the "=" before a value and before a closing tag. Where the code indents wide, the line is
+ * marked .wide and its indent sits in a .code-indent span, which App.css narrows on a narrow screen; the spaces stay in
+ * the text, so a copy keeps them.
  */
-function codeLine(html: string, lineBreak: boolean): string {
+function codeLine(html: string, lineBreak: boolean, wide: boolean): string {
     const indent = /^ */.exec(stripTags(html))![0].length;
 
     // The text of a string is the program's own, so it gets no extra break points; a {…} inside an interpolated one does.
@@ -78,12 +91,20 @@ function codeLine(html: string, lineBreak: boolean): string {
             strings.push(tag.includes("hljs-string"));
         }
 
-        return tag ?? (strings.at(-1) ? text! : text!.replace(/([.(,])(?=[^\s\d.(),;])/g, "$1<wbr>"));
+        return tag ?? (strings.at(-1) ? text! : text!.replace(/([.(,]|=(?=\{))(?=[^\s\d.(),;])/g, "$1<wbr>"));
     });
+
+    const wrappable = breakable
+        .replace(/=(?=<span class="hljs-string">)/g, "=<wbr>")
+        // Not at the start of a line, where there is nothing to wrap away from.
+        .replace(/(?<=[^\s>]|<\/span>)(?=<span class="hljs-tag">&lt;\/)/g, "<wbr>");
+
+    const indented =
+        wide && indent > 0 ? wrappable.replace(/^((?:<[^>]*>)*)( +)/, '$1<span class="code-indent">$2</span>') : wrappable;
 
     const blank = stripTags(html).trim() === "" ? " blank" : "";
 
-    return `<span class="code-line${blank}" style="--indent: ${indent}">${breakable}${lineBreak ? '<span class="code-eol">\n</span>' : ""}</span>`;
+    return `<span class="code-line${blank}${wide ? " wide" : ""}" style="--indent: ${indent}">${indented}${lineBreak ? '<span class="code-eol">\n</span>' : ""}</span>`;
 }
 
 const COMMENT_OPEN = '<span class="hljs-comment">//';
