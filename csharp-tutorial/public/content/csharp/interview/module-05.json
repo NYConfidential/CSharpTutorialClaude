@@ -16,7 +16,7 @@
             "code": {
                 "title": "Rebinding a parameter versus rebinding the caller's variable",
                 "language": "csharp",
-                "code": "var names = new List<string> { \"a\" };\n\nRebind(names);\nConsole.WriteLine(names.Count);\n// Output 1: 2\n\nRebindByRef(ref names);\nConsole.WriteLine(names.Count);\n// Output 2: 0\n\nstatic void Rebind(List<string> list)\n{\n    // mutates the shared object\n    list.Add(\"b\");\n    // changes only this method's copy\n    list = new List<string>();\n}\n\nstatic void RebindByRef(ref List<string> list)\n{\n    // changes the caller's variable\n    list = new List<string>();\n}",
+                "code": "class Program\n{\n    static void Rebind(List<string> list)\n    {\n        // mutates the shared object\n        list.Add(\"b\");\n        // changes only this method's copy\n        list = new List<string>();\n    }\n\n    static void RebindByRef(ref List<string> list)\n    {\n        // changes the caller's variable\n        list = new List<string>();\n    }\n\n    static void Main()\n    {\n        var names = new List<string> { \"a\" };\n\n        Rebind(names);\n        Console.WriteLine(names.Count);\n        // Output 1: 2\n\n        RebindByRef(ref names);\n        Console.WriteLine(names.Count);\n        // Output 2: 0\n    }\n}",
                 "expectedOutput": "2\n0",
                 "runnable": true
             },
@@ -250,7 +250,7 @@
             "code": {
                 "title": "A defensive copy hiding a mutation",
                 "language": "csharp",
-                "code": "var mutable = new MutableCounter();\n// in: the method gets a read-only reference\nIncrement(in mutable);\nConsole.WriteLine(mutable.Value);\n// Output 1: 0\n\nvar total = new Total(5);\nConsole.WriteLine(Double(in total));\n// Output 2: 10\n\n// runs on a hidden copy\nstatic void Increment(in MutableCounter c) => c.Increment();\n\n// readonly struct: called in place, no copy\nstatic int Double(in Total t) => t.Twice();\n\n// Not readonly: calling a method may change it\nstruct MutableCounter\n{\n    public int Value;\n\n    public void Increment() => Value++;\n}\n\nreadonly struct Total(int value)\n{\n    public int Value { get; } = value;\n\n    public int Twice() => Value * 2;\n}",
+                "code": "// Not readonly: calling a method may change it\nstruct MutableCounter\n{\n    public int Value;\n\n    public void Increment() => Value++;\n}\n\nreadonly struct Total(int value)\n{\n    public int Value { get; } = value;\n\n    public int Twice() => Value * 2;\n}\n\nclass Program\n{\n    // runs on a hidden copy\n    static void Increment(in MutableCounter c) => c.Increment();\n\n    // readonly struct: called in place, no copy\n    static int Double(in Total t) => t.Twice();\n\n    static void Main()\n    {\n        var mutable = new MutableCounter();\n        // in: the method gets a read-only reference\n        Increment(in mutable);\n        Console.WriteLine(mutable.Value);\n        // Output 1: 0\n\n        var total = new Total(5);\n        Console.WriteLine(Double(in total));\n        // Output 2: 10\n    }\n}",
                 "expectedOutput": "0\n10",
                 "runnable": true
             },
@@ -543,7 +543,7 @@
             "code": {
                 "title": "Eager validation with a local iterator",
                 "language": "csharp",
-                "code": "try\n{\n    // Throws here, before anything is enumerated\n    IEnumerable<int> chunks = Chunks(-1);\n    Console.WriteLine(\"not reached\");\n}\ncatch (ArgumentOutOfRangeException ex)\n{\n    Console.WriteLine($\"thrown at the call: {ex.ParamName}\");\n    // Output 1: thrown at the call: size\n}\n\nConsole.WriteLine(string.Join(\",\", Chunks(3)));\n// Output 2: 0,3,6,9\n\nstatic IEnumerable<int> Chunks(int size)\n{\n    // runs at the call\n    ArgumentOutOfRangeException.ThrowIfNegativeOrZero(size);\n\n    return Iterate();\n\n    IEnumerable<int> Iterate()\n    {\n        // Runs lazily, only when enumerated\n        for (int start = 0; start < 10; start += size)\n        {\n            yield return start;\n        }\n    }\n}",
+                "code": "class Program\n{\n    static IEnumerable<int> Chunks(int size)\n    {\n        IEnumerable<int> Iterate()\n        {\n            // Runs lazily, only when enumerated\n            for (int start = 0; start < 10; start += size)\n            {\n                yield return start;\n            }\n        }\n\n        // runs at the call\n        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(size);\n\n        return Iterate();\n    }\n\n    static void Main()\n    {\n        try\n        {\n            // Throws here, before anything is enumerated\n            IEnumerable<int> chunks = Chunks(-1);\n            Console.WriteLine(\"not reached\");\n        }\n        catch (ArgumentOutOfRangeException ex)\n        {\n            Console.WriteLine($\"thrown at the call: {ex.ParamName}\");\n            // Output 1: thrown at the call: size\n        }\n\n        Console.WriteLine(string.Join(\",\", Chunks(3)));\n        // Output 2: 0,3,6,9\n    }\n}",
                 "expectedOutput": "thrown at the call: size\n0,3,6,9",
                 "runnable": true
             },

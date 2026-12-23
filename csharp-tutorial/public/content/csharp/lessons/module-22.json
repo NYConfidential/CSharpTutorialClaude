@@ -33,7 +33,7 @@
                                         {
                                             "title": "A failing static constructor stays failed",
                                             "language": "csharp",
-                                            "code": "for (var attempt = 1; attempt <= 2; attempt++)\n{\n    try\n    {\n        _ = Settings.Value;\n    }\n    catch (TypeInitializationException ex)\n    {\n        Console.WriteLine(ex.InnerException!.Message); // Output 1: missing key // Output 2: missing key\n    }\n}\n\n// The constructor ran only once, however often the type was touched.\nConsole.WriteLine(Probe.Runs); // Output 3: 1\n\nstatic class Settings\n{\n    public static readonly string Value;\n\n    static Settings()\n    {\n        if (++Probe.Runs > 0)\n            throw new InvalidOperationException(\"missing key\");\n        Value = \"ready\";\n    }\n}\n\nstatic class Probe\n{\n    public static int Runs;\n}",
+                                            "code": "static class Settings\n{\n    public static readonly string Value;\n\n    static Settings()\n    {\n        if (++Probe.Runs > 0)\n            throw new InvalidOperationException(\"missing key\");\n        Value = \"ready\";\n    }\n}\n\nstatic class Probe\n{\n    public static int Runs;\n}\n\nclass Program\n{\n    static void Main()\n    {\n        for (var attempt = 1; attempt <= 2; attempt++)\n        {\n            try\n            {\n                _ = Settings.Value;\n            }\n            catch (TypeInitializationException ex)\n            {\n                Console.WriteLine(ex.InnerException!.Message); // Output 1: missing key // Output 2: missing key\n            }\n        }\n\n        // The constructor ran only once, however often the type was touched.\n        Console.WriteLine(Probe.Runs); // Output 3: 1\n    }\n}",
                                             "expectedOutput": "missing key\nmissing key\n1",
                                             "runnable": true
                                         }
@@ -75,7 +75,7 @@
                                         {
                                             "title": "Watching a collectible context unload",
                                             "language": "csharp",
-                                            "code": "using System.Runtime.CompilerServices;\nusing System.Runtime.Loader;\n\nvar weak = Run();\nfor (var i = 0; weak.IsAlive && i < 10; i++)\n{\n    GC.Collect();\n    GC.WaitForPendingFinalizers();\n}\nConsole.WriteLine($\"alive: {weak.IsAlive}\"); // Output 2: alive: False\n\n// NoInlining keeps no reference to the context in the caller's frame.\n[MethodImpl(MethodImplOptions.NoInlining)]\nstatic WeakReference Run()\n{\n    var context = new AssemblyLoadContext(\"scripts\", isCollectible: true);\n    Console.WriteLine(context.Name); // Output 1: scripts\n    context.Unload();\n    return new WeakReference(context);\n}",
+                                            "code": "using System.Runtime.CompilerServices;\nusing System.Runtime.Loader;\n\nclass Program\n{\n    // NoInlining keeps no reference to the context in the caller's frame.\n    [MethodImpl(MethodImplOptions.NoInlining)]\n    static WeakReference Run()\n    {\n        var context = new AssemblyLoadContext(\"scripts\", isCollectible: true);\n        Console.WriteLine(context.Name); // Output 1: scripts\n        context.Unload();\n        return new WeakReference(context);\n    }\n\n    static void Main()\n    {\n        var weak = Run();\n        for (var i = 0; weak.IsAlive && i < 10; i++)\n        {\n            GC.Collect();\n            GC.WaitForPendingFinalizers();\n        }\n        Console.WriteLine($\"alive: {weak.IsAlive}\"); // Output 2: alive: False\n    }\n}",
                                             "expectedOutput": "scripts\nalive: False",
                                             "runnable": true
                                         }
@@ -125,7 +125,7 @@
                                         {
                                             "title": "Warm-up is visible from inside the process",
                                             "language": "csharp",
-                                            "code": "using System.Runtime;\n\nvar before = JitInfo.GetCompiledMethodCount();\nvar total = 0;\nfor (var i = 0; i < 1000; i++)\n    total += Square(i % 10);\n\nConsole.WriteLine(total); // Output 1: 28500\n// Square was compiled during the loop, so the count went up.\nConsole.WriteLine(JitInfo.GetCompiledMethodCount() > before); // Output 2: True\n\nstatic int Square(int x) => x * x;",
+                                            "code": "using System.Runtime;\n\nclass Program\n{\n    static int Square(int x) => x * x;\n\n    static void Main()\n    {\n        var before = JitInfo.GetCompiledMethodCount();\n        var total = 0;\n        for (var i = 0; i < 1000; i++)\n            total += Square(i % 10);\n\n        Console.WriteLine(total); // Output 1: 28500\n        // Square was compiled during the loop, so the count went up.\n        Console.WriteLine(JitInfo.GetCompiledMethodCount() > before); // Output 2: True\n    }\n}",
                                             "expectedOutput": "28500\nTrue",
                                             "runnable": true
                                         }
@@ -238,7 +238,7 @@
                                     ],
                                     "exercise": {
                                         "prompt": "You have a console tool that uses reflection-based JSON serialization. Make it publishable with Native AOT without warnings.",
-                                        "starterCode": "using System.Text.Json;\n\nvar json = JsonSerializer.Serialize(new Item(\"pen\", 2));\nConsole.WriteLine(json);\n\nrecord Item(string Name, int Count);",
+                                        "starterCode": "using System.Text.Json;\n\nrecord Item(string Name, int Count);\n\nclass Program\n{\n    static void Main()\n    {\n        var json = JsonSerializer.Serialize(new Item(\"pen\", 2));\n        Console.WriteLine(json);\n    }\n}",
                                         "hints": [
                                             "Add a JsonSerializerContext with a JsonSerializable attribute for Item.",
                                             "Pass the generated type info to Serialize."
@@ -268,7 +268,7 @@
                                         {
                                             "title": "Telling the trimmer what reflection needs",
                                             "language": "csharp",
-                                            "code": "using System.Diagnostics.CodeAnalysis;\n\nDescribe(typeof(Order)); // Output 1: Id,Total // Output 2: done\n\nstatic void Describe(\n    [DynamicallyAccessedMembers(\n        DynamicallyAccessedMemberTypes.PublicProperties\n    )]\n        Type type\n)\n{\n    var names = type.GetProperties().Select(p => p.Name);\n    Console.WriteLine(string.Join(\",\", names));\n    Console.WriteLine(\"done\");\n}\n\nsealed record Order(int Id, decimal Total)\n{\n    public int Id { get; init; } = Id;\n    public decimal Total { get; init; } = Total;\n}",
+                                            "code": "using System.Diagnostics.CodeAnalysis;\n\nsealed record Order(int Id, decimal Total)\n{\n    public int Id { get; init; } = Id;\n    public decimal Total { get; init; } = Total;\n}\n\nclass Program\n{\n    static void Describe(\n        [DynamicallyAccessedMembers(\n            DynamicallyAccessedMemberTypes.PublicProperties\n        )]\n            Type type\n    )\n    {\n        var names = type.GetProperties().Select(p => p.Name);\n        Console.WriteLine(string.Join(\",\", names));\n        Console.WriteLine(\"done\");\n    }\n\n    static void Main()\n    {\n        Describe(typeof(Order)); // Output 1: Id,Total // Output 2: done\n    }\n}",
                                             "expectedOutput": "Id,Total\ndone",
                                             "runnable": true
                                         }
@@ -326,7 +326,7 @@
                                         {
                                             "title": "A generated property getter",
                                             "language": "csharp",
-                                            "code": "// File-based apps default to AOT, which forbids Emit.\n#:property PublishAot=false\nusing System.Reflection.Emit;\n\nvar property = typeof(Person).GetProperty(nameof(Person.Name))!;\nvar method = new DynamicMethod(\"GetName\", typeof(string), [typeof(Person)]);\nvar il = method.GetILGenerator();\nil.Emit(OpCodes.Ldarg_0);\nil.Emit(OpCodes.Callvirt, property.GetMethod!);\nil.Emit(OpCodes.Ret);\n\nvar getName = method.CreateDelegate<Func<Person, string>>();\nConsole.WriteLine(getName(new Person(\"Ada\"))); // Output 1: Ada\n\nsealed record Person(string Name);",
+                                            "code": "// File-based apps default to AOT, which forbids Emit.\n#:property PublishAot=false\nusing System.Reflection.Emit;\n\nsealed record Person(string Name);\n\nclass Program\n{\n    static void Main()\n    {\n        var property = typeof(Person).GetProperty(nameof(Person.Name))!;\n        var method = new DynamicMethod(\n            \"GetName\",\n            typeof(string),\n            [typeof(Person)]\n        );\n        var il = method.GetILGenerator();\n        il.Emit(OpCodes.Ldarg_0);\n        il.Emit(OpCodes.Callvirt, property.GetMethod!);\n        il.Emit(OpCodes.Ret);\n\n        var getName = method.CreateDelegate<Func<Person, string>>();\n        Console.WriteLine(getName(new Person(\"Ada\"))); // Output 1: Ada\n    }\n}",
                                             "expectedOutput": "Ada",
                                             "runnable": true
                                         }
@@ -711,7 +711,7 @@
                                         {
                                             "title": "A finalizer delays reclamation",
                                             "language": "csharp",
-                                            "code": "using System.Runtime.CompilerServices;\n\nvar weak = Create();\nGC.Collect();\nGC.WaitForPendingFinalizers();\nConsole.WriteLine(Flag.Ran); // Output 1: True\nConsole.WriteLine(weak.IsAlive); // Output 2: False\n\n[MethodImpl(MethodImplOptions.NoInlining)]\nstatic WeakReference Create() => new(new Resource());\n\nstatic class Flag\n{\n    public static volatile bool Ran;\n}\n\nsealed class Resource\n{\n    ~Resource() => Flag.Ran = true;\n}",
+                                            "code": "using System.Runtime.CompilerServices;\n\nstatic class Flag\n{\n    public static volatile bool Ran;\n}\n\nsealed class Resource\n{\n    ~Resource() => Flag.Ran = true;\n}\n\nclass Program\n{\n    [MethodImpl(MethodImplOptions.NoInlining)]\n    static WeakReference Create() => new(new Resource());\n\n    static void Main()\n    {\n        var weak = Create();\n        GC.Collect();\n        GC.WaitForPendingFinalizers();\n        Console.WriteLine(Flag.Ran); // Output 1: True\n        Console.WriteLine(weak.IsAlive); // Output 2: False\n    }\n}",
                                             "expectedOutput": "True\nFalse",
                                             "runnable": true
                                         }
@@ -753,7 +753,7 @@
                                         {
                                             "title": "The pattern on an inheritable class",
                                             "language": "csharp",
-                                            "code": "using (var writer = new AuditWriter())\n    writer.Write(\"start\"); // Output 1: start\n// The writer was disposed at the end of the using statement.\n\nvar again = new AuditWriter();\nagain.Dispose();\n// A second call does nothing.\nagain.Dispose();\nConsole.WriteLine(\"ok\"); // Output 2: ok\n\nclass Writer : IDisposable\n{\n    private bool _disposed;\n\n    public void Write(string text)\n    {\n        ObjectDisposedException.ThrowIf(_disposed, this);\n        Console.WriteLine(text);\n    }\n\n    public void Dispose()\n    {\n        Dispose(true);\n        GC.SuppressFinalize(this);\n    }\n\n    protected virtual void Dispose(bool disposing) => _disposed = true;\n}\n\nclass AuditWriter : Writer\n{\n    private bool _closed;\n\n    protected override void Dispose(bool disposing)\n    {\n        if (disposing && !_closed)\n            _closed = true;\n        base.Dispose(disposing);\n    }\n}",
+                                            "code": "class Writer : IDisposable\n{\n    private bool _disposed;\n\n    public void Write(string text)\n    {\n        ObjectDisposedException.ThrowIf(_disposed, this);\n        Console.WriteLine(text);\n    }\n\n    public void Dispose()\n    {\n        Dispose(true);\n        GC.SuppressFinalize(this);\n    }\n\n    protected virtual void Dispose(bool disposing) => _disposed = true;\n}\n\nclass AuditWriter : Writer\n{\n    private bool _closed;\n\n    protected override void Dispose(bool disposing)\n    {\n        if (disposing && !_closed)\n            _closed = true;\n        base.Dispose(disposing);\n    }\n}\n\nclass Program\n{\n    static void Main()\n    {\n        using (var writer = new AuditWriter())\n            writer.Write(\"start\"); // Output 1: start\n        // The writer was disposed at the end of the using statement.\n\n        var again = new AuditWriter();\n        again.Dispose();\n        // A second call does nothing.\n        again.Dispose();\n        Console.WriteLine(\"ok\"); // Output 2: ok\n    }\n}",
                                             "expectedOutput": "start\nok",
                                             "runnable": true
                                         }
@@ -798,7 +798,7 @@
                                         {
                                             "title": "An event keeps its subscriber alive",
                                             "language": "csharp",
-                                            "code": "using System.Runtime.CompilerServices;\n\nvar publisher = new Publisher();\nvar forgotten = Subscribe(publisher, unsubscribe: false);\nvar released = Subscribe(publisher, unsubscribe: true);\nGC.Collect();\nGC.WaitForPendingFinalizers();\nGC.Collect();\n\nConsole.WriteLine(forgotten.IsAlive); // Output 1: True\nConsole.WriteLine(released.IsAlive); // Output 2: False\nGC.KeepAlive(publisher);\n\n[MethodImpl(MethodImplOptions.NoInlining)]\nstatic WeakReference Subscribe(Publisher publisher, bool unsubscribe)\n{\n    var listener = new Listener();\n    publisher.Changed += listener.OnChanged;\n    if (unsubscribe)\n        publisher.Changed -= listener.OnChanged;\n    return new WeakReference(listener);\n}\n\nsealed class Publisher\n{\n    public event EventHandler? Changed;\n\n    public void Raise() => Changed?.Invoke(this, EventArgs.Empty);\n}\n\nsealed class Listener\n{\n    public void OnChanged(object? sender, EventArgs e) { }\n}",
+                                            "code": "using System.Runtime.CompilerServices;\n\nsealed class Publisher\n{\n    public event EventHandler? Changed;\n\n    public void Raise() => Changed?.Invoke(this, EventArgs.Empty);\n}\n\nsealed class Listener\n{\n    public void OnChanged(object? sender, EventArgs e) { }\n}\n\nclass Program\n{\n    [MethodImpl(MethodImplOptions.NoInlining)]\n    static WeakReference Subscribe(Publisher publisher, bool unsubscribe)\n    {\n        var listener = new Listener();\n        publisher.Changed += listener.OnChanged;\n        if (unsubscribe)\n            publisher.Changed -= listener.OnChanged;\n        return new WeakReference(listener);\n    }\n\n    static void Main()\n    {\n        var publisher = new Publisher();\n        var forgotten = Subscribe(publisher, unsubscribe: false);\n        var released = Subscribe(publisher, unsubscribe: true);\n        GC.Collect();\n        GC.WaitForPendingFinalizers();\n        GC.Collect();\n\n        Console.WriteLine(forgotten.IsAlive); // Output 1: True\n        Console.WriteLine(released.IsAlive); // Output 2: False\n        GC.KeepAlive(publisher);\n    }\n}",
                                             "expectedOutput": "True\nFalse",
                                             "runnable": true
                                         }
@@ -865,7 +865,7 @@
                                         {
                                             "title": "Nearest-rank percentiles",
                                             "language": "csharp",
-                                            "code": "int[] ms = [12, 11, 13, 12, 14, 11, 12, 13, 250, 12];\n\nvar sorted = ms.Order().ToArray();\nint Percentile(double p) =>\n    sorted[(int)Math.Ceiling(p / 100 * sorted.Length) - 1];\n\nConsole.WriteLine(ms.Average()); // Output 1: 36\nConsole.WriteLine(Percentile(50)); // Output 2: 12\nConsole.WriteLine(Percentile(90)); // Output 3: 14\nConsole.WriteLine(Percentile(99)); // Output 4: 250",
+                                            "code": "class Program\n{\n    static void Main()\n    {\n        int[] ms = [12, 11, 13, 12, 14, 11, 12, 13, 250, 12];\n\n        var sorted = ms.Order().ToArray();\n\n        int Percentile(double p) =>\n            sorted[(int)Math.Ceiling(p / 100 * sorted.Length) - 1];\n\n        Console.WriteLine(ms.Average()); // Output 1: 36\n        Console.WriteLine(Percentile(50)); // Output 2: 12\n        Console.WriteLine(Percentile(90)); // Output 3: 14\n        Console.WriteLine(Percentile(99)); // Output 4: 250\n    }\n}",
                                             "expectedOutput": "36\n12\n14\n250",
                                             "runnable": true
                                         }
@@ -899,7 +899,7 @@
                                         {
                                             "title": "A benchmark with a baseline and sizes",
                                             "language": "csharp",
-                                            "code": "#:package BenchmarkDotNet@0.15.*\nusing System.Text;\nusing BenchmarkDotNet.Attributes;\nusing BenchmarkDotNet.Running;\n\nBenchmarkRunner.Run<Join>();\n\n[MemoryDiagnoser]\npublic class Join\n{\n    private string[] _items = [];\n\n    [Params(10, 1000)]\n    public int Count;\n\n    [GlobalSetup]\n    public void Setup() => _items = Enumerable.Repeat(\"item\", Count).ToArray();\n\n    [Benchmark(Baseline = true)]\n    public string Concat()\n    {\n        var text = \"\";\n        foreach (var item in _items)\n            text += item;\n        return text;\n    }\n\n    [Benchmark]\n    public string Builder()\n    {\n        var builder = new StringBuilder();\n        foreach (var item in _items)\n            builder.Append(item);\n        return builder.ToString();\n    }\n}"
+                                            "code": "#:package BenchmarkDotNet@0.15.*\nusing System.Text;\nusing BenchmarkDotNet.Attributes;\nusing BenchmarkDotNet.Running;\n\n[MemoryDiagnoser]\npublic class Join\n{\n    private string[] _items = [];\n\n    [Params(10, 1000)]\n    public int Count;\n\n    [GlobalSetup]\n    public void Setup() => _items = Enumerable.Repeat(\"item\", Count).ToArray();\n\n    [Benchmark(Baseline = true)]\n    public string Concat()\n    {\n        var text = \"\";\n        foreach (var item in _items)\n            text += item;\n        return text;\n    }\n\n    [Benchmark]\n    public string Builder()\n    {\n        var builder = new StringBuilder();\n        foreach (var item in _items)\n            builder.Append(item);\n        return builder.ToString();\n    }\n}\n\nclass Program\n{\n    static void Main()\n    {\n        BenchmarkRunner.Run<Join>();\n    }\n}"
                                         }
                                     ],
                                     "pitfalls": [
@@ -999,7 +999,7 @@
                                         {
                                             "title": "Stack for small, pool for large",
                                             "language": "csharp",
-                                            "code": "using System.Buffers;\nusing System.Text;\n\nConsole.WriteLine(Hex(\"hi\")); // Output 1: 6869\n\nstatic string Hex(string text)\n{\n    var max = Encoding.UTF8.GetMaxByteCount(text.Length);\n    byte[]? rented = null;\n    Span<byte> bytes =\n        max <= 256\n            ? stackalloc byte[256]\n            : (rented = ArrayPool<byte>.Shared.Rent(max));\n    try\n    {\n        var n = Encoding.UTF8.GetBytes(text, bytes);\n        return Convert.ToHexString(bytes[..n]);\n    }\n    finally\n    {\n        if (rented is not null)\n            ArrayPool<byte>.Shared.Return(rented);\n    }\n}",
+                                            "code": "using System.Buffers;\nusing System.Text;\n\nclass Program\n{\n    static string Hex(string text)\n    {\n        var max = Encoding.UTF8.GetMaxByteCount(text.Length);\n        byte[]? rented = null;\n        Span<byte> bytes =\n            max <= 256\n                ? stackalloc byte[256]\n                : (rented = ArrayPool<byte>.Shared.Rent(max));\n        try\n        {\n            var n = Encoding.UTF8.GetBytes(text, bytes);\n            return Convert.ToHexString(bytes[..n]);\n        }\n        finally\n        {\n            if (rented is not null)\n                ArrayPool<byte>.Shared.Return(rented);\n        }\n    }\n\n    static void Main()\n    {\n        Console.WriteLine(Hex(\"hi\")); // Output 1: 6869\n    }\n}",
                                             "expectedOutput": "6869",
                                             "runnable": true
                                         }
@@ -1096,7 +1096,7 @@
                                         {
                                             "title": "Summing with Vector128 and a tail",
                                             "language": "csharp",
-                                            "code": "using System.Runtime.Intrinsics;\n\nint[] data = Enumerable.Range(1, 10).ToArray();\nConsole.WriteLine(Sum(data)); // Output 1: 55\n\nstatic int Sum(ReadOnlySpan<int> values)\n{\n    var i = 0;\n    var total = 0;\n    if (Vector128.IsHardwareAccelerated)\n    {\n        var acc = Vector128<int>.Zero;\n        for (; i <= values.Length - Vector128<int>.Count; i += 4)\n            acc += Vector128.Create(values[i..]);\n        total = Vector128.Sum(acc);\n    }\n    for (; i < values.Length; i++)\n        total += values[i];\n    return total;\n}",
+                                            "code": "using System.Runtime.Intrinsics;\n\nclass Program\n{\n    static int Sum(ReadOnlySpan<int> values)\n    {\n        var i = 0;\n        var total = 0;\n        if (Vector128.IsHardwareAccelerated)\n        {\n            var acc = Vector128<int>.Zero;\n            for (; i <= values.Length - Vector128<int>.Count; i += 4)\n                acc += Vector128.Create(values[i..]);\n            total = Vector128.Sum(acc);\n        }\n        for (; i < values.Length; i++)\n            total += values[i];\n        return total;\n    }\n\n    static void Main()\n    {\n        int[] data = Enumerable.Range(1, 10).ToArray();\n        Console.WriteLine(Sum(data)); // Output 1: 55\n    }\n}",
                                             "expectedOutput": "55",
                                             "runnable": true
                                         }
@@ -1138,7 +1138,7 @@
                                         {
                                             "title": "Choosing a path by capability",
                                             "language": "csharp",
-                                            "code": "using System.Numerics;\nusing System.Runtime.Intrinsics.X86;\n\nConsole.WriteLine(Bits(0b1011_0001u)); // Output 1: 4\n\nstatic int Bits(uint value)\n{\n    // Popcnt is guaranteed on x64 from the .NET 11 baseline.\n    if (Popcnt.IsSupported)\n        return (int)Popcnt.PopCount(value);\n    // Portable fallback, also for Arm64.\n    return BitOperations.PopCount(value);\n}",
+                                            "code": "using System.Numerics;\nusing System.Runtime.Intrinsics.X86;\n\nclass Program\n{\n    static int Bits(uint value)\n    {\n        // Popcnt is guaranteed on x64 from the .NET 11 baseline.\n        if (Popcnt.IsSupported)\n            return (int)Popcnt.PopCount(value);\n        // Portable fallback, also for Arm64.\n        return BitOperations.PopCount(value);\n    }\n\n    static void Main()\n    {\n        Console.WriteLine(Bits(0b1011_0001u)); // Output 1: 4\n    }\n}",
                                             "expectedOutput": "4",
                                             "runnable": true
                                         }

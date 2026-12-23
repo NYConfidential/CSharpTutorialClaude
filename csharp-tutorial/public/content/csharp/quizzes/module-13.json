@@ -583,7 +583,7 @@
                     "id": "13-quiz-105-q5",
                     "kind": "bug",
                     "prompt": "Many threads call Get at once. What is wrong?",
-                    "code": "var cache = new Cache();\nConsole.WriteLine(cache.Get(1));\n\nclass Cache\n{\n    private readonly Dictionary<int, string> _items = new();\n    private readonly Lock _gate = new();\n\n    public string Get(int key)\n    {\n        if (!_items.ContainsKey(key))\n        {\n            lock (_gate)\n            {\n                _items.Add(key, $\"item {key}\");\n            }\n        }\n\n        return _items[key];\n    }\n}",
+                    "code": "class Cache\n{\n    private readonly Dictionary<int, string> _items = new();\n    private readonly Lock _gate = new();\n\n    public string Get(int key)\n    {\n        if (!_items.ContainsKey(key))\n        {\n            lock (_gate)\n            {\n                _items.Add(key, $\"item {key}\");\n            }\n        }\n\n        return _items[key];\n    }\n}\n\nclass Program\n{\n    static void Main()\n    {\n        var cache = new Cache();\n        Console.WriteLine(cache.Get(1));\n    }\n}",
                     "options": [
                         "The lock should be taken on _items.Keys",
                         "Lock can't protect a Dictionary",
@@ -965,7 +965,7 @@
                     "id": "13-quiz-108-q9",
                     "kind": "bug",
                     "prompt": "Several consumers call Take while producers call Put. What is wrong?",
-                    "code": "var box = new Box();\nbox.Put(1);\nConsole.WriteLine(box.Take());\n\nclass Box\n{\n    private readonly object _gate = new();\n    private readonly Queue<int> _items = new();\n\n    public void Put(int item)\n    {\n        lock (_gate)\n        {\n            _items.Enqueue(item);\n            Monitor.PulseAll(_gate);\n        }\n    }\n\n    public int Take()\n    {\n        lock (_gate)\n        {\n            if (_items.Count == 0)\n            {\n                Monitor.Wait(_gate);\n            }\n\n            return _items.Dequeue();\n        }\n    }\n}",
+                    "code": "class Box\n{\n    private readonly object _gate = new();\n    private readonly Queue<int> _items = new();\n\n    public void Put(int item)\n    {\n        lock (_gate)\n        {\n            _items.Enqueue(item);\n            Monitor.PulseAll(_gate);\n        }\n    }\n\n    public int Take()\n    {\n        lock (_gate)\n        {\n            if (_items.Count == 0)\n            {\n                Monitor.Wait(_gate);\n            }\n\n            return _items.Dequeue();\n        }\n    }\n}\n\nclass Program\n{\n    static void Main()\n    {\n        var box = new Box();\n        box.Put(1);\n        Console.WriteLine(box.Take());\n    }\n}",
                     "options": [
                         "PulseAll must be called outside the lock",
                         "The condition is tested with if, so a woken consumer can find the queue empty again and Dequeue throws",
@@ -1422,7 +1422,7 @@
                     "id": "13-quiz-112-q8",
                     "kind": "bug",
                     "prompt": "This should give up cleanly if it can't get both locks. What is wrong?",
-                    "code": "using System.Threading;\n\nvar a = new object();\nvar b = new object();\nConsole.WriteLine(Try(a, b));\n\nstatic bool Try(object first, object second)\n{\n    Monitor.Enter(first);\n\n    if (!Monitor.TryEnter(second, TimeSpan.FromMilliseconds(100)))\n    {\n        return false;\n    }\n\n    Monitor.Exit(second);\n    Monitor.Exit(first);\n    return true;\n}",
+                    "code": "using System.Threading;\n\nclass Program\n{\n    static bool Try(object first, object second)\n    {\n        Monitor.Enter(first);\n\n        if (!Monitor.TryEnter(second, TimeSpan.FromMilliseconds(100)))\n        {\n            return false;\n        }\n\n        Monitor.Exit(second);\n        Monitor.Exit(first);\n        return true;\n    }\n\n    static void Main()\n    {\n        var a = new object();\n        var b = new object();\n        Console.WriteLine(Try(a, b));\n    }\n}",
                     "options": [
                         "The failure path returns without releasing the first lock, so it stays held",
                         "TryEnter can't take a TimeSpan",
@@ -2547,7 +2547,7 @@
                     "id": "13-quiz-122-q5",
                     "kind": "output",
                     "prompt": "What does the program print?",
-                    "code": "Task all = Task.WhenAll(Fail(\"first\"), Fail(\"second\"));\n\ntry\n{\n    await all;\n}\ncatch (Exception ex)\n{\n    Console.WriteLine($\"{ex.GetType().Name}: {ex.Message}\");\n}\n\nConsole.WriteLine(all.Exception!.InnerExceptions.Count);\n\nstatic async Task Fail(string message)\n{\n    await Task.Yield();\n    throw new InvalidOperationException(message);\n}",
+                    "code": "class Program\n{\n    static async Task Fail(string message)\n    {\n        await Task.Yield();\n        throw new InvalidOperationException(message);\n    }\n\n    static async Task Main()\n    {\n        Task all = Task.WhenAll(Fail(\"first\"), Fail(\"second\"));\n\n        try\n        {\n            await all;\n        }\n        catch (Exception ex)\n        {\n            Console.WriteLine($\"{ex.GetType().Name}: {ex.Message}\");\n        }\n\n        Console.WriteLine(all.Exception!.InnerExceptions.Count);\n    }\n}",
                     "options": [
                         "AggregateException: One or more errors occurred.\n2",
                         "InvalidOperationException: first\n2",
@@ -2832,7 +2832,7 @@
                     "id": "13-quiz-125-q1",
                     "kind": "output",
                     "prompt": "What does the program print?",
-                    "code": "var main = Holder.Value;\nint other = -1;\n\nvar thread = new Thread(() => other = Holder.Value);\nthread.Start();\nthread.Join();\n\nConsole.WriteLine($\"{main} {other}\");\n\nstatic class Holder\n{\n    [ThreadStatic]\n    public static int Value = 42;\n}",
+                    "code": "static class Holder\n{\n    [ThreadStatic]\n    public static int Value = 42;\n}\n\nclass Program\n{\n    static void Main()\n    {\n        var main = Holder.Value;\n        int other = -1;\n\n        var thread = new Thread(() => other = Holder.Value);\n        thread.Start();\n        thread.Join();\n\n        Console.WriteLine($\"{main} {other}\");\n    }\n}",
                     "options": ["42 42", "42 0", "0 0", "It throws TypeInitializationException"],
                     "correct": [1],
                     "explanation": "A [ThreadStatic] field's initializer runs once, in the static constructor, on whichever thread first touches the type. Every other thread starts with the default value, 0. Use ThreadLocal<T> with a value factory when each thread needs its own initialized value. On pool threads, remember that thread-static state lives on across unrelated work items.",
@@ -2986,7 +2986,7 @@
                     "id": "13-quiz-126-q7",
                     "kind": "bug",
                     "prompt": "The heartbeat works in Debug but can stop in production. What is the risk here?",
-                    "code": "using System.Threading;\n\nStart();\nawait Task.Delay(50);\n\nstatic void Start()\n{\n    var timer = new Timer(\n        _ => Console.Write(\".\"),\n        null,\n        TimeSpan.Zero,\n        TimeSpan.FromSeconds(1));\n}",
+                    "code": "using System.Threading;\n\nclass Program\n{\n    static void Start()\n    {\n        var timer = new Timer(\n            _ => Console.Write(\".\"),\n            null,\n            TimeSpan.Zero,\n            TimeSpan.FromSeconds(1)\n        );\n    }\n\n    static async Task Main()\n    {\n        Start();\n        await Task.Delay(50);\n    }\n}",
                     "options": [
                         "Nothing references the timer after Start returns, so the garbage collector may collect it",
                         "A timer can't be created in a static method",
@@ -3115,11 +3115,7 @@
             "url": "https://learn.microsoft.com/en-us/dotnet/standard/parallel-programming/exception-handling-task-parallel-library",
             "license": "CC BY 4.0"
         },
-        {
-            "name": "Timers",
-            "url": "https://learn.microsoft.com/en-us/dotnet/standard/threading/timers",
-            "license": "CC BY 4.0"
-        },
+        { "name": "Timers", "url": "https://learn.microsoft.com/en-us/dotnet/standard/threading/timers", "license": "CC BY 4.0" },
         {
             "name": "AsyncLocal<T> class (API reference)",
             "url": "https://learn.microsoft.com/en-us/dotnet/api/system.threading.asynclocal-1",
