@@ -3,8 +3,7 @@ import { FACTORY_CODE_WIDTH } from "../settings/fontSettingsSlice";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 
 /**
- * The C# examples formatted for a code width: the one chosen in Options > Code, or the one a code box's own scale is
- * set to. The content holds them at the factory width; scripts/format-csharp.mjs writes public/code-widths/<width>.json
+ * The C# examples formatted for a code width: the one chosen in Options > Code. The content holds them at the factory width; scripts/format-csharp.mjs writes public/code-widths/<width>.json
  * for each other width, with only the snippets that print differently, keyed by codeKey() of the content's code. A width's file is loaded the first time it is chosen,
  * and until it arrives (or if it can't be loaded) the code shows as the content holds it.
  */
