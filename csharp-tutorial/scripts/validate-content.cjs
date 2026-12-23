@@ -83,6 +83,7 @@ function checkSubsection(file, node, quizIds) {
     const where = `${file} ${node.id}`;
 
     if (typeof node.explanation !== "string") errors.push(`${where}: explanation must be a string`);
+    if (node.basic !== undefined && typeof node.basic !== "boolean") errors.push(`${where}: basic must be true or false`);
 
     for (const key of ["codeExamples", "pitfalls", "quiz", "sources"]) {
         if (!Array.isArray(node[key])) errors.push(`${where}: ${key} must be an array`);

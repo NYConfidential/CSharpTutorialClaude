@@ -11,6 +11,10 @@ In the other tutorials every module has two interview-preparation pages, listed 
 
 Module 13 (`quizzes/module-13.json`, `interview/module-13.json`) is the reference example. Read it before you write a new module.
 
+## Basic subsections
+
+A subsection that a senior engineer likely knows carries `"basic": true` beside its `level`, and the page shows a "Skip if you know this" tag under its heading. The topic's quiz is the reader's check.
+
 ## Pages and lesson goals
 
 A lesson has an overview page, showing its `goal` (one plain sentence in the lesson's node of the module file, required) and its topics, and every topic has a page of its own with its sections and subsections.

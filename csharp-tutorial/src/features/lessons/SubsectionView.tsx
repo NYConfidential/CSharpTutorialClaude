@@ -25,6 +25,7 @@ export function SubsectionView({ node }: Props) {
                 <h4>
                     <LevelLabel id={node.id} reveal /> {node.title}
                 </h4>
+                {node.basic && <span className="skip-tag">Skip if you know this</span>}
                 <SectionPractice id={node.id} />
             </header>
 
