@@ -26,8 +26,8 @@ function markNoteSeen(): void {
 interface Props<M extends CodeDiscussMode> {
     /** Builds the prompt and claude.ai link for one mode; called when the menu opens. */
     build: (mode: M) => BuiltPrompt;
-    kind: "example" | "exercise" | "question";
-    /** What is being discussed, for screen readers, e.g. "Example 2" or "Question 1". */
+    kind: "example" | "exercise" | "question" | "subsection";
+    /** What is being discussed, for screen readers, e.g. "Example 2" or "Ss1". */
     subject: string;
     /** The menu's items; the code-example and lesson-quiz set by default. */
     modes?: DiscussModeOption<M>[];
@@ -117,6 +117,7 @@ export function DiscussWithClaude<M extends CodeDiscussMode = DiscussMode>({
         // Copy before the new tab takes focus: browsers only let a focused page write to the clipboard.
         const copied = navigator.clipboard?.writeText(prompt.full);
         const opened = "Opened Claude in a new tab.";
+        const thing = kind === "question" ? "question" : kind === "subsection" ? "text" : "code";
 
         if (copied) {
             copied.then(
@@ -124,9 +125,9 @@ export function DiscussWithClaude<M extends CodeDiscussMode = DiscussMode>({
                     setStatus(
                         prompt.shortened
                             ? kind !== "question"
-                                ? `${opened} The code was shortened to fit the link: copied ${prompt.codeOnly ? "all of it" : "full prompt"}, paste it there instead.`
+                                ? `${opened} The ${thing} was shortened to fit the link: copied ${prompt.bare ? "all of it" : "full prompt"}, paste it there instead.`
                                 : `${opened} The question was too long for the link: copied full prompt, paste it there instead.`
-                            : `${opened} ${prompt.codeOnly ? "Copied the code." : "Copied full prompt."}`,
+                            : `${opened} ${prompt.bare ? `Copied the ${thing}.` : "Copied full prompt."}`,
                     ),
                 () => setStatus(opened),
             );
@@ -154,7 +155,11 @@ export function DiscussWithClaude<M extends CodeDiscussMode = DiscussMode>({
                     setOpen((o) => !o);
                 }}
             >
-                <span>Discuss</span>
+                {/* Shown in place of the word where there is no room for it: in a subsection's heading on a phone. */}
+                <svg className="discuss-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                    <path d="M4 5h16v11H10l-5 4v-4H4z" />
+                </svg>
+                <span className="discuss-text">Discuss</span>
                 <span className="discuss-caret" aria-hidden="true" />
             </button>
             {open && (

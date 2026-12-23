@@ -8,11 +8,11 @@
 
 import { tutorial } from "../../app/tutorials";
 import type { AssessmentQuestion, InterviewQuestion, QuestionKind } from "../../types/assessment";
-import type { CodeExample, Exercise, QuizQuestion } from "../../types/lesson";
+import type { CodeExample, Exercise, QuizQuestion, SubsectionNode } from "../../types/lesson";
 
 export type DiscussMode = "explain" | "tradeoffs" | "quiz";
 
-/** A code box's menu has one more item: the code on its own, for the reader's own question. */
+/** A code box's or subsection's menu has one more item: its code or text on its own, for the reader's own question. */
 export type CodeDiscussMode = DiscussMode | "ask";
 
 export interface DiscussModeOption<M extends CodeDiscussMode = DiscussMode> {
@@ -30,6 +30,12 @@ export const DISCUSS_MODES: DiscussModeOption[] = [
 /** The menu on an example or exercise. */
 export const CODE_MODES: DiscussModeOption<CodeDiscussMode>[] = [
     { mode: "ask", label: "Ask a Question", hint: "Just the code; type your own question" },
+    ...DISCUSS_MODES,
+];
+
+/** The menu in a subsection's heading, about its text. */
+export const SUBSECTION_MODES: DiscussModeOption<CodeDiscussMode>[] = [
+    { mode: "ask", label: "Ask a Question", hint: "Just the text; type your own question" },
     ...DISCUSS_MODES,
 ];
 
@@ -162,8 +168,8 @@ export interface BuiltPrompt {
     /** The claude.ai link; its prompt has shortened code when the whole prompt didn't fit. */
     url: string;
     shortened: boolean;
-    /** The prompt is the code alone, with no question of ours. */
-    codeOnly?: boolean;
+    /** The prompt is the code or lesson text alone, with no question of ours. */
+    bare?: boolean;
 }
 
 function chatUrl(prompt: string): string {
@@ -200,7 +206,7 @@ function codePrompt(question: string, code: string, description?: string): Built
  */
 function askPrompt(code: string): BuiltPrompt {
     const { url, shortened } = codePrompt("", `${code.trimEnd()}\n\n`);
-    return { full: code, url, shortened, codeOnly: true };
+    return { full: code, url, shortened, bare: true };
 }
 
 export function buildExamplePrompt(mode: CodeDiscussMode, example: CodeExample): BuiltPrompt {
@@ -218,6 +224,30 @@ export function buildExercisePrompt(mode: CodeDiscussMode, exercise: Exercise): 
     }
 
     return codePrompt(EXERCISE_QUESTIONS[mode], exercise.starterCode, exercise.prompt);
+}
+
+const SUBSECTION_QUESTIONS: Record<DiscussMode, string> = {
+    explain: "Explain this in more depth:",
+    tradeoffs: "What are the trade-offs in this, and what are the alternatives?",
+    quiz: "Quiz me on this, one question at a time:",
+};
+
+/**
+ * A subsection's title, explanation and pitfalls, as Listen reads them; its examples and exercise have their own Discuss.
+ * Bold markers are dropped, since the message box would show them as asterisks.
+ */
+function subsectionText(node: SubsectionNode): string {
+    const pitfalls = node.pitfalls.length > 0 ? `Pitfalls:\n${node.pitfalls.map((pitfall) => `- ${pitfall}`).join("\n")}` : "";
+
+    return [node.title, node.explanation.trim(), pitfalls]
+        .filter(Boolean)
+        .join("\n\n")
+        .replace(/\*\*(.+?)\*\*/g, "$1");
+}
+
+export function buildSubsectionPrompt(mode: CodeDiscussMode, node: SubsectionNode): BuiltPrompt {
+    const text = subsectionText(node);
+    return mode === "ask" ? askPrompt(text) : codePrompt(SUBSECTION_QUESTIONS[mode], text);
 }
 
 function letter(index: number): string {

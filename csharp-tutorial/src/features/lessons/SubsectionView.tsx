@@ -3,8 +3,10 @@ import type { SubsectionNode } from "../../types/lesson";
 import { useHasTopicPractice } from "../assessments/hasTopicPractice";
 import { SectionPractice } from "../assessments/SectionPractice";
 import { LevelLabel } from "../curriculum/LevelLabel";
+import { levelLabel } from "../curriculum/levelLabels";
 import { exampleAnchorId } from "../discuss/deepLinks";
-import { buildExamplePrompt, buildExercisePrompt } from "../discuss/prompts";
+import { DiscussWithClaude } from "../discuss/DiscussWithClaude";
+import { buildExamplePrompt, buildExercisePrompt, buildSubsectionPrompt, SUBSECTION_MODES } from "../discuss/prompts";
 import { usePromptContext } from "../discuss/usePromptContext";
 import { ListenButton } from "../narration/ListenButton";
 import { canSpeak } from "../narration/speech";
@@ -43,9 +45,15 @@ export function SubsectionView({ node, onPick }: Props) {
                         {node.title}
                     </button>
                 </h4>
-                {listen && (
+                {hasContent && (
                     <div className="subsection-controls">
-                        <ListenButton node={node} />
+                        <DiscussWithClaude
+                            kind="subsection"
+                            subject={levelLabel(node.id)}
+                            modes={SUBSECTION_MODES}
+                            build={(mode) => buildSubsectionPrompt(mode, node)}
+                        />
+                        {listen && <ListenButton node={node} />}
                     </div>
                 )}
             </header>
