@@ -28,48 +28,125 @@
                                     "level": "subsection",
                                     "title": "Origins, Sites and What Is Blocked",
                                     "parentId": "12.1.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "An origin is the triple of scheme, host and port. https://app.example.com and https://api.example.com are different origins, and so are http and https on the same host. A site is wider: the scheme plus the registrable domain (the public suffix and one label before it), so those two hosts are same-site but cross-origin. The distinction matters because CORS and DOM access follow origins, while SameSite cookies follow sites.\n\nThe same-origin policy is the browser's default isolation rule. Script from one origin cannot read another origin's responses, DOM or storage. It exists because the browser holds your logged-in state for many sites at once: without the rule, any tab could fetch your bank page with your cookies and read it.\n\nThe important asymmetry is that reading is blocked but much sending is allowed. A page may submit a form, load an image, include a script or navigate to any origin, and cookies may travel with those requests. That is why the policy stops data theft but does not stop forged requests (CSRF). Embedding also has consequences: a cross-origin script tag runs with your page's full privileges, not those of the server it came from.\n\nSites on a shared public suffix such as github.io are treated as different sites, which is why the Public Suffix List exists. On your own domain the opposite risk applies: a forgotten subdomain that someone else can claim is same-site with your app, can set cookies for the parent domain and passes every same-site check.\n\nIn a real system, decide origin boundaries on purpose. Serving user uploads from a separate registrable domain means that a malicious HTML or SVG file runs in an origin that holds nothing. Putting it on uploads.example.com is weaker, because it is still same-site. Keeping the API under the same origin as the app (a reverse proxy on /api) removes CORS entirely and lets cookies be as strict as possible. Legacy escape hatches such as document.domain are deprecated and disabled by default in Chromium, so use postMessage for deliberate cross-origin communication.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Compare origins and sites",
+                                            "language": "ts",
+                                            "code": "type Relation = \"same-origin\" | \"cross-origin\";\n\nexport function relation(a: string, b: string): Relation {\n    // URL.origin is scheme, host and port, with default ports removed\n    return new URL(a).origin === new URL(b).origin\n        ? \"same-origin\"\n        : \"cross-origin\";\n}\n\nconst app = \"https://app.example.com\";\nconsole.log(relation(app, \"https://app.example.com:443/settings\")); // Output 1: same-origin\nconsole.log(relation(app, \"http://app.example.com\")); // Output 2: cross-origin\nconsole.log(relation(app, \"https://api.example.com\")); // Output 3: cross-origin\nconsole.log(new URL(\"data:text/html,hi\").origin); // Output 4: null",
+                                            "runnable": true,
+                                            "expectedOutput": "same-origin\ncross-origin\ncross-origin\nnull"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Treating same-site as same-origin: a compromised or abandoned subdomain then passes SameSite checks and can plant cookies for the parent domain.",
+                                        "Checking origins with startsWith or includes: https://app.example.com.evil.net passes a prefix check. Compare URL.origin for equality.",
+                                        "Serving user-uploaded HTML or SVG from the app's own origin: a script inside it reads everything the app can."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write isTrusted(url) that returns true only for https URLs whose origin is exactly one of an allow list. Reject look-alike hosts, http and strings that are not URLs.",
+                                        "starterCode": "const ALLOWED = [\"https://app.example.com\", \"https://admin.example.com\"];\n\nexport function isTrusted(url: string): boolean {\n    return ALLOWED.some((origin) => url.startsWith(origin));\n}",
+                                        "hints": [
+                                            "new URL() throws on invalid input, so wrap it.",
+                                            "Compare the parsed origin with includes on the array, not on the string."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Same-origin policy (MDN)",
+                                            "url": "https://developer.mozilla.org/en-US/docs/Web/Security/Same-origin_policy",
+                                            "license": "CC BY-SA 2.5"
+                                        },
+                                        {
+                                            "name": "Origin (MDN Glossary)",
+                                            "url": "https://developer.mozilla.org/en-US/docs/Glossary/Origin",
+                                            "license": "CC BY-SA 2.5"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "12.1.1.1.2",
                                     "level": "subsection",
                                     "title": "CORS Requests and Preflight",
                                     "parentId": "12.1.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Cross-Origin Resource Sharing (CORS) is how a server relaxes the same-origin policy for chosen callers. It is permission for the browser to let a page read a response; it is not a firewall. curl, a mobile app or another server ignores it completely, so CORS never replaces authentication.\n\nThe browser first decides whether a request is one a plain HTML form could already send. GET, HEAD or POST with only safelisted headers, and a Content-Type of application/x-www-form-urlencoded, multipart/form-data or text/plain, is sent straight away. The server does the work, and CORS only decides whether script may read the answer. Anything else, such as PUT, DELETE, an Authorization header or application/json, is preflighted: an OPTIONS request asks permission first, and the real request is sent only if the answer allows it. This protects servers written before CORS, which never expected such requests from a browser.\n\nThe preflight carries Access-Control-Request-Method and Access-Control-Request-Headers, never cookies or your Authorization value. It must get a success status with matching Allow-Origin, Allow-Methods and Allow-Headers. A frequent production bug is authentication middleware that returns 401 to OPTIONS, which the browser reports as a vague CORS failure.\n\nfetch sends cookies to other origins only with credentials: \"include\". The response must then name the exact origin and add Access-Control-Allow-Credentials: true; the * wildcard is rejected. Authorization must always be listed by name in Allow-Headers, because the wildcard does not cover it.\n\nPerformance matters too: each preflight adds a round trip. Access-Control-Max-Age caches the answer, though browsers cap it (Chromium at two hours) and the default is only five seconds. A same-origin proxy avoids the cost altogether. Script can read only a few safelisted response headers unless Access-Control-Expose-Headers names more, which explains a pagination header that is visible in DevTools but null in code.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A minimal CORS handler",
+                                            "language": "ts",
+                                            "code": "const ALLOWED = new Set([\"https://app.example.com\"]);\n\nexport function handle(request: Request): Response {\n    const origin = request.headers.get(\"Origin\");\n    const headers = new Headers({ Vary: \"Origin\" });\n\n    if (origin !== null && ALLOWED.has(origin)) {\n        headers.set(\"Access-Control-Allow-Origin\", origin);\n        headers.set(\"Access-Control-Allow-Credentials\", \"true\");\n        headers.set(\"Access-Control-Expose-Headers\", \"X-Total-Count\");\n    }\n\n    // Answer the preflight before any authentication runs\n    if (request.method === \"OPTIONS\") {\n        headers.set(\"Access-Control-Allow-Methods\", \"GET, PUT, DELETE\");\n        headers.set(\n            \"Access-Control-Allow-Headers\",\n            \"Authorization, Content-Type\",\n        );\n        headers.set(\"Access-Control-Max-Age\", \"7200\");\n        return new Response(null, { status: 204, headers });\n    }\n\n    headers.set(\"X-Total-Count\", \"42\");\n    return Response.json({ items: [] }, { headers });\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Running authentication on OPTIONS requests: preflights carry no credentials, so every cross-origin call fails.",
+                                        "Adding CORS headers only to success responses: a 401 or 500 then appears to the client as an opaque network error with no status.",
+                                        "Using mode: \"no-cors\" to silence the error: the response becomes opaque, so status and body cannot be read."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "A React app on https://app.example.com calls an API on https://api.example.com with a session cookie and a JSON body. Write the fetch call and list the response headers the server must return for the preflight and for the real request.",
+                                        "starterCode": "export async function saveName(name: string) {\n    await fetch(\"https://api.example.com/profile\", {\n        method: \"PUT\",\n        body: JSON.stringify({ name }),\n    });\n}",
+                                        "hints": [
+                                            "Cookies need credentials: \"include\".",
+                                            "application/json is not a safelisted content type, so expect an OPTIONS request."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Cross-Origin Resource Sharing (MDN)",
+                                            "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS",
+                                            "license": "CC BY-SA 2.5"
+                                        },
+                                        {
+                                            "name": "Fetch Standard (WHATWG)",
+                                            "url": "https://fetch.spec.whatwg.org/",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "12.1.1.1.3",
                                     "level": "subsection",
                                     "title": "Common CORS Misconfigurations",
                                     "parentId": "12.1.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Most CORS vulnerabilities come from making an error message go away. The browser forbids * together with credentials, so a developer reflects whatever Origin arrived into Access-Control-Allow-Origin and sets Allow-Credentials to true. That is worse than the wildcard the browser refused: every website can now call the API with the visitor's cookies and read the answer. It is same-origin policy switched off for your users.\n\nPartial matching is the second family. origin.endsWith(\"example.com\") accepts evilexample.com. A regular expression with an unescaped dot, such as app.example.com, matches appXexample.com, and a missing end anchor accepts app.example.com.attacker.net. Keep an exact set of full origins, scheme and port included. If you really need all subdomains, parse the URL and compare the hostname against \".example.com\" with the leading dot, and accept that any XSS or takeover on any subdomain now reaches your API.\n\nAllowing the origin \"null\" is the third. It looks harmless, but sandboxed iframes, data: documents and some redirects send Origin: null, and an attacker can produce it at will with a sandboxed frame.\n\nCaching adds a quieter failure. When the allowed origin depends on the request, send Vary: Origin, including on responses that omit the header. Otherwise a CDN may cache the answer made for one origin and serve it to another, which breaks legitimate callers or, with careless configuration, widens access.\n\nWildcard without credentials is fine for truly public data, but think about where the server sits. An internal service that relies on network position and returns * can be read by any page an employee visits. Browsers are tightening this: Chromium now asks the user before a public page may reach a local network address. Do not rely on that; require authentication.\n\nTest the policy like any other access control. Send requests with a hostile Origin, a look-alike and null in automated tests, and assert that no allow header comes back.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "An exact allow list, tested",
+                                            "language": "ts",
+                                            "code": "const ALLOWED = new Set([\n    \"https://app.example.com\",\n    \"https://admin.example.com\",\n]);\n\nexport function allowOrigin(origin: string | null): string | null {\n    return origin !== null && ALLOWED.has(origin) ? origin : null;\n}\n\nconst loose = /https:\\/\\/app.example.com/;\n// The unescaped dot and missing anchors let this through\nconsole.log(loose.test(\"https://app.example.com.evil.net\")); // Output 1: true\nconsole.log(allowOrigin(\"https://app.example.com.evil.net\")); // Output 2: null\nconsole.log(allowOrigin(\"null\")); // Output 3: null\nconsole.log(allowOrigin(\"https://admin.example.com\")); // Output 4: https://admin.example.com",
+                                            "runnable": true,
+                                            "expectedOutput": "true\nnull\nnull\nhttps://admin.example.com"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Reflecting the request's Origin with credentials allowed: any site can read authenticated responses.",
+                                        "Allow-listing \"null\" to support a local file or sandbox: attackers can send that origin on demand.",
+                                        "Omitting Vary: Origin on a cached endpoint: a proxy serves one origin's CORS headers to another.",
+                                        "Believing CORS protects a write endpoint: simple requests are executed even when the response is unreadable."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Review this middleware and fix every problem, then write three assertions that would have caught them.",
+                                        "starterCode": "export function cors(request: Request, headers: Headers) {\n    const origin = request.headers.get(\"Origin\") ?? \"*\";\n    if (origin === \"null\" || origin.includes(\"example.com\")) {\n        headers.set(\"Access-Control-Allow-Origin\", origin);\n        headers.set(\"Access-Control-Allow-Credentials\", \"true\");\n    }\n}",
+                                        "hints": [
+                                            "includes accepts example.com anywhere in the string.",
+                                            "The header depends on the request, which affects caching."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Cross-Origin Resource Sharing (MDN)",
+                                            "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS",
+                                            "license": "CC BY-SA 2.5"
+                                        },
+                                        {
+                                            "name": "CORS Security Cheat Sheet (OWASP)",
+                                            "url": "https://cheatsheetseries.owasp.org/cheatsheets/CORS_Security_Cheat_Sheet.html",
+                                            "license": "CC BY-SA 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -92,32 +169,94 @@
                                     "level": "subsection",
                                     "title": "How CSRF Works",
                                     "parentId": "12.1.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Cross-site request forgery (CSRF) makes a victim's browser send a state-changing request to a site where the victim is signed in. The attacker never sees the response and never learns the cookie. They do not need to: the browser attaches it automatically, and the server cannot tell a request your app made from one another page triggered.\n\nThe classic form is a hidden HTML form on the attacker's page that posts to your transfer endpoint and submits itself. A form post is a simple request, so there is no preflight and CORS does not help: the same-origin policy stops the attacker reading the reply, not the server acting. GET endpoints that change state are even easier, since an image tag is enough.\n\nThree conditions must hold: the server relies on credentials the browser adds by itself (cookies, HTTP authentication, client certificates), the attacker can predict every parameter, and nothing proves where the request came from. Break any one and the attack fails. An API that accepts only an Authorization header set by script is not exposed, because another origin cannot add that header without passing a preflight. That does not make header tokens safer overall; it moves the risk to how script stores them.\n\nJSON endpoints are not automatically safe. A form can send text/plain with a body shaped like JSON, and a server that parses the body whatever its Content-Type says will accept it. Reject unexpected content types.\n\nTwo variants are often missed. Login CSRF signs the victim in to the attacker's account, so data the victim enters is saved where the attacker can read it. Client-side CSRF happens when your own JavaScript builds a request from attacker-controlled input, such as an id in the URL fragment. That request is same-origin and carries every anti-CSRF header, so only input validation helps.\n\nCSRF also loses to XSS: injected script runs inside your origin, reads tokens and sends requests like the real app.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "What the attacker's page contains",
+                                            "language": "text",
+                                            "code": "<!-- Hosted on https://attacker.example -->\n<form action=\"https://bank.example/transfer\" method=\"POST\">\n  <input type=\"hidden\" name=\"to\" value=\"attacker\" />\n  <input type=\"hidden\" name=\"amount\" value=\"500\" />\n</form>\n<script>\n  document.forms[0].submit();\n</script>"
+                                        },
+                                        {
+                                            "title": "A client-side CSRF bug and its fix",
+                                            "language": "ts",
+                                            "code": "// Bad: the path comes straight from the URL fragment\nexport function unsafeAction() {\n    const target = location.hash.slice(1);\n    void fetch(target, { method: \"POST\", credentials: \"include\" });\n}\n\n// Good: the input only selects from requests you wrote\nconst ACTIONS = new Map([[\"read\", \"/api/notifications/read\"]]);\n\nexport function safeAction() {\n    const path = ACTIONS.get(location.hash.slice(1));\n    if (path !== undefined) {\n        void fetch(path, { method: \"POST\", credentials: \"include\" });\n    }\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Changing state on GET: links, images and prefetching can then trigger it, and SameSite=Lax cookies still travel on top-level navigation.",
+                                        "Assuming a JSON API cannot be forged while the server parses any Content-Type.",
+                                        "Leaving the login and logout endpoints unprotected, which allows login CSRF and forced sign-out."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "List which of these are forgeable from another site and why: a GET /unsubscribe link, a POST that needs a Bearer header, a POST that reads JSON from any content type and uses a cookie, and a DELETE with a cookie behind a strict CORS allow list.",
+                                        "starterCode": "// GET  /unsubscribe?user=42        (session cookie)\n// POST /api/orders                 (Authorization: Bearer)\n// POST /api/email  body: JSON      (session cookie, any type)\n// DELETE /api/account              (session cookie)",
+                                        "hints": [
+                                            "Ask which requests are sent without a preflight.",
+                                            "Ask which credentials the browser attaches by itself."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "CSRF Prevention Cheat Sheet (OWASP)",
+                                            "url": "https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html",
+                                            "license": "CC BY-SA 4.0"
+                                        },
+                                        {
+                                            "name": "Cross-site request forgery (MDN)",
+                                            "url": "https://developer.mozilla.org/en-US/docs/Web/Security/Attacks/CSRF",
+                                            "license": "CC BY-SA 2.5"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "12.1.2.1.2",
                                     "level": "subsection",
                                     "title": "SameSite Cookies and CSRF Tokens",
                                     "parentId": "12.1.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Defenses work by asking for something a cross-site page cannot supply, or by checking where the request came from. Use layers, because each one has gaps.\n\nSameSite tells the browser when to send a cookie. Strict sends it only on same-site requests, so even following a link from email arrives signed out. Lax adds cross-site top-level navigations with safe methods, which suits most session cookies. None sends it everywhere and requires Secure. Set the value explicitly: Chromium treats a missing attribute as Lax (with a short grace period for POST), but not every browser does. SameSite is site-based, so it gives no protection from a hostile or hijacked subdomain.\n\nFetch Metadata is the modern server check. Browsers send Sec-Fetch-Site with the values same-origin, same-site, cross-site or none, and script cannot forge it. Reject unsafe methods unless the value is same-origin (or none, a user-typed navigation). Older clients and plain HTTP omit it, so fall back to comparing the Origin header with your own origin.\n\nToken patterns remain valuable. A synchronizer token is a random value kept in the server session, rendered into the page and returned in a header or form field. A stateless alternative is the signed double-submit cookie: an HMAC over the session ID and a random value, sent in a cookie and echoed in a header, with the server verifying the signature. The naive version, which only compares cookie with header, fails when an attacker can write cookies from a sibling subdomain.\n\nRequiring a custom header such as X-CSRF is a cheap defense for APIs, since adding it across origins forces a preflight that your CORS policy refuses. Frameworks often do some of this for you: check what yours really covers, for example whether plain route handlers get the same protection as server actions.\n\nNone of these replaces re-authentication for dangerous actions such as changing the email or password, which also limits what stolen sessions can do.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A Fetch Metadata guard with fallback",
+                                            "language": "ts",
+                                            "code": "const SAFE = new Set([\"GET\", \"HEAD\", \"OPTIONS\"]);\n\nexport function isAllowed(request: Request, ownOrigin: string): boolean {\n    if (SAFE.has(request.method)) return true;\n\n    const site = request.headers.get(\"Sec-Fetch-Site\");\n    if (site !== null) return site === \"same-origin\" || site === \"none\";\n\n    // Older clients: compare Origin, and treat a missing one as hostile\n    return request.headers.get(\"Origin\") === ownOrigin;\n}\n\nconst own = \"https://app.example.com\";\nconst post = (headers: Record<string, string>) =>\n    new Request(own + \"/api\", { method: \"POST\", headers });\n\nconsole.log(isAllowed(post({ \"Sec-Fetch-Site\": \"same-site\" }), own)); // Output 1: false\nconsole.log(isAllowed(post({ \"Sec-Fetch-Site\": \"same-origin\" }), own)); // Output 2: true\nconsole.log(isAllowed(post({}), own)); // Output 3: false",
+                                            "runnable": true,
+                                            "expectedOutput": "false\ntrue\nfalse"
+                                        },
+                                        {
+                                            "title": "A signed double-submit token",
+                                            "language": "ts",
+                                            "code": "import { createHmac, randomBytes, timingSafeEqual } from \"node:crypto\";\n\nconst sign = (secret: string, data: string) =>\n    createHmac(\"sha256\", secret).update(data).digest(\"base64url\");\n\nexport function issue(secret: string, sessionId: string): string {\n    const nonce = randomBytes(16).toString(\"base64url\");\n    return `${nonce}.${sign(secret, `${sessionId}.${nonce}`)}`;\n}\n\nexport function verify(secret: string, sessionId: string, token: string) {\n    const [nonce = \"\", mac = \"\"] = token.split(\".\");\n    const expected = Buffer.from(sign(secret, `${sessionId}.${nonce}`));\n    const given = Buffer.from(mac);\n    return given.length === expected.length && timingSafeEqual(given, expected);\n}\n\nconst token = issue(\"server-secret\", \"session-1\");\nconsole.log(verify(\"server-secret\", \"session-1\", token)); // Output 1: true\nconsole.log(verify(\"server-secret\", \"session-2\", token)); // Output 2: false",
+                                            "runnable": true,
+                                            "expectedOutput": "true\nfalse"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Accepting Sec-Fetch-Site: same-site for sensitive writes when you do not control every subdomain.",
+                                        "Using the naive double-submit cookie: anyone who can set a cookie for your domain chooses both halves.",
+                                        "Putting the CSRF token in a URL, where it leaks into logs, history and referrers."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Add CSRF protection to a cookie-authenticated API: choose the cookie attributes, write the server check, and add the header in the React client's fetch wrapper.",
+                                        "starterCode": "export async function api(path: string, init: RequestInit = {}) {\n    return fetch(path, { ...init, credentials: \"include\" });\n}",
+                                        "hints": [
+                                            "Layer SameSite, an origin check and a token or custom header.",
+                                            "Only unsafe methods need the token."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "CSRF Prevention Cheat Sheet (OWASP)",
+                                            "url": "https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html",
+                                            "license": "CC BY-SA 4.0"
+                                        },
+                                        {
+                                            "name": "Set-Cookie header (MDN)",
+                                            "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie",
+                                            "license": "CC BY-SA 2.5"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -132,48 +271,144 @@
                                     "level": "subsection",
                                     "title": "DOM XSS and Trusted Types",
                                     "parentId": "12.1.2.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Cross-site scripting (XSS) is the most damaging browser bug, because injected script is your app: it reads the DOM and storage and sends authenticated requests. DOM-based XSS happens entirely in the client, when attacker-controlled data (the URL, a message, stored content) reaches a sink that parses it as code.\n\nReact escapes text and attribute values, so {comment} is safe. The gaps are specific. dangerouslySetInnerHTML inserts markup as written. Refs allow innerHTML directly. URLs are interpreted by the browser: React 19 neutralizes javascript: URLs in attributes such as href, but it does not stop data: documents, open redirects or window.location.assign with user input. Spreading an untrusted object into an element ({...block.props}) lets the data choose dangerouslySetInnerHTML itself. Server rendering adds one more: JSON placed inside a script tag must escape the < character, or a string containing </script> ends the block.\n\nWhen you must render HTML, sanitize it with a maintained library such as DOMPurify, at the point of use, with a narrow allow list. Do not write your own with regular expressions. Sanitizing on the server only is fragile, since parsers differ and stored data outlives the rules that cleaned it.\n\nTrusted Types moves the check into the browser. With the CSP directive require-trusted-types-for 'script', sinks such as innerHTML accept only objects created by a named policy, and a plain string throws a TypeError. DOM XSS review shrinks to reading a few policies. It became Baseline newly available in February 2026, and React 19.3 passes TrustedHTML through to the DOM where earlier versions turned it back into a string. Older browsers ignore the directive, so sanitizing is still required. Roll it out in report-only mode first, because third-party scripts often break.\n\nAdd a strict Content Security Policy (nonce or hash based, with 'strict-dynamic') as a second layer. It limits what injected markup can run; it does not fix the injection.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Sanitized HTML as TrustedHTML",
+                                            "language": "tsx",
+                                            "code": "import DOMPurify from \"dompurify\";\n\nexport function Article({ html }: { html: string }) {\n    // RETURN_TRUSTED_TYPE yields TrustedHTML where the browser has it\n    const clean = DOMPurify.sanitize(html, {\n        ALLOWED_TAGS: [\"p\", \"a\", \"strong\", \"em\", \"ul\", \"ol\", \"li\"],\n        ALLOWED_ATTR: [\"href\"],\n        RETURN_TRUSTED_TYPE: true,\n    });\n    return <div dangerouslySetInnerHTML={{ __html: clean }} />;\n}"
+                                        },
+                                        {
+                                            "title": "Only allow web links",
+                                            "language": "ts",
+                                            "code": "export function safeHref(input: string): string | undefined {\n    try {\n        const url = new URL(input, \"https://app.example.com\");\n        return [\"https:\", \"http:\", \"mailto:\"].includes(url.protocol)\n            ? url.href\n            : undefined;\n    } catch {\n        return undefined;\n    }\n}\n\nconsole.log(safeHref(\"JavaScript:alert(1)\")); // Output 1: undefined\nconsole.log(safeHref(\"data:text/html,<script>alert(1)</script>\")); // Output 2: undefined\nconsole.log(safeHref(\"/docs\")); // Output 3: https://app.example.com/docs",
+                                            "runnable": true,
+                                            "expectedOutput": "undefined\nundefined\nhttps://app.example.com/docs"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Trusting content because it came from your own database: stored XSS is exactly that.",
+                                        "Block-listing \"javascript:\" by string comparison: case, whitespace and encoding get around it. Allow known protocols instead.",
+                                        "Writing a Trusted Types default policy that returns its input unchanged: enforcement is then decoration.",
+                                        "Sanitizing and then editing the string again, which can reintroduce active markup."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "A CMS returns blocks of { type, props }. The app renders <div {...block.props} />. Explain the attack and rewrite the renderer so data can never choose arbitrary props.",
+                                        "starterCode": "type Block = { type: string; props: Record<string, unknown> };\n\nexport function Render({ block }: { block: Block }) {\n    return <div {...block.props} />;\n}",
+                                        "hints": [
+                                            "Name each allowed prop explicitly.",
+                                            "Validate the type and value of what you pass on."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "DOM based XSS Prevention Cheat Sheet (OWASP)",
+                                            "url": "https://cheatsheetseries.owasp.org/cheatsheets/DOM_based_XSS_Prevention_Cheat_Sheet.html",
+                                            "license": "CC BY-SA 4.0"
+                                        },
+                                        {
+                                            "name": "Trusted Types API (MDN)",
+                                            "url": "https://developer.mozilla.org/en-US/docs/Web/API/Trusted_Types_API",
+                                            "license": "CC BY-SA 2.5"
+                                        },
+                                        {
+                                            "name": "React 19.3 (react.dev)",
+                                            "url": "https://react.dev/blog/2026/09/09/react-19-3",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Common components: dangerouslySetInnerHTML (react.dev)",
+                                            "url": "https://react.dev/reference/react-dom/components/common",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "12.1.2.2.2",
                                     "level": "subsection",
                                     "title": "Clickjacking and Security Headers",
                                     "parentId": "12.1.2.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Clickjacking loads your site in a transparent frame over a decoy, so the victim's real click lands on your Delete or Authorize button. The request is genuine and same-origin, so CSRF tokens do not help. The fix is to refuse framing: Content-Security-Policy: frame-ancestors 'none' (or 'self', or a list of partners). X-Frame-Options: DENY is the older header, still worth sending for old clients; when both are present, modern browsers follow frame-ancestors. Neither works from a meta tag, so it must be configured where responses are produced.\n\nThis matters for single-page apps hosted as static files: the protection lives in the CDN or host settings, not in React code, and it is easy to ship without.\n\nOther headers close related holes. Strict-Transport-Security makes the browser use HTTPS only, which defeats downgrade attacks after the first visit (preload covers the first one, but is hard to undo, especially with includeSubDomains). X-Content-Type-Options: nosniff stops the browser guessing that an uploaded file is script. Referrer-Policy limits how much of your URL leaves the site; the browser default, strict-origin-when-cross-origin, is reasonable. Permissions-Policy switches off camera, microphone or geolocation for your page and its frames. Cross-Origin-Opener-Policy separates your window from pages that opened it.\n\nContent Security Policy is the largest lever. An allow list of script hosts is often bypassable, because some allowed host serves a script an attacker can abuse. A strict policy trusts a per-response nonce or a hash: script-src 'nonce-R4nd0m' 'strict-dynamic'; object-src 'none'; base-uri 'none'. A nonce must be unpredictable and new for each response, which means static hosting with a cached HTML file needs hashes instead.\n\nDeploy with Content-Security-Policy-Report-Only, collect violations, fix them, then enforce. Browser extensions create noise in the reports, so group by blocked URL and directive.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Headers for an HTML response",
+                                            "language": "ts",
+                                            "code": "import { randomBytes } from \"node:crypto\";\n\nexport function securityHeaders(): { nonce: string; headers: Headers } {\n    // A fresh nonce for every response, never cached or reused\n    const nonce = randomBytes(16).toString(\"base64\");\n\n    const headers = new Headers({\n        \"Content-Security-Policy\": [\n            `script-src 'nonce-${nonce}' 'strict-dynamic'`,\n            \"object-src 'none'\",\n            \"base-uri 'none'\",\n            \"frame-ancestors 'none'\",\n        ].join(\"; \"),\n        \"Strict-Transport-Security\": \"max-age=31536000\",\n        \"X-Content-Type-Options\": \"nosniff\",\n        \"X-Frame-Options\": \"DENY\",\n        \"Referrer-Policy\": \"strict-origin-when-cross-origin\",\n        \"Permissions-Policy\": \"camera=(), microphone=(), geolocation=()\",\n    });\n\n    return { nonce, headers };\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Setting frame-ancestors in a meta tag: browsers ignore it there and the page stays frameable.",
+                                        "Adding 'unsafe-inline' to script-src without nonces to fix one error, which gives away most of the XSS protection.",
+                                        "Enabling HSTS preload with includeSubDomains before every subdomain serves HTTPS.",
+                                        "Reusing one nonce across responses, for example from a cached page."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Your app is a static Vite build on a CDN and must be embeddable only by one partner portal. Write the header configuration and explain why you cannot use a per-request nonce.",
+                                        "starterCode": "{\n  \"headers\": [\n    { \"key\": \"X-Frame-Options\", \"value\": \"ALLOWALL\" }\n  ]\n}",
+                                        "hints": [
+                                            "frame-ancestors accepts specific origins; X-Frame-Options cannot.",
+                                            "A cached HTML file is the same bytes for every visitor."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Clickjacking Defense Cheat Sheet (OWASP)",
+                                            "url": "https://cheatsheetseries.owasp.org/cheatsheets/Clickjacking_Defense_Cheat_Sheet.html",
+                                            "license": "CC BY-SA 4.0"
+                                        },
+                                        {
+                                            "name": "CSP: frame-ancestors (MDN)",
+                                            "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/frame-ancestors",
+                                            "license": "CC BY-SA 2.5"
+                                        },
+                                        {
+                                            "name": "HTTP Headers Cheat Sheet (OWASP)",
+                                            "url": "https://cheatsheetseries.owasp.org/cheatsheets/HTTP_Headers_Cheat_Sheet.html",
+                                            "license": "CC BY-SA 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "12.1.2.2.3",
                                     "level": "subsection",
                                     "title": "Safe postMessage and Iframes",
                                     "parentId": "12.1.2.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "postMessage is the sanctioned door through the same-origin policy: windows and frames exchange messages even across origins. Because anyone with a reference to your window can post to it (an embedding page, an opener, a frame you include), a message is untrusted input, exactly like a request body.\n\nReceiving safely takes three checks. Compare event.origin for exact equality with the expected origin. Check event.source is the window you expect, which matters when several frames share an origin. Then validate the shape of event.data at run time, because a TypeScript type is only a claim. Never pass message data into innerHTML, eval or location.\n\nSending safely takes one: name the target origin. With \"*\" the message goes to whatever document is in that window now, and frames can be navigated by others, so a token posted with \"*\" can end up anywhere.\n\nFor iframes showing content you do not trust, use the sandbox attribute, which starts with everything forbidden and gives back single abilities. allow-scripts lets code run, allow-forms allows submission, allow-popups allows new windows. Combining allow-scripts with allow-same-origin on content from your own origin is no sandbox at all: the frame's script can reach the parent and remove the attribute. Without allow-same-origin the frame gets an opaque origin, so its messages report origin \"null\"; then event.source is the only meaningful check, and you must send to it with \"*\", so send nothing secret.\n\nAlso set the allow attribute only for features the frame needs, such as payment or clipboard access, and remember that the frame can still waste CPU or imitate your interface.\n\nIn React, subscribe in an effect and remove the listener in its cleanup, or every remount adds another handler and messages are processed twice. For a long conversation, a MessageChannel gives a private port after one checked handshake.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A checked message listener",
+                                            "language": "tsx",
+                                            "code": "import { useEffect, useRef, useState } from \"react\";\n\nconst WIDGET = \"https://widget.example.com\";\n\nfunction isResize(data: unknown): data is { type: \"resize\"; height: number } {\n    return (\n        typeof data === \"object\" &&\n        data !== null &&\n        \"type\" in data &&\n        data.type === \"resize\" &&\n        \"height\" in data &&\n        typeof data.height === \"number\"\n    );\n}\n\nexport function Widget() {\n    const frame = useRef<HTMLIFrameElement>(null);\n    const [height, setHeight] = useState(200);\n\n    useEffect(() => {\n        const onMessage = (event: MessageEvent<unknown>) => {\n            if (event.origin !== WIDGET) return;\n            if (event.source !== frame.current?.contentWindow) return;\n            if (!isResize(event.data)) return;\n            setHeight(Math.min(event.data.height, 2000));\n        };\n\n        window.addEventListener(\"message\", onMessage);\n        return () => window.removeEventListener(\"message\", onMessage);\n    }, []);\n\n    return (\n        <iframe\n            ref={frame}\n            src={WIDGET}\n            title=\"Widget\"\n            height={height}\n            sandbox=\"allow-scripts allow-same-origin\"\n        />\n    );\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Posting secrets with targetOrigin \"*\": whichever document now occupies the frame receives them.",
+                                        "Checking origin with includes or a loose regex, which look-alike domains satisfy.",
+                                        "Sandboxing your own-origin content with both allow-scripts and allow-same-origin: the frame can unsandbox itself."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Fix this parent page so only the payment frame can report success, and explain why the server must still confirm the payment.",
+                                        "starterCode": "window.addEventListener(\"message\", (event) => {\n    if (event.data.status === \"paid\") {\n        location.assign(event.data.next);\n    }\n});",
+                                        "hints": [
+                                            "Check origin, source and data shape.",
+                                            "The next URL is attacker-controlled input."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Window: postMessage() (MDN)",
+                                            "url": "https://developer.mozilla.org/en-US/docs/Web/API/Window/postMessage",
+                                            "license": "CC BY-SA 2.5"
+                                        },
+                                        {
+                                            "name": "The iframe element: sandbox (MDN)",
+                                            "url": "https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/iframe",
+                                            "license": "CC BY-SA 2.5"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -205,48 +440,127 @@
                                     "level": "subsection",
                                     "title": "Cookie Sessions",
                                     "parentId": "12.2.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "In a cookie session the server keeps the state and the browser holds only an identifier. At sign-in the server creates a long random ID, stores a record (user, creation time, expiry, device) and sends the ID in a cookie. Each request looks the record up. Because the server owns the truth, revoking a session, changing a role or listing a user's devices is trivial. The price is a lookup on every request and a store that all instances share, usually a database or Redis.\n\nThe ID must be unguessable and meaningless: generate it with a cryptographic random source, at least 128 bits to be comfortable. Storing only a hash of it means a leaked session table cannot be replayed. A fast hash such as SHA-256 is right here, since the input already has high entropy; slow password hashing is for passwords.\n\nThe cookie attributes carry much of the security. HttpOnly hides it from JavaScript, so XSS cannot copy it (though it can still send requests while the page is open). Secure restricts it to HTTPS. SameSite=Lax or Strict limits cross-site sending. The __Host- name prefix makes the browser insist on Secure, Path=/ and no Domain, which stops a subdomain from overwriting it.\n\nAlways issue a new session ID at sign-in and at any privilege change. Otherwise an attacker who planted an ID in the victim's browser beforehand shares the session after login (session fixation).\n\nLifetime needs two clocks: an idle timeout that extends with activity, and an absolute limit that does not. Sliding expiry alone lets a stolen session live forever if the thief keeps using it. Signing out must delete the server record; clearing the cookie only affects the honest browser.\n\nA variant stores the whole session, encrypted and signed, inside the cookie. It needs no store but gives up easy revocation and has about 4 KB of room, so it shares the trade-offs of self-contained tokens.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Create a session and its cookie",
+                                            "language": "ts",
+                                            "code": "import { createHash, randomBytes } from \"node:crypto\";\n\ntype Session = { userId: string; expiresAt: number };\n\nconst sessions = new Map<string, Session>();\nconst hash = (id: string) => createHash(\"sha256\").update(id).digest(\"hex\");\n\nexport function signIn(userId: string): string {\n    // A new ID on every sign-in prevents session fixation\n    const id = randomBytes(32).toString(\"base64url\");\n    sessions.set(hash(id), {\n        userId,\n        expiresAt: Date.now() + 8 * 3_600_000,\n    });\n\n    return `__Host-session=${id}; Path=/; Secure; HttpOnly; SameSite=Lax`;\n}\n\nexport function readSession(id: string): Session | undefined {\n    const session = sessions.get(hash(id));\n    return session && session.expiresAt > Date.now() ? session : undefined;\n}\n\nexport function signOut(id: string): void {\n    sessions.delete(hash(id));\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Keeping the same session ID across login, which enables session fixation.",
+                                        "Setting Domain=.example.com on the session cookie: every subdomain receives it, including the least trusted one.",
+                                        "Implementing sign-out by clearing the cookie only, so a copied ID keeps working."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Extend the example with an idle timeout of 30 minutes, an absolute limit of 8 hours and a \"sign out everywhere\" function.",
+                                        "starterCode": "type Session = {\n    userId: string;\n    createdAt: number;\n    lastSeenAt: number;\n};\n\nexport const sessions = new Map<string, Session>();",
+                                        "hints": [
+                                            "Update lastSeenAt on reads, never createdAt.",
+                                            "Deleting by user ID needs a scan or a second index."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Session Management Cheat Sheet (OWASP)",
+                                            "url": "https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html",
+                                            "license": "CC BY-SA 4.0"
+                                        },
+                                        {
+                                            "name": "Set-Cookie header (MDN)",
+                                            "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie",
+                                            "license": "CC BY-SA 2.5"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "12.2.1.1.2",
                                     "level": "subsection",
                                     "title": "JWTs and Their Trade-offs",
                                     "parentId": "12.2.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A JSON Web Token (JWT) is a signed set of claims: header, payload and signature, each base64url-encoded. A service can verify it with a key alone, without asking the issuer, which is why it suits many services and third-party APIs. The common signed form is readable by anyone who holds it. Encoding is not encryption, so never put secrets in the payload.\n\nVerification is more than checking the signature. Pin the accepted algorithms in your code rather than trusting the alg header, which historically allowed \"none\" or confusing an RSA public key with an HMAC secret. Check iss (who issued it), aud (that it was meant for you), exp, and nbf if present. A typ value such as at+jwt stops one kind of token being accepted as another. Use an established library. With asymmetric keys, the issuer publishes public keys as a JWKS, and the kid header selects one, which lets keys rotate without downtime.\n\nThe central trade-off is revocation. A self-contained token stays valid until it expires, even if the user was disabled, lost the role or signed out. Your options are short lifetimes (minutes) with a refresh token, a deny list of token IDs, or a per-user version number checked on each request. The last two bring back the lookup you wanted to avoid.\n\nClaims also go stale: a role baked into a token at 09:00 is still there at 09:10 after an admin removed it. Large permission lists bloat every request and can exceed header limits.\n\nSo choose by architecture. One web app with its own backend is usually better served by an opaque session ID. JWTs earn their complexity when independent resource servers must verify access, typically as OAuth access tokens.\n\nOn the client, a decoded token is only a display hint. The browser cannot prove it is genuine, and anyone can edit it in DevTools.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Verify with a pinned algorithm",
+                                            "language": "ts",
+                                            "code": "import { createRemoteJWKSet, jwtVerify } from \"jose\";\n\nconst keys = createRemoteJWKSet(\n    new URL(\"https://auth.example.com/.well-known/jwks.json\"),\n);\n\nexport async function verifyAccessToken(token: string) {\n    const { payload } = await jwtVerify(token, keys, {\n        algorithms: [\"RS256\"],\n        issuer: \"https://auth.example.com\",\n        audience: \"https://api.example.com\",\n        typ: \"at+jwt\",\n        requiredClaims: [\"exp\", \"sub\"],\n    });\n    return payload;\n}"
+                                        },
+                                        {
+                                            "title": "Anyone can read a payload",
+                                            "language": "ts",
+                                            "code": "const encode = (value: object) =>\n    Buffer.from(JSON.stringify(value)).toString(\"base64url\");\n\nconst token = [\n    encode({ alg: \"HS256\" }),\n    encode({ sub: \"42\", role: \"admin\" }),\n    \"signature\",\n].join(\".\");\n\nconst payload = token.split(\".\")[1] ?? \"\";\nconsole.log(Buffer.from(payload, \"base64url\").toString()); // Output 1: {\"sub\":\"42\",\"role\":\"admin\"}",
+                                            "runnable": true,
+                                            "expectedOutput": "{\"sub\":\"42\",\"role\":\"admin\"}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Using decode where you meant verify: forged claims are accepted.",
+                                        "Skipping the aud check, so a token issued for another API works on yours.",
+                                        "Issuing access tokens that live for days because refresh was not built, which makes revocation impossible."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "A disabled employee can still call the API for up to an hour. Propose two designs that cut this to seconds and compare their cost per request.",
+                                        "starterCode": "export async function authorize(token: string) {\n    const claims = await verifyAccessToken(token);\n    return claims.sub;\n}\n\ndeclare function verifyAccessToken(\n    token: string,\n): Promise<{ sub: string; ver: number }>;",
+                                        "hints": [
+                                            "A per-user token version can be cached briefly.",
+                                            "Ask how often disabling happens compared with requests."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "RFC 8725: JSON Web Token Best Current Practices",
+                                            "url": "https://www.rfc-editor.org/rfc/rfc8725",
+                                            "license": "IETF Trust"
+                                        },
+                                        {
+                                            "name": "JSON Web Token Cheat Sheet (OWASP)",
+                                            "url": "https://cheatsheetseries.owasp.org/cheatsheets/JSON_Web_Token_Cheat_Sheet.html",
+                                            "license": "CC BY-SA 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "12.2.1.1.3",
                                     "level": "subsection",
                                     "title": "Where to Keep Tokens",
                                     "parentId": "12.2.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Where a browser app keeps its credentials decides what an XSS bug can take away. No location is safe against script running in your origin, but they differ in what the attacker can carry off and how long the damage lasts.\n\nlocalStorage and sessionStorage are readable by any script on the page, including a compromised dependency. One line copies a token to the attacker, who then uses it from their own machine until it expires. IndexedDB is no different for strings. Memory (a variable or closure) is harder to find and vanishes on reload, but injected script can wrap fetch and read the Authorization header as it passes. A Web Worker that owns the token and performs requests isolates it better.\n\nAn HttpOnly cookie cannot be read by script at all. The attacker can still make requests from the victim's open page, but cannot take the credential home. That limits the attack to the time the page is open and to what your endpoints allow. The cost is that cookies are sent automatically, so you need CSRF protection.\n\nFor apps using OAuth, RFC 10017 (the current best practice for browser-based apps) ranks architectures. Strongest is a backend for frontend: tokens stay on the server and the browser holds only a session cookie. In the middle, a token-mediating backend keeps the refresh token and hands access tokens to the browser. Weakest is the browser acting as the OAuth client itself. There, malicious script can also start a fresh authorization flow and get its own tokens, whatever storage you chose.\n\nIf tokens must live in the browser, keep access tokens in memory with short lifetimes, rotate refresh tokens, and consider sender-constrained tokens (DPoP), where a non-extractable key makes a copied token useless elsewhere.\n\nThe honest summary for a design review: storage choice limits theft, while preventing XSS and controlling dependencies prevents the compromise.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "An in-memory token with one client",
+                                            "language": "ts",
+                                            "code": "let accessToken: string | null = null;\n\nexport function setAccessToken(token: string | null): void {\n    accessToken = token;\n}\n\nexport function apiFetch(path: `/${string}`, init: RequestInit = {}) {\n    const headers = new Headers(init.headers);\n    // The token is attached only to this one API, never to other hosts\n    if (accessToken !== null) {\n        headers.set(\"Authorization\", `Bearer ${accessToken}`);\n    }\n    return fetch(`https://api.example.com${path}`, { ...init, headers });\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Storing a long-lived refresh token in localStorage: one XSS or malicious package gives lasting account access.",
+                                        "Attaching the token in a global fetch or interceptor without checking the destination, which sends it to third parties.",
+                                        "Saying HttpOnly cookies \"solve XSS\": the script still acts as the user while it runs."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Your SPA persists { accessToken, refreshToken } through a Redux persistence layer. Write a migration plan that removes both from browser storage without signing everyone out at once.",
+                                        "starterCode": "export function loadAuth(): { accessToken: string } | null {\n    const raw = localStorage.getItem(\"auth\");\n    return raw === null ? null : JSON.parse(raw);\n}",
+                                        "hints": [
+                                            "Exchange the stored token for a session cookie once, then delete it.",
+                                            "Revoke the old refresh tokens on the server after the exchange."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "RFC 10017: OAuth 2.0 for Browser-Based Applications",
+                                            "url": "https://datatracker.ietf.org/doc/rfc10017/",
+                                            "license": "IETF Trust"
+                                        },
+                                        {
+                                            "name": "Session Management Cheat Sheet (OWASP)",
+                                            "url": "https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html",
+                                            "license": "CC BY-SA 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -261,32 +575,97 @@
                                     "level": "subsection",
                                     "title": "Refresh, Rotation and Revocation",
                                     "parentId": "12.2.1.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Short access tokens limit damage, so something must renew them. A refresh token is a longer-lived credential sent only to the authorization server, which makes it the more valuable thing to steal.\n\nRotation issues a new refresh token on every use and invalidates the old one. The server remembers the family, meaning all tokens descended from one sign-in. If an already used token arrives, someone has a copy. The server cannot know whether the thief or the user is presenting it, so it revokes the whole family and forces a new sign-in. That is reuse detection. Current OAuth security guidance requires public clients to use either rotation or sender-constrained tokens. Rotation should not extend the original maximum lifetime for ever.\n\nRotation has a sharp edge in single-page apps. Two tabs, or five parallel requests that all got 401, may refresh with the same token; the second use looks like theft and logs the user out. Within one tab, share a single in-flight promise. Across tabs, use the Web Locks API so only one refreshes, or move refresh to a server or a shared worker. Some providers allow a short overlap window for retries, which also covers a response lost on a bad network.\n\nRevocation then means three different things: revoking a refresh token (stops renewal), deleting a server session (stops it at once) and invalidating access tokens (only possible with a lookup). Know which your \"sign out all devices\" button really does. Trigger revocation on password change, account recovery and suspected theft.\n\nOn the client, treat a failed refresh as the end of the session: clear user data and cached queries, and send the user to sign in while remembering where they were. Do not retry in a loop. Refresh a little before expiry if you can, but still handle 401, because client clocks are wrong and tokens can be revoked early.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "One refresh at a time, across tabs",
+                                            "language": "ts",
+                                            "code": "let pending: Promise<string> | null = null;\n\nexport function refreshOnce(refresh: () => Promise<string>) {\n    // Callers in this tab share one promise\n    pending ??= navigator.locks\n        .request(\"auth-refresh\", () => refresh())\n        .finally(() => {\n            pending = null;\n        });\n    return pending;\n}"
+                                        },
+                                        {
+                                            "title": "Reuse detection on the server",
+                                            "language": "ts",
+                                            "code": "type Family = { current: string; revoked: boolean };\n\nconst family: Family = { current: \"r1\", revoked: false };\nlet counter = 1;\n\nfunction rotate(presented: string): string {\n    if (family.revoked) return \"revoked\";\n    if (presented !== family.current) {\n        family.revoked = true;\n        return \"reuse detected\";\n    }\n    counter += 1;\n    family.current = `r${counter}`;\n    return family.current;\n}\n\nconsole.log(rotate(\"r1\")); // Output 1: r2\nconsole.log(rotate(\"r1\")); // Output 2: reuse detected\nconsole.log(rotate(\"r2\")); // Output 3: revoked",
+                                            "runnable": true,
+                                            "expectedOutput": "r2\nreuse detected\nrevoked"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Letting every failed request start its own refresh: rotation treats the race as theft.",
+                                        "Retrying the original request endlessly after a failed refresh, which hammers the server.",
+                                        "Revoking refresh tokens at sign-out but assuming already issued access tokens stopped working."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write an apiFetch that, on 401, refreshes once, retries the original request once, and signs the user out if it fails again.",
+                                        "starterCode": "declare function refreshOnce(): Promise<string>;\ndeclare function signOut(): void;\n\nexport async function apiFetch(url: string, init: RequestInit = {}) {\n    return fetch(url, init);\n}",
+                                        "hints": [
+                                            "Retry only once, using a flag or a second code path.",
+                                            "A request body stream cannot be sent twice; strings can."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "RFC 9700: OAuth 2.0 Security Best Current Practice",
+                                            "url": "https://www.rfc-editor.org/rfc/rfc9700",
+                                            "license": "IETF Trust"
+                                        },
+                                        {
+                                            "name": "RFC 10017: OAuth 2.0 for Browser-Based Applications",
+                                            "url": "https://datatracker.ietf.org/doc/rfc10017/",
+                                            "license": "IETF Trust"
+                                        },
+                                        {
+                                            "name": "Web Locks API (MDN)",
+                                            "url": "https://developer.mozilla.org/en-US/docs/Web/API/Web_Locks_API",
+                                            "license": "CC BY-SA 2.5"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "12.2.1.2.2",
                                     "level": "subsection",
                                     "title": "Logging Out Across Tabs",
                                     "parentId": "12.2.1.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Signing out is a server action first and a UI action second. The server must delete the session or revoke the refresh token. Then every copy of the app has to stop showing private data, including tabs the user forgot.\n\nTabs of one origin can talk through BroadcastChannel: post a message on sign-out and each tab clears its state. The older storage event does the same, firing in other tabs when localStorage changes. Neither reaches other browsers or devices, and neither is a security control: a sleeping or discarded tab may miss the message. The server rejecting requests is the control; messaging is courtesy. So handle 401 everywhere, and check the session again when a tab becomes visible.\n\nClearing state means more than the user object. Data fetched for the previous user lives in the query cache, Redux store, React context, IndexedDB, the Cache API used by a service worker, and in-progress requests that may write results back after you cleared. Abort them or ignore their answers. The most reliable reset in many apps is a full navigation to the sign-in page, which discards all JavaScript memory.\n\nThe response to the sign-out request can also send Clear-Site-Data with values such as \"cache\", \"cookies\" and \"storage\", which asks the browser to wipe the origin's data. Support differs between browsers and clearing cache can be slow, so treat it as extra cleanup. Watch the back/forward cache too: Back can restore a fully rendered private page, so check the session on the pageshow event when persisted is true.\n\nWith single sign-on, your session and the identity provider's are separate. Ending only yours means the next \"Sign in\" succeeds silently. OpenID Connect defines a logout request to the provider, and back-channel logout, where the provider calls your server so it can end sessions the user never visits again.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Keep tabs in step",
+                                            "language": "tsx",
+                                            "code": "import { useEffect } from \"react\";\n\nexport function useSignOutSync(onSignedOut: () => void) {\n    useEffect(() => {\n        const channel = new BroadcastChannel(\"auth\");\n        channel.onmessage = (event: MessageEvent<unknown>) => {\n            if (event.data === \"signed-out\") onSignedOut();\n        };\n        return () => channel.close();\n    }, [onSignedOut]);\n}\n\nexport async function signOut() {\n    // The server is the control; the broadcast only tidies other tabs\n    const response = await fetch(\"/auth/logout\", { method: \"POST\" });\n    if (!response.ok) throw new Error(\"Sign-out failed\");\n\n    const channel = new BroadcastChannel(\"auth\");\n    channel.postMessage(\"signed-out\");\n    channel.close();\n    location.assign(\"/signed-out\");\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Clearing the user but keeping the query cache, so the next user on a shared computer sees old data.",
+                                        "Showing \"signed out\" when the server request failed: the session is still alive.",
+                                        "Relying on a broadcast to protect data, although tabs can miss it and other devices never get it."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Add a pageshow and visibilitychange check that redirects to sign-in when the server says the session has ended.",
+                                        "starterCode": "export async function hasSession(): Promise<boolean> {\n    const response = await fetch(\"/auth/session\", { cache: \"no-store\" });\n    return response.ok;\n}",
+                                        "hints": [
+                                            "pageshow has a persisted flag for back/forward restores.",
+                                            "Return a cleanup function if you wrap this in an effect."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Broadcast Channel API (MDN)",
+                                            "url": "https://developer.mozilla.org/en-US/docs/Web/API/Broadcast_Channel_API",
+                                            "license": "CC BY-SA 2.5"
+                                        },
+                                        {
+                                            "name": "Clear-Site-Data header (MDN)",
+                                            "url": "https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Clear-Site-Data",
+                                            "license": "CC BY-SA 2.5"
+                                        },
+                                        {
+                                            "name": "OpenID Connect Back-Channel Logout 1.0",
+                                            "url": "https://openid.net/specs/openid-connect-backchannel-1_0.html",
+                                            "license": "All rights reserved"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -309,32 +688,87 @@
                                     "level": "subsection",
                                     "title": "Authorization Code with PKCE",
                                     "parentId": "12.2.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "OAuth 2.0 lets an app obtain limited access to an API without seeing the user's password, and OpenID Connect (OIDC) adds sign-in on top. For browser and mobile apps the recommended flow is the authorization code flow with Proof Key for Code Exchange (PKCE).\n\nThe app redirects to the authorization server. The user authenticates there, and the server redirects back with a short-lived, one-time code. The app then exchanges the code for tokens in a direct request. Tokens never appear in the address bar, which is why this replaced the implicit flow that returned them in the URL.\n\nA code in a URL can still leak, and a browser app has no secret to protect the exchange. PKCE fixes that. Before redirecting, the client makes a random verifier and sends its SHA-256 hash, the challenge. At the exchange it sends the verifier, and the server checks it hashes to the challenge. A stolen code is useless without it. The server must enforce this, rejecting downgrades to no PKCE.\n\nThree other values matter. state ties the response to the browser session that started the flow (PKCE also covers CSRF when the server enforces it, and state can carry where to return). nonce is echoed inside the ID token to stop replay. redirect_uri must match a registered value exactly, since loose matching lets codes go to an attacker. With several providers, check the iss response parameter to prevent mix-up attacks.\n\nRFC 9700 is the current security guidance, and the OAuth 2.1 draft folds it in: PKCE required, implicit and password grants removed, exact redirect matching. It was still a draft in December 2026.\n\nIn practice use a certified OIDC client library. You should be able to explain each step, but hand-written callback handling is where state checks and error cases go missing. Store the verifier in sessionStorage so it survives the redirect, and delete it after use.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "The PKCE challenge (RFC 7636 example)",
+                                            "language": "ts",
+                                            "code": "const base64url = (bytes: Uint8Array) =>\n    btoa(String.fromCharCode(...bytes))\n        .replaceAll(\"+\", \"-\")\n        .replaceAll(\"/\", \"_\")\n        .replaceAll(\"=\", \"\");\n\nexport async function challengeFor(verifier: string): Promise<string> {\n    const data = new TextEncoder().encode(verifier);\n    const digest = await crypto.subtle.digest(\"SHA-256\", data);\n    return base64url(new Uint8Array(digest));\n}\n\nexport const newVerifier = () =>\n    base64url(crypto.getRandomValues(new Uint8Array(32)));\n\nconsole.log(\n    await challengeFor(\"dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk\"),\n); // Output 1: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM\nconsole.log(newVerifier().length); // Output 2: 43",
+                                            "runnable": true,
+                                            "expectedOutput": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM\n43"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Using code_challenge_method=plain, which sends the verifier itself in the redirect.",
+                                        "Registering wildcard redirect URIs, so an open redirect or forgotten subdomain receives codes.",
+                                        "Skipping the state or verifier check in the callback, which lets an attacker's code sign the victim in to the attacker's account."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write startSignIn() that creates the verifier and state, stores them and redirects with all required parameters.",
+                                        "starterCode": "const AUTHORIZE = \"https://auth.example.com/authorize\";\n\ndeclare function newVerifier(): string;\ndeclare function challengeFor(verifier: string): Promise<string>;\n\nexport async function startSignIn() {\n    location.assign(AUTHORIZE);\n}",
+                                        "hints": [
+                                            "Build the query with URLSearchParams.",
+                                            "response_type is code and code_challenge_method is S256."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "RFC 7636: Proof Key for Code Exchange",
+                                            "url": "https://www.rfc-editor.org/rfc/rfc7636",
+                                            "license": "IETF Trust"
+                                        },
+                                        {
+                                            "name": "RFC 9700: OAuth 2.0 Security Best Current Practice",
+                                            "url": "https://www.rfc-editor.org/rfc/rfc9700",
+                                            "license": "IETF Trust"
+                                        },
+                                        {
+                                            "name": "The OAuth 2.1 Authorization Framework (IETF draft)",
+                                            "url": "https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-18",
+                                            "license": "IETF Trust"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "12.2.2.1.2",
                                     "level": "subsection",
                                     "title": "ID Tokens and Access Tokens",
                                     "parentId": "12.2.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "OIDC and OAuth hand out tokens with different audiences, and mixing them up is a common design error.\n\nThe ID token is for the client. It is a JWT that says who authenticated, when and how: iss, sub, aud (your client ID), exp, iat and the nonce you sent. The client validates it and uses it to establish its own session. Its job ends there.\n\nThe access token is for the API, called the resource server. It grants scopes to whoever presents it. Its format is the authorization server's business: it may be a JWT or an opaque string checked by introspection. The client should treat it as opaque, because decoding it couples your UI to a format that can change without notice.\n\nSo never send an ID token to your API as if it were an access token. Its audience is the client, so an API that accepts it must skip the audience check, and then ID tokens from other apps may be accepted too. Equally, an access token is not proof of login: receiving one does not tell the client who the user is or that they just authenticated. That confusion is why OIDC exists.\n\nIdentify users by the pair of iss and sub. Email addresses change, get reassigned in companies and may be unverified at some providers, so matching accounts on email alone enables account takeover.\n\nScopes and permissions differ too. A scope such as orders:read limits what the app may do on the user's behalf. It does not mean this user owns order 17; the API must still check that. Ask for the narrowest scopes and add more when a feature needs them.\n\nLifetimes follow purpose: access tokens short, refresh tokens longer and rotated, ID tokens used once at sign-in. acr, amr and auth_time describe how strong and how recent the authentication was, which lets you require step-up sign-in before a sensitive action.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Two checks for two tokens",
+                                            "language": "ts",
+                                            "code": "type IdClaims = {\n    iss: string;\n    sub: string;\n    aud: string | string[];\n    exp: number;\n    nonce?: string;\n};\n\n// Runs after the signature has been verified by a library\nexport function checkIdClaims(\n    claims: IdClaims,\n    expected: { issuer: string; clientId: string; nonce: string },\n    now = Date.now() / 1000,\n): string {\n    if (claims.iss !== expected.issuer) throw new Error(\"Wrong issuer\");\n    if (![claims.aud].flat().includes(expected.clientId)) {\n        throw new Error(\"Wrong audience\");\n    }\n    if (claims.exp <= now) throw new Error(\"Expired\");\n    if (claims.nonce !== expected.nonce) throw new Error(\"Wrong nonce\");\n\n    // The stable key for this user in your database\n    return `${claims.iss}|${claims.sub}`;\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Sending the ID token in the Authorization header because it is a readable JWT.",
+                                        "Linking accounts by email from any provider without checking it is verified and trusted.",
+                                        "Reading roles from a decoded access token in the UI and breaking when the provider makes it opaque."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "An API accepts any JWT signed by the company identity provider. Describe two tokens that should be rejected but are not, and add the checks.",
+                                        "starterCode": "import { createRemoteJWKSet, jwtVerify } from \"jose\";\n\nconst keys = createRemoteJWKSet(new URL(\"https://idp.example.com/jwks\"));\n\nexport const verify = (token: string) => jwtVerify(token, keys);",
+                                        "hints": [
+                                            "Think of an ID token and a token for another API.",
+                                            "Add issuer, audience and token type."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "OpenID Connect Core 1.0",
+                                            "url": "https://openid.net/specs/openid-connect-core-1_0.html",
+                                            "license": "All rights reserved"
+                                        },
+                                        {
+                                            "name": "RFC 9700: OAuth 2.0 Security Best Current Practice",
+                                            "url": "https://www.rfc-editor.org/rfc/rfc9700",
+                                            "license": "IETF Trust"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -349,32 +783,80 @@
                                     "level": "subsection",
                                     "title": "Backend for Frontend",
                                     "parentId": "12.2.2.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A backend for frontend (BFF) is a small server that belongs to one user interface. For authentication it is the OAuth client: it runs the code exchange, keeps access and refresh tokens server-side, and gives the browser only a session cookie. The React app calls same-origin paths such as /api/orders, and the BFF attaches the access token and forwards the request.\n\nThis removes whole classes of problems. No token is ever readable by script. The BFF is a confidential client, so it can authenticate itself to the authorization server. Refresh has no tab race, because one server process handles it (with several instances you need a lock in the session store). CORS disappears, and the cookie can be __Host- prefixed, HttpOnly and SameSite=Strict or Lax. RFC 10017 calls it the most secure browser architecture and strongly recommends it for sensitive data.\n\nIt is not free. All API traffic passes through it, so you run, scale and monitor another service, and it adds a network hop. Because authentication is now a cookie, CSRF protection is mandatory. XSS can still make requests through the BFF while the page is open. And a careless proxy creates new risks: forwarding any URL the client names is server-side request forgery, which could deliver tokens to an attacker's host. Route by a fixed table, forward only the headers you intend, and never echo the upstream Authorization header back.\n\nFrameworks with a server (Next.js route handlers, React Router's server loaders and actions) can act as the BFF without a separate deployment. The same rules apply: every handler checks the session and the permission itself.\n\nA middle option, the token-mediating backend, holds the refresh token but gives the browser access tokens to call APIs directly. It saves proxy traffic but exposes those tokens to script. Choose it only when proxying is truly impractical.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A proxy with fixed destinations",
+                                            "language": "ts",
+                                            "code": "const UPSTREAMS = new Map([\n    [\"orders\", \"https://orders.internal.example.com\"],\n    [\"users\", \"https://users.internal.example.com\"],\n]);\n\ndeclare function accessTokenFor(request: Request): Promise<string | null>;\n\n// Handles /api/<service>/<path>\nexport async function proxy(request: Request): Promise<Response> {\n    const url = new URL(request.url);\n    const [, , service = \"\", ...rest] = url.pathname.split(\"/\");\n    const upstream = UPSTREAMS.get(service);\n    if (!upstream) return new Response(\"Not found\", { status: 404 });\n\n    if (request.headers.get(\"X-CSRF\") !== \"1\") {\n        return new Response(\"Forbidden\", { status: 403 });\n    }\n\n    const token = await accessTokenFor(request);\n    if (!token) return new Response(\"Sign in\", { status: 401 });\n\n    // Copy nothing from the browser except what the API needs\n    return fetch(`${upstream}/${rest.join(\"/\")}${url.search}`, {\n        method: request.method,\n        headers: {\n            Authorization: `Bearer ${token}`,\n            \"Content-Type\":\n                request.headers.get(\"Content-Type\") ?? \"application/json\",\n        },\n        body: [\"GET\", \"HEAD\"].includes(request.method)\n            ? undefined\n            : await request.text(),\n    });\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Proxying to a URL taken from the request, which leaks tokens and reaches internal services.",
+                                        "Forwarding all incoming headers, including Cookie, to upstream services.",
+                                        "Treating the BFF as the only authorization point while upstream APIs trust anything from the internal network."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Design the sign-in, API and sign-out endpoints of a BFF for your app. State what is stored where and which request checks each endpoint makes.",
+                                        "starterCode": "// GET  /auth/login\n// GET  /auth/callback\n// POST /auth/logout\n// ANY  /api/*",
+                                        "hints": [
+                                            "The callback needs the verifier and state saved for this browser.",
+                                            "Logout revokes the refresh token and deletes the session."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "RFC 10017: OAuth 2.0 for Browser-Based Applications",
+                                            "url": "https://datatracker.ietf.org/doc/rfc10017/",
+                                            "license": "IETF Trust"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "12.2.2.2.2",
                                     "level": "subsection",
                                     "title": "Passkeys and Multi-Factor Sign-In",
                                     "parentId": "12.2.2.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Passwords fail because they are shared secrets: they can be guessed, reused, leaked from a server or typed into a fake page. Multi-factor authentication (MFA) adds a second proof, but factors differ greatly. SMS codes can be intercepted or moved by a SIM swap. Authenticator app codes and push approvals are better, yet a phishing site can relay them in real time, and repeated push prompts wear people into approving.\n\nPasskeys, built on WebAuthn, are phishing-resistant. At registration the authenticator creates a key pair for your relying party ID (your domain). The server stores the public key; the private key never leaves the authenticator or its encrypted sync service. At sign-in the server sends a fresh random challenge, and the authenticator signs it. The browser only offers a passkey to the matching domain, so a look-alike site gets nothing, and a server breach yields only public keys.\n\nThe server must verify the challenge (single use, short-lived), the origin, the RP ID hash, the signature and, if you require it, the user verification flag. Use a maintained library. User verification by PIN or biometric makes one passkey two factors: possession plus knowledge or inherence. The biometric stays on the device.\n\nSynced passkeys survive a lost phone and are what most consumers use. Device-bound keys cannot be copied, which high-assurance settings require: NIST SP 800-63B-4 accepts synced passkeys at assurance level 2, not level 3.\n\nThe hard parts are product parts. Offer passkeys beside existing sign-in, support several per account, and use autofill (conditional mediation) so users need not choose a method first. Account recovery sets the real security level: if \"forgot passkey\" falls back to an emailed link or SMS, an attacker takes that route. Require step-up authentication before adding or removing a credential.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Sign in with a passkey from autofill",
+                                            "language": "ts",
+                                            "code": "export async function passkeySignIn(signal: AbortSignal) {\n    if (!(await PublicKeyCredential.isConditionalMediationAvailable?.())) {\n        return;\n    }\n\n    // The server creates and remembers the random challenge\n    const json = await (await fetch(\"/auth/passkey/options\")).json();\n    const credential = await navigator.credentials.get({\n        publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(json),\n        mediation: \"conditional\",\n        signal,\n    });\n\n    if (credential instanceof PublicKeyCredential) {\n        await fetch(\"/auth/passkey/verify\", {\n            method: \"POST\",\n            headers: { \"Content-Type\": \"application/json\" },\n            body: JSON.stringify(credential.toJSON()),\n        });\n    }\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Accepting a challenge more than once or not tying it to the session, which allows replay.",
+                                        "Keeping SMS as a silent fallback for high-value accounts, so phishing resistance is lost.",
+                                        "Allowing a new passkey to be added by any live session without re-authentication."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Plan the rollout of passkeys for an app with password plus TOTP today. Cover enrolment, multiple devices, recovery and the removal of passwords.",
+                                        "starterCode": "<input type=\"text\" name=\"username\" autocomplete=\"username\" />",
+                                        "hints": [
+                                            "Autofill needs \"webauthn\" in the autocomplete value.",
+                                            "Decide what recovery proves before you decide its steps."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Passkeys (MDN)",
+                                            "url": "https://developer.mozilla.org/en-US/docs/Web/Security/Authentication/Passkeys",
+                                            "license": "CC BY-SA 2.5"
+                                        },
+                                        {
+                                            "name": "Web Authentication Level 3 (W3C)",
+                                            "url": "https://www.w3.org/TR/webauthn-3/",
+                                            "license": "W3C"
+                                        },
+                                        {
+                                            "name": "NIST SP 800-63B-4: Authentication and Authenticator Management",
+                                            "url": "https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-63B-4.pdf",
+                                            "license": "Public domain"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -397,32 +879,89 @@
                                     "level": "subsection",
                                     "title": "Roles, Attributes and Permission Checks",
                                     "parentId": "12.2.3.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Authentication says who the user is; authorization says what they may do. Role-based access control (RBAC) gives users roles such as editor, and roles carry permissions. It is simple to audit but struggles with \"editors may edit their own drafts\". Attribute-based access control (ABAC) decides from attributes of the user, the resource and the context: owner, department, document status, time. It is more expressive and harder to reason about. Relationship-based models (ReBAC), used for shared documents and folders, answer \"is this user connected to this object?\". Real systems mix them.\n\nIn the UI, check permissions, not role names. if (user.role === \"admin\") scattered through components means a new \"support\" role touches dozens of files. A can(user, action, resource) function, or a set of capabilities sent by the server, keeps the policy in one place.\n\nThe UI check is only a convenience that hides what would fail anyway. The server must decide again on every request, for the specific object. Missing that object check is the most common serious API flaw: the endpoint verifies you are signed in, then returns invoice 1002 to whoever asks (insecure direct object reference). Hiding the button does nothing against it. The same applies to fields: accepting the whole request body lets a user set isAdmin.\n\nDeny by default: an unknown action or a missing attribute means no. Permissions change while a page is open, so handle 403 gracefully and refetch them. Do not duplicate complex rules in two languages that drift apart. A good pattern is for the API to return what is allowed with the data, such as allowedActions on each record; the client renders from that and the server enforces with the same policy code.\n\nDistinguish 401 (not authenticated) from 403 (authenticated, not allowed). Sometimes return 404 so that others cannot learn a record exists.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "One policy function, deny by default",
+                                            "language": "ts",
+                                            "code": "type User = { id: string; roles: readonly (\"editor\" | \"admin\")[] };\ntype Doc = { ownerId: string; status: \"draft\" | \"published\" };\ntype Action = \"edit\" | \"delete\";\n\nconst rules: Record<Action, (user: User, doc: Doc) => boolean> = {\n    edit: (user, doc) =>\n        user.roles.includes(\"admin\") ||\n        (user.roles.includes(\"editor\") &&\n            doc.ownerId === user.id &&\n            doc.status === \"draft\"),\n    delete: (user) => user.roles.includes(\"admin\"),\n};\n\nexport const can = (user: User, action: Action, doc: Doc) =>\n    rules[action](user, doc);\n\nconst ana: User = { id: \"u1\", roles: [\"editor\"] };\nconsole.log(can(ana, \"edit\", { ownerId: \"u1\", status: \"draft\" })); // Output 1: true\nconsole.log(can(ana, \"edit\", { ownerId: \"u1\", status: \"published\" })); // Output 2: false\nconsole.log(can(ana, \"delete\", { ownerId: \"u1\", status: \"draft\" })); // Output 3: false",
+                                            "runnable": true,
+                                            "expectedOutput": "true\nfalse\nfalse"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Checking only that a user is signed in, not that this record belongs to them or their tenant.",
+                                        "Spreading role name comparisons through components, so policy changes miss places.",
+                                        "Passing the request body straight to an update, which lets callers change protected fields."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write a Can component that renders its children only when the server-provided list of allowed actions contains the one required. Then list what the server still has to check.",
+                                        "starterCode": "type Invoice = { id: string; allowedActions: readonly string[] };\n\nexport function DeleteButton({ invoice }: { invoice: Invoice }) {\n    return <button>Delete {invoice.id}</button>;\n}",
+                                        "hints": [
+                                            "Children and an optional fallback are enough for the component.",
+                                            "Think about tenant, ownership and the state of the record."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Authorization Cheat Sheet (OWASP)",
+                                            "url": "https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html",
+                                            "license": "CC BY-SA 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "12.2.3.1.2",
                                     "level": "subsection",
                                     "title": "Guarding Routes Without Trusting Them",
                                     "parentId": "12.2.3.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A route guard decides what to render or where to redirect. It is user experience, not security. All code in a client bundle can be downloaded, read and changed: a user can flip isAdmin in DevTools or call your API without the app. Lazy loading an admin chunk saves bytes; it does not hide it. So the protection is that the API refuses, and no secret is compiled into the client.\n\nGuards still deserve care. Model the session as three states: loading, signed in and signed out. Treating \"not known yet\" as signed out bounces a logged-in user to the login page on every reload, and treating it as signed in flashes private layout. In a data router, check in a loader or middleware and throw a redirect before anything renders, which also avoids firing child data requests that will fail.\n\nReturning users to where they were needs validation. A returnTo parameter used as is becomes an open redirect, a useful tool for phishing. Accept only a path on your own origin; note that //evil.example is protocol-relative and leaves your site.\n\nWith a server in the picture, the rule moves but does not change. Server Functions are public endpoints: anyone can call them with any arguments, whatever component references them. Each must authenticate, authorize and validate its input. The same holds for route handlers. Do not rely only on middleware or a layout check: layouts do not rerun on every client navigation in some frameworks, and a 2025 Next.js flaw (CVE-2025-29927) let a crafted header skip middleware completely. Put the check next to the data access, so no path to the data avoids it.\n\nAlso check what you send. Data passed from a Server Component to a Client Component reaches the browser, even fields that are not shown. Return only the fields the screen needs.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A safe return path",
+                                            "language": "ts",
+                                            "code": "export function safeReturnTo(value: string | null): string {\n    const base = \"https://app.example.com\";\n    if (!value) return \"/\";\n\n    const url = new URL(value, base);\n    return url.origin === base ? url.pathname + url.search : \"/\";\n}\n\nconsole.log(safeReturnTo(\"/orders?page=2\")); // Output 1: /orders?page=2\nconsole.log(safeReturnTo(\"//evil.example/x\")); // Output 2: /\nconsole.log(safeReturnTo(\"https://evil.example\")); // Output 3: /\nconsole.log(safeReturnTo(\"/\\\\evil.example\")); // Output 4: /",
+                                            "runnable": true,
+                                            "expectedOutput": "/orders?page=2\n/\n/\n/"
+                                        },
+                                        {
+                                            "title": "A guard with three states",
+                                            "language": "tsx",
+                                            "code": "import type { ReactNode } from \"react\";\n\ntype Session =\n    | { status: \"loading\" }\n    | { status: \"signedOut\" }\n    | { status: \"signedIn\"; permissions: ReadonlySet<string> };\n\nexport function Guard(props: {\n    session: Session;\n    permission: string;\n    children: ReactNode;\n}) {\n    const { session } = props;\n    if (session.status === \"loading\") return <p>Loading…</p>;\n    if (session.status === \"signedOut\") return <p>Please sign in.</p>;\n    if (!session.permissions.has(props.permission)) {\n        return <p>You do not have access.</p>;\n    }\n    return props.children;\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Believing a hidden route or lazy chunk protects admin features or embedded keys.",
+                                        "Redirecting to login while the session is still loading, which loses the user's place.",
+                                        "Accepting any returnTo value, or only checking that it starts with \"/\"."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "A Server Function deletes a project given its id, and only the page that shows the button checks the role. Rewrite it safely.",
+                                        "starterCode": "declare const db: { projects: { delete(id: string): Promise<void> } };\n\nexport async function deleteProject(id: string) {\n    \"use server\";\n    await db.projects.delete(id);\n}",
+                                        "hints": [
+                                            "Read the user from the session, never from the arguments.",
+                                            "Check that this project belongs to this user's tenant."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "'use server' (react.dev)",
+                                            "url": "https://react.dev/reference/rsc/use-server",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "CVE-2025-29927 advisory (GitHub)",
+                                            "url": "https://github.com/advisories/GHSA-f82v-jwr5-mffw",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Authorization Cheat Sheet (OWASP)",
+                                            "url": "https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html",
+                                            "license": "CC BY-SA 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -454,32 +993,97 @@
                                     "level": "subsection",
                                     "title": "Typosquatting and Malicious Updates",
                                     "parentId": "12.3.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A typical React app installs hundreds or thousands of packages, chosen mostly by other packages. Each one runs with the privileges of your build, and whatever ends up in the bundle runs with the privileges of your users' sessions.\n\nTyposquatting publishes a name close to a popular one, hoping for a typing slip. A newer variant registers names that code assistants invent, so a plausible but non-existent package in generated code becomes real and hostile. Dependency confusion publishes a public package with the same name as your private one; a misconfigured client picks the public version. Scoped names tied to your registry prevent that.\n\nThe worse threat is a real package turned bad, usually through a stolen maintainer account or CI token. In September 2025 the Shai-Hulud worm compromised hundreds of npm packages: it stole tokens from the machines that installed them and used those to publish infected versions of further packages. In March 2026 attackers took over a maintainer account of axios and published versions 1.14.1 and 0.30.4, which pulled in a new dependency whose install script deployed a remote access trojan.\n\nTwo lessons follow. Popularity is not safety; popular packages are the best targets. And the dangerous window is short: malicious versions are often found and removed within hours or days, so not installing brand new releases at once avoids many attacks. npm's min-release-age setting does that, measured in days.\n\nBefore adding a dependency, check the exact name on the registry, who maintains it, its source repository, its own dependency count and whether the platform already does the job. Each package you do not add is one you never have to patch.\n\nIf a compromise hits you, treat every secret on affected machines and CI runners as stolen. Rotate tokens and keys, rebuild from a known good lockfile and check what was published or changed with those credentials. Deleting node_modules is not incident response.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Delay brand new versions",
+                                            "language": "text",
+                                            "code": "# .npmrc, committed with the project\n# Only install versions published at least 3 days ago\nmin-release-age=3\n\n# Your private scope always resolves from your own registry\n@acme:registry=https://npm.acme.example"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Copying an install command from a blog, chat or assistant without checking the package name exists and is the intended one.",
+                                        "Using unscoped private package names that someone can register publicly.",
+                                        "After a compromise, removing the package but keeping the tokens the machine held."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "You learn that a version of a package in your lockfile was malicious for six hours yesterday. Write the response checklist in order.",
+                                        "starterCode": "npm ls some-package\ngit log -p -- package-lock.json",
+                                        "hints": [
+                                            "First find which builds and laptops installed it in that window.",
+                                            "Then think about what those machines could reach."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Widespread Supply Chain Compromise Impacting npm (CISA)",
+                                            "url": "https://www.cisa.gov/news-events/alerts/2025/09/23/widespread-supply-chain-compromise-impacting-npm-ecosystem",
+                                            "license": "Public domain"
+                                        },
+                                        {
+                                            "name": "Advisory on the Axios supply chain attack (CSA Singapore)",
+                                            "url": "https://www.csa.gov.sg/alerts-and-advisories/advisories/ad-2026-002/",
+                                            "license": "All rights reserved"
+                                        },
+                                        {
+                                            "name": "npm config (npm Docs)",
+                                            "url": "https://docs.npmjs.com/cli/v12/using-npm/config/",
+                                            "license": "All rights reserved"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "12.3.1.1.2",
                                     "level": "subsection",
                                     "title": "Install Scripts and Lockfiles",
                                     "parentId": "12.3.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "npm packages can declare preinstall, install and postinstall scripts. Historically they ran automatically, so installing was enough to execute a stranger's code on a developer laptop or a CI runner full of secrets, before any of your code imported the package. Most large npm attacks have used this.\n\nnpm 12, released in July 2026, changed the default: dependency install scripts do not run unless the project allows them. npm approve-scripts records approvals in the allowScripts field of package.json, pinned to the installed version by default, and deny-scripts records a refusal. Unapproved scripts are skipped with a warning, so set strict-allow-scripts in CI to fail instead. Git and remote tarball dependencies are also off by default. On older npm, ignore-scripts=true is the blunt equivalent. This narrows one door only: malicious code in a module still runs when imported by your tests, build or app.\n\nA lockfile records the exact version, download URL and integrity hash of every package in the tree. npm ci installs exactly that, fails if package.json and the lockfile disagree, and never rewrites it. npm install may resolve new versions, so CI should use ci. Commit the lockfile for applications.\n\nThe lockfile is also code that few reviewers read. A pull request can change a resolved URL or integrity hash to point somewhere else (lockfile poisoning). Check that hosts are your registry, and be suspicious of lockfile changes that no package.json change explains.\n\nIntegrity hashes prove the bytes are the ones locked, not that they are safe. Ranges in package.json still matter for libraries, since consumers do not use your lockfile.\n\nLimit the blast radius as well: run installs and builds in containers or runners without long-lived secrets, give jobs only the tokens they need, and keep production credentials off developer machines.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A CI install that runs only approved scripts",
+                                            "language": "json",
+                                            "code": "{\n    \"scripts\": {\n        \"ci:install\": \"npm ci --strict-allow-scripts\"\n    },\n    \"allowScripts\": {\n        \"esbuild@0.25.0\": true,\n        \"core-js\": false\n    }\n}"
+                                        },
+                                        {
+                                            "title": "Flag unexpected download hosts",
+                                            "language": "ts",
+                                            "code": "type Lock = { packages: Record<string, { resolved?: string }> };\n\nexport function foreignHosts(lock: Lock, registry: string): string[] {\n    return Object.entries(lock.packages)\n        .filter(([, entry]) => entry.resolved !== undefined)\n        .filter(([, entry]) => new URL(entry.resolved ?? \"\").host !== registry)\n        .map(([name]) => name);\n}\n\nconst lock: Lock = {\n    packages: {\n        \"node_modules/a\": {\n            resolved: \"https://registry.npmjs.org/a/-/a-1.0.0.tgz\",\n        },\n        \"node_modules/b\": { resolved: \"https://files.evil.example/b.tgz\" },\n    },\n};\n\nconsole.log(foreignHosts(lock, \"registry.npmjs.org\")); // Output 1: [ 'node_modules/b' ]",
+                                            "runnable": true,
+                                            "expectedOutput": "[ 'node_modules/b' ]"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Running npm install in CI, which can silently resolve versions nobody reviewed.",
+                                        "Using npm approve-scripts --all to make warnings disappear, which restores the old risk.",
+                                        "Deleting the lockfile to fix a conflict: every dependency is re-resolved at once."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Harden a CI job that runs npm install with a publish token in the environment for every step.",
+                                        "starterCode": "steps:\n  - run: npm install\n  - run: npm test\n  - run: npm publish\n    # NPM_TOKEN is set for the whole job",
+                                        "hints": [
+                                            "Separate the job that runs dependency code from the one that publishes.",
+                                            "Use npm ci and check what scripts are allowed."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Preparing for npm v12 (GitHub Community)",
+                                            "url": "https://github.com/orgs/community/discussions/198547",
+                                            "license": "All rights reserved"
+                                        },
+                                        {
+                                            "name": "npm config (npm Docs)",
+                                            "url": "https://docs.npmjs.com/cli/v12/using-npm/config/",
+                                            "license": "All rights reserved"
+                                        },
+                                        {
+                                            "name": "npm ci (npm Docs)",
+                                            "url": "https://docs.npmjs.com/cli/v12/commands/npm-ci/",
+                                            "license": "All rights reserved"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -494,32 +1098,90 @@
                                     "level": "subsection",
                                     "title": "Auditing and Update Policy",
                                     "parentId": "12.3.1.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "npm audit compares your tree with the advisory database. It is necessary and noisy. A finding means a vulnerable version is present, not that your app can be exploited: a regular expression denial of service in a build tool differs from remote code execution in a server dependency. It also cannot see a malicious package nobody has reported yet.\n\nSo triage instead of counting. Is the package in production or only in development (npm audit --omit=dev)? Is the vulnerable function reachable with attacker input? What is the worst case, and is it being exploited now? Record decisions with a date to revisit, or the same list gets ignored for ever. Fail CI on a severity threshold for production dependencies, with a documented way to accept a risk temporarily.\n\nAvoid npm audit fix --force without review: it can install new major versions. For a vulnerable transitive dependency with no parent release, overrides in package.json force a version; test it, and remove the override when the parent catches up.\n\nThe best defense is being current enough to patch quickly. An app five majors behind cannot apply an urgent fix. React showed this in December 2025: a critical remote code execution flaw in React Server Components (CVE-2025-55182) needed an immediate upgrade, followed by further advisories in the same packages. Teams that update routinely did it in hours.\n\nA workable policy: a bot (Dependabot or Renovate) proposes grouped updates on a schedule; a cooldown of a few days filters short-lived malicious releases; security fixes skip the queue; majors are planned; tests decide. A cooldown must never delay an urgent patch, so know how to override it.\n\nAlso remove what is unused, keep a software bill of materials (npm sbom) so you can answer \"are we affected?\" in minutes, and run npm audit signatures to verify registry signatures and provenance attestations.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Checks for a pipeline",
+                                            "language": "bash",
+                                            "code": "# Production dependencies only, fail on high or critical\nnpm audit --omit=dev --audit-level=high\n\n# Verify registry signatures and provenance attestations\nnpm audit signatures\n\n# Keep an inventory with each release\nnpm sbom --sbom-format cyclonedx > sbom.json\n\n# Find out who brings in a package\nnpm explain semver"
+                                        },
+                                        {
+                                            "title": "Force a patched transitive version",
+                                            "language": "json",
+                                            "code": "{\n    \"overrides\": {\n        \"some-parser\": \"2.4.1\"\n    }\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Treating a clean audit as proof the tree is safe: it only knows published advisories.",
+                                        "Silencing all findings because development tools are noisy, and missing the one in production.",
+                                        "Leaving overrides in place for years, which pins an old version after the parent moved on."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write a one-page update policy: cadence, cooldown, severity thresholds, who owns triage and how an emergency patch bypasses the normal path.",
+                                        "starterCode": "# Dependency policy\n- Updates:\n- Security fixes:\n- Exceptions:",
+                                        "hints": [
+                                            "Give every exception an owner and an end date.",
+                                            "Say how long a critical fix may take from advisory to production."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "npm audit (npm Docs)",
+                                            "url": "https://docs.npmjs.com/cli/v11/commands/npm-audit/",
+                                            "license": "All rights reserved"
+                                        },
+                                        {
+                                            "name": "Critical Security Vulnerability in React Server Components (react.dev)",
+                                            "url": "https://react.dev/blog/2025/12/03/critical-security-vulnerability-in-react-server-components",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "12.3.1.2.2",
                                     "level": "subsection",
                                     "title": "Provenance and Pinned Actions",
                                     "parentId": "12.3.1.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "You also have to protect your own pipeline, because a compromised CI job can publish packages, deploy code or leak every secret.\n\nPublishing tokens are the classic weakness. npm trusted publishing replaces them with OpenID Connect: the registry trusts a specific workflow in a specific repository, and each publish gets a short-lived credential. When the repository and package are public and the build runs on GitHub or GitLab, npm also generates provenance, a signed statement of which source commit and workflow built the tarball. Consumers can see it and npm audit signatures verifies it. After moving, disallow token publishing in the package settings; npm can also require a human to approve a staged publish.\n\nKnow what provenance does not say. It proves where a build came from, not that the source or workflow was benign. A hijacked repository produces valid provenance for bad code.\n\nThird-party GitHub Actions are dependencies too. A tag such as v4 can be moved to different code, so pin actions to a full commit SHA, confirm the SHA belongs to the action's own repository, and let a bot propose updates. GitHub also documents a workflow lockfile that pins transitive action dependencies.\n\nSet the default GITHUB_TOKEN permission to read-only and raise it per job. Be very careful with pull_request_target and similar triggers: they run with secrets and write access, so checking out and building a fork's code there hands them to anyone who opens a pull request. Never interpolate untrusted text, such as a pull request title, straight into a shell script; pass it through an environment variable.\n\nUse OIDC for cloud deployments as well, put production behind protected environments with reviewers, and keep install and test jobs separate from jobs that hold credentials. The aim is that no single stolen secret or merged script can ship code by itself.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Publish without a long-lived token",
+                                            "language": "text",
+                                            "code": "# .github/workflows/release.yml\nname: release\non:\n  push:\n    tags: [\"v*\"]\npermissions:\n  contents: read\njobs:\n  publish:\n    runs-on: ubuntu-latest\n    environment: release\n    permissions:\n      contents: read\n      # Lets the job request a short-lived OIDC token\n      id-token: write\n    steps:\n      # Replace each placeholder with the release's full commit SHA\n      - uses: actions/checkout@<full-commit-sha>\n      - uses: actions/setup-node@<full-commit-sha>\n        with:\n          node-version: 24\n          registry-url: https://registry.npmjs.org\n      - run: npm ci\n      - run: npm publish"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Pinning to a tag or branch and assuming the action cannot change.",
+                                        "Using pull_request_target to run tests on forked code with secrets available.",
+                                        "Treating a provenance badge as a security review of the package."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Find three risks in this workflow and fix them.",
+                                        "starterCode": "on: pull_request_target\npermissions: write-all\njobs:\n  test:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          ref: ${{ github.event.pull_request.head.sha }}\n      - run: echo \"${{ github.event.pull_request.title }}\"\n      - run: npm install && npm test",
+                                        "hints": [
+                                            "Which trigger gives forks no secrets?",
+                                            "Think about permissions, interpolation and pinning."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Trusted publishing for npm packages (npm Docs)",
+                                            "url": "https://docs.npmjs.com/trusted-publishers/",
+                                            "license": "All rights reserved"
+                                        },
+                                        {
+                                            "name": "Secure use reference (GitHub Docs)",
+                                            "url": "https://docs.github.com/en/actions/reference/security/secure-use",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Workflow dependency lockfiles (GitHub Docs)",
+                                            "url": "https://docs.github.com/en/actions/concepts/security/workflow-dependency-lockfiles",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -542,32 +1204,97 @@
                                     "level": "subsection",
                                     "title": "Keeping Data Out of Logs and Bundles",
                                     "parentId": "12.3.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Privacy by design starts with collecting less: data you never receive cannot leak, be subpoenaed or be deleted late. For what you do handle, know every place it flows, because leaks usually come from convenience features and not from attacks.\n\nThe bundle is public. Vite exposes variables that start with VITE_ to client code by inlining them, and Next.js does the same for NEXT_PUBLIC_. Anything there is published: API secrets, internal hostnames, feature names. A secret key belongs on a server that calls the provider for you. Source maps expose original code and comments; upload them to your error tracker privately if you do not mean to publish them. A leaked key must be rotated, since removing it from the next build does not unpublish it.\n\nURLs spread widely: browser history, server and CDN logs, analytics and the Referer header. Never put tokens, email addresses or search terms with personal data in them without a reason.\n\nLogs and error reports capture whole objects: request headers with cookies, form state, Redux snapshots. Deny lists (\"remove password\") miss the field added next month. Allow lists are safer: log named fields only. Scrub in the client before sending, and again on the server. Session replay tools record the DOM and typing, so mask all inputs by default and unmask only what is safe.\n\nClient storage is readable by script and by anyone using the computer. Cache as little as possible, clear it at sign-out, and send Cache-Control: no-store for sensitive responses.\n\nServer rendering adds a leak of its own: everything serialized to the page is visible in the HTML or payload, including fields no component renders. Select the fields you need. React also has experimental taint APIs that make passing marked values to the client an error; they are a safety net, not the design.\n\nFinally, set retention periods and make deletion reach logs, backups and third parties.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Log only what you chose to log",
+                                            "language": "ts",
+                                            "code": "const SAFE_FIELDS = [\"requestId\", \"route\", \"status\", \"durationMs\"] as const;\n\nexport function toLog(event: Record<string, unknown>) {\n    // An allow list: a new sensitive field stays out by default\n    return Object.fromEntries(\n        SAFE_FIELDS.filter((key) => key in event).map((key) => [\n            key,\n            event[key],\n        ]),\n    );\n}\n\nconsole.log(toLog({ route: \"/pay\", status: 500, cardNumber: \"4111\" })); // Output 1: { route: '/pay', status: 500 }",
+                                            "runnable": true,
+                                            "expectedOutput": "{ route: '/pay', status: 500 }"
+                                        },
+                                        {
+                                            "title": "A server holds the secret",
+                                            "language": "ts",
+                                            "code": "export async function geocode(request: Request): Promise<Response> {\n    const query = new URL(request.url).searchParams.get(\"q\") ?? \"\";\n    // Read on the server only; never prefix it with VITE_\n    const key = process.env.MAPS_KEY ?? \"\";\n\n    const url = new URL(\"https://maps.example.com/geocode\");\n    url.search = new URLSearchParams({ q: query.slice(0, 200) }).toString();\n    return fetch(url, { headers: { \"X-Api-Key\": key } });\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Putting a secret key in a VITE_ variable because it \"is in .env\": it ships in the bundle.",
+                                        "Sending whole request or state objects to the error tracker.",
+                                        "Passing a full database record to a Client Component and rendering only the name."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write a beforeSend function for an error reporter that removes query strings from URLs and drops everything except named tags.",
+                                        "starterCode": "type Report = {\n    url: string;\n    message: string;\n    tags: Record<string, string>;\n    state?: unknown;\n};\n\nexport const beforeSend = (report: Report): Report => report;",
+                                        "hints": [
+                                            "Return a new object built field by field.",
+                                            "Error messages can contain user input too."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Env Variables and Modes (Vite)",
+                                            "url": "https://vite.dev/guide/env-and-mode",
+                                            "license": "MIT"
+                                        },
+                                        {
+                                            "name": "Logging Cheat Sheet (OWASP)",
+                                            "url": "https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html",
+                                            "license": "CC BY-SA 4.0"
+                                        },
+                                        {
+                                            "name": "experimental_taintObjectReference (react.dev)",
+                                            "url": "https://react.dev/reference/react/experimental_taintObjectReference",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "12.3.2.1.2",
                                     "level": "subsection",
                                     "title": "Consent and Third-Party Scripts",
                                     "parentId": "12.3.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A third-party script tag gives its provider everything your own code has. It can read the DOM, including form fields, make requests with the user's cookies and change what it loads tomorrow. An analytics snippet or chat widget is a dependency that updates itself in production with no review. Card skimming attacks have worked exactly this way, through compromised vendor scripts.\n\nConsent law, such as the EU's GDPR and ePrivacy rules, generally requires agreement before non-essential tracking is stored or read on the device. Engineering consequences: do not load those scripts until the user agrees, make refusing as easy as accepting, record what was agreed, and let people change their mind. A banner that appears after the tags already ran is not consent. Some vendor \"consent modes\" still load the tag and change what it sends; decide with your privacy people whether that is acceptable. Treat browser signals such as Global Privacy Control as your legal context requires.\n\nWithdrawal is harder than loading. A script that has run cannot be unloaded, so stop calling it, delete its cookies where you can and reload the page.\n\nReduce the risk of what you do load. Self-host libraries instead of using a public CDN. For a fixed file on another host, add Subresource Integrity (an integrity hash with crossorigin): the browser refuses changed bytes. It does not suit scripts the vendor changes freely. Use CSP to limit where scripts load from and where data may be sent (connect-src). Isolate widgets in a sandboxed cross-origin iframe and talk to them with postMessage. Keep tags off login and payment pages. A tag manager lets people outside engineering add code to production, so restrict who can publish in it.\n\nKeep an inventory with an owner and a purpose for each script, and remove the ones nobody can justify.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Load analytics only after consent",
+                                            "language": "tsx",
+                                            "code": "import { useEffect } from \"react\";\n\ntype Consent = \"unknown\" | \"granted\" | \"denied\";\n\nexport function useAnalytics(consent: Consent) {\n    useEffect(() => {\n        // Unknown means no: nothing loads before a choice\n        if (consent !== \"granted\") return;\n        if (document.getElementById(\"analytics\")) return;\n\n        const script = document.createElement(\"script\");\n        script.id = \"analytics\";\n        script.async = true;\n        script.src = \"https://analytics.example.com/v1.js\";\n        document.head.append(script);\n    }, [consent]);\n}"
+                                        },
+                                        {
+                                            "title": "Pin a file's content",
+                                            "language": "text",
+                                            "code": "<script\n  src=\"https://cdn.example.com/lib-3.2.1.js\"\n  integrity=\"sha384-<hash of that exact file>\"\n  crossorigin=\"anonymous\"\n></script>"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Loading tags first and asking afterwards, or treating continued browsing as agreement.",
+                                        "Assuming removing a script element stops code that already executed.",
+                                        "Running marketing tags on password and payment forms, where they can read every keystroke."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Design a consent store and a script loader for three categories: necessary, analytics and marketing. Include what happens when consent is withdrawn.",
+                                        "starterCode": "type Category = \"necessary\" | \"analytics\" | \"marketing\";\n\nexport const consent: Record<Category, boolean> = {\n    necessary: true,\n    analytics: true,\n    marketing: true,\n};",
+                                        "hints": [
+                                            "Defaults should be off for everything optional.",
+                                            "Store the policy version with the choice so changes can ask again."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Subresource Integrity (MDN)",
+                                            "url": "https://developer.mozilla.org/en-US/docs/Web/Security/Defenses/Subresource_Integrity",
+                                            "license": "CC BY-SA 2.5"
+                                        },
+                                        {
+                                            "name": "Managing consent for storage and access technologies (ICO)",
+                                            "url": "https://ico.org.uk/for-organisations/direct-marketing-and-privacy-and-electronic-communications/guidance-on-the-use-of-storage-and-access-technologies/how-do-we-manage-consent-in-practice/",
+                                            "license": "Open Government Licence v3.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -590,32 +1317,84 @@
                                     "level": "subsection",
                                     "title": "Mapping Trust Boundaries",
                                     "parentId": "12.3.3.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Threat modeling is finding design flaws before they are code. It does not need a specialist or a long document. Four questions are enough to run it: what are we working on, what can go wrong, what are we going to do about it, and did we do a good job?\n\nStart with a data flow sketch: browser, CDN, BFF, APIs, database, identity provider, third-party scripts, CI. Draw trust boundaries wherever data crosses from one level of trust to another: internet to server, your origin to a vendor iframe, tenant to tenant, a webhook into your system, a pull request into your pipeline. Every crossing needs an answer to \"who is sending this, and what do we check?\". The browser is always outside the boundary, even though you wrote the code in it.\n\nSTRIDE prompts the second question: spoofing (pretending to be someone), tampering (changing data), repudiation (denying an action without evidence), information disclosure, denial of service and elevation of privilege. Walk each crossing and ask which apply. Add abuse of legitimate features: password reset flooding, invite links used for spam, exports that dump a whole tenant.\n\nThen rank by likelihood and impact, and decide per threat: mitigate, remove the feature, transfer the risk or accept it with a named owner. A threat without a ticket or a decision is just a worry. Turn mitigations into testable requirements, such as \"a user of tenant A gets 404 for tenant B's export\", and write the test.\n\nThe timing matters most. An hour on a whiteboard during design can move a boundary for free; after release the same change is a migration. Revisit the model when the architecture changes: a new integration, a new role, file uploads, or an AI feature that reads untrusted content and can take actions.\n\nKeep the model short and in the repository, next to the code it describes.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A threat list kept as data",
+                                            "language": "ts",
+                                            "code": "type Threat = {\n    boundary: string;\n    risk: string;\n    impact: 1 | 2 | 3;\n    likelihood: 1 | 2 | 3;\n    test?: string;\n};\n\nconst threats: Threat[] = [\n    {\n        boundary: \"browser to API\",\n        risk: \"Export of another tenant's data\",\n        impact: 3,\n        likelihood: 2,\n    },\n    {\n        boundary: \"vendor iframe to app\",\n        risk: \"Forged payment message\",\n        impact: 2,\n        likelihood: 1,\n        test: \"rejects wrong origin\",\n    },\n];\n\nconst open = threats\n    .filter((t) => t.test === undefined)\n    .sort((a, b) => b.impact * b.likelihood - a.impact * a.likelihood);\n\nconsole.log(open.map((t) => t.risk).join(\"\\n\")); // Output 1: Export of another tenant's data",
+                                            "runnable": true,
+                                            "expectedOutput": "Export of another tenant's data"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Modeling only the login page while file uploads, webhooks and admin tools go unexamined.",
+                                        "Producing a list of threats with no owner, decision or test.",
+                                        "Trusting internal traffic by default, so one compromised service reaches everything."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Model a \"share this report with a public link\" feature. Draw the boundaries in words, list threats with STRIDE and choose mitigations.",
+                                        "starterCode": "Browser -> API: POST /reports/:id/share\nAnyone  -> CDN: GET  /shared/:token",
+                                        "hints": [
+                                            "Think about token guessing, expiry, revocation and referrers.",
+                                            "Ask who can create a link and how that is recorded."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Threat Modeling Cheat Sheet (OWASP)",
+                                            "url": "https://cheatsheetseries.owasp.org/cheatsheets/Threat_Modeling_Cheat_Sheet.html",
+                                            "license": "CC BY-SA 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "12.3.3.1.2",
                                     "level": "subsection",
                                     "title": "Security in Code Review",
                                     "parentId": "12.3.3.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Code review is where most security mistakes can still be stopped cheaply, if reviewers know where to look. Reading every line with equal suspicion does not work. Follow the data: where does input enter, what does it reach, and who is allowed to make this happen?\n\nIn a React and TypeScript codebase a short list catches a lot. New uses of dangerouslySetInnerHTML, innerHTML, eval or URLs built from input. Endpoints and Server Functions without an authorization check for the specific object. Types used as validation: as User or a generic on fetch checks nothing at run time, so external data needs a schema. Secrets or personal data in client code, logs and URLs. message listeners without origin checks. New dependencies, install script approvals, lockfile and workflow changes. Loosened CORS, CSP or cookie settings, which often arrive as \"fix local development\".\n\nAutomate what machines do well, so people spend attention on design: type checking, lint rules that ban dangerous APIs, secret scanning with push protection, static analysis, dependency review and tests for access control. A rule that a tool enforces does not depend on who reviews.\n\nRequire a second, informed reviewer for sensitive areas with code owners, and keep those areas small: one module that renders HTML, one that builds sessions, one policy function. A diff that bypasses them is easy to spot.\n\nComment with the attack and the fix, not just the rule: \"a member of another tenant can pass any invoiceId here; load it through the tenant-scoped query\". That teaches the next review. Ask for a test that fails without the fix.\n\nAI-written code needs the same review and often more attention to these points: it can produce confident code with a missing check or an invented package name. Passing tests show that the happy path works, not that the forbidden path is closed.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Ban risky APIs in one place",
+                                            "language": "ts",
+                                            "code": "// Part of eslint.config.ts\nexport const securityRules = {\n    files: [\"src/**/*.{ts,tsx}\"],\n    ignores: [\"src/security/**\"],\n    rules: {\n        \"no-eval\": \"error\",\n        \"no-restricted-syntax\": [\n            \"error\",\n            {\n                selector: \"JSXAttribute[name.name='dangerouslySetInnerHTML']\",\n                message: \"Use SafeHtml from src/security instead.\",\n            },\n            {\n                selector: \"AssignmentExpression[left.property.name='innerHTML']\",\n                message: \"Do not assign innerHTML.\",\n            },\n        ],\n    },\n};"
+                                        },
+                                        {
+                                            "title": "Validate instead of casting",
+                                            "language": "ts",
+                                            "code": "type Invite = { email: string; role: \"member\" | \"viewer\" };\n\nexport function parseInvite(data: unknown): Invite {\n    if (\n        typeof data === \"object\" &&\n        data !== null &&\n        \"email\" in data &&\n        typeof data.email === \"string\" &&\n        \"role\" in data &&\n        (data.role === \"member\" || data.role === \"viewer\")\n    ) {\n        // Build a new object so extra fields are dropped\n        return { email: data.email, role: data.role };\n    }\n    throw new Error(\"Invalid invite\");\n}\n\nconst body = '{\"email\":\"a@b.test\",\"role\":\"member\",\"isAdmin\":true}';\nconsole.log(parseInvite(JSON.parse(body))); // Output 1: { email: 'a@b.test', role: 'member' }",
+                                            "runnable": true,
+                                            "expectedOutput": "{ email: 'a@b.test', role: 'member' }"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Accepting a TypeScript type assertion as input validation.",
+                                        "Reviewing only the changed lines and missing that a new route skips the check its neighbours have.",
+                                        "Leaving security to a final audit, when changing the design is expensive."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Review this handler and write the review comments you would leave, each with an attack and a fix.",
+                                        "starterCode": "export async function updateInvoice(request: Request, db: Db) {\n    const body = (await request.json()) as { id: string };\n    console.log(request.headers, body);\n    await db.invoices.update(body.id, body);\n    return new Response(\"ok\");\n}\n\ntype Db = {\n    invoices: { update(id: string, data: object): Promise<void> };\n};",
+                                        "hints": [
+                                            "Look for authentication, ownership, extra fields and logging.",
+                                            "Ask what happens with a cross-site form post."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Secure Code Review Cheat Sheet (OWASP)",
+                                            "url": "https://cheatsheetseries.owasp.org/cheatsheets/Secure_Code_Review_Cheat_Sheet.html",
+                                            "license": "CC BY-SA 4.0"
+                                        },
+                                        {
+                                            "name": "Authorization Cheat Sheet (OWASP)",
+                                            "url": "https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html",
+                                            "license": "CC BY-SA 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
