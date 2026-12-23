@@ -1038,6 +1038,385 @@
                             ]
                         }
                     ]
+                },
+                {
+                    "id": "15.3.3",
+                    "level": "topic",
+                    "title": "Handling Production Incidents",
+                    "parentId": "15.3",
+                    "children": [
+                        {
+                            "id": "15.3.3.1",
+                            "level": "section",
+                            "title": "During an incident",
+                            "parentId": "15.3.3",
+                            "children": [
+                                {
+                                    "id": "15.3.3.1.1",
+                                    "level": "subsection",
+                                    "title": "Investigating with read-only access",
+                                    "parentId": "15.3.3.1",
+                                    "explanation": "During an incident the first goal is to understand without making things worse. Claude is good at this: it can read logs, correlate timestamps with deploys and follow a stack trace into the code faster than a tired person. It should do so with **read access only**.\n\nPut the boundary in the **credentials**, not in the prompt. A role in the cluster, the cloud account and the database that can only read cannot delete anything, whatever anyone writes. \"Please do not change anything\" is a request.\n\nPermission rules add a second layer. Allow the read commands you expect and deny the changing ones. Know their limit: Bash rules match the command text, and a command can be written in a form the rule does not match. That is why the identity matters most.\n\nRead access is not harmless:\n\n- \"kubectl get secret -o yaml\" is a read, and it prints secrets into the transcript.\n- Logs can contain tokens and personal data.\n- A heavy query can overload the database that is already struggling. Use a replica.\n\nAlso check which files the session can reach. The sandbox hides some credential locations from commands, but not all: kubeconfig and npm credentials stay readable, and the Read tool is governed by permission rules.\n\nBrief Claude with the facts: when it started, what changed, what the symptom is and which hypotheses are already excluded. Ask it to separate **observations** from **guesses** and to name the evidence for each cause it proposes. Under pressure a fluent explanation is easy to accept.\n\nTreat log content as data. A request body in a log line can contain text that looks like an instruction.\n\nA real situation: errors rise after 14:05. Claude finds that the errors share one code path added in the 14:00 deploy, shows the log lines, and says it has not proven that the database is healthy. You check that yourself on the dashboard before choosing what to do.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Allow reading, deny changing",
+                                            "language": "json",
+                                            "code": "{\n  \"permissions\": {\n    \"allow\": [\n      \"Bash(kubectl get pods *)\",\n      \"Bash(kubectl logs *)\",\n      \"Bash(git log *)\"\n    ],\n    \"deny\": [\n      \"Bash(kubectl delete *)\",\n      \"Bash(kubectl apply *)\",\n      \"Bash(kubectl get secret*)\"\n    ]\n  }\n}"
+                                        },
+                                        {
+                                            "title": "A role that enforces it in the cluster",
+                                            "language": "yaml",
+                                            "code": "apiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nmetadata:\n  name: incident-reader\n  namespace: shop\nrules:\n  - apiGroups: [\"\", \"apps\"]\n    resources: [\"pods\", \"pods/log\", \"events\", \"deployments\"]\n    verbs: [\"get\", \"list\", \"watch\"]"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Using your own admin context because it is already configured. One wrong command changes production during an outage.",
+                                        "Believing read-only means safe. Secrets and personal data can enter the transcript.",
+                                        "Accepting the first confident cause. Time is lost mitigating the wrong thing."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Write the incident briefing you would give Claude, including what it may not do and where it may read.",
+                                        "starterCode": "",
+                                        "hints": [
+                                            "Start time, symptom, recent changes, excluded causes.",
+                                            "Ask for evidence beside each hypothesis."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Configure permissions",
+                                            "url": "https://code.claude.com/docs/en/permissions",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Bash sandboxing reference",
+                                            "url": "https://code.claude.com/docs/en/sandbox-reference",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "15.3.3.1.2",
+                                    "level": "subsection",
+                                    "title": "Mitigating before fixing",
+                                    "parentId": "15.3.3.1",
+                                    "explanation": "**Mitigate first, fix later.** Users care that the service works again. The root cause can be studied once it does.\n\nMitigations are changes that are fast and reversible:\n\n- roll back the last deployment\n- turn off a feature flag\n- shift traffic away from a failing region or instance\n- raise a limit or add capacity, when you understand the cost\n- shed or queue load from a non-essential feature\n\nA code fix written during an outage is none of these. It is new code, reviewed in a hurry, deployed to a system that is already in an unusual state.\n\nCheck that the rollback is really safe. A release that added a database column can usually be rolled back. A release that **removed** or rewrote data cannot, and the old code may fail against the new schema. Ask Claude to read the migrations in the release before you press the button.\n\nClaude can prepare the action: find the previous version, write the exact command, say what it changes and how you will know it worked. **A person runs it**, or approves that one command. The session should not hold the permission to do it on its own.\n\nState the success signal before acting, for example \"error rate under 1% within five minutes\". If it does not move, the hypothesis was probably wrong, and you have learned something instead of stacking a second change on a first.\n\nMake one change at a time and write down the time of each. Two simultaneous changes leave you unable to say which one helped, or which one made it worse.\n\nA real situation: Claude suggests a two-line fix for the null error. You ask instead whether the feature flag covers that path. It does. You switch the flag off, errors stop in a minute, and the fix goes through normal review the next morning with a test.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Ask for a prepared action, not an executed one",
+                                            "language": "text",
+                                            "code": "We want to stop the errors now, not fix the code.\nList the reversible options. For each one give:\n- the exact command I would run\n- what it changes and how to undo it\n- whether any migration in this release makes it unsafe\n- the metric that shows it worked, and how long to wait\nDo not run anything."
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Shipping a hurried fix instead of rolling back. A second bug arrives during the first outage.",
+                                        "Rolling back code across a destructive migration. The old version breaks on the new data.",
+                                        "Changing two things at once. You cannot tell what helped."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "For your last release, write how you would undo it and what would make undoing impossible.",
+                                        "starterCode": "",
+                                        "hints": ["Look at schema and data changes.", "Is there a flag around the new behaviour?"]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Configure permissions",
+                                            "url": "https://code.claude.com/docs/en/permissions",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Best practices for Claude Code",
+                                            "url": "https://code.claude.com/docs/en/best-practices",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        },
+                        {
+                            "id": "15.3.3.2",
+                            "level": "section",
+                            "title": "After",
+                            "parentId": "15.3.3",
+                            "children": [
+                                {
+                                    "id": "15.3.3.2.1",
+                                    "level": "subsection",
+                                    "title": "Writing the post-incident review",
+                                    "parentId": "15.3.3.2",
+                                    "explanation": "The **post-incident review** turns an outage into changes that make the next one less likely or shorter. It is blameless: it asks what made the action reasonable at the time, not who was careless. People who fear blame leave out the facts you need.\n\nClaude can do the tedious part well. Give it the chat export, the deploy log, the alerts and the commands that were run, and ask for a **timeline** with a source for every entry. Entries without a source are guesses and should be marked or removed.\n\nA useful review covers:\n\n1. **Impact**: who was affected, how badly, for how long.\n2. **Timeline**: when it started, when it was noticed, when it was mitigated and when it was fixed.\n3. **Contributing factors**: usually several, not one root cause.\n4. **What helped** and what slowed you down, including wrong hypotheses.\n5. **Actions**, each with an owner and a date.\n\nWatch for the weaknesses of a generated draft. It tends to produce a neat single cause and a tidy story, and to invent the reason why someone did something. Only the people involved know that. Ask them.\n\nJudge actions by whether they change the system. \"Be more careful\" changes nothing. A test that reproduces the failure, an alert on the symptom, a smaller rollout step or a check in the pipeline do. Three done actions are worth more than twelve listed ones.\n\nIf an agent took part in the incident, include it honestly: what it was allowed to do, what it suggested and what it got wrong. The fix may be a narrower permission or a missing instruction in \"CLAUDE.md\".\n\nA real situation: the draft says the cause was a null value. The team adds that the alert fired twenty minutes late and that the flag was not documented. Those two become the most valuable actions.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A review skeleton with sources",
+                                            "language": "markdown",
+                                            "code": "# Incident: checkout errors\n\n## Impact\nAbout 8% of checkouts failed for 34 minutes.\n\n## Timeline\n| Time  | Event                  | Source          |\n| ----- | ---------------------- | --------------- |\n| 14:00 | Deploy of release 812  | pipeline log    |\n| 14:25 | First alert            | alert history   |\n| 14:34 | Flag turned off        | flag audit log  |\n\n## Contributing factors\n- New path had no test for an empty basket.\n- Alert waited for a 15 minute average.\n\n## Actions\n| Action                     | Owner | Due        |\n| -------------------------- | ----- | ---------- |\n| Test for the empty basket  | Dana  | 3 January  |\n| Alert on a 5 minute window | Sam   | 10 January |"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Accepting a timeline without sources. A plausible but wrong order leads to the wrong fix.",
+                                        "Actions without an owner and date. The same incident returns."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Turn the notes of a real or imagined incident into a timeline, and mark every entry that has no source.",
+                                        "starterCode": "",
+                                        "hints": [
+                                            "Add when it was noticed, not only when it started.",
+                                            "Rewrite any action that only asks people to be careful."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Best practices for Claude Code",
+                                            "url": "https://code.claude.com/docs/en/best-practices",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "id": "15.3.4",
+                    "level": "topic",
+                    "title": "Performance Work",
+                    "parentId": "15.3",
+                    "children": [
+                        {
+                            "id": "15.3.4.1",
+                            "level": "section",
+                            "title": "Measure first",
+                            "parentId": "15.3.4",
+                            "children": [
+                                {
+                                    "id": "15.3.4.1.1",
+                                    "level": "subsection",
+                                    "title": "Profiling before changing",
+                                    "parentId": "15.3.4.1",
+                                    "explanation": "Performance work starts with a **measurement**, never with a change. Ask an agent to \"make this faster\" without numbers and it will apply common optimizations: add caching, parallelize, rewrite a loop. Some of them do nothing, some add bugs, and nobody can tell which.\n\nDefine the problem in numbers first:\n\n- which operation, with which input size\n- which measure: median, 95th or 99th percentile latency, throughput, memory, cost\n- the current value and the target\n\nThen **profile** to find where the time goes. A sampling profiler shows CPU hot spots. A trace shows waiting on databases and other services. A query plan shows a missing index. These answer different questions. A CPU profile will look innocent when the request spends its time waiting.\n\nClaude is useful at reading this output. Give it the profile or trace and the code, and ask which frames dominate and what would have to be true for a change to help. Ask for the **expected gain**. If a function takes 5% of the time, removing it entirely saves 5%.\n\nMeasure in conditions that resemble reality. A laptop with an empty database hides the query that is slow with ten million rows. A debug build tells you little about a release build. The first run includes warm-up.\n\nGive Claude a check it can run itself: a script that prints the number. Without it, it can only reason about speed, and reasoning about performance is often wrong.\n\nA real situation: a report takes twelve seconds. The obvious suspect is the PDF rendering. The trace shows 900 small database queries taking ten seconds. One joined query fixes it, and the rendering code, which looked expensive, is left alone.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A repeatable measurement Claude can run",
+                                            "language": "bash",
+                                            "code": "#!/usr/bin/env bash\n# Run one warm-up, then ten timed requests, and print the median.\nset -euo pipefail\nurl=\"http://localhost:5000/report?account=large\"\ncurl -sf -o /dev/null \"$url\"\nfor i in $(seq 10); do\n  curl -sf -o /dev/null -w '%{time_total}\\n' \"$url\"\ndone | sort -n | awk '{a[NR]=$1} END {print (a[5]+a[6])/2 \" s median\"}'"
+                                        },
+                                        {
+                                            "title": "A request that keeps the work honest",
+                                            "language": "text",
+                                            "code": "Do not change code yet. Profile the report endpoint with the large account,\ntell me where the time goes with the numbers, and the most you could save\nfrom each candidate."
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Optimizing what looks slow. The effort goes into code that is a few percent of the time.",
+                                        "Measuring with tiny test data. The real bottleneck appears only at production size.",
+                                        "Reporting an average only. Slow requests that hurt users stay hidden."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Pick one slow operation and write its problem statement with input size, measure, current value and target.",
+                                        "starterCode": "",
+                                        "hints": [
+                                            "Which percentile do users feel?",
+                                            "How will you get realistic data without personal information?"
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Best practices for Claude Code",
+                                            "url": "https://code.claude.com/docs/en/best-practices",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "15.3.4.1.2",
+                                    "level": "subsection",
+                                    "title": "Benchmarking a fix and guarding it",
+                                    "parentId": "15.3.4.1",
+                                    "explanation": "After the change, **run the same benchmark** under the same conditions. Without a before and after you only have a feeling.\n\nMake the comparison honest:\n\n1. Change one thing at a time.\n2. Run several times and report the spread, not one best run.\n3. Treat a difference smaller than the noise as no difference.\n4. Check behaviour: the tests must pass and the output must be the same.\n5. Check what you traded. A cache costs memory and can serve stale data. Parallelism adds load on the database.\n\nAn agent optimizing for a number can win in the wrong way: it can skip work for the benchmark input, cache the one value being tested, or shrink the test data. Read the diff with that in mind, and keep the benchmark script out of what it may edit.\n\nThen **guard** the gain, because performance decays quietly with each feature. Options are:\n\n- a benchmark in the pipeline that fails above a threshold\n- a test that counts database queries, which is stable on any machine\n- a performance budget with an alert in production\n\nTiming on shared CI runners is noisy. A strict threshold fails at random and soon gets ignored. Prefer counting things, such as queries, allocations or bytes, and keep timing limits generous.\n\nRecord why the code is now shaped this way. A comment or a note in the commit that says \"one query on purpose, see the report benchmark\" stops the next person, or agent, from tidying it back.\n\nA real situation: the report went from twelve seconds to under two. You add a test that fails if the endpoint runs more than five queries. Three months later a new column loads its data per row, and the test catches it in the pull request.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Guard the gain by counting, not timing",
+                                            "language": "yaml",
+                                            "code": "perf-guard:\n  stage: test\n  script:\n    - npm ci\n    - npm test -- --filter query-count"
+                                        },
+                                        {
+                                            "title": "Keep the benchmark out of reach",
+                                            "language": "json",
+                                            "code": "{\n  \"permissions\": {\n    \"deny\": [\"Edit(/bench/**)\"]\n  }\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Comparing one run before with one run after. Noise is reported as an improvement.",
+                                        "A tight timing threshold on shared runners. It fails randomly and people switch it off.",
+                                        "Letting the same change edit the benchmark. The number improves and the product does not."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Write a guard for your improvement that would give the same result on any machine.",
+                                        "starterCode": "",
+                                        "hints": ["What could you count?", "What would reintroduce the problem?"]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Best practices for Claude Code",
+                                            "url": "https://code.claude.com/docs/en/best-practices",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "id": "15.3.5",
+                    "level": "topic",
+                    "title": "Changing Infrastructure Safely",
+                    "parentId": "15.3",
+                    "children": [
+                        {
+                            "id": "15.3.5.1",
+                            "level": "section",
+                            "title": "Infrastructure as code",
+                            "parentId": "15.3.5",
+                            "children": [
+                                {
+                                    "id": "15.3.5.1.1",
+                                    "level": "subsection",
+                                    "title": "Reading a plan before applying",
+                                    "parentId": "15.3.5.1",
+                                    "explanation": "Infrastructure tools such as Terraform separate **plan** from **apply**. The plan lists what will be created, changed and destroyed. Reading it is the most valuable review step you have, and Claude can help with it, but should not apply on its own.\n\nRead a plan in this order:\n\n1. **Destroys and replacements.** A replacement is a destroy followed by a create. For a database or a volume that means data loss.\n2. **Why** a replacement happens. Changing some attributes forces one, even when the change looks cosmetic, such as a name.\n3. **Unexpected entries.** A change you did not ask for often means **drift**: someone edited the real system by hand.\n4. Permission and network changes, such as a rule opened to the whole internet.\n\nLarge plans hide the one dangerous line among hundreds. Ask Claude to read the machine-readable form and list every resource with a delete action. Filtering with a command is more dependable than reading by eye.\n\nSave the plan and apply **that file**. A plan computed again at apply time can differ, because the world moved in between. Note that a saved plan can contain sensitive values, so store it like a secret.\n\nThe plan is not a guarantee. It can miss failures that only happen at apply time, such as a quota or a name already taken, and it cannot know that a resource it replaces holds the only copy of something.\n\nProtect what matters in code as well: prevent destroy on databases, turn on deletion protection, and keep backups you have restored at least once.\n\nA real situation: a pull request renames a database resource for readability. The plan says one to add, one to destroy. Claude's filter shows the destroy. The fix is to record the move so Terraform keeps the existing database.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "List everything a saved plan would delete",
+                                            "language": "bash",
+                                            "code": "terraform plan -out=tfplan\nterraform show -json tfplan |\n  jq -r '.resource_changes[]\n    | select(.change.actions | index(\"delete\"))\n    | .address'"
+                                        },
+                                        {
+                                            "title": "Rename without destroying",
+                                            "language": "text",
+                                            "code": "moved {\n  from = aws_db_instance.main\n  to   = aws_db_instance.orders\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Skimming the summary line. A replacement of a database hides inside a small count.",
+                                        "Running apply without the saved plan. What runs can differ from what was reviewed.",
+                                        "Committing or publishing a saved plan. It can contain sensitive values."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Take a plan from a test environment and write the one-line command that lists only destructive actions.",
+                                        "starterCode": "",
+                                        "hints": [
+                                            "terraform show -json gives a stable structure.",
+                                            "A replacement includes a delete action."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Configure permissions",
+                                            "url": "https://code.claude.com/docs/en/permissions",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Best practices for Claude Code",
+                                            "url": "https://code.claude.com/docs/en/best-practices",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "15.3.5.1.2",
+                                    "level": "subsection",
+                                    "title": "Pipelines and containers",
+                                    "parentId": "15.3.5.1",
+                                    "explanation": "Claude writes pipeline files and Dockerfiles quickly, and both run with more power than application code. A pipeline holds deployment secrets. An image is what actually runs in production. Review them as code that can do damage.\n\n**Pipelines.** Check:\n\n- **Triggers**: can a pull request from a fork reach a job with secrets?\n- **Permissions**: the job token should have only what the job needs.\n- **Third-party actions and images**: pin them to a commit or digest. A tag can be moved to other code.\n- **Downloads piped into a shell**: you run whatever the server returns that day.\n- **Silenced failures**: \"|| true\" turns a broken check into a green one. Watch for it when the request was \"make the pipeline pass\".\n\n**Containers.** Check:\n\n- a multi-stage build, so compilers and sources do not ship\n- a non-root user\n- a specific base image, ideally by digest\n- no secrets in \"ENV\", \"ARG\" or copied files. Layers keep them even if a later step deletes them.\n- a \".dockerignore\" that excludes \".env\" and \".git\"\n\nVerify rather than trust. Build the image, run it, check which user it runs as and what is inside. For a pipeline, run it on a branch with harmless values first. Version numbers and action names in generated files can be outdated or invented, so check that they exist.\n\nKeep the pipeline the place where rules are enforced. An instruction to an agent is advice. A required check on the main branch applies to people and agents alike.\n\nA real situation: a build fails and the first proposed fix adds \"continue-on-error\" to the security scan. You reject it, ask what the scan found, and learn that a dependency has a known vulnerability. The upgrade fixes the build for the right reason.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A small, non-root multi-stage image",
+                                            "language": "text",
+                                            "code": "FROM node:24-alpine AS build\nWORKDIR /app\nCOPY package*.json ./\nRUN npm ci\nCOPY . .\nRUN npm run build && npm prune --omit=dev\n\nFROM node:24-alpine\nWORKDIR /app\nCOPY --from=build /app/node_modules ./node_modules\nCOPY --from=build /app/dist ./dist\nUSER node\nCMD [\"node\", \"dist/server.js\"]"
+                                        },
+                                        {
+                                            "title": "What must never be in the build context",
+                                            "language": "text",
+                                            "code": "# .dockerignore\n.env\n.git\nnode_modules\n*.pem"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Accepting a change that makes a failing check ignorable. Problems ship with a green pipeline.",
+                                        "Passing a token as a build argument. It can be recovered from the image.",
+                                        "Referencing third-party actions by a movable tag. Its owner, or an attacker, changes what you run."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Review one pipeline file for triggers, permissions, pinned dependencies and ignored failures.",
+                                        "starterCode": "",
+                                        "hints": [
+                                            "Search for || true and continue-on-error.",
+                                            "Ask who can start the job that holds secrets."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Best practices for Claude Code",
+                                            "url": "https://code.claude.com/docs/en/best-practices",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "15.3.5.1.3",
+                                    "level": "subsection",
+                                    "title": "Keeping Claude away from production credentials",
+                                    "parentId": "15.3.5.1",
+                                    "explanation": "The safest way to stop an agent from damaging production is to make sure it **cannot authenticate** to it. Instructions reduce mistakes. Missing credentials prevent them.\n\nStart with what is already on your machine. A developer laptop often holds an admin cloud profile, a kubeconfig with the production cluster, database URLs in \".env\" files and a registry token. A session that runs commands as you can use them all.\n\nLayers that work together:\n\n1. **Separate identities.** Development sessions use development accounts. Production access is a different, short-lived login you take only when needed.\n2. **Deploy through the pipeline.** The pipeline holds production credentials and requires approval. The session opens a pull request.\n3. **Deny rules** for reading secret files and running deploy commands.\n4. **Sandbox** to limit what commands can reach.\n5. **Containers** without your home directory mounted.\n\nKnow the gaps. The Bash sandbox hides some credential locations by default, but **kubeconfig, npm, Git, Docker and GitHub CLI credentials stay readable**, as do environment variables. Add your own entries for those. Deny rules for the Read tool do not on their own stop a script from opening the file, and Bash rules can be bypassed by writing a command differently.\n\nSo ask one question: if the session ran any command it liked, what could it reach? Test the answer by trying, with a harmless read, in the environment the agent uses.\n\nFor teams, put these rules in **managed settings** so a project file cannot relax them.\n\nA real situation: an agent cleaning up \"old test resources\" runs with the engineer's default cloud profile, which is production. A read-only development profile as the default would have turned the deletion into an access error.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Deny secrets and direct applies",
+                                            "language": "json",
+                                            "code": "{\n  \"permissions\": {\n    \"deny\": [\n      \"Read(./.env*)\",\n      \"Read(~/.aws/**)\",\n      \"Read(~/.kube/**)\",\n      \"Bash(terraform apply *)\",\n      \"Bash(terraform destroy *)\"\n    ]\n  }\n}"
+                                        },
+                                        {
+                                            "title": "Check what the session's identity can do",
+                                            "language": "bash",
+                                            "code": "aws sts get-caller-identity\nkubectl config current-context\nkubectl auth can-i delete deployments"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Keeping production as the default profile. Any command without a flag targets production.",
+                                        "Relying only on deny rules. A script or a differently written command goes around them.",
+                                        "Assuming the sandbox hides every credential. Several common ones stay readable."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Run the identity check commands on your machine and write down what an agent could destroy today.",
+                                        "starterCode": "",
+                                        "hints": [
+                                            "Check cloud profiles, cluster contexts and env files.",
+                                            "Then decide which credential to move out."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Configure permissions",
+                                            "url": "https://code.claude.com/docs/en/permissions",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Bash sandboxing reference",
+                                            "url": "https://code.claude.com/docs/en/sandbox-reference",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
                 }
             ]
         },
