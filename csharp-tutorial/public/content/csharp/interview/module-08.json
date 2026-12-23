@@ -3,6 +3,7 @@
     "questions": [
         {
             "id": "8-iq-1",
+            "topicId": "8.1.1",
             "question": "What exactly does the compiler generate for a record class, and what are the pitfalls of its value equality?",
             "answer": "For record Person(string Name, int Age) you get public init-only properties and a primary constructor, Deconstruct, a protected copy constructor and a hidden clone method used by with, ToString built on a virtual PrintMembers, and value equality: Equals(object), a strongly typed Equals, IEquatable<T>, GetHashCode, == and !=, plus a virtual EqualityContract that returns the run-time type.\n\nThe pitfalls come from equality being shallow and member-wise with EqualityComparer<T>.Default. Collection members compare by reference, so two records with equal lists aren't equal, and with copies references, so mutations show up in both copies. Floating-point members follow Equals semantics, so NaN equals NaN. Because the hash covers every member, a record with mutable state used as a dictionary key can get lost. In hierarchies EqualityContract keeps equality symmetric, but it also means a base and derived record with the same data are never equal.\n\nSo I keep records immutable all the way down, using immutable or read-only collections, or I override Equals for collection members, which I document.",
             "keyPoints": [
@@ -22,26 +23,8 @@
             "relatedIds": ["8.1.1.2.1", "8.1.1.2.2", "8.1.2.2.1"]
         },
         {
-            "id": "8-iq-2",
-            "question": "When do you choose a record class, a record struct, a readonly record struct or a plain class?",
-            "answer": "A plain class is right for anything with identity or behaviour-heavy lifecycle: entities, services, aggregates. A record class is my default for immutable data with value semantics that may be passed around and shared: DTOs, messages, events, query results; it's a reference type, so copies are cheap and it can form hierarchies.\n\nA readonly record struct is for small value objects, roughly 16 bytes or less, that are created in large numbers or used as dictionary keys, such as an ID wrapper, a coordinate or a money amount: no allocation, generated strongly typed equality, no defensive copies. A plain record struct is mutable, which I rarely want; it exists mainly for symmetry with tuples and for performance-tuned code that updates in place.\n\nThe struct variants come with struct caveats: default produces an all-zero value that skips the constructor, large ones copy expensively, and conversion to interfaces boxes.",
-            "keyPoints": [
-                "Classes for identity and behaviour",
-                "Record classes for immutable shared data",
-                "readonly record struct for small hot values and keys",
-                "record struct is mutable",
-                "Struct caveats: default, copies, boxing"
-            ],
-            "followUps": [
-                {
-                    "question": "Would you use a record struct for strongly typed IDs like OrderId?",
-                    "answer": "Yes, readonly record struct OrderId(Guid Value) is a common pattern: zero-cost, value equality, and it stops mixing up IDs. Watch default(OrderId), which is an empty Guid, and add converters for serializers and EF Core."
-                }
-            ],
-            "relatedIds": ["8.1.2.1.1", "8.1.2.2.2"]
-        },
-        {
             "id": "8-iq-3",
+            "topicId": "8.1.1",
             "question": "A positional record normalizes its value in a property initializer. Why can a with expression bypass that, and how do you enforce invariants in records?",
             "answer": "A positional parameter with a property initializer, such as Name = Name.Trim(), runs only during construction. A with expression doesn't call the primary constructor: it clones the object with the copy constructor and then calls the init accessors of the properties you list, so values set through with skip the initializer.\n\nTo enforce an invariant on every path, put it where both paths meet: the init accessor. With C# 14 that's concise, init => field = Normalize(value), and the constructor should assign through the property rather than using an initializer, which writes the backing field directly. For invariants spanning several properties, validate in each accessor against the others, or don't expose init at all and offer methods that return new validated instances.\n\nIn review I treat positional records with property initializers that validate as a red flag, because the type looks safe but isn't.",
             "keyPoints": [
@@ -62,7 +45,55 @@
             "relatedIds": ["8.1.1.1.2", "8.1.1.2.2"]
         },
         {
+            "id": "8-iq-101",
+            "topicId": "8.1.1",
+            "question": "What do you get from a positional record that you would otherwise write by hand?",
+            "answer": "A constructor, init-only properties, a Deconstruct method, value equality with matching hash code and operators, a readable ToString and support for with.\n\nIt's a reference type, so it's still allocated on the heap and can be null.",
+            "keyPoints": ["Constructor and properties", "Deconstruct", "Value equality", "Still a reference type"],
+            "followUps": [],
+            "relatedIds": ["8.1.1.1.1"]
+        },
+        {
+            "id": "8-iq-102",
+            "topicId": "8.1.1",
+            "question": "A record is used as a dictionary key and lookups start failing. What would you check?",
+            "answer": "Whether it's mutated after insertion through a settable property, which changes the hash. And whether a member is a collection or array, which compares by reference.\n\nI keep key records immutable and made of value-comparable members.",
+            "keyPoints": ["Mutated key", "Reference equality of collections", "Immutable keys"],
+            "followUps": [],
+            "relatedIds": ["8.1.1.2.1"]
+        },
+        {
+            "id": "8-iq-103",
+            "topicId": "8.1.1",
+            "question": "What is the risk of the generated ToString?",
+            "answer": "It prints the public properties and fields, so tokens, passwords or personal data can end up in logs, and large graphs make noisy output.\n\nI override PrintMembers or ToString on types that hold sensitive data.",
+            "keyPoints": ["Leaks in logs", "PrintMembers", "Review sensitive types"],
+            "followUps": [],
+            "relatedIds": ["8.1.1.2.1"]
+        },
+        {
+            "id": "8-iq-2",
+            "topicId": "8.1.2",
+            "question": "When do you choose a record class, a record struct, a readonly record struct or a plain class?",
+            "answer": "A plain class is right for anything with identity or behaviour-heavy lifecycle: entities, services, aggregates. A record class is my default for immutable data with value semantics that may be passed around and shared: DTOs, messages, events, query results; it's a reference type, so copies are cheap and it can form hierarchies.\n\nA readonly record struct is for small value objects, roughly 16 bytes or less, that are created in large numbers or used as dictionary keys, such as an ID wrapper, a coordinate or a money amount: no allocation, generated strongly typed equality, no defensive copies. A plain record struct is mutable, which I rarely want; it exists mainly for symmetry with tuples and for performance-tuned code that updates in place.\n\nThe struct variants come with struct caveats: default produces an all-zero value that skips the constructor, large ones copy expensively, and conversion to interfaces boxes.",
+            "keyPoints": [
+                "Classes for identity and behaviour",
+                "Record classes for immutable shared data",
+                "readonly record struct for small hot values and keys",
+                "record struct is mutable",
+                "Struct caveats: default, copies, boxing"
+            ],
+            "followUps": [
+                {
+                    "question": "Would you use a record struct for strongly typed IDs like OrderId?",
+                    "answer": "Yes, readonly record struct OrderId(Guid Value) is a common pattern: zero-cost, value equality, and it stops mixing up IDs. Watch default(OrderId), which is an empty Guid, and add converters for serializers and EF Core."
+                }
+            ],
+            "relatedIds": ["8.1.2.1.1", "8.1.2.2.2"]
+        },
+        {
             "id": "8-iq-4",
+            "topicId": "8.1.2",
             "question": "Where do records fit in a typical web service: API DTOs, domain value objects, EF Core entities? Where would you avoid them?",
             "answer": "API request and response DTOs are a great fit: immutable, concise, useful ToString for logs, and System.Text.Json binds positional records through their constructor. Messages and events on a bus are similar, because they're facts that shouldn't change. Domain value objects like Money or DateRange fit well too, usually as readonly record structs or sealed record classes with validated init accessors.\n\nI avoid records for EF Core entities: EF tracks entities by reference identity, and value-based Equals and GetHashCode that change when properties change confuse change tracking and collections; Microsoft's documentation says as much. I also avoid them for types holding sensitive data unless I override PrintMembers, since the generated ToString prints everything, and for anything with mutable collections, where equality is misleading.\n\nFor DTOs I sometimes prefer non-positional records with required init properties, so adding a property doesn't change a constructor signature that clients may use.",
             "keyPoints": [
@@ -76,7 +107,80 @@
             "relatedIds": ["8.1.2.2.2", "8.1.1.1.1"]
         },
         {
+            "id": "8-iq-104",
+            "topicId": "8.1.2",
+            "question": "Why is readonly record struct a common choice for strongly typed ids?",
+            "answer": "It stops mixing an OrderId with a CustomerId at compile time, costs no allocation and gives equality and hashing for free.\n\nThe default value still exists, so I decide what an empty id means, and I configure serialization and EF converters.",
+            "keyPoints": ["Type safety", "No allocation", "default id", "Converters"],
+            "followUps": [],
+            "relatedIds": ["8.1.2.1.1"]
+        },
+        {
+            "id": "8-iq-105",
+            "topicId": "8.1.2",
+            "question": "How does equality work across a record hierarchy?",
+            "answer": "Each derived record extends Equals and compares an EqualityContract, so a base and a derived instance with the same data aren't equal, whatever the variable type.\n\nwith also preserves the run-time type. Deep record hierarchies are hard to reason about, so I keep them shallow.",
+            "keyPoints": ["EqualityContract", "Run-time type", "with preserves type", "Shallow hierarchies"],
+            "followUps": [],
+            "relatedIds": ["8.1.2.2.1"]
+        },
+        {
+            "id": "8-iq-106",
+            "topicId": "8.1.2",
+            "question": "When would you turn a record back into a class?",
+            "answer": "When the object has identity that outlives its data, mutates over its life, or has behaviour with invariants, such as an aggregate.\n\nValue equality would then treat two different entities as one, or change the hash while tracked in a set.",
+            "keyPoints": ["Identity", "Mutation", "Hash stability"],
+            "followUps": [],
+            "relatedIds": ["8.1.2.2.2"]
+        },
+        {
+            "id": "8-iq-107",
+            "topicId": "8.2.1",
+            "question": "What are tuple element names at run time?",
+            "answer": "They aren't part of the type: it's ValueTuple with Item1, Item2. The compiler keeps names in attributes on public signatures for other compiled code.\n\nReflection and most serializers don't see them, so I don't rely on names across such boundaries.",
+            "keyPoints": ["Compile-time names", "ValueTuple fields", "Serializers don't see names"],
+            "followUps": [],
+            "relatedIds": ["8.2.1.1.1"]
+        },
+        {
+            "id": "8-iq-108",
+            "topicId": "8.2.1",
+            "question": "When are tuples a good choice for a composite dictionary key?",
+            "answer": "When the key is local to a class: (tenantId, userId) gets structural equality and hashing without a new type.\n\nOnce the key is shared or needs a custom comparer such as case-insensitive strings, I declare a record struct.",
+            "keyPoints": ["Structural equality", "Local use", "Record struct when shared"],
+            "followUps": [],
+            "relatedIds": ["8.2.1.1.1"]
+        },
+        {
+            "id": "8-iq-109",
+            "topicId": "8.2.1",
+            "question": "How does tuple equality differ from calling Equals on two tuples?",
+            "answer": "== compares element by element with each element's == operator, after conversions, and ignores names. Equals uses the default equality comparer per element.\n\nThey can differ, for example with NaN or a type that overloads == differently from Equals.",
+            "keyPoints": ["Element operators", "Equals uses comparers", "NaN differs"],
+            "followUps": [],
+            "relatedIds": ["8.2.1.1.2"]
+        },
+        {
+            "id": "8-iq-110",
+            "topicId": "8.2.1",
+            "question": "What does assigning one tuple to another actually do?",
+            "answer": "It copies element by element by position, applying implicit conversions, regardless of names. Since it's a struct the result is an independent copy of the values, though references inside are shared.\n\nPosition-only matching means swapped names go unnoticed.",
+            "keyPoints": ["By position", "Copy of values", "Names ignored"],
+            "followUps": [],
+            "relatedIds": ["8.2.1.1.2"]
+        },
+        {
+            "id": "8-iq-111",
+            "topicId": "8.2.1",
+            "question": "What are the costs of large tuples?",
+            "answer": "ValueTuple is a struct, so every pass copies all elements, and more than seven elements nest inside Rest. Fields are mutable.\n\nBeyond three or four values I use a named type for readability as much as performance.",
+            "keyPoints": ["Copy cost", "Nesting after seven", "Named type beyond a few"],
+            "followUps": [],
+            "relatedIds": ["8.2.1.1.1"]
+        },
+        {
             "id": "8-iq-5",
+            "topicId": "8.2.2",
             "question": "Compare value tuples, anonymous types and records. Where does each belong, and what breaks when tuples cross boundaries?",
             "answer": "Value tuples are mutable structs with compile-time names: ideal for returning two or three values from a private helper, for local grouping keys, or for switching on several values at once. Anonymous types are immutable reference types with value equality, mainly useful inside LINQ projections within one method, because you can't name them in a signature. Records are named, documented types for anything that leaves the method or the assembly.\n\nTuples break at boundaries because the names don't exist at run time. System.Text.Json ignores fields by default, so a tuple serializes to {}, and with IncludeFields you get Item1 and Item2. Reflection-based tools, logging and model binding see Item1 too. Positional meaning is also fragile: (int Min, int Max) silently assigns into (int Max, int Min) by position.\n\nRule of thumb: tuples inside an implementation, records at every boundary.",
             "keyPoints": [
@@ -103,6 +207,7 @@
         },
         {
             "id": "8-iq-6",
+            "topicId": "8.2.2",
             "question": "When should a type have a Deconstruct method, and what are the costs of adding one?",
             "answer": "Deconstruct is worth adding when a type is naturally a small fixed group of values that callers often unpack together: points, ranges, key-value pairs, results like (success, value). Positional records get it automatically, KeyValuePair has one, and you can add extension Deconstruct methods to types you don't own. It enables var (x, y) = point, foreach (var (key, value) in dictionary) and positional patterns.\n\nThe cost is that it creates a positional contract. Callers and patterns depend on the order and number of the out parameters, so reordering them silently swaps values in all callers if the types match, and adding a member doesn't extend existing deconstructions. You can overload Deconstruct by arity, but it's easy to make code ambiguous.\n\nSo I add Deconstruct only to small, stable shapes, and for richer or evolving types I prefer property patterns and named access.",
             "keyPoints": [
@@ -116,7 +221,86 @@
             "relatedIds": ["8.2.2.1.2", "8.3.3.1.2"]
         },
         {
+            "id": "8-iq-112",
+            "topicId": "8.2.2",
+            "question": "How does deconstruction assignment order evaluation, and why does it matter?",
+            "answer": "The targets' subexpressions are evaluated left to right first, then the right side, then the assignments. That's why (a, b) = (b, a) swaps correctly.\n\nWhen targets depend on each other, such as an index that is also assigned, I write separate statements.",
+            "keyPoints": ["Targets, then values, then assign", "Swap works", "Avoid dependent targets"],
+            "followUps": [],
+            "relatedIds": ["8.2.2.1.1"]
+        },
+        {
+            "id": "8-iq-113",
+            "topicId": "8.2.2",
+            "question": "When are discards helpful, and when do they signal a design issue?",
+            "answer": "They say a value is ignored on purpose, avoiding unused locals. If callers routinely discard most of a returned tuple, the method does too much or returns the wrong shape.\n\nA smaller method or a named type is clearer.",
+            "keyPoints": ["Explicit intent", "Over-wide returns", "Named type"],
+            "followUps": [],
+            "relatedIds": ["8.2.2.2.1"]
+        },
+        {
+            "id": "8-iq-114",
+            "topicId": "8.2.2",
+            "question": "How do you version a Deconstruct method when you add a property?",
+            "answer": "Its signature is positional, so adding an out parameter breaks callers. I add an overload with a different arity and keep the old one.\n\nTwo overloads with the same arity and different types cause ambiguity with var.",
+            "keyPoints": ["Positional contract", "Add overload", "Arity must differ"],
+            "followUps": [],
+            "relatedIds": ["8.2.2.1.2"]
+        },
+        {
+            "id": "8-iq-10",
+            "topicId": "8.3.1",
+            "question": "Explain is null versus == null, and the null semantics of each pattern kind.",
+            "answer": "x == null calls a user-defined == operator if the static type has one, so its result depends on that operator. x is null always compiles to a real reference or HasValue check and can't be overloaded, which makes it the safe choice in generic code and libraries. Likewise is not null, or the empty property pattern is { }, is a true non-null test.\n\nFor other patterns: a constant null pattern matches only null; type patterns (is string s) and relational patterns (is > 0) never match null; property and positional patterns include an implicit null check, so nested property patterns are null safe; var patterns always match, including null; and not inverts, so not > 0 does match null. Nullable value types are unwrapped by patterns, so is int n on an int? binds the value when it has one.\n\nKnowing these rules is what keeps switch expressions over nullable inputs correct.",
+            "keyPoints": [
+                "== null can be overloaded; is null can't",
+                "is { } equals is not null",
+                "Type and relational patterns skip null",
+                "Property patterns include a null check",
+                "var always matches; not can include null"
+            ],
+            "followUps": [],
+            "relatedIds": ["8.3.1.1.2", "8.3.1.1.1", "8.3.3.1.1"]
+        },
+        {
+            "id": "8-iq-115",
+            "topicId": "8.3.1",
+            "question": "Why is a declaration pattern better than a type check followed by a cast?",
+            "answer": "It tests once and binds a variable that is only usable where the match succeeded, so there's no second cast to get wrong and no chance the field changes between the two reads.\n\nFor a shared field that matters: the pattern captures one value.",
+            "keyPoints": ["One test and bind", "Definite assignment", "Single read"],
+            "followUps": [],
+            "relatedIds": ["8.3.1.1.1"]
+        },
+        {
+            "id": "8-iq-116",
+            "topicId": "8.3.1",
+            "question": "How do type patterns treat nullable value types and boxing?",
+            "answer": "A boxed int? is either a boxed int or null, so is int matches and there's no boxed Nullable type to test for. int? x is int value unwraps when it has a value.\n\nIn generic code the compiler can often avoid boxing.",
+            "keyPoints": ["Boxed nullable is int or null", "Unwrapping", "Generics"],
+            "followUps": [],
+            "relatedIds": ["8.3.1.1.1"]
+        },
+        {
+            "id": "8-iq-117",
+            "topicId": "8.3.1",
+            "question": "Should a code base mandate is null over == null?",
+            "answer": "It's a reasonable convention: is null always tests the reference and ignores overloaded operators, so it reads the same everywhere. is not null is its counterpart.\n\nIn expression trees, such as EF queries, patterns aren't allowed, so == null is still required there.",
+            "keyPoints": ["Ignores overloads", "Consistency", "Not in expression trees"],
+            "followUps": [],
+            "relatedIds": ["8.3.1.1.2"]
+        },
+        {
+            "id": "8-iq-118",
+            "topicId": "8.3.1",
+            "question": "What does nullable analysis learn from pattern checks?",
+            "answer": "After is not null, is { } or a type pattern, the compiler treats the value as non-null on that path. It's flow analysis only and does nothing at run time.\n\nValues from reflection, serialization or older libraries can still be null, so I validate at boundaries.",
+            "keyPoints": ["Flow state", "No run-time check", "Validate boundaries"],
+            "followUps": [],
+            "relatedIds": ["8.3.1.1.2"]
+        },
+        {
             "id": "8-iq-7",
+            "topicId": "8.3.2",
             "question": "Pattern matching over types versus virtual methods: how do you decide? Bring in exhaustiveness.",
             "answer": "It's the expression problem. Virtual or interface members make it easy to add new types, since each new class brings its own behaviour, but adding an operation touches every class. A switch over types makes adding operations easy, since one new function handles every case, but each new type means finding every switch.\n\nIn C# the deciding factor is often exhaustiveness. The compiler checks switch expressions over enums, bools and patterns it can reason about, but it has no notion of a closed class hierarchy (discriminated unions are still a language proposal), so a type switch with a discard arm won't warn when someone adds a new subtype. That makes type switches safest when the set of types is closed in practice, internal, and the switches are few, for example interpreting an AST or mapping messages at a boundary.\n\nFor open, frequently extended sets I use polymorphism; for closed data-shaped hierarchies with many operations, records plus switch expressions, ideally with a throwing default arm rather than a silent fallback.",
             "keyPoints": [
@@ -135,7 +319,44 @@
             "relatedIds": ["8.3.2.1.1", "8.3.3.1.1"]
         },
         {
+            "id": "8-iq-119",
+            "topicId": "8.3.2",
+            "question": "Should you add a discard arm to a switch over an enum?",
+            "answer": "It depends on who should notice a new member. Without _, the compiler warns about named values it isn't handling, though an unnamed number still throws. With _, you get a chosen exception but lose that warning for new members.\n\nI list the members and let _ throw with the value, and test all enum values.",
+            "keyPoints": ["Warning versus handled default", "Unnamed values", "Test all members"],
+            "followUps": [],
+            "relatedIds": ["8.3.2.1.1"]
+        },
+        {
+            "id": "8-iq-120",
+            "topicId": "8.3.2",
+            "question": "What happens with no matching arm, and how do you make it diagnosable?",
+            "answer": "A SwitchExpressionException is thrown. A discard arm throwing UnreachableException or ArgumentOutOfRangeException that includes the value gives a far better log.\n\nThe build can also treat CS8509 as an error.",
+            "keyPoints": ["SwitchExpressionException", "Include the value", "Warnings as errors"],
+            "followUps": [],
+            "relatedIds": ["8.3.2.1.1"]
+        },
+        {
+            "id": "8-iq-121",
+            "topicId": "8.3.2",
+            "question": "What are the trade-offs of when guards?",
+            "answer": "They express conditions patterns can't, such as comparing two variables. But the compiler can't reason about them, so exhaustiveness and unreachable-arm checks weaken.\n\nI prefer relational and property patterns and keep guards side-effect free.",
+            "keyPoints": ["Flexible conditions", "Weaker analysis", "Prefer patterns"],
+            "followUps": [],
+            "relatedIds": ["8.3.2.1.2"]
+        },
+        {
+            "id": "8-iq-122",
+            "topicId": "8.3.2",
+            "question": "When is a switch expression the wrong tool?",
+            "answer": "When arms need several statements or side effects, or when the mapping is data that changes without a release.\n\nThen a switch statement, separate methods or a lookup table is clearer.",
+            "keyPoints": ["Side effects", "Multi-statement arms", "Data-driven tables"],
+            "followUps": [],
+            "relatedIds": ["8.3.2.1.1"]
+        },
+        {
             "id": "8-iq-8",
+            "topicId": "8.3.3",
             "question": "What subtle pattern-matching bugs have you seen or would you look for in code review?",
             "answer": "The top one is precedence: not binds tighter than and, which binds tighter than or, so x is not null or \"\" means (not null) or \"\" and accepts empty strings; it should be not (null or \"\"). Second, nulls: type and relational patterns never match null, so a not > 0 branch quietly includes missing values, and a switch on an int? needs an explicit null arm. Third, enum switches that list every member still aren't exhaustive, and a missing discard throws SwitchExpressionException for unknown values from a database or a newer client.\n\nOthers: arms in the wrong order, which the compiler catches only when one fully subsumes another; when clauses that do real work or have side effects; == null on types with overloaded operators where is null was intended; and positional patterns on public types, which break silently if Deconstruct's parameter order changes. I lean on compiler warnings, treat CS8509 and CS8524 as errors in libraries, and parenthesize mixed logical patterns.",
             "keyPoints": [
@@ -158,6 +379,7 @@
         },
         {
             "id": "8-iq-9",
+            "topicId": "8.3.3",
             "question": "Where are list patterns genuinely useful, and what do they cost?",
             "answer": "They're great when the shape of a sequence carries meaning: parsing command-line arguments or chat commands ([\"add\", var name, .. var tags]), protocol frames with a header and footer, tokens in a small parser, or checking that a file starts with a magic number ([0x89, (byte)'P', (byte)'N', (byte)'G', ..]). They read like the specification and the compiler checks exhaustiveness and subsumption across lengths.\n\nThey work on any countable, indexable type: arrays, List<T>, spans and strings. The generated code tests Length or Count once and then indexes, so element checks are cheap. Capturing a slice with .. var rest uses the type's range support, which allocates a copy for arrays and strings but not for spans, so in hot paths I match on a ReadOnlySpan<T>. They don't work on IEnumerable<T>, which would need materializing first.",
             "keyPoints": [
@@ -178,18 +400,31 @@
             "relatedIds": ["8.3.3.2.2"]
         },
         {
-            "id": "8-iq-10",
-            "question": "Explain is null versus == null, and the null semantics of each pattern kind.",
-            "answer": "x == null calls a user-defined == operator if the static type has one, so its result depends on that operator. x is null always compiles to a real reference or HasValue check and can't be overloaded, which makes it the safe choice in generic code and libraries. Likewise is not null, or the empty property pattern is { }, is a true non-null test.\n\nFor other patterns: a constant null pattern matches only null; type patterns (is string s) and relational patterns (is > 0) never match null; property and positional patterns include an implicit null check, so nested property patterns are null safe; var patterns always match, including null; and not inverts, so not > 0 does match null. Nullable value types are unwrapped by patterns, so is int n on an int? binds the value when it has one.\n\nKnowing these rules is what keeps switch expressions over nullable inputs correct.",
-            "keyPoints": [
-                "== null can be overloaded; is null can't",
-                "is { } equals is not null",
-                "Type and relational patterns skip null",
-                "Property patterns include a null check",
-                "var always matches; not can include null"
-            ],
+            "id": "8-iq-123",
+            "topicId": "8.3.3",
+            "question": "How do nested property patterns behave with nulls, and when do they hurt readability?",
+            "answer": "Each level is null-checked: { Customer.City: \"Leeds\" } simply doesn't match if Customer is null. That is convenient but can hide a case that should be an error.\n\nDeep patterns couple code to an object graph; a method on the type is often better.",
+            "keyPoints": ["Null-safe traversal", "Silent non-match", "Coupling"],
             "followUps": [],
-            "relatedIds": ["8.3.1.1.2", "8.3.1.1.1", "8.3.3.1.1"]
+            "relatedIds": ["8.3.3.1.1"]
+        },
+        {
+            "id": "8-iq-124",
+            "topicId": "8.3.3",
+            "question": "Positional or property patterns for your own types?",
+            "answer": "Positional patterns are compact but depend on parameter order, so they suit obvious pairs such as a point. Property patterns name what they test and survive reordering.\n\nFor anything with more than two or three members I use properties.",
+            "keyPoints": ["Order dependence", "Names survive change", "Small types only"],
+            "followUps": [],
+            "relatedIds": ["8.3.3.1.2"]
+        },
+        {
+            "id": "8-iq-125",
+            "topicId": "8.3.3",
+            "question": "How do logical patterns change the way you write ranges and exclusions?",
+            "answer": "The value is evaluated once and named once: x is >= 0 and < 100, or is not (A or B). The compiler checks for impossible or redundant parts.\n\nWatch precedence, not before and before or, and add parentheses.",
+            "keyPoints": ["Single evaluation", "Compiler checks", "Precedence"],
+            "followUps": [],
+            "relatedIds": ["8.3.3.2.1"]
         }
     ],
     "sources": [
