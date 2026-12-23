@@ -1,0 +1,602 @@
+{
+    "moduleId": "27",
+    "questions": [
+        {
+            "id": "27-iq-1",
+            "topicId": "27.1.1",
+            "question": "How do you decide whether a fact goes into a log, a metric or a trace?",
+            "answer": "I ask what question it answers and how many distinct values it has. Rates, levels and latency that I alert on become metrics with bounded tags. The path of one request across services is a trace. Details of a single event, including identifiers, go in logs or span tags.\n\nI then make sure the three can be joined, with a shared service name, version and trace ID.",
+            "keyPoints": ["Question first", "Cardinality", "Alert on metrics", "Correlation"],
+            "followUps": [
+                {
+                    "question": "How do you control cost?",
+                    "answer": "Sample traces, filter logs by level and keep metric tags bounded."
+                }
+            ],
+            "relatedIds": ["27.1.1.1.1"]
+        },
+        {
+            "id": "27-iq-2",
+            "topicId": "27.1.1",
+            "question": "How would you add business metrics to a .NET service?",
+            "answer": "I create a small class per feature that gets IMeterFactory, creates one meter and its instruments, and is registered as a singleton. Counters for events, histograms for durations and sizes, up-down counters or observable gauges for current levels.\n\nNames and units are a contract with dashboards, tags are low cardinality, and I test them with a MetricCollector.",
+            "keyPoints": ["IMeterFactory", "Right instrument", "Bounded tags", "Testable"],
+            "followUps": [
+                {
+                    "question": "Why not a static Meter?",
+                    "answer": "It works, but the factory scopes the meter to the container and manages its lifetime."
+                }
+            ],
+            "relatedIds": ["27.1.1.2.1"]
+        },
+        {
+            "id": "27-iq-3",
+            "topicId": "27.1.1",
+            "question": "A trace stops at your message queue. How do you fix it?",
+            "answer": "Context propagates automatically over HTTP but my queue client may not carry it. The producer writes the W3C traceparent of the current activity into message headers, and the consumer parses it and starts its span with that parent.\n\nFor batches I use span links, since one span has one parent. Kind is set to producer and consumer so the dependency map is right.",
+            "keyPoints": ["traceparent", "Extract on consume", "Links for batches", "Span kind"],
+            "followUps": [
+                {
+                    "question": "What if the client library already instruments this?",
+                    "answer": "Then I register its ActivitySource instead of hand-writing propagation."
+                }
+            ],
+            "relatedIds": ["27.1.1.2.2"]
+        },
+        {
+            "id": "27-iq-4",
+            "topicId": "27.1.1",
+            "question": "Walk me through wiring OpenTelemetry into a .NET service.",
+            "answer": "I add the hosting package, set resource attributes, register my meters and sources plus the instrumentation libraries I need, add the logging provider and use the OTLP exporter configured by environment variables. In production it points at a collector.\n\nThen I verify data arrives, because a missing source name or unreachable endpoint fails silently.",
+            "keyPoints": ["Resource attributes", "AddMeter and AddSource", "OTLP and collector", "Verify export"],
+            "followUps": [
+                {
+                    "question": "Head or tail sampling?",
+                    "answer": "Head is cheap and simple. Tail, in the collector, can keep all errors at the cost of buffering whole traces."
+                }
+            ],
+            "relatedIds": ["27.1.1.2.3"]
+        },
+        {
+            "id": "27-iq-5",
+            "topicId": "27.1.1",
+            "question": "Tracing shows no spans in one environment only. How do you investigate?",
+            "answer": "First whether anything listens: the source registration, the sampler settings and the parent's sampled flag. Then whether export works: endpoint, protocol, credentials, network and the exporter's own diagnostics.\n\nI compare configuration with a working environment and check the collector's received and dropped counts.",
+            "keyPoints": ["Listener and sampler", "Parent decision", "Exporter configuration", "Collector counters"],
+            "followUps": [],
+            "relatedIds": ["27.1.1.2.2"]
+        },
+        {
+            "id": "27-iq-6",
+            "topicId": "27.1.2",
+            "question": "What should a readiness check and a liveness check contain?",
+            "answer": "Liveness answers whether a restart would help, so it is nearly trivial: the process responds. Readiness answers whether this instance should get traffic now: startup finished, not shutting down, and only dependencies without which it can do nothing and which differ per instance.\n\nI am wary of shared dependencies in readiness, because all replicas can fail together.",
+            "keyPoints": ["Restart versus routing", "No shared dependency in liveness", "Startup probe", "Cheap checks"],
+            "followUps": [
+                {
+                    "question": "How do you handle a shared dependency outage?",
+                    "answer": "Stay ready, fail those calls fast with a circuit breaker and serve what still works."
+                }
+            ],
+            "relatedIds": ["27.1.2.1.1"]
+        },
+        {
+            "id": "27-iq-7",
+            "topicId": "27.1.2",
+            "question": "How would you define an SLO for a checkout API and alert on it?",
+            "answer": "I pick indicators users feel: the share of successful requests and the share faster than a threshold, measured near the client. I set a target over 30 days from current performance and business need, and derive the error budget.\n\nAlerts use burn rate over a long and a short window: page for fast burn, ticket for slow burn, each with a runbook.",
+            "keyPoints": ["User-facing SLI", "Target and window", "Error budget", "Multiwindow burn rate"],
+            "followUps": [
+                {
+                    "question": "What if traffic is very low?",
+                    "answer": "A few failures look like a large burn, so require a minimum count, use synthetic traffic or combine services."
+                }
+            ],
+            "relatedIds": ["27.1.2.2.1"]
+        },
+        {
+            "id": "27-iq-8",
+            "topicId": "27.1.2",
+            "question": "What is an error budget for, beyond alerting?",
+            "answer": "It is the agreed amount of unreliability, so it settles the argument between speed and stability. While budget remains we release normally; when it is exhausted we slow risky changes and spend time on reliability.\n\nIt only works if product and engineering agreed to the consequence in advance.",
+            "keyPoints": ["Shared decision rule", "Release pace", "Agreed policy", "100 percent is not a goal"],
+            "followUps": [],
+            "relatedIds": ["27.1.2.2.1"]
+        },
+        {
+            "id": "27-iq-9",
+            "topicId": "27.1.2",
+            "question": "Production is failing right now. What do you do in the first fifteen minutes?",
+            "answer": "Assess user impact and declare the incident, with a lead. Look at what changed and take the safest mitigation: roll back, turn off a flag, shed load or fail over. Keep one person making changes and write a timeline.\n\nUpdate stakeholders on a schedule and keep evidence for later analysis.",
+            "keyPoints": ["Impact first", "Mitigate before diagnosing", "Roles", "Communicate"],
+            "followUps": [
+                {
+                    "question": "When would you not roll back?",
+                    "answer": "When the new version has written data the old one cannot read."
+                }
+            ],
+            "relatedIds": ["27.1.2.2.2"]
+        },
+        {
+            "id": "27-iq-10",
+            "topicId": "27.1.2",
+            "question": "What makes a post-incident review useful?",
+            "answer": "It is blameless: it asks why the system let a reasonable action cause harm, and why detection and recovery took as long as they did. It has a factual timeline.\n\nIt ends with a few owned, dated actions that prevent, detect or shorten, and someone checks they happen.",
+            "keyPoints": ["Blameless", "Detection and recovery", "Owned actions", "Follow-up"],
+            "followUps": [],
+            "relatedIds": ["27.1.2.2.2"]
+        },
+        {
+            "id": "27-iq-11",
+            "topicId": "27.2.1",
+            "question": "SDK container publishing or a Dockerfile: how do you choose?",
+            "answer": "SDK publishing keeps the image definition in MSBuild, infers the base image and needs no daemon to push, which suits ordinary services. A Dockerfile is needed for RUN steps such as installing native packages, or where the organization standardizes on it.\n\nEither way I tag immutably and rebuild for base patches.",
+            "keyPoints": ["No Dockerfile needed", "No RUN support", "Base inference", "Immutable tags"],
+            "followUps": [
+                {
+                    "question": "How do you add an OS package with SDK publishing?",
+                    "answer": "Build a custom base image and set ContainerBaseImage."
+                }
+            ],
+            "relatedIds": ["27.2.1.1.1"]
+        },
+        {
+            "id": "27-iq-12",
+            "topicId": "27.2.1",
+            "question": "A container build takes ten minutes for a one-line change. How do you speed it up?",
+            "answer": "I check which layer misses first. Project files and lock files are copied and restored before the sources, a .dockerignore excludes bin, obj and .git, and CI keeps the layer cache between runs.\n\nFor other architectures I build on the native platform and cross-compile instead of emulating.",
+            "keyPoints": ["Layer order", "Dockerignore", "Cache in CI", "Cross-compile"],
+            "followUps": [
+                {
+                    "question": "Does this apply to Native AOT?",
+                    "answer": "Layer caching does, but cross-compiling needs a native toolchain for the target."
+                }
+            ],
+            "relatedIds": ["27.2.1.1.2"]
+        },
+        {
+            "id": "27-iq-13",
+            "topicId": "27.2.1",
+            "question": "How do you harden a .NET container image?",
+            "answer": "A minimal base such as chiseled, a non-root numeric user, only published output in the final stage and no secrets in any layer. At run time: read-only root filesystem, dropped capabilities and no privilege escalation.\n\nThen I scan and rebuild on a schedule, because a small image still ages.",
+            "keyPoints": ["Minimal base", "Non-root", "No secrets", "Rebuild and scan"],
+            "followUps": [
+                {
+                    "question": "How do you debug without a shell?",
+                    "answer": "An ephemeral debug container and the .NET diagnostic tools."
+                }
+            ],
+            "relatedIds": ["27.2.1.2.1"]
+        },
+        {
+            "id": "27-iq-14",
+            "topicId": "27.2.1",
+            "question": "What can go wrong when switching to Alpine or chiseled images?",
+            "answer": "Missing shell and tools break scripts and health checks. Invariant globalization changes culture behaviour, and musl may not have the native libraries a dependency needs.\n\nI use the -extra variants where cultures matter and run integration tests on the real image.",
+            "keyPoints": ["No shell", "Globalization", "musl compatibility", "Test the image"],
+            "followUps": [],
+            "relatedIds": ["27.2.1.2.1"]
+        },
+        {
+            "id": "27-iq-15",
+            "topicId": "27.2.1",
+            "question": "How do you know exactly what code a running container contains?",
+            "answer": "The deployment references an immutable tag or digest, the image was built by the pipeline from a commit, and the binary logs its informational version with the commit hash.\n\nProvenance attestation and an SBOM add verification and dependency answers.",
+            "keyPoints": ["Digest", "Commit in version", "No latest", "Provenance"],
+            "followUps": [],
+            "relatedIds": ["27.2.1.1.1"]
+        },
+        {
+            "id": "27-iq-16",
+            "topicId": "27.2.2",
+            "question": "Your service is killed with exit code 137 under load. How do you investigate?",
+            "answer": "137 usually means SIGKILL, most often the memory limit. I confirm with the pod status, then compare the working set with the managed heap. If the heap grows, I take dumps and look for leaks; if native memory is large, I find that and leave more headroom or lower the heap percentage.\n\nRaising the limit without knowing which it is only delays the next kill.",
+            "keyPoints": ["OOM kill", "Managed versus native", "Dump analysis", "Headroom"],
+            "followUps": [
+                {
+                    "question": "What does a CPU limit do instead?",
+                    "answer": "It throttles, which shows up as latency, not as a crash."
+                }
+            ],
+            "relatedIds": ["27.2.2.1.1"]
+        },
+        {
+            "id": "27-iq-17",
+            "topicId": "27.2.2",
+            "question": "Describe a graceful shutdown of a queue consumer on Kubernetes.",
+            "answer": "On SIGTERM the host cancels the stopping token. The consumer stops receiving, finishes in-flight messages within the shutdown timeout, acknowledges what completed and leaves the rest to be redelivered.\n\nThe timeout fits inside the grace period, the entrypoint is exec form, and handlers are idempotent because a kill can still happen.",
+            "keyPoints": ["Stop intake", "Finish and acknowledge", "Timeouts nest", "Idempotency"],
+            "followUps": [
+                {
+                    "question": "Why not acknowledge on receipt?",
+                    "answer": "A crash would then lose the message."
+                }
+            ],
+            "relatedIds": ["27.2.2.1.2"]
+        },
+        {
+            "id": "27-iq-18",
+            "topicId": "27.2.2",
+            "question": "What does Aspire give a team, and what does it not?",
+            "answer": "A code description of the system that starts services and dependencies together, wires connections and shows telemetry in a dashboard, which shortens onboarding and local debugging. It can feed deployment through publishing.\n\nIt is not the production runtime, so configuration names and behaviour must also work without it.",
+            "keyPoints": ["Local orchestration", "Wiring and dashboard", "Deployment artifacts", "Not the runtime"],
+            "followUps": [],
+            "relatedIds": ["27.2.2.2.1"]
+        },
+        {
+            "id": "27-iq-19",
+            "topicId": "27.2.2",
+            "question": "What does a developer need to get right for an app to behave well on Kubernetes?",
+            "answer": "No required local state, honest readiness and liveness checks, resource requests based on measurement, clean shutdown on SIGTERM and compatibility between adjacent versions.\n\nLogs and telemetry go out of the container, and configuration comes in from outside.",
+            "keyPoints": ["Stateless", "Probes", "Resources", "Shutdown and compatibility"],
+            "followUps": [
+                {
+                    "question": "What scales a queue worker?",
+                    "answer": "Queue length or message age usually tracks demand better than CPU."
+                }
+            ],
+            "relatedIds": ["27.2.2.2.2"]
+        },
+        {
+            "id": "27-iq-20",
+            "topicId": "27.2.2",
+            "question": "How does the .NET runtime adapt to container limits?",
+            "answer": "It reads the memory limit and by default caps the managed heap at 75 percent of it, and derives the processor count from the CPU limit, which affects thread pool sizing and server GC heaps. DATAS adapts heap count to live data.\n\nI verify with a load test under the production limits.",
+            "keyPoints": ["Heap hard limit", "ProcessorCount", "DATAS", "Load test"],
+            "followUps": [],
+            "relatedIds": ["27.2.2.1.1"]
+        },
+        {
+            "id": "27-iq-21",
+            "topicId": "27.3.1",
+            "question": "What belongs in a pull request pipeline, and in what order?",
+            "answer": "Locked restore, formatting, build with analyzers as errors, unit tests, then integration tests and security scans. Cheap and likely failures come first, and the whole thing stays fast enough that changes remain small.\n\nThe pipeline has least privilege and pinned actions.",
+            "keyPoints": ["Fast feedback", "Quality gates", "Security checks", "Least privilege"],
+            "followUps": [
+                {
+                    "question": "A test is flaky. What now?",
+                    "answer": "Quarantine it with an owner and a deadline, then fix the cause."
+                }
+            ],
+            "relatedIds": ["27.3.1.1.1"]
+        },
+        {
+            "id": "27-iq-22",
+            "topicId": "27.3.1",
+            "question": "A build that passed last week fails today with no code change. How do you prevent that?",
+            "answer": "Something floated: the SDK, a package, a base image or a CI action. I pin with global.json, a lock file restored in locked mode, image digests and action commits.\n\nUpdates then arrive as automated pull requests that run the full pipeline.",
+            "keyPoints": ["Pin SDK", "Lock file", "Pin images", "Automated updates"],
+            "followUps": [
+                {
+                    "question": "Is a deterministic compiler enough?",
+                    "answer": "No. Inputs, paths and timestamps still have to match."
+                }
+            ],
+            "relatedIds": ["27.3.1.1.2"]
+        },
+        {
+            "id": "27-iq-23",
+            "topicId": "27.3.1",
+            "question": "How do you version services compared with libraries?",
+            "answer": "A library uses semantic versioning because consumers decide whether to upgrade. A service is deployed, not chosen, so a build or commit identity matters most, with a digest for the exact artifact.\n\nIn .NET I log the informational version and keep AssemblyVersion stable where binding matters.",
+            "keyPoints": ["SemVer for libraries", "Commit for services", "Immutable artifacts", "Informational version"],
+            "followUps": [],
+            "relatedIds": ["27.3.1.2.1"]
+        },
+        {
+            "id": "27-iq-24",
+            "topicId": "27.3.1",
+            "question": "Compare rolling, blue-green and canary deployments.",
+            "answer": "Rolling replaces instances in batches with little extra capacity. Blue-green switches between two full environments and reverts quickly but costs double during the change. Canary exposes a small share first and widens on evidence, limiting how many users a fault reaches.\n\nAll of them need two versions to coexist with the data.",
+            "keyPoints": ["Capacity cost", "Rollback speed", "Blast radius", "Compatibility"],
+            "followUps": [
+                {
+                    "question": "What decides a canary?",
+                    "answer": "Error ratio and latency against the old version at the same time, with thresholds and bake time set in advance."
+                }
+            ],
+            "relatedIds": ["27.3.1.2.2"]
+        },
+        {
+            "id": "27-iq-25",
+            "topicId": "27.3.1",
+            "question": "Where should database migrations run in a delivery pipeline?",
+            "answer": "As an explicit step using a script or bundle built with the release, reviewed, with its own credentials. Not at application startup, where instances race and the app needs schema rights.\n\nThe change follows expand and contract so old code keeps working.",
+            "keyPoints": ["Explicit step", "Reviewed artifact", "Separate permissions", "Compatible changes"],
+            "followUps": [],
+            "relatedIds": ["27.3.1.2.1"]
+        },
+        {
+            "id": "27-iq-26",
+            "topicId": "27.3.2",
+            "question": "What problems do feature flags solve and create?",
+            "answer": "They separate deploy from release, allow gradual exposure and give a fast off switch. They also add paths to test, state that differs between instances while it refreshes, and debt when nobody removes them.\n\nI give each release flag an owner and a removal date and audit changes.",
+            "keyPoints": ["Deploy versus release", "Kill switch", "Testing cost", "Flag debt"],
+            "followUps": [
+                {
+                    "question": "How do you make a rollout sticky?",
+                    "answer": "Hash the flag with a stable user ID instead of picking at random."
+                }
+            ],
+            "relatedIds": ["27.3.2.1.1"]
+        },
+        {
+            "id": "27-iq-27",
+            "topicId": "27.3.2",
+            "question": "How would you design the code around a flagged behaviour change?",
+            "answer": "One decision point near the entry, two implementations behind the same interface, and no scattered checks. A request reads the flag once. Both paths are tested and the default is the safe one if the source is unreachable.\n\nRemoving it is then deleting one branch.",
+            "keyPoints": ["Single decision point", "Consistent per request", "Test both", "Safe default"],
+            "followUps": [],
+            "relatedIds": ["27.3.2.1.1"]
+        },
+        {
+            "id": "27-iq-28",
+            "topicId": "27.3.2",
+            "question": "How do you rename a column with zero downtime?",
+            "answer": "Expand: add the new column and write both. Backfill in batches. Move reads. Then, after no running or rollback version needs the old one, stop writing and drop it, each in its own release.\n\nEvery step is compatible with its neighbour.",
+            "keyPoints": ["Expand first", "Dual write and backfill", "Switch reads", "Contract last"],
+            "followUps": [
+                {
+                    "question": "What about large tables?",
+                    "answer": "Check which operations lock, backfill in small batches and rehearse on realistic volume."
+                }
+            ],
+            "relatedIds": ["27.3.2.1.2"]
+        },
+        {
+            "id": "27-iq-29",
+            "topicId": "27.3.2",
+            "question": "Can you always roll back? What makes it unsafe?",
+            "answer": "No. If the new version dropped or reshaped data, wrote values the old code cannot read or published new message forms, the old build may fail or corrupt data.\n\nI decide this before release, and where rollback is unsafe I make sure rolling forward is quick and tested.",
+            "keyPoints": ["Data outlives code", "Contract compatibility", "Decide before release", "Roll forward plan"],
+            "followUps": [],
+            "relatedIds": ["27.3.2.1.2"]
+        },
+        {
+            "id": "27-iq-30",
+            "topicId": "27.3.2",
+            "question": "How do you keep messages compatible during a rolling update?",
+            "answer": "Changes are additive: new optional fields, tolerant readers, defaults for missing values, and no renaming or reusing of fields. Consumers learn a new enum value or type before producers send it.\n\nA contract test against the previous version guards this.",
+            "keyPoints": ["Additive changes", "Tolerant reader", "Consumers first", "Contract tests"],
+            "followUps": [],
+            "relatedIds": ["27.3.2.1.2"]
+        },
+        {
+            "id": "27-iq-31",
+            "topicId": "27.4.1",
+            "question": "LTS or STS: what would you choose and why?",
+            "answer": "Both are production quality. LTS gives a longer runway and suits teams that upgrade every two years; taking every release gives smaller steps. Today .NET 10 and 11 both end in November 2028, so the choice rests on features and dependencies.\n\nWhat matters most is having a policy and patching monthly.",
+            "keyPoints": ["Support length", "Upgrade cadence", "Patching", "Dependencies"],
+            "followUps": [
+                {
+                    "question": "What about libraries?",
+                    "answer": "Target the oldest supported framework consumers need."
+                }
+            ],
+            "relatedIds": ["27.4.1.1.1"]
+        },
+        {
+            "id": "27-iq-32",
+            "topicId": "27.4.1",
+            "question": "How do you make sure security patches reach your services?",
+            "answer": "For framework-dependent apps, rebuild images or patch hosts on a schedule. For self-contained and AOT apps, rebuild and redeploy. An automated pipeline and inventory of runtimes make this routine.\n\nI verify by reporting the runtime version from production.",
+            "keyPoints": ["Deployment model", "Scheduled rebuilds", "Inventory", "Verify"],
+            "followUps": [],
+            "relatedIds": ["27.4.1.1.1"]
+        },
+        {
+            "id": "27-iq-33",
+            "topicId": "27.4.1",
+            "question": "Plan an upgrade of twenty services to a new .NET version.",
+            "answer": "Inventory targets and dependencies, read breaking changes and hardware requirements, then start with shared libraries, multi-targeting where needed, and one low-risk service. Update SDK, images and pipelines together.\n\nCanary each, compare latency, memory and errors, keep the previous image, and track progress to a date.",
+            "keyPoints": ["Inventory", "Breaking changes", "Bottom-up order", "Canary and compare"],
+            "followUps": [
+                {
+                    "question": "What is often forgotten?",
+                    "answer": "Base images, CI SDK versions and hosting platform support."
+                }
+            ],
+            "relatedIds": ["27.4.1.1.2"]
+        },
+        {
+            "id": "27-iq-34",
+            "topicId": "27.4.1",
+            "question": "After an upgrade, memory use rose though nothing else changed. What do you do?",
+            "answer": "Runtime defaults may have changed. I compare GC metrics and counters between versions under the same load, separate managed from native growth and check the release notes for GC and library changes.\n\nI change one setting at a time and roll back if users are affected.",
+            "keyPoints": ["Compare under load", "GC metrics", "Release notes", "Rollback option"],
+            "followUps": [],
+            "relatedIds": ["27.4.1.1.2"]
+        },
+        {
+            "id": "27-iq-35",
+            "topicId": "27.4.1",
+            "question": "When do you multi-target a library?",
+            "answer": "When consumers are on different frameworks, or a newer API gives a real benefit on one of them. Each target is extra build and test work, so I drop targets as they leave support.\n\nConditional code stays small and behind one abstraction.",
+            "keyPoints": ["Consumer needs", "Conditional code", "Test each target", "Drop old targets"],
+            "followUps": [],
+            "relatedIds": ["27.4.1.1.2"]
+        },
+        {
+            "id": "27-iq-36",
+            "topicId": "27.4.2",
+            "question": "How do you estimate a migration from .NET Framework?",
+            "answer": "I inventory blockers first: unavailable technologies, the application model (Web Forms is a rewrite), third-party dependencies without modern targets and data tied to BinaryFormatter. Then size the mechanical part and the test gap.\n\nI prototype the riskiest item before quoting a date.",
+            "keyPoints": ["Blockers", "App model", "Dependencies", "Test coverage"],
+            "followUps": [
+                {
+                    "question": "What passes compilation but fails later?",
+                    "answer": "Delegate BeginInvoke, AppDomain creation and some reflection emit uses."
+                }
+            ],
+            "relatedIds": ["27.4.2.1.1"]
+        },
+        {
+            "id": "27-iq-37",
+            "topicId": "27.4.2",
+            "question": "What replaces AppDomains and Remoting?",
+            "answer": "AssemblyLoadContext for loading and unloading code, and processes or containers for isolation. For communication, HTTP, gRPC or pipes with explicit contracts.\n\nThe important change is that remote calls stop looking like local ones, so errors and latency must be designed for.",
+            "keyPoints": ["AssemblyLoadContext", "Process isolation", "Explicit contracts", "Failure handling"],
+            "followUps": [],
+            "relatedIds": ["27.4.2.1.1"]
+        },
+        {
+            "id": "27-iq-38",
+            "topicId": "27.4.2",
+            "question": "Rewrite or incremental migration?",
+            "answer": "I prefer incremental for a system in production: it delivers continuously and exposes problems early. A new front application proxies to the old one and takes routes over one at a time.\n\nA rewrite can fit a small or unsalvageable app. Either needs behaviour tests first.",
+            "keyPoints": ["Continuous delivery", "Strangler fig", "Tests first", "Finish line"],
+            "followUps": [
+                {
+                    "question": "What is hard about two apps side by side?",
+                    "answer": "Shared authentication and session, a shared database and double operations."
+                }
+            ],
+            "relatedIds": ["27.4.2.1.2"]
+        },
+        {
+            "id": "27-iq-39",
+            "topicId": "27.4.2",
+            "question": "What can you do before leaving .NET Framework?",
+            "answer": "Convert to SDK-style projects and PackageReference, retarget to 4.7.2 or later, update dependencies, remove unsupported APIs and add characterization tests.\n\nThen move leaf libraries to netstandard2.0 so both sides use them.",
+            "keyPoints": ["SDK-style", "Retarget", "Remove blockers", "netstandard2.0 libraries"],
+            "followUps": [],
+            "relatedIds": ["27.4.2.1.2"]
+        },
+        {
+            "id": "27-iq-40",
+            "topicId": "27.4.2",
+            "question": "Which behaviour differences surprise teams after porting?",
+            "answer": "Globalization uses ICU rather than Windows NLS, so comparisons and formats can change. The default encoding is UTF-8, HttpContext.Current is gone and configuration works differently.\n\nTests with real data and a parallel run find these.",
+            "keyPoints": ["ICU", "Encoding", "No ambient context", "Parallel verification"],
+            "followUps": [],
+            "relatedIds": ["27.4.2.1.1"]
+        }
+    ],
+    "sources": [
+        {
+            "name": "Add distributed tracing instrumentation",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/diagnostics/distributed-tracing-instrumentation-walkthroughs",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Creating metrics",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/diagnostics/metrics-instrumentation",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Example: Use OpenTelemetry with OTLP",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/diagnostics/observability-otlp-example",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "What's new in the SDK and tooling for .NET 11",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/whats-new/dotnet-11/sdk",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "App health checks in C#",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/diagnostics/diagnostic-health-checks",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Kubernetes: Liveness, readiness and startup probes",
+            "url": "https://kubernetes.io/docs/concepts/workloads/pods/probes/",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Google SRE Workbook: Alerting on SLOs",
+            "url": "https://sre.google/workbook/alerting-on-slos/",
+            "license": "CC BY-NC-ND 4.0"
+        },
+        {
+            "name": "Containerize a .NET app reference",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/containers/publish-configuration",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Selecting .NET container image tags",
+            "url": "https://github.com/dotnet/dotnet-docker/blob/main/samples/selecting-tags.md",
+            "license": "MIT"
+        },
+        {
+            "name": "NuGet PackageReference: locking dependencies",
+            "url": "https://learn.microsoft.com/en-us/nuget/consume-packages/package-references-in-project-files",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Garbage collector configuration settings",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/runtime-config/garbage-collector",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Kubernetes: Termination of Pods",
+            "url": "https://kubernetes.io/docs/concepts/workloads/pods/pod-termination/",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Graceful shutdown of .NET apps on Kubernetes",
+            "url": "https://github.com/dotnet/dotnet-docker/blob/main/samples/kubernetes/graceful-shutdown/graceful-shutdown.md",
+            "license": "MIT"
+        },
+        {
+            "name": "Aspire: What is the AppHost",
+            "url": "https://aspire.dev/get-started/app-host/",
+            "license": "MIT"
+        },
+        {
+            "name": "Aspire: C# AppHost project configuration",
+            "url": "https://aspire.dev/get-started/aspire-sdk/",
+            "license": "MIT"
+        },
+        {
+            "name": "Aspire 17.0 release notes",
+            "url": "https://aspire.dev/whats-new/aspire-17/",
+            "license": "MIT"
+        },
+        {
+            "name": "global.json overview",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/tools/global-json",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Safe deployment practices",
+            "url": "https://learn.microsoft.com/en-us/azure/well-architected/operational-excellence/safe-deployments",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": ".NET feature flag management",
+            "url": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/feature-management-dotnet-reference",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": ".NET releases, patches and support",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/releases-and-support",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Breaking changes in .NET 11",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/compatibility/11",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Minimum hardware requirements updated in .NET 11",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/compatibility/jit/11/minimum-hardware-requirements",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": ".NET Framework technologies unavailable on .NET",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/porting/net-framework-tech-unavailable",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Port from .NET Framework to .NET",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/porting/framework-overview",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Incremental ASP.NET to ASP.NET Core migration",
+            "url": "https://learn.microsoft.com/en-us/aspnet/core/migration/inc/overview",
+            "license": "CC BY 4.0"
+        }
+    ]
+}

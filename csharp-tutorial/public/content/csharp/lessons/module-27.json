@@ -28,16 +28,42 @@
                                     "level": "subsection",
                                     "title": "Logs, Metrics and Traces",
                                     "parentId": "27.1.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Logs, metrics and traces answer different questions, and the difference is mostly about what each one keeps and what it throws away. A log is a record of one event with its details. A metric is a number aggregated over time: requests per second, queue depth, a latency histogram. A trace follows one operation across components as a tree of timed spans that share a trace ID.\n\nThe reason you need all three is cost. Metrics are cheap because aggregation happens inside the process: a counter incremented a million times is still one number at export time, so the price depends on the number of distinct tag combinations, not on traffic. Logs and traces grow with traffic. That is why they are sampled or filtered in busy systems, and why an alert should normally rest on a metric, which stays complete, while logs and traces explain the alert afterwards.\n\nThe signals become far more useful when they are connected. .NET keeps the current Activity in an async-local, and logging can attach its trace ID and span ID to every entry, so you can go from a slow trace to the log lines written inside it. Metrics connect through shared dimensions such as service name, route and version, and in some backends through exemplars that point from a histogram bucket to a sample trace.\n\nA typical investigation shows the division of labour. An error-rate metric says something is wrong and since when. Splitting it by version or region narrows the blast radius. A failing trace shows which dependency call is slow or failing. The logs on that span give the exception and the business identifiers.\n\nThe trade-off to watch is cardinality and volume. Putting a user ID on a metric tag multiplies stored series without bound, while the same ID on a span or log entry is cheap and exactly what you want. Sampling traces saves money but means a rare failure may be missing, so keep error counts in metrics. Structured logging and log levels are covered in the earlier logging modules; here the point is choosing which signal carries which fact.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "One operation, three signals",
+                                            "language": "csharp",
+                                            "code": "using System.Diagnostics;\nusing System.Diagnostics.Metrics;\n\nusing var listener = new ActivityListener\n{\n    ShouldListenTo = _ => true,\n    Sample = (ref ActivityCreationOptions<ActivityContext> _) =>\n        ActivitySamplingResult.AllDataAndRecorded,\n};\nActivitySource.AddActivityListener(listener);\n\nusing var source = new ActivitySource(\"Shop.Checkout\");\nusing var meter = new Meter(\"Shop.Checkout\");\nvar orders = meter.CreateCounter<int>(\"shop.orders\");\n\nusing (var activity = source.StartActivity(\"PlaceOrder\"))\n{\n    // High-cardinality detail belongs on the span or the log entry.\n    activity?.SetTag(\"order.id\", 4211);\n    // The metric keeps only a small set of dimensions.\n    orders.Add(1, new KeyValuePair<string, object?>(\"payment\", \"card\"));\n    var traceId = Activity.Current!.TraceId.ToString();\n    Console.WriteLine(traceId.Length); // Output 1: 32\n}\nConsole.WriteLine(Activity.Current is null); // Output 2: True",
+                                            "expectedOutput": "32\nTrue",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Alerting on log text alone: a renamed message or a sampled log silently disables the alert.",
+                                        "Adding user or order IDs as metric tags, which creates an unbounded number of time series and a large bill or dropped data.",
+                                        "Collecting all three signals without a shared service name and trace context, so nothing can be joined during an incident."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Pick an order-processing service and decide, for each of these facts, whether it goes in a metric, a span or a log entry: order ID, payment method, processing time, the exception message and the number of pending orders. Print your table.",
+                                        "starterCode": "var facts = new[]\n{\n    \"order id\",\n    \"payment method\",\n    \"duration\",\n    \"exception message\",\n    \"pending orders\",\n};\n\nforeach (var fact in facts)\n{\n    // TODO: print the signal you choose and why\n}",
+                                        "hints": [
+                                            "Ask how many distinct values the fact can take.",
+                                            "A level that rises and falls is not a counter."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Add distributed tracing instrumentation",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/diagnostics/distributed-tracing-instrumentation-walkthroughs",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Creating metrics",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/diagnostics/metrics-instrumentation",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -52,48 +78,114 @@
                                     "level": "subsection",
                                     "title": "Metrics With Meter",
                                     "parentId": "27.1.1.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "System.Diagnostics.Metrics is the built-in metrics API. A Meter is a named group of instruments, and it is deliberately ignorant of where the numbers go: OpenTelemetry, dotnet-counters or a test collector subscribes to it. That is why a library can publish metrics without depending on any vendor package.\n\nChoose the instrument by the question you will ask. A Counter only goes up and is read as a rate. An UpDownCounter tracks something that rises and falls, such as items in flight. A Histogram records individual measurements so the backend can compute percentiles, which makes it the right choice for durations and sizes; an average hides the slow tail. A Gauge records a current value, and the Observable variants call you back when a collector asks, which suits values you already hold, such as a queue length.\n\nIn a hosted application, create meters through IMeterFactory instead of a static new Meter. The factory is registered by the host, owns the lifetime of the meter, and scopes it to the service provider, so parallel tests do not observe each other's measurements. Wrap the instruments in one class per feature, register it as a singleton, and inject it.\n\nRecording is thread-safe and very cheap when nothing is listening. With a listener, the cost is in the tags. Each distinct combination of tag values needs its own aggregation state, so keep tags bounded: a route template, not a URL with IDs; a status class, not an error message. Microsoft's guidance is to stay under about a thousand combinations per instrument, and far fewer for histograms. Passing up to three tags individually avoids allocations; use TagList for more.\n\nNames are part of your public contract, because dashboards and alerts depend on them. Follow the OpenTelemetry style of lowercase dotted names such as shop.orders.duration, state the unit, and do not rename an instrument casually. Observable callbacks run one after another on the collector's thread, so they must return quickly: read a cached number, never query a database inside one.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Counter, histogram and a listener",
+                                            "language": "csharp",
+                                            "code": "using System.Diagnostics.Metrics;\n\nusing var meter = new Meter(\"Shop.Orders\");\nvar placed = meter.CreateCounter<int>(\"shop.orders.placed\");\nvar duration = meter.CreateHistogram<double>(\"shop.orders.duration\", unit: \"s\");\n\nvar total = 0;\nvar slowest = 0.0;\nusing var listener = new MeterListener();\nlistener.InstrumentPublished = (instrument, l) =>\n{\n    if (instrument.Meter.Name == \"Shop.Orders\")\n        l.EnableMeasurementEvents(instrument);\n};\nlistener.SetMeasurementEventCallback<int>((_, value, _, _) => total += value);\nlistener.SetMeasurementEventCallback<double>(\n    (_, value, _, _) => slowest = Math.Max(slowest, value)\n);\nlistener.Start();\n\nforeach (var seconds in new[] { 0.02, 0.03, 1.4 })\n{\n    placed.Add(1);\n    duration.Record(seconds);\n}\n\nConsole.WriteLine(total); // Output 1: 3\nConsole.WriteLine(slowest); // Output 2: 1.4",
+                                            "expectedOutput": "3\n1.4",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Using a Counter for a value that can fall, so rate calculations in the backend become wrong.",
+                                        "Creating a new Meter or instrument on every request, which leaks memory and splits the data.",
+                                        "Recording durations as an average you compute yourself, which makes percentiles impossible to recover."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Add an UpDownCounter named shop.orders.in_flight to the example. Increment it when work starts and decrement it in a finally block, then print the value the listener has accumulated.",
+                                        "starterCode": "using System.Diagnostics.Metrics;\n\nusing var meter = new Meter(\"Shop.Orders\");\n// TODO: create the UpDownCounter and a MeterListener that sums it\n// TODO: simulate work that throws, and keep the count correct",
+                                        "hints": [
+                                            "The listener callback receives positive and negative deltas; add them up.",
+                                            "The decrement must run even when the work throws."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Creating metrics",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/diagnostics/metrics-instrumentation",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "27.1.1.2.2",
                                     "level": "subsection",
                                     "title": "Tracing With ActivitySource",
                                     "parentId": "27.1.1.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "ActivitySource is .NET's tracing API, and an Activity is what OpenTelemetry calls a span. You create one ActivitySource per component, usually in a static field, and call StartActivity around an operation that matters. Disposing the activity stops it and records its duration.\n\nThe surprising rule is that StartActivity returns null when nobody is listening or when the sampler declines. That is the performance design: instrumentation left in production code costs almost nothing unless something collects it. It also means every use needs the null-conditional operator, and that business logic must never depend on an activity existing. When building an expensive tag value, check IsAllDataRequested first.\n\nParenting is automatic inside a process. Activity.Current flows with the async execution context, so an activity started while another is current becomes its child, across awaits and Task.Run. Across processes the context travels in headers: HttpClient sends the W3C traceparent header and ASP.NET Core reads it, which is how one trace spans several services. A message queue often needs you to inject and extract that context yourself, and a batch consumer that handles many messages should use span links, because one span cannot have many parents.\n\nSet Kind to say what role the span plays (server, client, producer, consumer or internal), since backends use it to draw dependency maps. Set the status to Error when the operation failed; catching an exception does not do that for you. Use events sparingly for moments inside a span, and logs for anything voluminous, because events are held in memory until the span ends.\n\nName spans after the operation, not the instance: PlaceOrder is right, PlaceOrder 4211 is not, because backends group by name. Do not create a span per method. A trace with three hundred tiny spans hides the two that explain the latency. Library authors should depend only on System.Diagnostics and leave exporter choice to the application, exactly as with metrics.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Null without a listener, a tree with one",
+                                            "language": "csharp",
+                                            "code": "using System.Diagnostics;\n\nusing var source = new ActivitySource(\"Shop.Billing\");\nConsole.WriteLine(source.StartActivity(\"Charge\") is null); // Output 1: True\n\nusing var listener = new ActivityListener\n{\n    ShouldListenTo = s => s.Name == \"Shop.Billing\",\n    Sample = (ref ActivityCreationOptions<ActivityContext> _) =>\n        ActivitySamplingResult.AllData,\n};\nActivitySource.AddActivityListener(listener);\n\nusing var charge = source.StartActivity(\"Charge\", ActivityKind.Internal);\nawait Task.Yield();\nusing var call = source.StartActivity(\"CallGateway\", ActivityKind.Client);\n\nConsole.WriteLine(call!.ParentSpanId == charge!.SpanId); // Output 2: True\ncall.SetStatus(ActivityStatusCode.Error, \"gateway timeout\");\nConsole.WriteLine(call.Status); // Output 3: Error\nConsole.WriteLine(charge.Status); // Output 4: Unset",
+                                            "expectedOutput": "True\nTrue\nError\nUnset",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Dereferencing the result of StartActivity without ?. so the code crashes whenever tracing is off.",
+                                        "Registering an ActivitySource name in the code but not adding it to the tracing pipeline, so its spans never appear.",
+                                        "Assuming a caught and handled failure marks the span as an error; you have to set the status."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write a producer that stores the current Activity's Id in a message and a consumer that starts its activity with that value as the parent. Print whether both share a trace ID.",
+                                        "starterCode": "using System.Diagnostics;\n\nrecord Message(string Body, string? TraceParent);\n// TODO: add a listener, then produce and consume one message",
+                                        "hints": [
+                                            "ActivityContext.TryParse accepts a W3C traceparent string.",
+                                            "StartActivity has an overload that takes a parent context."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Add distributed tracing instrumentation",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/diagnostics/distributed-tracing-instrumentation-walkthroughs",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "27.1.1.2.3",
                                     "level": "subsection",
                                     "title": "OpenTelemetry Export",
                                     "parentId": "27.1.1.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "OpenTelemetry is the vendor-neutral layer that collects what your code publishes through ILogger, Meter and ActivitySource and sends it somewhere. .NET uses its own APIs for instrumentation, so OpenTelemetry mostly configures: which meters and sources to subscribe to, which automatic instrumentation to add, how to sample, and which exporter to use.\n\nThe usual exporter speaks OTLP, the OpenTelemetry protocol, over gRPC or HTTP. Point it at a collector rather than straight at a vendor when you can. A collector batches, retries, filters and redacts in one place, can do tail sampling (deciding after seeing the whole trace, so errors are kept), and lets you change backend without redeploying services.\n\nConfigure it through the standard environment variables such as OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_SERVICE_NAME and OTEL_RESOURCE_ATTRIBUTES. The same build can then run on a laptop with the Aspire dashboard and in production with a collector. Resource attributes such as service name, version and environment are what let you compare a new release with the old one, so set them deliberately.\n\nThe failure that catches teams is silence. A meter or ActivitySource that you forgot to register with AddMeter or AddSource is simply not collected, with no error. An unreachable endpoint does not crash the app either: exporters work in the background and drop data when their queue fills. That is the right behaviour, since telemetry must not take down the service, but it means you should verify export in each environment and watch the collector itself. On shutdown, let the host dispose the providers so buffered data is flushed, which short-lived jobs often miss.\n\nSampling is the other decision. Head sampling is cheap and chosen at the root, and downstream services should honour the parent's decision so traces are not full of holes. It cannot know which traces will fail. ASP.NET Core instrumentation belongs to the Web API tutorial; the pipeline below is the same for a worker service.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A worker service exporting over OTLP",
+                                            "language": "csharp",
+                                            "code": "// Needs: OpenTelemetry.Extensions.Hosting and OpenTelemetry.Exporter.OpenTelemetryProtocol\nusing Microsoft.Extensions.DependencyInjection;\nusing Microsoft.Extensions.Hosting;\nusing Microsoft.Extensions.Logging;\nusing OpenTelemetry;\nusing OpenTelemetry.Metrics;\nusing OpenTelemetry.Resources;\nusing OpenTelemetry.Trace;\n\nvar builder = Host.CreateApplicationBuilder(args);\n\nbuilder.Logging.AddOpenTelemetry(logging => logging.IncludeScopes = true);\n\nbuilder\n    .Services.AddOpenTelemetry()\n    .ConfigureResource(resource => resource.AddService(\"billing-worker\"))\n    .WithMetrics(metrics => metrics.AddMeter(\"Shop.Billing\"))\n    .WithTracing(tracing => tracing.AddSource(\"Shop.Billing\"))\n    // Reads OTEL_EXPORTER_OTLP_ENDPOINT and related variables.\n    .UseOtlpExporter();\n\nawait builder.Build().RunAsync();"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Forgetting AddMeter or AddSource for your own names, which drops your telemetry without any error.",
+                                        "Hard-coding the endpoint and vendor headers, so local runs send data to production or need a rebuild to change.",
+                                        "Letting a short job exit without disposing the host, which loses whatever was still buffered."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Turn the example into a worker that emits one span and one counter increment per second. Run it against a local OTLP endpoint (the Aspire dashboard works) and confirm both arrive, then misspell the source name and see what happens.",
+                                        "starterCode": "var builder = Host.CreateApplicationBuilder(args);\n// TODO: register OpenTelemetry and a BackgroundService that emits telemetry\nawait builder.Build().RunAsync();",
+                                        "hints": [
+                                            "UseOtlpExporter covers logs, metrics and traces in one call.",
+                                            "A misspelled source name produces no error, only missing spans."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Example: Use OpenTelemetry with OTLP",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/diagnostics/observability-otlp-example",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "What's new in the SDK and tooling for .NET 11",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/whats-new/dotnet-11/sdk",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -116,16 +208,47 @@
                                     "level": "subsection",
                                     "title": "Health Checks and Probes",
                                     "parentId": "27.1.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A health check is a small test that reports Healthy, Degraded or Unhealthy. The hard part is not writing it but deciding what an orchestrator will do with the answer. Kubernetes has three probes with three different consequences. A failing liveness probe restarts the container. A failing readiness probe removes the pod from the Service endpoints, so it stops receiving traffic but keeps running. A startup probe holds the other two back until it succeeds, which protects slow starters without loosening the liveness settings.\n\nThat gives a design rule: liveness should answer only \"is this process stuck in a way that a restart would fix?\". If liveness checks the database, a database outage restarts every replica at once, throws away warm caches and in-flight work, and then hammers the recovering database with new connections. A shared dependency belongs, at most, in readiness, and even there think it through: if all replicas fail readiness together, there is nothing left to serve, including requests that do not need that dependency. Often it is better to stay ready and fail those requests fast behind a circuit breaker.\n\nReadiness is the natural place for \"not yet\" and \"not any more\": migrations still running, a cache still warming, or shutdown in progress. The .NET health check library (Microsoft.Extensions.Diagnostics.HealthChecks) works in any generic host. You register IHealthCheck implementations, tag them as live or ready, and expose them through an ASP.NET Core endpoint, or push results with an IHealthCheckPublisher in a worker that has no HTTP server.\n\nKeep checks cheap and bounded. Probes run every few seconds on every replica, so an expensive query becomes real load. Give each check a timeout shorter than the probe timeout, and consider caching the result of slow checks. Degraded is useful for dashboards but by default still counts as success to an HTTP probe, so do not expect it to shift traffic.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Liveness and readiness in Kubernetes",
+                                            "language": "yaml",
+                                            "code": "containers:\n    - name: api\n      image: registry.example.com/shop/api:1.4.2\n      startupProbe:\n          httpGet: { path: /health/live, port: 8080 }\n          periodSeconds: 2\n          # Allows up to 60 seconds to start.\n          failureThreshold: 30\n      livenessProbe:\n          httpGet: { path: /health/live, port: 8080 }\n          periodSeconds: 10\n      readinessProbe:\n          httpGet: { path: /health/ready, port: 8080 }\n          periodSeconds: 5\n          timeoutSeconds: 2"
+                                        },
+                                        {
+                                            "title": "A check with a tag",
+                                            "language": "csharp",
+                                            "code": "#:package Microsoft.Extensions.Diagnostics.HealthChecks@10.0.0\n#:package Microsoft.Extensions.DependencyInjection@10.0.0\n#:package Microsoft.Extensions.Logging@10.0.0\nusing Microsoft.Extensions.DependencyInjection;\nusing Microsoft.Extensions.Diagnostics.HealthChecks;\n\nvar warm = false;\nvar services = new ServiceCollection();\nservices.AddLogging();\nservices\n    .AddHealthChecks()\n    .AddCheck(\"self\", () => HealthCheckResult.Healthy(), [\"live\"])\n    .AddCheck(\n        \"cache\",\n        () =>\n            warm\n                ? HealthCheckResult.Healthy()\n                : HealthCheckResult.Unhealthy(\"warming\"),\n        [\"ready\"]\n    );\n\nvar health = services\n    .BuildServiceProvider()\n    .GetRequiredService<HealthCheckService>();\n\nvar live = await health.CheckHealthAsync(c => c.Tags.Contains(\"live\"));\nvar ready = await health.CheckHealthAsync(c => c.Tags.Contains(\"ready\"));\nConsole.WriteLine($\"{live.Status} {ready.Status}\"); // Output 1: Healthy Unhealthy\nwarm = true;\nready = await health.CheckHealthAsync(c => c.Tags.Contains(\"ready\"));\nConsole.WriteLine(ready.Status); // Output 2: Healthy",
+                                            "expectedOutput": "Healthy Unhealthy\nHealthy",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Putting database or third-party checks in the liveness probe, so one outage restarts every replica.",
+                                        "Running an expensive query in a probe that fires every few seconds on every pod.",
+                                        "Leaving no startup probe for a slow starter, so liveness kills it before it is up, again and again."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Add a check to the example that reports Degraded when a simulated queue is longer than 100 items. Print the overall status for queue lengths of 5 and 500.",
+                                        "starterCode": "// TODO: register the queue check beside the others\nvar queueLength = 500;",
+                                        "hints": [
+                                            "The overall status is the worst of the individual ones.",
+                                            "Ask which probe, if any, should act on a long queue."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "App health checks in C#",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/diagnostics/diagnostic-health-checks",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Kubernetes: Liveness, readiness and startup probes",
+                                            "url": "https://kubernetes.io/docs/concepts/workloads/pods/probes/",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -140,32 +263,72 @@
                                     "level": "subsection",
                                     "title": "Service Objectives and Alerts",
                                     "parentId": "27.1.2.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A service level indicator (SLI) is a measurement of what users experience, such as the share of requests that succeed within 300 ms. A service level objective (SLO) is the target for it over a window, such as 99.9 percent over 30 days. The remainder, 0.1 percent, is the error budget: the amount of failure you have agreed to tolerate. A service level agreement is a contract with penalties and is normally looser than the internal objective.\n\nThe budget turns reliability into a decision rule. While budget remains, ship features; when it is spent, slow releases and fix reliability. It also stops the argument for 100 percent, which is unreachable and would freeze all change. At 99.9 percent over 30 days the budget is about 43 minutes of total outage.\n\nAlert on symptoms that threaten the objective, not on every cause. High CPU is not a problem if users are served; a rising error ratio is, whatever the cause. The useful measure is burn rate: how fast the budget is being used relative to the pace that would exactly exhaust it at the end of the window. A burn rate of 1 lasts 30 days, a burn rate of 14.4 spends 2 percent of the budget in one hour.\n\nThe Google SRE Workbook recommends multiwindow, multi-burn-rate alerts for a 99.9 percent objective: page when the burn rate exceeds 14.4 over both one hour and five minutes, or 6 over both six hours and thirty minutes, and open a ticket for 1 over three days and six hours. The long window proves the problem is significant; the short window proves it is still happening, so the alert clears soon after recovery.\n\nEvery page should need a human now and link to a runbook. Low-traffic services are the awkward case, because a single failed request can look like a huge burn; combine services, add synthetic traffic or require a minimum request count. Percentile latency objectives should be defined as the share of fast requests, which adds up correctly across instances, unlike averaged percentiles.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Burn rate over two windows",
+                                            "language": "csharp",
+                                            "code": "const double objective = 0.999;\nconst double budget = 1 - objective;\n\nstatic bool Page(double longRatio, double shortRatio) =>\n    longRatio / budget > 14.4 && shortRatio / budget > 14.4;\n\n// Error ratios over the last hour and the last five minutes.\nConsole.WriteLine(Page(0.02, 0.03)); // Output 1: True\n// The problem has stopped: the short window clears the alert.\nConsole.WriteLine(Page(0.02, 0.0005)); // Output 2: False\n// A short blip that barely dents the hour.\nConsole.WriteLine(Page(0.002, 0.2)); // Output 3: False\nConsole.WriteLine($\"{30 * 24 * 60 * budget:F1}\"); // Output 4: 43.2",
+                                            "expectedOutput": "True\nFalse\nFalse\n43.2",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Paging on causes such as CPU or memory, which wakes people for harmless spikes and misses real user failures.",
+                                        "Setting the objective to 100 percent, which leaves no budget for deployments or experiments.",
+                                        "Averaging percentiles from several instances; the result is not a percentile of anything."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write a function that takes an error ratio and an objective and returns how many days a full 30-day budget would last at that rate. Try ratios of 0.001, 0.006 and 0.0144 with a 99.9 percent objective.",
+                                        "starterCode": "static double DaysUntilExhausted(double errorRatio, double objective)\n{\n    // TODO: derive the burn rate first\n    return 0;\n}",
+                                        "hints": [
+                                            "Burn rate is the error ratio divided by 1 minus the objective.",
+                                            "A burn rate of 1 lasts exactly the window."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Google SRE Workbook: Alerting on SLOs",
+                                            "url": "https://sre.google/workbook/alerting-on-slos/",
+                                            "license": "CC BY-NC-ND 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "27.1.2.2.2",
                                     "level": "subsection",
                                     "title": "Handling an Incident",
                                     "parentId": "27.1.2.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "An incident is a situation that needs a coordinated response now. The goal during one is to reduce harm to users, not to find the root cause. That ordering matters: rolling back, turning off a feature flag, shedding load or failing over are usually faster and safer than debugging in production, and you can study the preserved evidence afterwards.\n\nDeclare early. Opening an incident is cheap and closing a false one costs little, while a quiet hour of three people investigating separately is expensive. Give the roles to different people once it is more than trivial. The incident lead coordinates and decides, the operations role is the only one changing the system, and a communications role keeps stakeholders informed at a fixed cadence. One person making changes prevents two fixes from colliding and keeps the timeline readable.\n\nStart from what changed: deployments, configuration, flags, certificates, data volume and dependencies. Use the signals from earlier in this lesson to bound the problem by version, region, tenant and endpoint. Write down what you observe and what you do, with times. State hypotheses and test the cheapest, most reversible action first. Capture a memory dump or thread stacks before restarting a stuck process if the service can afford it, because the restart destroys the evidence (M19 covers diagnostics).\n\nAfter recovery, write a blameless review. It assumes people acted reasonably with what they knew and asks why the system let a normal action cause harm: why the test passed, why the alert came late, why rollback took forty minutes. \"Human error\" is a place where analysis starts, not a conclusion. Produce a few actions with owners and dates, and prefer ones that make the failure impossible or quickly reversible over ones that ask people to be careful.\n\nIn an interview, show the order of priorities: assess impact, mitigate, communicate, then investigate. A candidate who starts by attaching a debugger to production has the order backwards.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A runbook entry that leads with mitigation",
+                                            "language": "text",
+                                            "code": "Alert: checkout error budget burning fast\nImpact check: error ratio by version and region on the Checkout dashboard\nMitigate, in this order:\n  1. Released in the last hour? Roll back to the previous image.\n  2. Behind a flag? Turn off new-checkout.\n  3. Payment provider failing? Switch to the queued-payment path.\nEscalate: payments on-call after 15 minutes without improvement\nCommunicate: status update every 30 minutes, even with no news"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Debugging the root cause while users are still failing, when a rollback was available.",
+                                        "Several people changing the system at once, so nobody knows which change helped or hurt.",
+                                        "Ending the review with be more careful, which changes nothing about the next occurrence."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write a runbook entry for the alert consumer queue is growing. Include how to measure impact, three mitigations ordered by safety and reversibility, what evidence to capture first and when to escalate.",
+                                        "starterCode": "Alert: order queue age above 5 minutes\nImpact check:\nMitigate:\nEvidence to capture:\nEscalate:",
+                                        "hints": [
+                                            "Scaling consumers helps only if the downstream dependency can take it.",
+                                            "Message age says more about user harm than message count."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Google SRE Workbook: Alerting on SLOs",
+                                            "url": "https://sre.google/workbook/alerting-on-slos/",
+                                            "license": "CC BY-NC-ND 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -197,32 +360,85 @@
                                     "level": "subsection",
                                     "title": "Publishing a Container Image",
                                     "parentId": "27.2.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "The .NET SDK can build a container image with no Dockerfile: dotnet publish /t:PublishContainer compiles the app, picks a Microsoft base image and writes the result to the local container runtime, to a registry or to an archive file. It works because a .NET app image is mostly a base image plus a layer of published files, which the SDK can assemble itself.\n\nThe base image is inferred from the project. A self-contained or Native AOT app gets a runtime-deps image, an ASP.NET Core app gets aspnet, anything else gets runtime, tagged with the version of your target framework. You steer it with MSBuild properties: ContainerRepository for the name, ContainerImageTags for tags, ContainerRegistry for the destination, ContainerFamily to choose a variant such as alpine, and ContainerBaseImage to replace the choice altogether. On Microsoft's Linux images the app runs as the non-root app user by default.\n\nThe strength is that the image definition lives in the project, follows target framework upgrades, and needs no Docker daemon when pushing straight to a registry or writing an archive. The limit is that the SDK cannot run RUN instructions. Installing a native package or a certificate tool means building a custom base image and pointing ContainerBaseImage at it, or writing a Dockerfile.\n\nThe default tag is latest, which is convenient locally and poor in delivery, because you cannot tell which build a cluster is running. Tag with a version or commit ID and deploy by digest where possible. In .NET 11 you can set SOURCE_DATE_EPOCH so that publishing the same inputs gives the same digest, remote publishes skip uploading when the manifest already exists, multi-architecture builds also work with Podman, and the local runtime selection prefers wslc on Windows and container on macOS before Docker and Podman. If CI depends on a particular runtime, set LocalRegistry explicitly.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Container settings in the project file",
+                                            "language": "xml",
+                                            "code": "<PropertyGroup>\n  <TargetFramework>net11.0</TargetFramework>\n  <ContainerRepository>shop/billing-worker</ContainerRepository>\n  <ContainerImageTags>2.4.0;2.4</ContainerImageTags>\n  <!-- A smaller variant of the inferred base image. -->\n  <ContainerFamily>alpine</ContainerFamily>\n</PropertyGroup>"
+                                        },
+                                        {
+                                            "title": "Publishing to a registry",
+                                            "language": "bash",
+                                            "code": "dotnet publish -c Release /t:PublishContainer \\\n  --os linux --arch x64 \\\n  -p:ContainerRegistry=registry.example.com \\\n  -p:SOURCE_DATE_EPOCH=\"$(git log -1 --pretty=%ct)\""
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Deploying the default latest tag, so a rollback or an audit cannot tell which code is running.",
+                                        "Expecting to install OS packages with SDK publishing, which cannot execute commands in the image.",
+                                        "Publishing without a matching OS and architecture for the target, for example pushing an Arm64 image to x64 nodes."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Take a console project, publish it as a container archive with a version tag, and inspect the image configuration to find the base image and the user it runs as.",
+                                        "starterCode": "dotnet new console -n Hello\ncd Hello\n# TODO: publish to an archive with a version tag",
+                                        "hints": [
+                                            "ContainerArchiveOutputPath writes a tar.gz instead of pushing.",
+                                            "An archive can be loaded into a runtime with its load command."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Containerize a .NET app reference",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/containers/publish-configuration",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "What's new in the SDK and tooling for .NET 11",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/whats-new/dotnet-11/sdk",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "27.2.1.1.2",
                                     "level": "subsection",
                                     "title": "Multi-Stage Dockerfiles",
                                     "parentId": "27.2.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A multi-stage Dockerfile uses one image to build and another to run. The SDK image holds compilers, NuGet and build tools and is large; the final stage starts from a runtime image and copies in only the published output. The result is smaller, has less to attack, and cannot leak source code or package feed credentials that existed only in the build stage.\n\nSpeed depends on layer caching. Each instruction creates a layer that is reused while the instruction and its inputs are unchanged, and one miss invalidates everything after it. So copy the project files first, run dotnet restore, and only then copy the sources. Editing a .cs file then reuses the restored packages. With several projects, copy every project file, plus Directory.Packages.props, nuget.config and lock files, before restoring, or the restore differs from the real one.\n\nA .dockerignore file matters as much as the Dockerfile. Without it, COPY . . brings in bin and obj folders from your machine, which slows the build, breaks the cache and can mix host artifacts into the container build.\n\nFor multiple architectures, run the SDK stage on the build machine's own platform with FROM --platform=$BUILDPLATFORM and pass the target architecture to dotnet publish with -a. .NET cross-compiles managed code, which is much faster than emulating the SDK. Native AOT is different, since it needs a native toolchain for the target.\n\nNever pass secrets as build arguments, because they stay in the image history. Use build secrets for private feeds, mounted only for the restore step. Pin base images deliberately: a major.minor tag such as 11.0 picks up security patches when you rebuild, a digest makes builds repeatable but then needs an automated update, or you will run old, vulnerable layers indefinitely. Choose a Dockerfile over SDK publishing when you need OS packages, several processes in the build, or a team standard already based on Dockerfiles.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A cached, cross-compiling build",
+                                            "language": "dockerfile",
+                                            "code": "FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:11.0 AS build\nARG TARGETARCH\nWORKDIR /src\n# Project files first, so restore is cached while sources change.\nCOPY Billing.csproj packages.lock.json ./\nRUN dotnet restore -a $TARGETARCH --locked-mode\nCOPY . .\nRUN dotnet publish -a $TARGETARCH --no-restore -o /app\n\nFROM mcr.microsoft.com/dotnet/runtime:11.0\nWORKDIR /app\nCOPY --from=build /app .\nUSER $APP_UID\nENTRYPOINT [\"dotnet\", \"Billing.dll\"]"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Copying all sources before restore, which downloads every package again on any change.",
+                                        "Shipping the SDK image to production because it works, which adds size and a compiler for an attacker.",
+                                        "Passing a feed token with ARG or ENV, which leaves it readable in the image history."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Extend the Dockerfile for a solution with an app project and a class library. Keep the restore layer cached when only source files change, and write a .dockerignore.",
+                                        "starterCode": "# TODO: copy what restore needs for both projects\n# TODO: write .dockerignore entries",
+                                        "hints": [
+                                            "Restore needs every referenced project file at the same relative paths.",
+                                            "Exclude bin, obj, .git and local secrets."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Selecting .NET container image tags",
+                                            "url": "https://github.com/dotnet/dotnet-docker/blob/main/samples/selecting-tags.md",
+                                            "license": "MIT"
+                                        },
+                                        {
+                                            "name": "NuGet PackageReference: locking dependencies",
+                                            "url": "https://learn.microsoft.com/en-us/nuget/consume-packages/package-references-in-project-files",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -237,16 +453,45 @@
                                     "level": "subsection",
                                     "title": "Small and Non-Root Images",
                                     "parentId": "27.2.1.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A smaller image is faster to pull and start, and it contains less that can be exploited or flagged by a scanner. .NET offers several ways down. Alpine images use musl instead of glibc. Ubuntu Chiseled images are distroless: only the files the runtime needs, with no shell and no package manager. Trimmed or Native AOT self-contained apps can sit on a runtime-deps image that does not even contain the .NET runtime.\n\nIn .NET 11 the version-only tags such as 11.0 are based on Ubuntu 26.04, where .NET 10 used Ubuntu 24.04. A base OS change can affect native libraries, so test it as part of an upgrade instead of treating the tag bump as cosmetic.\n\nEach step has a price. Without a shell you cannot exec into the container to look around; you debug with an ephemeral debug container and the diagnostic tools from M19. Alpine and the smallest images run in globalization-invariant mode, so culture-specific comparison and formatting behave differently; choose the -extra variant when you need real cultures and time zone data. musl needs native dependencies built for it, which some libraries do not ship.\n\nRunning as non-root limits what a compromised process can do and is required by many cluster policies. Since .NET 8, Microsoft's Linux images define an app user and expose its ID in APP_UID, and ASP.NET Core images listen on port 8080 because an unprivileged process cannot bind low ports by default. Use the numeric ID in USER, so Kubernetes can verify runAsNonRoot. Files the app writes need a writable volume owned by that ID. A read-only root filesystem is a further, cheap hardening step, with temporary files on a mounted volume.\n\nSmallness is not the same as patched. An image is a snapshot, so rebuild regularly to pick up fixed base layers, and scan what you ship. A tiny image built six months ago can be worse than a larger one rebuilt yesterday.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A distroless, non-root runtime stage",
+                                            "language": "dockerfile",
+                                            "code": "FROM mcr.microsoft.com/dotnet/runtime:11.0-resolute-chiseled\nWORKDIR /app\nCOPY --from=build /app .\n# The base image already defines this user; being explicit survives a base swap.\nUSER $APP_UID\nENTRYPOINT [\"dotnet\", \"Billing.dll\"]"
+                                        },
+                                        {
+                                            "title": "Matching restrictions in Kubernetes",
+                                            "language": "yaml",
+                                            "code": "securityContext:\n    runAsNonRoot: true\n    allowPrivilegeEscalation: false\n    readOnlyRootFilesystem: true\n    capabilities:\n        drop: [\"ALL\"]"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Switching to an invariant-mode image and discovering culture-dependent sorting or parsing bugs in production.",
+                                        "Using a user name instead of a numeric ID, so Kubernetes cannot prove the container is non-root.",
+                                        "Treating a small image as secure and never rebuilding it for patched base layers."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Move an app to a chiseled image. List what breaks when your health check or startup script relied on a shell, and replace each with something that does not.",
+                                        "starterCode": "# TODO: start from the multi-stage file and change the final stage\n# TODO: remove any HEALTHCHECK or entrypoint script that needs /bin/sh",
+                                        "hints": [
+                                            "ENTRYPOINT in exec form needs no shell.",
+                                            "Use HTTP probes from the orchestrator instead of curl inside the image."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Selecting .NET container image tags",
+                                            "url": "https://github.com/dotnet/dotnet-docker/blob/main/samples/selecting-tags.md",
+                                            "license": "MIT"
+                                        },
+                                        {
+                                            "name": "Containerize a .NET app reference",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/containers/publish-configuration",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -269,32 +514,82 @@
                                     "level": "subsection",
                                     "title": "Configuration and Limits",
                                     "parentId": "27.2.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "One image should run in every environment, so configuration arrives from outside: environment variables, mounted files and secret stores. In .NET configuration, a double underscore in an environment variable name maps to a section separator, so Billing__Retries overrides Billing:Retries. Environment variables are fixed for the life of the process. Mounted ConfigMap files can change while it runs, and only code that reads through reloadable options notices. Options and secrets handling are covered in the earlier configuration modules.\n\nLimits are where containers surprise people. A memory limit is enforced by the kernel: exceed it and the process is killed with no exception and no chance to log. The .NET GC reads the limit and by default caps the managed heap at 75 percent of it (with a 20 MB minimum), leaving room for stacks, JIT code and native allocations. If native memory is large, lower the percentage with DOTNET_GCHeapHardLimitPercent; note that environment variable values for these GC settings are read as hexadecimal, so 0x3C or 3C means 60.\n\nA CPU limit is different: exceeding it throttles rather than kills. The runtime derives Environment.ProcessorCount from the limit, which sizes the thread pool and the number of server GC heaps. A limit of one core on a 64-core node therefore changes behaviour, and very low limits show up as latency spikes because the process is paused for the rest of each scheduling period. DATAS, on by default since .NET 9, makes server GC adapt its heap count to the live data size, which suits small containers.\n\nIn Kubernetes, requests decide where a pod is placed and limits cap what it may use. Setting memory request equal to limit avoids nodes promising more memory than they have. Whether to set a CPU limit at all is a genuine trade-off between predictable neighbours and unused capacity. Decide from load tests of the real container, not from a developer laptop.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "What the runtime sees",
+                                            "language": "csharp",
+                                            "code": "var memory = GC.GetGCMemoryInfo();\n\nConsole.WriteLine($\"CPUs: {Environment.ProcessorCount}\");\nConsole.WriteLine(\n    $\"Memory available to the GC: {memory.TotalAvailableMemoryBytes / 1024 / 1024} MB\"\n);\nConsole.WriteLine($\"Server GC: {System.Runtime.GCSettings.IsServerGC}\");"
+                                        },
+                                        {
+                                            "title": "Requests and limits",
+                                            "language": "yaml",
+                                            "code": "resources:\n    requests:\n        cpu: 500m\n        memory: 512Mi\n    limits:\n        # Same as the request, so the node never over-commits this pod's memory.\n        memory: 512Mi\nenv:\n    - name: Billing__Retries\n      value: \"5\""
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Setting the memory limit equal to the peak managed heap, leaving nothing for native memory, so the kernel kills the pod.",
+                                        "Writing DOTNET_GCHeapHardLimitPercent=60 and getting 96 percent, because the value is hexadecimal.",
+                                        "Baking environment-specific settings or secrets into the image."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Run the first example on your machine and again in a container started with a memory limit of 256 MB and one CPU. Explain each difference.",
+                                        "starterCode": "// TODO: print ProcessorCount, the GC memory figure and whether server GC is on",
+                                        "hints": [
+                                            "Docker accepts --memory and --cpus.",
+                                            "Expect the GC figure to follow the container limit, not the host."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Garbage collector configuration settings",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/runtime-config/garbage-collector",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "27.2.2.1.2",
                                     "level": "subsection",
                                     "title": "Signals and Shutdown",
                                     "parentId": "27.2.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "An orchestrator stops a container by sending SIGTERM to process 1, waiting for a grace period (30 seconds by default in Kubernetes) and then sending SIGKILL, which cannot be caught. Everything you do on shutdown has to fit in that window.\n\nThe .NET generic host handles SIGTERM for you. It triggers ApplicationStopping, then calls StopAsync on hosted services in reverse order of registration, and gives them HostOptions.ShutdownTimeout, 30 seconds by default since .NET 6, before abandoning the wait. A BackgroundService learns of it through its stoppingToken. Well behaved code stops taking new work, finishes or hands back what is in progress, flushes buffers and returns.\n\nThe signal must reach your process. An ENTRYPOINT in shell form, or a wrapper script that does not use exec, leaves a shell as process 1 that does not forward SIGTERM, so the app is killed mid-work after the full grace period. Deployments that always take 30 seconds are the symptom.\n\nThe second trap is a race in Kubernetes. Removing the pod from the endpoints and sending SIGTERM happen in parallel, so new requests can still arrive for a few seconds after the signal. A short preStop sleep, or a readiness check that fails first and a delayed stop, lets routing catch up. The preStop hook counts against the same grace period. Make sure the numbers nest: preStop delay plus ShutdownTimeout must be less than terminationGracePeriodSeconds.\n\nNo shutdown design removes the need to survive an abrupt death from a node failure or an out-of-memory kill. Acknowledge a queue message only after processing it, and make handlers idempotent so redelivery is harmless. Graceful shutdown reduces disruption; idempotency is what keeps data correct. For signals outside the host, PosixSignalRegistration lets you handle SIGTERM and set Cancel to suppress the default termination.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A worker that drains on shutdown",
+                                            "language": "csharp",
+                                            "code": "#:package Microsoft.Extensions.Hosting@10.0.0\nusing Microsoft.Extensions.DependencyInjection;\nusing Microsoft.Extensions.Hosting;\nusing Microsoft.Extensions.Logging;\n\nvar builder = Host.CreateApplicationBuilder(args);\nbuilder.Logging.ClearProviders();\nbuilder.Services.Configure<HostOptions>(o =>\n    o.ShutdownTimeout = TimeSpan.FromSeconds(20)\n);\nbuilder.Services.AddHostedService<Worker>();\nvar host = builder.Build();\n\nawait host.StartAsync();\n// Stands in for the host receiving SIGTERM.\nawait host.StopAsync();\n\nclass Worker : BackgroundService\n{\n    protected override async Task ExecuteAsync(CancellationToken stoppingToken)\n    {\n        try\n        {\n            await Task.Delay(Timeout.Infinite, stoppingToken);\n        }\n        catch (OperationCanceledException)\n        {\n            Console.WriteLine(\"draining\"); // Output 1: draining\n            // Do not pass the cancelled token to the cleanup work.\n            await Task.Delay(50, CancellationToken.None);\n            Console.WriteLine(\"flushed\"); // Output 2: flushed\n        }\n    }\n}",
+                                            "expectedOutput": "draining\nflushed",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "A shell-form ENTRYPOINT that swallows SIGTERM, so every stop ends in SIGKILL.",
+                                        "Passing the already cancelled stopping token to the final save or flush, which cancels it immediately.",
+                                        "A shutdown timeout longer than the orchestrator's grace period, which never gets to expire."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Change the worker to process items from an in-memory channel. On shutdown, finish the current item, report how many are left and stop within two seconds.",
+                                        "starterCode": "// TODO: read from a Channel<int> until stoppingToken is cancelled\n// TODO: report the remaining count",
+                                        "hints": [
+                                            "Use the token for waiting for the next item, not for finishing the current one.",
+                                            "Channel.Reader.Count works for an unbounded channel."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Kubernetes: Termination of Pods",
+                                            "url": "https://kubernetes.io/docs/concepts/workloads/pods/pod-termination/",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Graceful shutdown of .NET apps on Kubernetes",
+                                            "url": "https://github.com/dotnet/dotnet-docker/blob/main/samples/kubernetes/graceful-shutdown/graceful-shutdown.md",
+                                            "license": "MIT"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -309,32 +604,85 @@
                                     "level": "subsection",
                                     "title": "Aspire for Local Orchestration",
                                     "parentId": "27.2.2.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Aspire describes a distributed application in code. An AppHost project lists the services, databases, caches and queues and how they depend on each other, and running it starts them all, wires connection strings and endpoints into each service, and opens a dashboard with logs, traces and metrics. It replaces a readme full of ports and a hand-maintained compose file.\n\nThe model is a resource graph. AddPostgres or AddRedis creates a container resource, AddDotnetProject adds your service, WithReference injects the connection details of one resource into another, and WaitFor delays startup until the dependency is healthy. Because it is C#, you can branch and reuse like any other code, and renaming a resource is a compile-checked change within the AppHost.\n\nService projects usually share a ServiceDefaults project that turns on OpenTelemetry, health checks, service discovery and HTTP resilience. That is ordinary .NET configuration, so the services do not depend on the AppHost to run elsewhere.\n\nBe clear about the boundary. Aspire is primarily an orchestrator for the development loop and a source of deployment artifacts through its publishing integrations. It is not the production runtime: in production your platform runs the services and supplies configuration under the same names. Check that the two agree, or you will have an app that only works when the AppHost starts it.\n\nVersion matters here. Aspire releases on its own schedule, separately from .NET, and a 17.0 C# AppHost also needs the Aspire CLI installed: the build fails without it. Aspire 17.0 (November 2026, following 13.x) requires .NET 10 or later, deprecates the Aspire.AppHost.Sdk project SDK in favour of the Aspire.Hosting.AppHost and Aspire.Hosting.Dotnet packages, and replaces AddCSharpApp with AddDotnetProject. Older samples use AddProject and the old SDK, so read them with the release notes beside you. For a single service with one database, a compose file or Testcontainers may be all you need.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A file-based AppHost",
+                                            "language": "csharp",
+                                            "code": "#:package Aspire.Hosting.AppHost@17.0.0\n#:package Aspire.Hosting.Dotnet@17.0.0\n#:package Aspire.Hosting.PostgreSQL@17.0.0\n\nvar builder = DistributedApplication.CreateBuilder(args);\n\nvar database = builder.AddPostgres(\"db\").AddDatabase(\"shop\");\n\nvar billing = builder\n    .AddDotnetProject(\"billing\", \"../Billing/Billing.csproj\")\n    .WithReference(database)\n    .WaitFor(database);\n\nbuilder.AddDotnetProject(\"web\", \"../Web/Web.csproj\").WithReference(billing);\n\nbuilder.Build().Run();"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Assuming the AppHost runs in production and putting logic or required configuration only there.",
+                                        "Using WithReference without WaitFor, so the service starts before the database accepts connections.",
+                                        "Following samples for an older Aspire version and getting obsolete APIs or the deprecated SDK."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Sketch an AppHost for an API, a background worker, a cache and a queue. Mark which resources each service references and which it waits for.",
+                                        "starterCode": "var builder = DistributedApplication.CreateBuilder(args);\n// TODO: add resources, references and waits\nbuilder.Build().Run();",
+                                        "hints": [
+                                            "A reference passes connection details; a wait controls startup order.",
+                                            "The worker and the API may both reference the queue."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Aspire: What is the AppHost",
+                                            "url": "https://aspire.dev/get-started/app-host/",
+                                            "license": "MIT"
+                                        },
+                                        {
+                                            "name": "Aspire: C# AppHost project configuration",
+                                            "url": "https://aspire.dev/get-started/aspire-sdk/",
+                                            "license": "MIT"
+                                        },
+                                        {
+                                            "name": "Aspire 17.0 release notes",
+                                            "url": "https://aspire.dev/whats-new/aspire-17/",
+                                            "license": "MIT"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "27.2.2.2.2",
                                     "level": "subsection",
                                     "title": "Kubernetes Essentials",
                                     "parentId": "27.2.2.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Kubernetes is a control loop: you declare the state you want, and controllers keep changing the cluster until it matches. You rarely create pods directly. A Deployment keeps a number of identical pods and rolls new versions, a Service gives them a stable name and address, ConfigMaps and Secrets supply configuration, and an Ingress or gateway routes outside traffic in.\n\nA pod is the unit of scheduling: one or more containers that share a network address and volumes. Pods are disposable, and that shapes application design. No local state that must survive, no assumption about which instance gets a request, startup that is quick and shutdown that is clean.\n\nA rolling update replaces pods gradually, controlled by maxSurge and maxUnavailable, and uses readiness to decide when a new pod counts. Without a readiness probe, a pod counts as ready as soon as its containers start, so a broken release can replace every healthy instance. During the rollout both versions serve traffic, which your database schema, messages and APIs have to tolerate. kubectl rollout undo returns to the previous template, but not the previous data.\n\nScaling is done by changing the replica count, by hand or with a HorizontalPodAutoscaler driven by CPU or a custom metric. CPU is a poor signal for a worker that waits on I/O; queue length or message age is often better. A PodDisruptionBudget limits how many pods a node drain may take away at once, and spreading replicas across nodes and zones is what turns several replicas into availability.\n\nSecrets are only base64 encoded in the API, so protect them with access control and encryption at rest, or keep them in an external store. Much of this is platform work, but a senior developer owns the parts that depend on the code: probes, resource requests, shutdown behaviour and version compatibility.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Deployment and Service",
+                                            "language": "yaml",
+                                            "code": "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n    name: billing\nspec:\n    replicas: 3\n    strategy:\n        rollingUpdate:\n            maxSurge: 1\n            # Never drop below three ready pods during a rollout.\n            maxUnavailable: 0\n    selector:\n        matchLabels: { app: billing }\n    template:\n        metadata:\n            labels: { app: billing }\n        spec:\n            terminationGracePeriodSeconds: 40\n            containers:\n                - name: billing\n                  image: registry.example.com/shop/billing:2.4.0\n                  ports: [{ containerPort: 8080 }]\n                  readinessProbe:\n                      httpGet: { path: /health/ready, port: 8080 }\n---\napiVersion: v1\nkind: Service\nmetadata:\n    name: billing\nspec:\n    selector: { app: billing }\n    ports: [{ port: 80, targetPort: 8080 }]"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Deploying without readiness probes, so a rollout replaces working pods with broken ones.",
+                                        "Keeping uploads or session state on the pod's filesystem or in memory, which vanishes on restart.",
+                                        "Treating a Secret as encrypted because it looks scrambled."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Add a HorizontalPodAutoscaler and a PodDisruptionBudget to the manifest, and justify the numbers for a service that needs two pods to carry normal load.",
+                                        "starterCode": "# TODO: HorizontalPodAutoscaler for billing\n# TODO: PodDisruptionBudget for billing",
+                                        "hints": [
+                                            "minReplicas must leave room to lose a node.",
+                                            "The budget cannot demand more pods than you run."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Kubernetes: Termination of Pods",
+                                            "url": "https://kubernetes.io/docs/concepts/workloads/pods/pod-termination/",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Kubernetes: Liveness, readiness and startup probes",
+                                            "url": "https://kubernetes.io/docs/concepts/workloads/pods/probes/",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -366,32 +714,90 @@
                                     "level": "subsection",
                                     "title": "Build, Test and Analyze",
                                     "parentId": "27.3.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Continuous integration means every change is merged into the main branch often and proven by an automated build. The pipeline restores, builds, tests and analyzes on a clean machine, so it catches what a developer machine hides: a missing file, an undeclared dependency, an analyzer warning ignored in the editor.\n\nOrder the stages by speed and value. Formatting and compile errors in the first minute, unit tests next, then integration tests that need containers, then slower scans. Fail fast, but let a test stage report all its failures, not just the first. A pull request pipeline that takes forty minutes changes behaviour: people batch changes, and larger changes are riskier and harder to review.\n\nMake quality rules part of the build rather than a matter of discipline. Turn on the .NET analyzers, pick an AnalysisLevel on purpose, treat warnings as errors in CI, run dotnet format with --verify-no-changes, and audit NuGet packages for known vulnerabilities. Note that AnalysisLevel latest follows the SDK: in .NET 11 it now applies the .NET 11 rules, so upgrading the SDK can introduce new warnings. That is useful, and a reason to pin the SDK.\n\nFlaky tests deserve special attention. Retrying until green teaches the team that red means nothing. Quarantine with an owner and a deadline, or fix the nondeterminism. Coverage is a map of what is untested, not a quality target; a required percentage invites tests without assertions.\n\n.NET 11 adds run-level limits to dotnet test with Microsoft.Testing.Platform, such as --timeout and --maximum-failed-tests, and a per-module results layout that stops reports overwriting each other. The pipeline also is production code with access to secrets: pin third-party actions to a commit, give the job token the least permissions, and never expose secrets to builds of untrusted forks.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A pull request pipeline for GitHub Actions",
+                                            "language": "yaml",
+                                            "code": "on: [pull_request]\npermissions:\n    contents: read\njobs:\n    build:\n        runs-on: ubuntu-latest\n        steps:\n            - uses: actions/checkout@v5\n            - uses: actions/setup-dotnet@v5\n              with:\n                  global-json-file: global.json\n            - run: dotnet restore --locked-mode\n            - run: dotnet format --verify-no-changes --no-restore\n            - run: dotnet build -c Release --no-restore -warnaserror\n            - run: dotnet test -c Release --no-build"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Retrying failed tests until they pass, which hides real races that later reach production.",
+                                        "Running tests against a rebuild with different settings from what is shipped.",
+                                        "Giving pull request builds write tokens or deployment secrets."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Extend the pipeline to publish test results and to fail when a package has a known vulnerability. Explain which failures should block a merge.",
+                                        "starterCode": "# TODO: add result upload and a vulnerability check",
+                                        "hints": [
+                                            "Upload results even when the test step fails.",
+                                            "NuGet audit warnings can be turned into errors."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "What's new in the SDK and tooling for .NET 11",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/whats-new/dotnet-11/sdk",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "NuGet PackageReference: locking dependencies",
+                                            "url": "https://learn.microsoft.com/en-us/nuget/consume-packages/package-references-in-project-files",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "27.3.1.1.2",
                                     "level": "subsection",
                                     "title": "Reproducible Builds",
                                     "parentId": "27.3.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A build is reproducible when the same source and the same declared inputs give the same output. It matters for debugging (rebuild what is running), for security (verify that a binary came from its source) and for sanity (a build that passed yesterday should not fail today because a dependency moved).\n\nEvery floating input has to be pinned. The SDK: a global.json with a version and a rollForward policy. Without it, the newest installed SDK wins, including its analyzers and compiler. disable demands the exact version; latestFeature or latestPatch accept servicing updates within a band. Note that allowPrerelease defaults to true outside Visual Studio, which matters on build agents that have previews installed.\n\nPackages: a version such as 2.* or an unpinned transitive dependency can change between two restores. Set RestorePackagesWithLockFile, commit packages.lock.json for applications, and restore with --locked-mode in CI so that a mismatch fails the build instead of silently updating. Central package management keeps versions in one file. .NET 11 also lets you set a minimum publish age on a package source, a simple guard against pulling a freshly hijacked release.\n\nThe compiler is deterministic by default in SDK projects, but paths and timestamps can still differ. Set ContinuousIntegrationBuild to true on the build server so local paths are normalized, and Source Link, included in current SDKs, records the repository and commit for debugging. For container images, pin the base by digest and, in .NET 11, set SOURCE_DATE_EPOCH so the image digest repeats.\n\nThe trade-off is that pinning freezes vulnerabilities as well as behaviour. A lock file without an update process is a slowly ageing application, so pair pinning with automated dependency update pull requests that run the full pipeline. The guarantee you want is not never change, but change only through a reviewed commit.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Pinning the SDK",
+                                            "language": "json",
+                                            "code": "{\n    \"sdk\": {\n        \"version\": \"11.0.100\",\n        \"rollForward\": \"latestPatch\",\n        \"allowPrerelease\": false\n    }\n}"
+                                        },
+                                        {
+                                            "title": "Lock file and CI settings",
+                                            "language": "xml",
+                                            "code": "<PropertyGroup>\n  <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>\n  <!-- Set only on the build server. -->\n  <ContinuousIntegrationBuild Condition=\"'$(CI)' == 'true'\">true</ContinuousIntegrationBuild>\n</PropertyGroup>"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Committing a lock file but restoring without locked mode, so CI quietly rewrites it and builds something else.",
+                                        "Pinning everything and never updating, which keeps known vulnerabilities in place.",
+                                        "Leaving out global.json, so different agents compile with different SDKs."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Build a small project twice from clean checkouts in two different folders and compare the hashes of the DLLs. Then turn on ContinuousIntegrationBuild and compare again.",
+                                        "starterCode": "git clone app a\ngit clone app b\n# TODO: build both and compare the hashes",
+                                        "hints": [
+                                            "The full source path can leak into the debug information.",
+                                            "Use the same SDK for both builds, or the comparison proves nothing."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "global.json overview",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/tools/global-json",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "NuGet PackageReference: locking dependencies",
+                                            "url": "https://learn.microsoft.com/en-us/nuget/consume-packages/package-references-in-project-files",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "What's new in the SDK and tooling for .NET 11",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/whats-new/dotnet-11/sdk",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -406,32 +812,79 @@
                                     "level": "subsection",
                                     "title": "Versioning and Artifacts",
                                     "parentId": "27.3.1.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Delivery starts from an artifact: a container image, a package or a zipped publish folder. The rule is build once, promote many. The same bytes that passed the tests move to staging and then production, and only configuration differs. Rebuilding per environment means production runs something that was never tested, possibly with newer packages or a newer base image.\n\nGive each artifact an immutable identity that leads back to source. Semantic versioning, MAJOR.MINOR.PATCH, tells consumers whether an upgrade is safe and suits libraries. For deployed services, a build number or commit ID is often more honest, since nobody chooses a service version the way they choose a package. Use both if useful: a version for people, a digest for machines. Never overwrite a published version or move a tag that deployments rely on.\n\n.NET has several version numbers with different effects. Version feeds the others. AssemblyVersion is part of a strong-named assembly's identity, so changing it freely can cause binding problems for .NET Framework consumers; many libraries keep it at major.0.0.0. FileVersion is for tooling, and InformationalVersion is free text that the SDK extends with the commit hash, which makes it the right value to log at startup and attach to telemetry.\n\nKeep the metadata that answers audit questions: the commit, the pipeline run, test results, a software bill of materials, and a signature or provenance attestation that the deployment can verify. Retain artifacts long enough to roll back, since a registry cleanup rule that deletes the last good image turns a rollback into a rebuild.\n\nDatabase migrations are artifacts too. Produce a script or a migration bundle in the same pipeline and apply it as an explicit step, not from application startup, where several instances can race and the app needs permission to alter the schema.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Reading the version the build stamped",
+                                            "language": "csharp",
+                                            "code": "using System.Reflection;\n\nvar assembly = typeof(Program).Assembly;\nvar informational = assembly\n    .GetCustomAttribute<AssemblyInformationalVersionAttribute>()!\n    .InformationalVersion;\n\n// Set by -p:Version=... and, in a Git repository, followed by +commit.\nConsole.WriteLine(informational.Length > 0); // Output 1: True\nConsole.WriteLine(assembly.GetName().Version!.Major); // Output 2: 1",
+                                            "expectedOutput": "True\n1",
+                                            "runnable": true
+                                        },
+                                        {
+                                            "title": "Stamping it in the pipeline",
+                                            "language": "bash",
+                                            "code": "dotnet publish -c Release -p:Version=2.4.0 -p:SourceRevisionId=\"$GIT_SHA\" -o out"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Rebuilding the artifact for each environment, so what was tested is not what runs.",
+                                        "Reusing a version or tag for different content, which makes caches and rollbacks unpredictable.",
+                                        "Running migrations from every instance at startup with schema-altering permissions."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Make a program log its informational version and the runtime version at startup. Publish it twice with different Version values and check the output.",
+                                        "starterCode": "using System.Reflection;\nusing System.Runtime.InteropServices;\n\n// TODO: log the informational version and RuntimeInformation.FrameworkDescription",
+                                        "hints": [
+                                            "AssemblyInformationalVersionAttribute holds the full string.",
+                                            "Without a Git repository there is no commit suffix."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Containerize a .NET app reference",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/containers/publish-configuration",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "27.3.1.2.2",
                                     "level": "subsection",
                                     "title": "Deployment Strategies",
                                     "parentId": "27.3.1.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A deployment strategy decides how many users meet a new version before you know it is good, and how fast you can go back. Recreate stops the old version and starts the new one: simple, with downtime, and sometimes correct when two versions cannot coexist. A rolling update replaces instances in batches, needs no spare environment, and runs both versions together. Blue-green runs a complete second environment and switches traffic, so switching back is as fast as switching forward, at the price of double capacity during the change. A canary sends a small share of traffic or a small group of users to the new version and widens in waves.\n\nSeparate deploying from releasing. Deploying puts code on servers; releasing exposes behaviour to users, often through a flag. That lets you ship dark, test in production with internal users, and turn a feature off without a redeployment.\n\nA canary is only as good as its judgment. Compare the new version's error ratio and latency with the old version running at the same time, not with last week, and decide beforehand what triggers a halt. Give each wave enough bake time: memory leaks, daily jobs and time zone peaks do not show in five minutes. With low traffic, one percent may be too few requests to reveal anything.\n\nAll strategies except recreate require compatibility in both directions for the overlap: old and new code against one database schema, new messages read by old consumers, and old clients calling new APIs. Sticky behaviour matters too, since a user bouncing between versions can see confusing results.\n\nWhen a wave fails, stop, then choose. Rolling back is usually right when the previous version is known to work and the data is compatible. Rolling forward with a fix is needed when the new version has already written data the old one cannot read. Either way the decision should be rehearsed, not invented during the incident.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A canary gate",
+                                            "language": "csharp",
+                                            "code": "static string Judge(int requests, int errors, double baselineRatio)\n{\n    if (requests < 1000)\n        return \"wait\";\n    var ratio = (double)errors / requests;\n    // Halt when clearly worse than the version running beside it.\n    return ratio > baselineRatio * 2 && ratio > 0.001 ? \"rollback\" : \"promote\";\n}\n\nConsole.WriteLine(Judge(200, 9, 0.002)); // Output 1: wait\nConsole.WriteLine(Judge(5000, 60, 0.002)); // Output 2: rollback\nConsole.WriteLine(Judge(5000, 11, 0.002)); // Output 3: promote",
+                                            "expectedOutput": "wait\nrollback\npromote",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Promoting a canary after too little traffic or time to show anything.",
+                                        "Using blue-green with one shared database and assuming switching back also restores the data.",
+                                        "Deploying to every region at once, which removes the protection waves give."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Extend the gate to compare 99th percentile latency as well, and decide what it should return when errors are fine but latency has doubled.",
+                                        "starterCode": "static string Judge(\n    int requests,\n    int errors,\n    double p99,\n    double baselineRatio,\n    double baselineP99\n)\n{\n    // TODO\n    return \"wait\";\n}",
+                                        "hints": [
+                                            "Keep the sample size check first.",
+                                            "An absolute floor avoids halting on noise."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Safe deployment practices",
+                                            "url": "https://learn.microsoft.com/en-us/azure/well-architected/operational-excellence/safe-deployments",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -454,32 +907,79 @@
                                     "level": "subsection",
                                     "title": "Feature Flags",
                                     "parentId": "27.3.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A feature flag is a runtime condition that decides whether code runs, so a release becomes a configuration change. That enables trunk-based development (unfinished work merges behind an off flag), gradual rollout by percentage or group, instant disabling of a broken path, and experiments.\n\nFlags differ in lifetime and owner. A release flag should live days or weeks and then be deleted. An operational flag (a kill switch for an expensive feature) is long lived. A permission or plan flag is really authorization data and often belongs in your domain model instead. Treating them all alike is how a codebase collects hundreds of flags nobody dares remove.\n\nMicrosoft.FeatureManagement reads flags from any .NET configuration source, including Azure App Configuration, and you ask IVariantFeatureManager whether a flag is enabled. Filters add conditions such as a time window or targeting by user, group and percentage, and variants return one of several values for A/B tests. In a web request, use the snapshot interface so a flag cannot flip halfway through handling it.\n\nConsistency is the subtle part. A percentage rollout must be sticky: the same user should get the same answer on every request and every instance. Targeting achieves that by hashing the user and the flag rather than rolling a random number. Instances also refresh configuration at different moments, so during a change some see on and others off; design the two paths to tolerate that.\n\nEach flag doubles a set of paths. Test both states of a flag that is about to change, decide what the code does when the flag source is unreachable, and keep the check at one entry point instead of scattering it through layers. Record who changed a flag and when, since a flag change is a production change and the first suspect in an incident. Give every release flag an owner and a removal date.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Flags from configuration",
+                                            "language": "csharp",
+                                            "code": "#:package Microsoft.FeatureManagement@4.3.0\n#:package Microsoft.Extensions.Configuration@10.0.0\nusing Microsoft.Extensions.Configuration;\nusing Microsoft.FeatureManagement;\n\nvar configuration = new ConfigurationBuilder()\n    .AddInMemoryCollection(\n        new Dictionary<string, string?>\n        {\n            [\"feature_management:feature_flags:0:id\"] = \"NewPricing\",\n            [\"feature_management:feature_flags:0:enabled\"] = \"false\",\n        }\n    )\n    .Build();\n\nvar flags = new FeatureManager(\n    new ConfigurationFeatureDefinitionProvider(configuration)\n);\n\nConsole.WriteLine(await flags.IsEnabledAsync(\"NewPricing\")); // Output 1: False\n// A flag nobody defined is off.\nConsole.WriteLine(await flags.IsEnabledAsync(\"Missing\")); // Output 2: False",
+                                            "expectedOutput": "False\nFalse",
+                                            "runnable": true
+                                        },
+                                        {
+                                            "title": "A targeted rollout",
+                                            "language": "json",
+                                            "code": "{\n    \"id\": \"NewPricing\",\n    \"enabled\": true,\n    \"conditions\": {\n        \"client_filters\": [\n            {\n                \"name\": \"Microsoft.Targeting\",\n                \"parameters\": {\n                    \"Audience\": {\n                        \"Users\": [\"test-account\"],\n                        \"DefaultRolloutPercentage\": 10\n                    }\n                }\n            }\n        ]\n    }\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Choosing users at random on each request, so a customer flickers between old and new behaviour.",
+                                        "Never removing release flags, leaving dead paths that can be switched on by accident.",
+                                        "Using a feature flag as the authorization check for sensitive data."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Implement a sticky percentage rollout yourself: given a flag name and a user ID, return the same answer every time. Do not use string.GetHashCode.",
+                                        "starterCode": "using System.Security.Cryptography;\nusing System.Text;\n\nstatic bool IsEnabled(string flag, string userId, int percentage)\n{\n    // TODO\n    return false;\n}",
+                                        "hints": [
+                                            "String hash codes are randomized per process.",
+                                            "Hash the flag name with the user ID, so different flags pick different users."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": ".NET feature flag management",
+                                            "url": "https://learn.microsoft.com/en-us/azure/azure-app-configuration/feature-management-dotnet-reference",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "27.3.2.1.2",
                                     "level": "subsection",
                                     "title": "Rollback and Data Compatibility",
                                     "parentId": "27.3.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Code can usually be rolled back by deploying the previous artifact. Data cannot. Once a new version has written rows, sent messages or changed a schema, the old version has to cope with them, or the rollback fails at the worst moment. So the real question before every release is: can the previous version run against the data as this one leaves it?\n\nThe standard answer is expand and contract, spread over several releases. To rename a column: first add the new column as nullable, or with a default, and have the code write both while still reading the old one. Backfill existing rows in small batches. Then switch reads to the new column while still writing both. Only when no running version needs the old column, and you are past the point of rolling back, stop writing it and drop it. Each step is compatible with the one before it, so each can be undone.\n\nThe same thinking applies to anything that outlives a process. Message and event contracts, cached objects and serialized documents are read by both versions during a rollout. Add fields, do not rename or repurpose them; make readers ignore unknown fields and supply defaults for missing ones. A new enum value is a classic breaker: old code meets a value it has no branch for. Version the cache key when the shape changes.\n\nDestructive migrations deserve separate releases, review of the actual SQL, and a tested backup. A down migration that recreates a dropped column does not recreate its contents, and restoring a backup discards everything written since, so point-in-time restore is disaster recovery, not rollback. Large schema changes can also lock tables; check how your database performs the operation on real volumes. EF Core migrations themselves belong to the Web API tutorial.\n\nDecide for each release whether it is safe to roll back, and write it down. If the answer is no, plan to roll forward and test that path instead.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Writing both shapes during the transition",
+                                            "language": "csharp",
+                                            "code": "// File-based apps default to AOT, which turns reflection serialization off.\n#:property PublishAot=false\nusing System.Text.Json;\n\n// Release 2 writes the old and the new property.\nvar json = JsonSerializer.Serialize(\n    new CustomerV2 { Name = \"Ada Lovelace\", FullName = \"Ada Lovelace\" }\n);\n\n// Release 1, still running or rolled back to, ignores the new one.\nvar old = JsonSerializer.Deserialize<CustomerV1>(json)!;\nConsole.WriteLine(old.Name); // Output 1: Ada Lovelace\n\n// Release 2 must also read data that release 1 wrote.\nvar fresh = JsonSerializer.Deserialize<CustomerV2>(\n    \"\"\"{\"Name\":\"Grace Hopper\"}\"\"\"\n)!;\nConsole.WriteLine(fresh.FullName ?? fresh.Name); // Output 2: Grace Hopper\n\nclass CustomerV1\n{\n    public string Name { get; set; } = \"\";\n}\n\nclass CustomerV2\n{\n    public string Name { get; set; } = \"\";\n    public string? FullName { get; set; }\n}",
+                                            "expectedOutput": "Ada Lovelace\nGrace Hopper",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Renaming or dropping a column in the same release that stops using it, which breaks old instances during the rollout.",
+                                        "Relying on a down migration to bring back deleted data.",
+                                        "Adding an enum value that older consumers reject, so they fail on messages from the new version."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Plan the releases needed to split a single Address column into Street and City with no downtime, saying what each release reads and writes and whether it can be rolled back.",
+                                        "starterCode": "Release 1:\nRelease 2:\nRelease 3:\nRelease 4:",
+                                        "hints": [
+                                            "Backfill after both columns are being written.",
+                                            "The drop comes last and on its own."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Safe deployment practices",
+                                            "url": "https://learn.microsoft.com/en-us/azure/well-architected/operational-excellence/safe-deployments",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -511,32 +1011,92 @@
                                     "level": "subsection",
                                     "title": "Support Lifecycle",
                                     "parentId": "27.4.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Every .NET version has an end of support date, after which it gets no security fixes. There is a new major version each November, alternating between Long Term Support and Standard Term Support. LTS releases are supported for at least three years (or one year after the next LTS ships, if later). STS releases are supported for two years. Both are production quality; the difference is only how long you have before you must move.\n\nAs of December 2026, .NET 10 (LTS) and .NET 11 (STS) are both supported until November 2028. That coincidence matters for planning: choosing .NET 11 does not buy a longer runway than .NET 10, but it does not shorten it either. .NET 8 and .NET 9 reached end of support in November 2026, so anything still on them should be moving now.\n\nSupport also requires being current on patches. Servicing releases arrive monthly, security fixes on the second Tuesday, and only the latest patch is supported. A framework-dependent app rolls forward to the newest installed patch, so patching the host or rebuilding on a fresh base image is enough. A self-contained or Native AOT app carries its own runtime and must be republished and redeployed for each security fix, which your pipeline needs to be able to do routinely.\n\nChoose a policy rather than deciding each time. LTS to LTS means one planned upgrade every two years with less churn. Taking every release means smaller steps and earlier access to features, with an annual obligation. Libraries differ from applications: a library should target the oldest supported framework its consumers need.\n\nMake end of support visible. The SDK can warn with NETSDK1239 when CheckSdkVulnerabilities is enabled and the SDK is end of life, and the dates belong in the team's roadmap. Frameworks, container images and NuGet packages all age on separate clocks, so track them together.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Reporting the runtime you are actually on",
+                                            "language": "csharp",
+                                            "code": "using System.Runtime.InteropServices;\n\n// Includes the patch version, which is what security advisories refer to.\nConsole.WriteLine(RuntimeInformation.FrameworkDescription);\nConsole.WriteLine(Environment.Version.Major); // Output 1: 11"
+                                        },
+                                        {
+                                            "title": "Surfacing an unsupported SDK",
+                                            "language": "xml",
+                                            "code": "<PropertyGroup>\n  <CheckSdkVulnerabilities>true</CheckSdkVulnerabilities>\n</PropertyGroup>"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Believing STS releases are preview quality, or that LTS releases need no monthly patching.",
+                                        "Shipping self-contained apps and never republishing, so runtime security fixes never reach them.",
+                                        "Starting the upgrade in the month support ends, with no room for surprises."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "List the services of a system you know with their target framework, how they are deployed and who patches the runtime. Put an upgrade date on each.",
+                                        "starterCode": "Service | Target framework | Deployment | Who patches | Upgrade by",
+                                        "hints": [
+                                            "Self-contained services patch only when rebuilt.",
+                                            "Check the base image tag as well as the project file."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": ".NET releases, patches and support",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/releases-and-support",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "27.4.1.1.2",
                                     "level": "subsection",
                                     "title": "Upgrading Target Frameworks",
                                     "parentId": "27.4.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A small version upgrade is a change of TargetFramework plus everything that moves with it: the SDK in global.json and CI, container base images, Microsoft packages that track the framework version, analyzers and hosting platform support. Upgrade them together, in a branch that does nothing else, so a failure has one explanation.\n\nRead the breaking changes list before compiling, not after. The compiler finds source breaks, but behavioural changes compile cleanly and differ at run time. .NET 11 examples: DateOnly and TimeOnly TryParse now throw for some invalid input, Math.Round results changed where the old ones were not correctly rounded, named mutexes default to user scope on Unix, and ZIP and TAR reading now verify checksums. A test suite with real inputs is what detects these.\n\n.NET 11 also raised the minimum hardware. On x86 and x64 the runtime now needs the x86-64-v2 instruction set and refuses to start without it, which matters for old servers and some virtual machine configurations that hide CPU features. Check the target hosts, not the build agent.\n\nYou can upgrade in layers. The new SDK can build projects that still target the older framework, which surfaces new warnings first. Then retarget libraries and applications from the bottom of the dependency graph upward. A net11.0 project can reference net10.0 libraries, not the reverse. Libraries with consumers on several versions use TargetFrameworks and, where needed, conditional compilation; each extra target is something to test.\n\nRoll out like any other release: canary it, compare latency, memory and GC metrics with the old version, and keep the previous image ready. Runtime defaults change between versions, so a service can be functionally identical and still use memory differently. Deal with new obsoletion warnings deliberately rather than suppressing them all to get a green build.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Multi-targeting a shared library",
+                                            "language": "xml",
+                                            "code": "<PropertyGroup>\n  <TargetFrameworks>net10.0;net11.0</TargetFrameworks>\n</PropertyGroup>"
+                                        },
+                                        {
+                                            "title": "Using a newer API where it exists",
+                                            "language": "csharp",
+                                            "code": "#if NET11_0_OR_GREATER\nConsole.WriteLine(\"built for net11 or later\"); // Output 1: built for net11 or later\n#else\nConsole.WriteLine(\"built for an older target\");\n#endif",
+                                            "expectedOutput": "built for net11 or later",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Changing TargetFramework but leaving CI or container images on the old version, so the deployed app cannot start.",
+                                        "Assuming a clean compile means compatible behaviour.",
+                                        "Upgrading the framework and refactoring in one change, so regressions cannot be attributed."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write the checklist for moving one service from net10.0 to net11.0, including how you would detect a behavioural change and how you would go back.",
+                                        "starterCode": "1. SDK and global.json\n2. ...",
+                                        "hints": [
+                                            "Include hosts, images and pipeline, not only project files.",
+                                            "Name the metrics you will compare."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Breaking changes in .NET 11",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/compatibility/11",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Minimum hardware requirements updated in .NET 11",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/compatibility/jit/11/minimum-hardware-requirements",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": ".NET releases, patches and support",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/releases-and-support",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -559,32 +1119,87 @@
                                     "level": "subsection",
                                     "title": "What Does Not Carry Over",
                                     "parentId": "27.4.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Moving from .NET Framework is a port, not a version upgrade, because .NET is a different runtime and some technologies were intentionally left behind. Find these first: they decide the cost, and no amount of retargeting fixes them.\n\nApplication domains cannot be created; isolate with separate processes or containers, and use AssemblyLoadContext to load and unload plug-ins. AppDomain.CreateDomain throws PlatformNotSupportedException. Remoting is gone, and so are delegate BeginInvoke and EndInvoke, which fail at run time, not at compile time. Replace them with tasks, and cross-process calls with HTTP, gRPC or pipes. Code Access Security and security transparency are not security boundaries any more; rely on the operating system and containers. COM+ (System.EnterpriseServices), Windows Workflow Foundation and XSLT script blocks are unavailable. There are community projects, CoreWF for workflows and CoreWCF for hosting WCF services.\n\nBeyond that list, whole application models differ. ASP.NET Web Forms has no equivalent in ASP.NET Core and needs a rewrite of the UI. MVC and Web API move to ASP.NET Core with real changes to startup, configuration and the request pipeline, and HttpContext.Current no longer exists. web.config application settings give way to the configuration system. Windows Forms and WPF do run on modern .NET, on Windows only.\n\nBinaryFormatter is the trap hiding in data: the implementation was removed in .NET 9 because it cannot be made safe, so anything stored with it needs a migration plan. Behaviour also shifts quietly. Culture comparison uses ICU instead of Windows NLS, the default Encoding is UTF-8, and code pages need a provider.\n\nInventory dependencies early. A third-party library with no .NET version can block everything. The Microsoft.Windows.Compatibility package brings back many Windows APIs, but code that uses it stays tied to Windows.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Replacing a delegate BeginInvoke",
+                                            "language": "csharp",
+                                            "code": "Func<int, int> square = x => x * x;\n\ntry\n{\n    square.BeginInvoke(3, null, null);\n}\ncatch (PlatformNotSupportedException)\n{\n    Console.WriteLine(\"not supported\"); // Output 1: not supported\n}\n\n// The modern equivalent for CPU-bound work.\nvar result = await Task.Run(() => square(3));\nConsole.WriteLine(result); // Output 2: 9",
+                                            "expectedOutput": "not supported\n9",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Estimating from lines of code instead of from the blocked technologies and dependencies.",
+                                        "Assuming that code which compiles will run; some APIs exist and throw at run time.",
+                                        "Leaving BinaryFormatter data in a database or cache until the cutover."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Take a .NET Framework application you know and list each unavailable technology it uses, its replacement and whether that replacement changes behaviour or contracts.",
+                                        "starterCode": "Technology | Where used | Replacement | Contract change?",
+                                        "hints": [
+                                            "Search for AppDomain, BeginInvoke, BinaryFormatter and ServiceHost.",
+                                            "Check third-party packages for a netstandard or modern target."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": ".NET Framework technologies unavailable on .NET",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/porting/net-framework-tech-unavailable",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Port from .NET Framework to .NET",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/porting/framework-overview",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "27.4.2.1.2",
                                     "level": "subsection",
                                     "title": "Incremental Migration Strategies",
                                     "parentId": "27.4.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A big-bang rewrite delivers nothing until the end, competes with ongoing feature work and discovers the hard parts last. An incremental migration keeps one production system working and moves it piece by piece.\n\nStart by preparing inside .NET Framework, where every step ships. Convert to SDK-style projects and PackageReference, retarget to 4.7.2 or later, update dependencies and add tests around the behaviour you must preserve. Then move libraries bottom-up through the dependency graph. A library that both worlds need can target .NET Standard 2.0, the last version .NET Framework supports, or multi-target when it needs newer APIs on one side. New projects should not target .NET Standard unless a Framework consumer exists.\n\nFor web applications, use the strangler fig pattern. A new ASP.NET Core application sits in front, handles the routes already migrated and forwards everything else to the old application with a reverse proxy such as YARP. Each route moves when it is ready, and moving it back is a routing change. The System.Web adapters help share code that used HttpContext, and can share session and authentication between the two applications during the transition.\n\nThe cost of running two applications is real: two deployments, shared sign-in, and a database both write to, which calls for the expand and contract discipline from the previous lesson. Set a finishing date and track the remaining routes, or the temporary proxy becomes permanent architecture.\n\nDesktop apps usually migrate as a whole, after their libraries. Tools can do much of the mechanical work: Microsoft now recommends GitHub Copilot modernization, with Upgrade Assistant as the older fallback. Treat their output as a draft to review. And some code should not move at all. A module about to be retired can stay on Framework behind an API, since .NET Framework 4.8 remains supported as part of Windows.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A library both runtimes can use",
+                                            "language": "xml",
+                                            "code": "<PropertyGroup>\n  <!-- One assembly for .NET Framework 4.7.2+ and modern .NET. -->\n  <TargetFramework>netstandard2.0</TargetFramework>\n</PropertyGroup>"
+                                        },
+                                        {
+                                            "title": "Forwarding what is not migrated yet",
+                                            "language": "json",
+                                            "code": "{\n    \"ReverseProxy\": {\n        \"Routes\": {\n            \"legacy\": { \"ClusterId\": \"framework\", \"Order\": 1000, \"Match\": { \"Path\": \"{**catch-all}\" } }\n        },\n        \"Clusters\": {\n            \"framework\": { \"Destinations\": { \"d1\": { \"Address\": \"https://legacy.internal/\" } } }\n        }\n    }\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Freezing features for a rewrite whose first production use is the end of the project.",
+                                        "Migrating from the top of the dependency graph, so nothing compiles until everything below is done.",
+                                        "Never removing the last routes, so two applications must be operated forever."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Draw the dependency graph of a solution with a web app, two services and a shared data library. Give the order of migration and the target of each library at each step.",
+                                        "starterCode": "Step | Project | Target before | Target after",
+                                        "hints": [
+                                            "Leaf libraries go first.",
+                                            "A library with both kinds of consumer needs netstandard2.0 or two targets."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Port from .NET Framework to .NET",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/porting/framework-overview",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Incremental ASP.NET to ASP.NET Core migration",
+                                            "url": "https://learn.microsoft.com/en-us/aspnet/core/migration/inc/overview",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
