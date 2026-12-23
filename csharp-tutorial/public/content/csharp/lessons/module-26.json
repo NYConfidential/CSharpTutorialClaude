@@ -28,48 +28,123 @@
                                     "level": "subsection",
                                     "title": "Single Responsibility and Open-Closed",
                                     "parentId": "26.1.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Single Responsibility says a class should have one reason to change. A reason to change is a person or policy that can ask for a different behaviour: finance changes how tax is rounded, operations changes where invoices are stored. When both live in one class, a storage change forces you to retest tax rules, and two teams collide in the same file. The principle is not \"one method per class\". Splitting by verb (InvoiceValidator, InvoiceSaver, InvoiceMapper) often produces classes that always change together, which is worse: the logic is still coupled, only now it is spread across five files.\n\nOpen-Closed says you should be able to add behaviour by adding code, not by editing code that already works. In C# that usually means an interface or delegate with several implementations, chosen at composition time. The point is risk: a new discount rule written as a new class cannot break the old rules, and it can ship behind configuration.\n\nThe trade-off is that extension points are guesses about the future. An interface fixes one axis of change. If the next requirement varies along a different axis (the rule now needs customer history, say), every implementation has to change and the abstraction has cost you more than a switch would have. A good practice is to wait for the second or third real variant, then extract the seam where the variants actually differ.\n\nClosed hierarchies are the honest alternative. When the set of cases is fixed and the operations vary, a switch over records (or a C# 15 union on .NET 11) is clearer, and the compiler can tell you when a case is unhandled. Adding an operation is then a new method; adding a case means editing each switch. Interfaces make the opposite trade: adding a case is cheap, adding an operation touches every implementation.\n\nA real example: a pricing service with a 400 line method and a \"type\" string. Every campaign adds a branch, and regressions appear in unrelated campaigns because branches share local variables. Moving each campaign to its own rule class with a narrow input isolates them, and each gets its own tests.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Adding a rule without editing the calculator",
+                                            "language": "csharp",
+                                            "code": "var rules = new IDiscountRule[] { new LoyaltyDiscount(), new BulkDiscount() };\nvar calculator = new PriceCalculator(rules);\n\nvar order = new Order(Total: 200m, Items: 12, IsMember: true);\nConsole.WriteLine(calculator.Price(order)); // Output 1: 180.00\n\nrecord Order(decimal Total, int Items, bool IsMember);\n\ninterface IDiscountRule\n{\n    decimal DiscountFor(Order order);\n}\n\nclass LoyaltyDiscount : IDiscountRule\n{\n    public decimal DiscountFor(Order o) => o.IsMember ? o.Total * 0.05m : 0;\n}\n\nclass BulkDiscount : IDiscountRule\n{\n    public decimal DiscountFor(Order o) => o.Items >= 10 ? 10m : 0;\n}\n\nclass PriceCalculator(IEnumerable<IDiscountRule> rules)\n{\n    // A new rule is a new class; this method never changes.\n    public decimal Price(Order order) =>\n        order.Total - rules.Sum(r => r.DiscountFor(order));\n}",
+                                            "expectedOutput": "180.00",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Splitting one policy into many tiny classes that always change together, so every change now touches five files.",
+                                        "Adding an interface for a variation that never arrives; readers pay the indirection forever.",
+                                        "Extension points whose implementations depend on the order they run in, with nothing that states or tests that order."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Refactor the shipping method so a new carrier can be added without editing the calculator. Keep the printed result the same.",
+                                        "starterCode": "Console.WriteLine(Shipping(\"road\", 10));\n\nstatic decimal Shipping(string carrier, decimal kg) =>\n    carrier switch\n    {\n        \"road\" => 5 + kg * 1m,\n        \"air\" => 20 + kg * 3m,\n        _ => throw new ArgumentException(\"unknown carrier\"),\n    };",
+                                        "hints": [
+                                            "Give each carrier a type that implements one interface with a Cost method.",
+                                            "Look carriers up in a dictionary keyed by name; decide what an unknown name should do."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Architectural principles",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/architecture/modern-web-apps-azure/architectural-principles",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "26.1.1.1.2",
                                     "level": "subsection",
                                     "title": "Substitution and Interface Segregation",
                                     "parentId": "26.1.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Liskov Substitution says code written against a base type must keep working with any subtype. It is a promise about behaviour, not signatures, and the compiler checks only the signatures. A subtype breaks it when it demands more than the base did (rejects inputs the base accepted), promises less (returns null where the base never did), or breaks an invariant or history rule (an immutable-looking object that changes). The classic .NET case is that an array implements IList<T> but Add throws NotSupportedException. The framework documents this and exposes IsReadOnly, so callers must check: that is a contract with a hole in it, and you should not copy the pattern.\n\nThe symptom in a codebase is a type test: if (repository is ReadOnlyRepository) skip the save. Each such check means the abstraction is lying, and every new caller has to learn the exception. The usual repair is not a cleverer hierarchy but a smaller interface.\n\nThat is Interface Segregation: a client should not depend on members it does not use. .NET's collection interfaces show it: IEnumerable<T>, IReadOnlyCollection<T>, IReadOnlyList<T>. A method that only iterates should ask for IEnumerable<T>; one that needs the count should ask for IReadOnlyCollection<T> and not enumerate twice. A wide interface couples every implementer to every client: adding a member for one consumer breaks all implementers and every test fake.\n\nThe trade-off is fragmentation. Twenty one-method interfaces make it hard to see what a component offers, and constructors fill with parameters. Segregate by role, meaning by what a particular client needs together, rather than one method each. A delegate is often enough when the role is a single operation.\n\nDefault interface members (C# 8 and later) let you add a member without breaking implementers, but they do not repair a wide interface. A default that throws NotSupportedException is a substitution violation created on purpose.\n\nA real situation: a reporting job is handed the same repository interface as the write path, and against the read replica Delete fails at run time. Giving the job a read-only interface turns that production error into a compile error.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Ask only for the role you need",
+                                            "language": "csharp",
+                                            "code": "var store = new OrderStore();\nstore.Save(\"A-1\");\nstore.Save(\"A-2\");\n\nnew Report(store).Print(); // prints below\n\n// The report cannot call Save: its interface has no such member.\ninterface IOrderReader\n{\n    IReadOnlyList<string> All();\n}\n\ninterface IOrderWriter\n{\n    void Save(string id);\n}\n\nclass OrderStore : IOrderReader, IOrderWriter\n{\n    private readonly List<string> _ids = [];\n\n    public void Save(string id) => _ids.Add(id);\n\n    public IReadOnlyList<string> All() => _ids.AsReadOnly();\n}\n\nclass Report(IOrderReader reader)\n{\n    public void Print() => Console.WriteLine(string.Join(\", \", reader.All())); // Output 1: A-1, A-2\n}",
+                                            "expectedOutput": "A-1, A-2",
+                                            "runnable": true
+                                        },
+                                        {
+                                            "title": "A contract the compiler cannot check",
+                                            "language": "csharp",
+                                            "code": "IList<int> numbers = new[] { 1, 2, 3 };\n\nConsole.WriteLine(numbers.IsReadOnly); // Output 1: True\ntry\n{\n    numbers.Add(4);\n}\ncatch (NotSupportedException ex)\n{\n    Console.WriteLine(ex.GetType().Name); // Output 2: NotSupportedException\n}\n\n// Writing an element is still allowed on an array.\nnumbers[0] = 10;\nConsole.WriteLine(numbers[0]); // Output 3: 10",
+                                            "expectedOutput": "True\nNotSupportedException\n10",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Overriding a method to throw NotSupportedException, so the failure moves from compile time to production.",
+                                        "Returning a List<T> typed as IReadOnlyList<T> and assuming nobody can cast it back and mutate it.",
+                                        "Tightening a precondition in an override, which breaks callers that only know the base type."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "A Bird base class has a Fly method, and Penguin throws from it. Redesign the types so no caller can ask a penguin to fly.",
+                                        "starterCode": "Bird[] birds = [new Sparrow()];\nforeach (var bird in birds)\n    Console.WriteLine(bird.Fly());\n\nclass Bird\n{\n    public virtual string Fly() => \"flying\";\n}\n\nclass Sparrow : Bird { }\n\nclass Penguin : Bird\n{\n    public override string Fly() => throw new NotSupportedException();\n}",
+                                        "hints": [
+                                            "Move Fly out of Bird into a separate role interface.",
+                                            "Callers that need flight should accept the interface, not Bird."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Architectural principles",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/architecture/modern-web-apps-azure/architectural-principles",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "26.1.1.1.3",
                                     "level": "subsection",
                                     "title": "Dependency Inversion",
                                     "parentId": "26.1.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Dependency Inversion says high-level policy should not depend on low-level detail; both should depend on an abstraction, and the policy should own that abstraction. The second half is what people miss. An IEmailClient that mirrors the SMTP library's options, declared next to the SMTP code, inverts nothing: your order logic still changes when the library does. An INotifyCustomer declared with the order logic, in the order logic's words, does invert it. The dependency arrow in the project graph now points from infrastructure to the core.\n\nIt is easy to confuse three things. Dependency Inversion is a design rule about which way source code depends. Dependency injection is a technique: something else passes in the collaborators (M19.L1). A container is a library that automates that passing. You can inject a concrete SqlConnection and invert nothing, or follow the principle with plain constructor calls and no container.\n\nThe benefits are that policy can be tested without the database, and the detail can be replaced. The second is usually oversold, since few teams swap databases. The first is real, and so is keeping vendor types out of domain code so that an SDK upgrade stays in one project.\n\nCosts: every abstraction adds a jump when reading, and a fake can pass tests while the real implementation behaves differently (case sensitivity in queries, transaction rules). Do not abstract what is stable and cheap to use for real, such as string formatting or List<T>. For time, .NET 8 already gives you TimeProvider, and for HTTP you can replace the handler under HttpClient, so home-made wrappers are rarely needed.\n\nA common failure is the leaky port: an interface that returns IQueryable<T>. The high-level code now depends on the query provider's translation rules, and a harmless-looking expression fails only against the real database. Return results in domain terms instead.\n\nIn a large solution, enforce the direction by project references: the domain project references no infrastructure package, so a violation does not compile.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "The policy owns the abstraction",
+                                            "language": "csharp",
+                                            "code": "var notifier = new ConsoleNotifier();\nvar service = new OrderService(notifier);\n\n// prints below\nservice.Place(\"A-42\");\n\n// Declared by the order policy, in the order policy's words.\ninterface INotifyCustomer\n{\n    void OrderPlaced(string orderId);\n}\n\nclass OrderService(INotifyCustomer notify)\n{\n    public void Place(string orderId) => notify.OrderPlaced(orderId);\n}\n\n// The detail depends on the policy's interface, not the reverse.\nclass ConsoleNotifier : INotifyCustomer\n{\n    public void OrderPlaced(string orderId) =>\n        Console.WriteLine($\"Mail: order {orderId} received\"); // Output 1: Mail: order A-42 received\n}",
+                                            "expectedOutput": "Mail: order A-42 received",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Declaring the interface in the infrastructure project and copying the vendor API, so the core still depends on the vendor.",
+                                        "Creating one interface per class by habit; most have a single implementation and hide nothing.",
+                                        "Exposing IQueryable<T> or vendor exceptions through the abstraction, which leaks the detail it was meant to hide."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "InvoiceJob creates its own file writer. Invert the dependency so the job can be tested without touching disk.",
+                                        "starterCode": "new InvoiceJob().Run(\"INV-1\");\n\nclass InvoiceJob\n{\n    public void Run(string id) => new FileSink().Write($\"invoice {id}\");\n}\n\nclass FileSink\n{\n    public void Write(string text) => Console.WriteLine(text);\n}",
+                                        "hints": [
+                                            "Name the interface after what the job needs, not after files.",
+                                            "Pass it through the constructor and write an in-memory implementation for the test."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Architectural principles",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/architecture/modern-web-apps-azure/architectural-principles",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Dependency injection guidelines",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/extensions/dependency-injection/guidelines",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -92,48 +167,135 @@
                                     "level": "subsection",
                                     "title": "Strategy and Decorator",
                                     "parentId": "26.1.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Strategy swaps an algorithm behind one contract; Decorator wraps an object that has the same contract to add behaviour around it. They look alike in a diagram and differ in intent: a strategy replaces what happens, a decorator adds to it and passes the call on.\n\nIn modern C# a single-method strategy is often just a delegate: Comparison<T>, Func<Order, decimal>, or an IComparer<T> when it needs state or a name. Define an interface when the strategy has several members, needs its own dependencies, or must be discovered through the container. Keyed services (.NET 8) let you register several implementations under keys and resolve by name, which replaces many hand-written factories, though resolving by key inside business code is still service location.\n\nDecorators are how cross-cutting behaviour stays out of the core: caching, retries, logging, authorisation, metrics. The framework is full of them. A BufferedStream or GZipStream wraps a Stream, and a DelegatingHandler wraps the next HTTP handler. Order matters and is part of the behaviour. Retry outside logging records each logical call once; logging inside retry records each attempt. Caching outside authorisation can serve one user's data to another, which is a real security bug.\n\nThe built-in container has no first-class decorate method, so you register a factory that builds the chain, or use a library. Lifetimes must agree: a singleton decorator around a scoped service captures the scope (M19.L1).\n\nCosts: stack traces get longer, a wide interface makes every decorator forward many members, and one forgotten forward silently drops behaviour. Identity also changes: a type test for the inner class fails once it is wrapped. If an interface has twelve methods, a decorator is a sign to split it first.\n\nA real situation: a product lookup gained caching, then retries, then tracing, all inside one method with flags. Splitting into three decorators made each testable alone and made the order an explicit line in the composition root, where a reviewer can see and question it.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Decorator order changes what you observe",
+                                            "language": "csharp",
+                                            "code": "ILookup lookup = new Logging(new Caching(new Database()));\n\nConsole.WriteLine(lookup.Get(7)); // printed after the log and db lines\n// second call never reaches the database\nConsole.WriteLine(lookup.Get(7));\n\ninterface ILookup\n{\n    string Get(int id);\n}\n\nclass Database : ILookup\n{\n    public string Get(int id)\n    {\n        Console.WriteLine(\"db hit\"); // Output 2: db hit\n        return $\"product {id}\";\n    }\n}\n\nclass Caching(ILookup inner) : ILookup\n{\n    private readonly Dictionary<int, string> _cache = [];\n\n    public string Get(int id) =>\n        _cache.TryGetValue(id, out var hit) ? hit : _cache[id] = inner.Get(id);\n}\n\nclass Logging(ILookup inner) : ILookup\n{\n    public string Get(int id)\n    {\n        Console.WriteLine($\"get {id}\"); // Output 1: get 7\n        return inner.Get(id);\n    }\n}",
+                                            "expectedOutput": "get 7\ndb hit\nproduct 7\nget 7\nproduct 7",
+                                            "runnable": true
+                                        },
+                                        {
+                                            "title": "A strategy as a delegate",
+                                            "language": "csharp",
+                                            "code": "string[] names = [\"beta\", \"Alpha\", \"gamma\"];\n\nPrint(StringComparer.Ordinal.Compare); // prints below\nPrint(StringComparer.OrdinalIgnoreCase.Compare);\n\nvoid Print(Comparison<string> strategy)\n{\n    string[] copy = [.. names];\n    Array.Sort(copy, strategy);\n    Console.WriteLine(string.Join(' ', copy));\n    // Output 1: Alpha beta gamma\n}",
+                                            "expectedOutput": "Alpha beta gamma\nAlpha beta gamma",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Putting a cache decorator outside an authorisation decorator, so cached results skip the permission check.",
+                                        "Forwarding only some members in a decorator, which silently loses behaviour such as disposal.",
+                                        "Creating an interface and a class for a strategy that is a one-line lambda."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Add a retry decorator to the sender so one failure is retried once, without changing Flaky.",
+                                        "starterCode": "ISender sender = new Flaky();\ntry\n{\n    sender.Send(\"hi\");\n}\ncatch (IOException)\n{\n    Console.WriteLine(\"failed\");\n}\n\ninterface ISender\n{\n    void Send(string text);\n}\n\nclass Flaky : ISender\n{\n    private int _calls;\n\n    public void Send(string text)\n    {\n        if (_calls++ == 0)\n            throw new IOException();\n        Console.WriteLine($\"sent {text}\");\n    }\n}",
+                                        "hints": [
+                                            "The retry class implements ISender and takes an ISender.",
+                                            "Catch only the failures that are safe to repeat."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Dependency injection in .NET",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/extensions/dependency-injection/overview",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Architectural principles",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/architecture/modern-web-apps-azure/architectural-principles",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "26.1.2.1.2",
                                     "level": "subsection",
                                     "title": "Factory and Builder",
                                     "parentId": "26.1.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A factory owns the decision of which object to create and how. A builder assembles one complex object step by step. Both exist because constructors stop working when creation needs a runtime choice, many optional parts, or validation across parts.\n\nBefore writing either, check what C# already gives you. Object initializers, required members and init accessors cover most optional-parts cases with compile-time checking: a required property that is not set is a compile error, while a forgotten builder call is at best a runtime error. Records with with-expressions cover small variations. A static factory method with a clear name (TimeSpan.FromSeconds) beats overloaded constructors, can return a cached instance or a subtype, and can be async, which a constructor cannot.\n\nIn a DI application the container is already a factory. You need your own when the choice depends on runtime data, such as creating a payment provider from the order's country. Inject a factory interface or a Func rather than IServiceProvider, so dependencies stay visible. If the factory creates disposable objects, decide who disposes them: the container does not track instances your factory news up, and it does track transients it resolves, which can pile up in the root provider (M19.L1).\n\nBuilders earn their place when construction has stages or produces an immutable result: StringBuilder, the host builder, a query or test-data builder. The design questions are whether Build can be called twice, and whether later mutation of the builder affects objects already built. Copy collections in Build; handing out the builder's own list is a classic aliasing bug.\n\nValidation belongs in Build or the factory method, so an invalid object never exists. Report all problems together when the input comes from a user or configuration.\n\nThe cost of builders is ceremony and a second API that must be kept in step with the type. A test-data builder is often worth it, because hundreds of tests stop depending on the constructor's exact parameter list. A production builder for a type with three fields is not.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A builder that copies on Build",
+                                            "language": "csharp",
+                                            "code": "var builder = new QueryBuilder(\"orders\").Where(\"total > 10\");\nvar first = builder.Build();\n\nbuilder.Where(\"paid = 1\");\nvar second = builder.Build();\n\nConsole.WriteLine(first); // Output 1: orders: total > 10\nConsole.WriteLine(second); // Output 2: orders: total > 10 AND paid = 1\n\nclass Query(string table, IReadOnlyList<string> filters)\n{\n    public override string ToString() =>\n        $\"{table}: {string.Join(\" AND \", filters)}\";\n}\n\nclass QueryBuilder(string table)\n{\n    private readonly List<string> _filters = [];\n\n    public QueryBuilder Where(string filter)\n    {\n        _filters.Add(filter);\n        return this;\n    }\n\n    // The copy keeps earlier results from changing later.\n    public Query Build() => new(table, [.. _filters]);\n}",
+                                            "expectedOutput": "orders: total > 10\norders: total > 10 AND paid = 1",
+                                            "runnable": true
+                                        },
+                                        {
+                                            "title": "A named factory method that validates",
+                                            "language": "csharp",
+                                            "code": "Console.WriteLine(Percentage.FromFraction(0.25m)); // Output 1: 25%\ntry\n{\n    Percentage.FromFraction(2m);\n}\ncatch (ArgumentOutOfRangeException ex)\n{\n    Console.WriteLine(ex.ParamName); // Output 2: fraction\n}\n\nrecord Percentage\n{\n    private readonly decimal _fraction;\n\n    private Percentage(decimal fraction) => _fraction = fraction;\n\n    public static Percentage FromFraction(decimal fraction)\n    {\n        ArgumentOutOfRangeException.ThrowIfLessThan(fraction, 0);\n        ArgumentOutOfRangeException.ThrowIfGreaterThan(fraction, 1);\n        return new Percentage(fraction);\n    }\n\n    public override string ToString() => $\"{_fraction * 100:0}%\";\n}",
+                                            "expectedOutput": "25%\nfraction",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Returning the builder's internal list from Build, so later calls mutate objects already handed out.",
+                                        "Injecting IServiceProvider as an all-purpose factory, which hides what a class really needs.",
+                                        "Writing a builder where required and init members would give the same guarantee at compile time."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write a factory method for an EmailAddress type that rejects text without an @, so an invalid instance cannot exist.",
+                                        "starterCode": "var address = new EmailAddress { Value = \"not-an-address\" };\nConsole.WriteLine(address.Value);\n\nclass EmailAddress\n{\n    public required string Value { get; init; }\n}",
+                                        "hints": [
+                                            "Make the constructor private.",
+                                            "Return a result or throw from one static method, and keep the property get-only."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Dependency injection guidelines",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/extensions/dependency-injection/guidelines",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "26.1.2.1.3",
                                     "level": "subsection",
                                     "title": "Mediator and Observer",
                                     "parentId": "26.1.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Observer lets an object announce that something happened without knowing who listens. Mediator moves the conversation between several objects into one place, so they do not reference each other.\n\n.NET has observer built in three ways. Events are the lightweight form: synchronous, run on the publisher's thread, in subscription order. An exception in one handler stops the remaining handlers and surfaces in the publisher. IObservable<T> and IObserver<T> add completion, errors and unsubscription through IDisposable, and are the base for Reactive Extensions. System.Threading.Channels (M11) decouples in time: the publisher writes, a consumer reads at its own pace, and a bounded channel applies back-pressure.\n\nThe main hazard of events is lifetime. A subscription is a reference from publisher to subscriber, so a long-lived publisher keeps every subscriber alive until it unsubscribes. That is the most common managed memory leak in UI and singleton code. An async void handler is the second hazard: the publisher cannot await it, and its exception escapes to the synchronisation context or crashes the process.\n\nIn .NET applications \"mediator\" usually means a library where you send a request object and a handler runs, with behaviours around it for validation or logging. It gives a uniform pipeline and keeps controllers thin. The price is indirection: \"go to definition\" lands on an interface, a missing handler fails at run time, and the call graph disappears. If each request has exactly one handler, calling that class directly does the same with less machinery, and decorators can provide the pipeline. MediatR, the best known library, moved to commercial licensing in 2025, so check the licence before adopting or upgrading it.\n\nA mediator can also become a god object when coordination rules collect in it. Keep it routing, not deciding.\n\nUse events inside a component, a channel or queue when the work can happen later, and a durable message broker when it must survive a restart (M26.L3). An in-memory publish is not reliable delivery: a crash loses whatever was not yet handled.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "One failing handler stops the others",
+                                            "language": "csharp",
+                                            "code": "var order = new Order();\norder.Placed += () => Console.WriteLine(\"email\"); // Output 1: email\norder.Placed += () => throw new InvalidOperationException();\norder.Placed += () => Console.WriteLine(\"audit\");\n\ntry\n{\n    order.Place();\n}\ncatch (InvalidOperationException)\n{\n    Console.WriteLine(\"audit never ran\"); // Output 2: audit never ran\n}\n\nclass Order\n{\n    public event Action? Placed;\n\n    public void Place() => Placed?.Invoke();\n}",
+                                            "expectedOutput": "email\naudit never ran",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Never unsubscribing from a long-lived publisher, which keeps every subscriber alive.",
+                                        "Using async void handlers, so the publisher cannot wait and an exception can end the process.",
+                                        "Treating in-process publish as reliable messaging; a crash loses the notification."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Change Raise so that every handler runs even if one throws, and report all failures together.",
+                                        "starterCode": "Action handlers = () => Console.WriteLine(\"first\");\nhandlers += () => Console.WriteLine(\"second\");\n\nRaise(handlers);\n\nstatic void Raise(Action handlers) => handlers();",
+                                        "hints": [
+                                            "GetInvocationList returns the individual delegates.",
+                                            "Collect exceptions and throw an AggregateException at the end."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Observer design pattern",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/events/observer-design-pattern",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "System.Threading.Channels",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/extensions/channels",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -148,16 +310,37 @@
                                     "level": "subsection",
                                     "title": "When a Pattern Hurts",
                                     "parentId": "26.1.2.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A pattern is a named solution to a recurring problem. Without the problem it is only extra structure. The cost is paid on every read: more types, more jumps, more places a bug can hide, and a new colleague must learn which parts are essential.\n\nSigns that a pattern is hurting: an interface with exactly one implementation and no test fake; a factory that only calls new; layers that map one object into an identical one; a generic repository over an ORM that hides Include, projections and transactions until everyone adds escape hatches; a mediator where stepping into a request takes five frames of behaviour. Another sign is that a simple feature needs edits in eight files that always change together. That is high coupling spread out, not separation.\n\nSome patterns are already in the language or runtime. Iterator is yield return, observer is events, a singleton is a container lifetime. Hand-writing them adds bugs: the classic double-checked lock is better written as Lazy<T> or a static readonly field.\n\nThe singleton deserves care. A static Instance property is global mutable state: tests share it, order starts to matter, and the dependency is invisible in constructors. A singleton lifetime in the container gives one instance without those problems.\n\nHow to judge: name the change the structure makes cheaper, and estimate how often it happens. If you cannot name one, remove the structure. Prefer the simplest code that expresses today's rules and can be refactored safely, which needs tests at the behaviour level rather than one per class. Refactoring toward a pattern when the second variant appears is usually cheap with modern tooling.\n\nThe opposite failure is real too. A 600 line method with flags, or the same switch repeated in ten places, is asking for a strategy. Judgment is matching structure to the pressure the code is actually under.\n\nIn review, ask \"what would break if we deleted this layer?\" and in interviews be ready to name a pattern you removed and what it bought you.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "The same behaviour with and without ceremony",
+                                            "language": "csharp",
+                                            "code": "// Ceremony: an interface, a factory and a class around one rule.\nITaxFactory factory = new TaxFactory();\nConsole.WriteLine(factory.Create().Apply(100m)); // Output 1: 120.0\n\n// The rule itself is one function until a second variant exists.\nstatic decimal AddTax(decimal net) => net * 1.2m;\nConsole.WriteLine(AddTax(100m)); // Output 2: 120.0\n\ninterface ITax\n{\n    decimal Apply(decimal net);\n}\n\ninterface ITaxFactory\n{\n    ITax Create();\n}\n\nclass Tax : ITax\n{\n    public decimal Apply(decimal net) => net * 1.2m;\n}\n\nclass TaxFactory : ITaxFactory\n{\n    public ITax Create() => new Tax();\n}",
+                                            "expectedOutput": "120.0\n120.0",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Adding a pattern because a future change might need it, with no evidence that it will.",
+                                        "Wrapping an ORM in a generic repository that then has to re-expose everything the ORM can do.",
+                                        "Testing each thin layer with mocks, so refactoring breaks tests although behaviour is unchanged."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Simplify this code to one type while keeping the output. Say which change would justify bringing the interface back.",
+                                        "starterCode": "IGreeter greeter = new GreeterFactory().Create();\nConsole.WriteLine(greeter.Greet(\"Ada\"));\n\ninterface IGreeter\n{\n    string Greet(string name);\n}\n\nclass Greeter : IGreeter\n{\n    public string Greet(string name) => $\"Hello, {name}\";\n}\n\nclass GreeterFactory\n{\n    public IGreeter Create() => new Greeter();\n}",
+                                        "hints": [
+                                            "A function or a single class is enough.",
+                                            "A second greeting chosen at run time would be a reason for a seam."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Architectural principles",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/architecture/modern-web-apps-azure/architectural-principles",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -189,32 +372,74 @@
                                     "level": "subsection",
                                     "title": "Layered and Clean Architecture",
                                     "parentId": "26.2.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Layered architecture splits code by technical role: presentation, business logic and data access. Calls go downward, and so do compile-time dependencies, so business logic references the data project. It is easy to understand and fine for simple systems. Its weakness is that the database sits at the bottom of the graph: entity shapes leak upward, and testing a rule usually drags persistence along.\n\nClean architecture (also called onion or hexagonal, with differences of emphasis) reverses that one arrow. Domain and application logic sit in the centre and declare the interfaces they need. Infrastructure implements them and references inward. The web project is the composition root: it references both and wires them together. The call still goes from a use case to the database at run time, but the source dependency points the other way (M26.L1).\n\nThe benefits are testable rules, vendor types kept at the edge, and compile-time enforcement through project references. The costs are mapping between models, more projects and more navigation. For a service that is mostly reads and writes of records with a few checks, the centre is nearly empty and the rings are pure overhead.\n\nThe usual failures are of discipline. The application layer exposes IQueryable<T> or the ORM's change tracker, so the boundary is cosmetic. Or the domain project is full of property bags while all rules live in services, which gives the ceremony of a domain model without its benefit. A third is a shared \"Common\" project that everything references and that becomes a back door between layers.\n\nA pragmatic line is to start with one project and folders, keep dependencies pointing inward by convention and an architecture test, and split projects when a boundary is being violated or a second host (an API and a worker) needs the same core. Splitting later is mechanical if the arrows were already right.\n\nAn interviewer usually wants you to say what each boundary protects. \"The domain does not reference the database\" is a rule with a purpose; \"we have four projects\" is not.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "The use case owns the port it needs",
+                                            "language": "csharp",
+                                            "code": "var handler = new Register(new MemoryUsers());\n\nConsole.WriteLine(handler.Run(\"ada@example.com\")); // Output 1: True\nConsole.WriteLine(handler.Run(\"ADA@example.com\")); // Output 2: False\n\n// Application layer: no database types appear here.\ninterface IUsers\n{\n    bool Exists(string email);\n    void Add(string email);\n}\n\nclass Register(IUsers users)\n{\n    public bool Run(string email)\n    {\n        if (users.Exists(email))\n            return false;\n        users.Add(email);\n        return true;\n    }\n}\n\n// Infrastructure layer: implements the port and references inward.\nclass MemoryUsers : IUsers\n{\n    private readonly HashSet<string> _emails = new(\n        StringComparer.OrdinalIgnoreCase\n    );\n\n    public bool Exists(string email) => _emails.Contains(email);\n\n    public void Add(string email) => _emails.Add(email);\n}",
+                                            "expectedOutput": "True\nFalse",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Referencing infrastructure packages from the domain project for one convenient attribute, after which the rule erodes.",
+                                        "Returning IQueryable<T> from a port, so query translation failures surface in the application layer.",
+                                        "Adding four projects to a small CRUD service whose domain layer has no rules to protect."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Invert the dependency: PriceService should not know about FileRates. Declare what it needs in its own words.",
+                                        "starterCode": "Console.WriteLine(new PriceService().InEuros(10m));\n\nclass PriceService\n{\n    public decimal InEuros(decimal usd) => usd * new FileRates().Read(\"EUR\");\n}\n\nclass FileRates\n{\n    public decimal Read(string currency) => 0.9m;\n}",
+                                        "hints": [
+                                            "Declare an interface next to PriceService.",
+                                            "Construct the concrete class only in the top-level statements."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Common web application architectures",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/architecture/modern-web-apps-azure/common-web-application-architectures",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "26.2.1.1.2",
                                     "level": "subsection",
                                     "title": "Vertical Slices",
                                     "parentId": "26.2.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A vertical slice organises code by use case instead of by layer. Everything for \"cancel an order\" (the request, validation, the rule, the data access, the response) lives together, in one folder or even one file. The reasoning is that changes arrive as features, so code that changes together should sit together. In a layered codebase one new field touches a controller, a DTO, a service, a repository interface and its implementation.\n\nEach slice may choose its own approach. A simple list screen can project straight from the database to the response. A complex command can use a rich domain object. There is no rule that every request goes through a repository, which removes a lot of pass-through code. Removing a feature is mostly deleting a folder.\n\nThe price is duplication and drift. Two slices may validate an address differently, or query the same tables in two ways, and a schema change has to find them all. The discipline is to share things that are truly domain concepts (a Money type, an order's cancellation rule) and to accept duplication of plumbing. Sharing too early recreates the service layer as a \"helpers\" folder that every slice depends on.\n\nThe rule that keeps slices healthy is that one slice does not call another slice's handler. If two need the same behaviour, move it into the domain model or a small shared service with a clear name. Otherwise slices form a hidden dependency graph that is harder to see than layers were.\n\nSlices and clean architecture are not opposites. A common shape is a shared domain core with inward dependencies, and slices for the application layer around it. Choose based on where change happens: many independent screens favour slices; a few deep rules used by everything favour a strong domain model.\n\nFor a team, slices reduce merge conflicts, since two features rarely edit the same file. They need reviewers who notice the same rule written twice.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Two self-contained features",
+                                            "language": "csharp",
+                                            "code": "var db = new Db();\nAddTask.Handle(db, new AddTask.Request(\"write ADR\"));\nAddTask.Handle(db, new AddTask.Request(\"review\"));\n\nforeach (var title in ListTasks.Handle(db))\n    Console.WriteLine(title);\n// Output 1: review\n// Output 2: write ADR\n\nclass Db\n{\n    public List<string> Tasks { get; } = [];\n}\n\nstatic class AddTask\n{\n    public record Request(string Title);\n\n    public static void Handle(Db db, Request request)\n    {\n        ArgumentException.ThrowIfNullOrWhiteSpace(request.Title);\n        db.Tasks.Add(request.Title);\n    }\n}\n\nstatic class ListTasks\n{\n    // This read needs no domain model, so it does not use one.\n    public static IEnumerable<string> Handle(Db db) => db.Tasks.Order();\n}",
+                                            "expectedOutput": "review\nwrite ADR",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Letting one slice call another slice's handler, which creates hidden coupling and ordering problems.",
+                                        "Copying a business rule into several slices, where the copies then drift apart.",
+                                        "Building a shared helpers folder so large that every change touches it again."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Add a CompleteTask slice that marks a task done without touching the AddTask slice.",
+                                        "starterCode": "var done = new List<string>();\nAddTask.Handle(done, \"ship\");\nConsole.WriteLine(done.Count);\n\nstatic class AddTask\n{\n    public static void Handle(List<string> tasks, string title) =>\n        tasks.Add(title);\n}",
+                                        "hints": [
+                                            "Give the new slice its own request type and handler.",
+                                            "Put only real domain concepts in shared types."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Common web application architectures",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/architecture/modern-web-apps-azure/common-web-application-architectures",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -229,16 +454,37 @@
                                     "level": "subsection",
                                     "title": "Modular Monoliths",
                                     "parentId": "26.2.1.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A modular monolith is one deployable application split into modules with enforced boundaries. Each module owns its business area, its data and a small public surface. It aims to keep most of the design benefit of services (clear ownership, limited blast radius of a change) without the network, partial failure and distributed transactions (M26.L3).\n\nThe boundary is what makes it modular. In .NET the strongest cheap tool is the assembly: make types internal by default and expose a contracts project with the few interfaces, records and events other modules may use. Do not hand out entities. InternalsVisibleTo should be reserved for tests, or it becomes the hole everyone uses. Architecture tests can reject forbidden references that project files allow.\n\nData is the hard part. If module A joins module B's tables, they are one module, whatever the folders say: B cannot change its schema without breaking A. Give each module its own schema, forbid cross-module foreign keys and joins, and get data through the owner's API or keep a local copy updated by events. This costs some consistency and some duplication, which is the same price services pay, only cheaper because a single database transaction is still possible when you truly need it. Every time you use it, note that it is a boundary crossing you would have to redesign on extraction.\n\nCommunication can be direct calls through contracts, which are simple and fail loudly, or in-process events, which decouple but hide the flow and are lost in a crash unless stored (M26.L3, outbox).\n\nThe operational limits are those of one process: one deployment pipeline, shared CPU and memory, and one module's unbounded queue or memory leak affects all. When a module needs independent scaling or release cadence, a clean boundary makes extraction a project rather than a rewrite.\n\nReal situation: a team with three \"modules\" found a shared DbContext with 200 entities. Splitting the context per module surfaced forty cross-area joins that had been invisible.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A module exposes a contract, not its entities",
+                                            "language": "csharp",
+                                            "code": "ICatalog catalog = CatalogModule.Create();\nvar ordering = new Ordering(catalog);\n\nConsole.WriteLine(ordering.Total(\"pen\", 3)); // Output 1: 4.5\n\n// The public surface of the catalog module.\npublic interface ICatalog\n{\n    decimal PriceOf(string sku);\n}\n\npublic static class CatalogModule\n{\n    public static ICatalog Create() => new Catalog();\n\n    // In a real solution this is internal to the catalog assembly.\n    private sealed class Catalog : ICatalog\n    {\n        private readonly Dictionary<string, decimal> _prices = new()\n        {\n            [\"pen\"] = 1.5m,\n        };\n\n        public decimal PriceOf(string sku) => _prices[sku];\n    }\n}\n\nclass Ordering(ICatalog catalog)\n{\n    public decimal Total(string sku, int quantity) =>\n        catalog.PriceOf(sku) * quantity;\n}",
+                                            "expectedOutput": "4.5",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Joining another module's tables, which couples schemas and makes the module boundary fictional.",
+                                        "Publishing entities in the contracts project, so internal model changes break other modules.",
+                                        "Using InternalsVisibleTo between production modules to get around the boundary."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Billing reads the Customer object's mutable list directly. Expose only what billing needs.",
+                                        "starterCode": "var customers = new Customers();\nConsole.WriteLine(customers.All[0].Email);\n\nclass Customer\n{\n    public string Email { get; set; } = \"a@example.com\";\n    public string PasswordHash { get; set; } = \"secret\";\n}\n\nclass Customers\n{\n    public List<Customer> All { get; } = [new()];\n}",
+                                        "hints": [
+                                            "Return a small record with only the billing fields.",
+                                            "Replace the list property with a method on an interface."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Common web application architectures",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/architecture/modern-web-apps-azure/common-web-application-architectures",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -261,32 +507,79 @@
                                     "level": "subsection",
                                     "title": "Entities and Value Objects",
                                     "parentId": "26.2.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Domain modelling starts by asking how two things are told apart. An entity has identity: an order stays the same order when its lines and status change, so equality is by ID. A value object has no identity: ten euros is interchangeable with any other ten euros, so equality is by all its components, and it should be immutable so that sharing it is safe.\n\nValue objects pay off where primitives lose meaning. A method taking (decimal, string, string) invites swapped arguments; a Money or EmailAddress type carries its rules and validates once, at creation. After that every holder knows it is valid.\n\nIn C# a record gives value equality cheaply, with limits worth knowing. Equality compares each field with its default comparer, so a record holding a List<T> compares the list reference, not the contents. With-expressions copy the fields and can bypass constructor validation when a property has an init accessor. A record struct avoids allocation but always has a default value that skipped every constructor. If an invariant matters, keep properties get-only and validate in the constructor, or validate inside the init accessor using field (C# 14).\n\nEntities need more care with equality. Comparing by ID breaks down before the ID is assigned: two new entities with ID 0 look equal. Client-generated IDs such as Guid.CreateVersion7() (.NET 9 and later) avoid that window, and version 7 values are time ordered, which is kinder to database indexes than random ones, although each database orders GUID bytes its own way, so measure. Hash codes must not change while the object is in a set, so base them on the immutable ID only.\n\nThe trade-off is mapping effort: the persistence layer must convert value objects to columns. Use them where rules or confusion exist (money, identifiers, ranges), not for every string. Typed IDs such as record struct OrderId(Guid Value) are a cheap, high-value case.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Value equality, and where records stop",
+                                            "language": "csharp",
+                                            "code": "var a = new Money(10, \"EUR\");\nvar b = new Money(10, \"EUR\");\nConsole.WriteLine(a == b); // Output 1: True\n\n// Lists are compared by reference, not by contents.\nvar x = new Basket([\"pen\"]);\nvar y = new Basket([\"pen\"]);\nConsole.WriteLine(x == y); // Output 2: False\n\ntry\n{\n    new Money(-1, \"EUR\");\n}\ncatch (ArgumentOutOfRangeException ex)\n{\n    Console.WriteLine(ex.ParamName); // Output 3: amount\n}\n\nrecord Money\n{\n    public decimal Amount { get; }\n    public string Currency { get; }\n\n    public Money(decimal amount, string currency)\n    {\n        ArgumentOutOfRangeException.ThrowIfNegative(amount);\n        Amount = amount;\n        Currency = currency;\n    }\n}\n\nrecord Basket(List<string> Items);",
+                                            "expectedOutput": "True\nFalse\namount",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Using a positional record with init properties for a validated value, so a with-expression skips the check.",
+                                        "Basing an entity's hash code on mutable fields, which loses it inside a HashSet.",
+                                        "Assuming record equality looks inside collections; it compares the references."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Make Range a value object that cannot be created with end before start, including through a with-expression.",
+                                        "starterCode": "var range = new Range(1, 5);\nConsole.WriteLine(range with { End = 0 });\n\nrecord Range(int Start, int End);",
+                                        "hints": [
+                                            "Use get-only properties and a constructor that checks.",
+                                            "Without init accessors, a with-expression cannot set the property."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Implement value objects",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/architecture/microservices/microservice-ddd-cqrs-patterns/implement-value-objects",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Design a microservice domain model",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/architecture/microservices/microservice-ddd-cqrs-patterns/microservice-domain-model",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "26.2.2.1.2",
                                     "level": "subsection",
                                     "title": "Aggregates and Invariants",
                                     "parentId": "26.2.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "An aggregate is a cluster of objects treated as one unit for changes. One entity, the root, is the only way in. It exists to protect invariants: rules that must be true after every change, such as \"the order total never exceeds the credit limit\". If outside code can add a line directly to the list, no class can guarantee the rule.\n\nSo the root owns behaviour (AddLine, Submit), keeps collections private, and exposes read-only views. State changes go through methods that check first and mutate second, so a rejected operation leaves the object untouched.\n\nThe aggregate is also the unit of consistency and concurrency. One transaction should change one aggregate, loaded and saved whole, with an optimistic concurrency token on the root. That gives the sizing rule: include what an invariant needs and nothing more. A huge aggregate (a customer with all their orders) loads slowly and makes unrelated users conflict. A tiny one cannot enforce its rule.\n\nReference other aggregates by ID, not by object reference. It stops one save from cascading across the model and keeps boundaries honest. Rules that span aggregates cannot be guaranteed by either; enforce them with a database constraint (unique email), a reservation step, or eventual consistency with a compensating action. Checking in memory and then saving is a race: two requests can both pass the check.\n\nA real situation: a ticketing system checked \"seats sold under capacity\" by counting rows, then inserting. Under load it oversold. Putting a sold count on the event aggregate with a concurrency token made one of the two writers fail and retry.\n\nNot everything needs this. Where there are no invariants, plain data with simple updates is correct, and forcing aggregates on it adds load-and-save cost for nothing. Bulk operations over thousands of rows are also better as set-based commands, with the invariant expressed in the statement itself.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "The root guards the invariant",
+                                            "language": "csharp",
+                                            "code": "var order = new Order(limit: 100m);\norder.AddLine(\"desk\", 80m);\n\ntry\n{\n    order.AddLine(\"chair\", 40m);\n}\ncatch (InvalidOperationException ex)\n{\n    Console.WriteLine(ex.Message); // Output 1: Credit limit exceeded\n}\n\n// The rejected call left the order unchanged.\nConsole.WriteLine($\"{order.Lines.Count} {order.Total}\"); // Output 2: 1 80\n\nclass Order(decimal limit)\n{\n    private readonly List<(string Item, decimal Price)> _lines = [];\n\n    public IReadOnlyList<(string Item, decimal Price)> Lines =>\n        _lines.AsReadOnly();\n\n    public decimal Total => _lines.Sum(l => l.Price);\n\n    public void AddLine(string item, decimal price)\n    {\n        if (Total + price > limit)\n            throw new InvalidOperationException(\"Credit limit exceeded\");\n        _lines.Add((item, price));\n    }\n}",
+                                            "expectedOutput": "Credit limit exceeded\n1 80",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Exposing a settable List<T>, so callers change state without any invariant check.",
+                                        "Making aggregates large enough that unrelated updates collide on the same concurrency token.",
+                                        "Checking a cross-aggregate rule in memory and saving later, which two requests can both pass."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Cap a playlist at 2 tracks. Callers must not be able to add a third through any member.",
+                                        "starterCode": "var playlist = new Playlist();\nplaylist.Tracks.AddRange([\"a\", \"b\", \"c\"]);\nConsole.WriteLine(playlist.Tracks.Count);\n\nclass Playlist\n{\n    public List<string> Tracks { get; } = [];\n}",
+                                        "hints": [
+                                            "Keep the list private and expose a read-only view.",
+                                            "Put the check inside the only method that adds."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Design a microservice domain model",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/architecture/microservices/microservice-ddd-cqrs-patterns/microservice-domain-model",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -301,32 +594,79 @@
                                     "level": "subsection",
                                     "title": "CQRS",
                                     "parentId": "26.2.2.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Command Query Responsibility Segregation means using a different model for changing data than for reading it. Commands express intent (CancelOrder), run business rules and change state. Queries return data shaped for a screen and change nothing.\n\nIt is a spectrum. The mildest form is separate classes in one application over one database: commands load aggregates, queries project straight to DTOs with no tracking. This costs almost nothing and solves a common problem, where one entity model is bent to serve both invariants and twenty list views. The next step is separate read tables or a read replica. The far end is separate stores kept in sync by events, often with event sourcing, which is a different idea that CQRS does not require.\n\nEach step buys independent scaling and shapes optimised for reads, and each adds a synchronisation problem. With asynchronous projection the read side lags. A user saves, the next page reads the old value, and they submit again. You have to design for it: return the new state from the command, read your own writes from the primary, show a pending state, or pass a version the query must reach. Projections also need to be idempotent and rebuildable, because events are redelivered and schemas change.\n\nA frequent misunderstanding is that commands must return nothing. Returning the new ID, a version or a validation result is practical. The useful rule is that a query has no side effects a caller would notice, so it can be retried and cached.\n\nUse full separation when read and write loads or models differ greatly, or many views aggregate data owned by several areas. Do not use it for CRUD with a handful of screens: the eventual consistency, extra storage and operational work (monitoring lag, replaying) will cost more than they return. Having a mediator library with types named Command and Query is not by itself CQRS in any meaningful sense.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A separate read model that lags",
+                                            "language": "csharp",
+                                            "code": "var orders = new Orders();\nvar summary = new Summary();\n\norders.Place(40m);\norders.Place(60m);\nConsole.WriteLine(summary.Total); // Output 1: 0\n\n// A real system runs this in the background, after the commit.\nsummary.Project(orders.Events);\nConsole.WriteLine(summary.Total); // Output 2: 100\n\n// Replaying the same events must not count them twice.\nsummary.Project(orders.Events);\nConsole.WriteLine(summary.Total); // Output 3: 100\n\nrecord Placed(int Seq, decimal Amount);\n\nclass Orders\n{\n    public List<Placed> Events { get; } = [];\n\n    public void Place(decimal amount) =>\n        Events.Add(new(Events.Count + 1, amount));\n}\n\nclass Summary\n{\n    private int _position;\n\n    public decimal Total { get; private set; }\n\n    public void Project(IEnumerable<Placed> events)\n    {\n        foreach (var e in events.Where(e => e.Seq > _position))\n        {\n            Total += e.Amount;\n            _position = e.Seq;\n        }\n    }\n}",
+                                            "expectedOutput": "0\n100\n100",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Ignoring projection lag, so users see stale data after saving and submit again.",
+                                        "Projections that are not idempotent, which double counts when an event is redelivered.",
+                                        "Adopting separate stores for a CRUD system with no read scaling problem."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Add a query model that keeps the number of orders per customer, safe to apply the same event twice.",
+                                        "starterCode": "var events = new[] { (Id: 1, Customer: \"ada\"), (Id: 1, Customer: \"ada\") };\nvar counts = new Dictionary<string, int>();\n\nforeach (var e in events)\n    counts[e.Customer] = counts.GetValueOrDefault(e.Customer) + 1;\n\nConsole.WriteLine(counts[\"ada\"]);",
+                                        "hints": [
+                                            "Remember which event IDs you have applied.",
+                                            "In a database, store that mark in the same transaction as the count."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "CQRS pattern",
+                                            "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/cqrs",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Common web application architectures",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/architecture/modern-web-apps-azure/common-web-application-architectures",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "26.2.2.2.2",
                                     "level": "subsection",
                                     "title": "Domain Events",
                                     "parentId": "26.2.2.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A domain event records something that happened in the domain, in the past tense: OrderSubmitted, PaymentFailed. The aggregate that made the change raises it, and other code reacts. It keeps the aggregate from knowing about email, stock or analytics, and it names a business fact that would otherwise be buried in a method body.\n\nThe key design decision is when handlers run. The usual .NET approach is to collect events on the entity and dispatch them around the save. Dispatching before the commit, inside the same transaction, makes side effects in the same database atomic with the change. Its cost is a longer transaction, and a failing handler rolls back the order. It must never call external systems there: an email cannot be rolled back.\n\nDispatching after the commit keeps the transaction short, but a crash between commit and dispatch loses the reaction. If it must not be lost, write the event to an outbox table in the same transaction and publish from there (M26.L3).\n\nDistinguish domain events from integration events. A domain event is internal, may reference domain types and can change with the model. An integration event leaves the service, is a public contract, carries only stable data, and needs versioning. Publishing the internal type couples every consumer to your model.\n\nPut the facts in the event at the time it happens. A handler that reloads the order later may see newer state. Keep events immutable and clear the collected list after dispatch, or a second save will raise them again.\n\nEvents have a readability cost: the flow is no longer visible in one place, and handler order should not matter. If step two must follow step one and failure must be handled, write it as an explicit use case or a saga. Use events for reactions that are optional to the originator, not to hide its required steps.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Collect events, then dispatch once",
+                                            "language": "csharp",
+                                            "code": "var order = new Order(\"A-1\");\norder.Submit();\norder.Submit();\n\n// Stands in for \"save, then dispatch\".\nforeach (var e in order.TakeEvents())\n    Console.WriteLine(e); // Output 1: OrderSubmitted { OrderId = A-1 }\n\nConsole.WriteLine(order.TakeEvents().Count); // Output 2: 0\n\nrecord OrderSubmitted(string OrderId);\n\nclass Order(string id)\n{\n    private readonly List<object> _events = [];\n    private bool _submitted;\n\n    public void Submit()\n    {\n        if (_submitted)\n            return;\n        _submitted = true;\n        _events.Add(new OrderSubmitted(id));\n    }\n\n    public IReadOnlyList<object> TakeEvents()\n    {\n        object[] taken = [.. _events];\n        _events.Clear();\n        return taken;\n    }\n}",
+                                            "expectedOutput": "OrderSubmitted { OrderId = A-1 }\n0",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Sending email or calling an API from a handler inside the transaction; a rollback cannot take it back.",
+                                        "Publishing internal domain types to other services, which freezes your model.",
+                                        "Relying on handler order for a required sequence instead of writing the sequence explicitly."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Raise AccountLocked after the third failed login, exactly once.",
+                                        "starterCode": "var account = new Account();\nfor (var i = 0; i < 5; i++)\n    account.FailLogin();\n\nConsole.WriteLine(account.Events.Count);\n\nclass Account\n{\n    public List<string> Events { get; } = [];\n    private int _failures;\n\n    public void FailLogin() => _failures++;\n}",
+                                        "hints": [
+                                            "Raise on the transition to locked, not on every call while locked.",
+                                            "Expose the events read-only."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Domain events: design and implementation",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/architecture/microservices/microservice-ddd-cqrs-patterns/domain-events-design-implementation",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -358,32 +698,84 @@
                                     "level": "subsection",
                                     "title": "Queues and Publish-Subscribe",
                                     "parentId": "26.3.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A queue delivers each message to one consumer. Several instances reading the same queue are competing consumers: they share the work, absorb bursts and can be scaled by adding instances. Publish-subscribe delivers a copy to every subscription: the publisher announces a fact and does not know who cares. In most brokers a topic with three subscriptions behaves like three queues, each with its own backlog, retries and dead letters.\n\nThe choice follows meaning. A command (ResizeImage) has one owner and belongs on a queue; the sender expects it to be done once. An event (OrderPlaced) is a past fact that any number of parties may react to. Publishing commands as events leads to two services both \"handling\" a payment; sending events to one queue forces the publisher to know its consumers.\n\nLog-based brokers such as Kafka or Azure Event Hubs work differently. Messages stay in a partitioned log for a retention period and each consumer group keeps its own position. You can replay, and order holds within a partition, but parallelism is capped by the partition count, and one slow or poisoned message blocks its partition unless you move it aside.\n\nAsynchrony buys decoupling in time: the producer keeps working while a consumer is down. It does not remove failure, it relocates it into backlog. Watch the age of the oldest message, not only the count, because a queue of ten messages that are an hour old is worse than a thousand that are a second old. Decide what happens when producers outrun consumers: scale out, shed or apply back-pressure.\n\nCompeting consumers give up ordering. If messages for one order must be processed in sequence, use sessions or a partition key, which serialises that key and limits throughput for hot keys.\n\nThe snippet uses an in-process Channel to show the two shapes; a real system needs a durable broker, since this memory is lost on restart (M11).",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Competing consumers against publish-subscribe",
+                                            "language": "csharp",
+                                            "code": "using System.Threading.Channels;\n\n// Queue: each message is taken by exactly one consumer.\nvar queue = Channel.CreateUnbounded<int>();\nfor (var i = 1; i <= 4; i++)\n    queue.Writer.TryWrite(i);\nqueue.Writer.Complete();\n\nvar handled = 0;\nasync Task Consume()\n{\n    await foreach (var _ in queue.Reader.ReadAllAsync())\n        Interlocked.Increment(ref handled);\n}\n\nawait Task.WhenAll(Consume(), Consume());\nConsole.WriteLine(handled); // Output 1: 4\n\n// Publish-subscribe: every subscription gets its own copy.\nvar billing = new Queue<string>();\nvar email = new Queue<string>();\nforeach (var subscription in new[] { billing, email })\n    subscription.Enqueue(\"OrderPlaced\");\n\nConsole.WriteLine($\"{billing.Count} {email.Count}\"); // Output 2: 1 1",
+                                            "expectedOutput": "4\n1 1",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Publishing a command as an event, so several services each believe they own the action.",
+                                        "Alerting on queue length only, while old messages sit behind a small backlog.",
+                                        "Assuming order is preserved with several competing consumers."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Deliver each published message to every subscriber, so both lists receive both messages.",
+                                        "starterCode": "var audit = new List<string>();\nvar search = new List<string>();\nvar bus = new List<Action<string>> { audit.Add };\n\nforeach (var message in new[] { \"a\", \"b\" })\n    bus[0](message);\n\nConsole.WriteLine($\"{audit.Count} {search.Count}\");",
+                                        "hints": [
+                                            "Register the second subscriber.",
+                                            "Publishing should loop over all subscribers."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Publisher-Subscriber pattern",
+                                            "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/publisher-subscriber",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Competing Consumers pattern",
+                                            "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/competing-consumers",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "26.3.1.1.2",
                                     "level": "subsection",
                                     "title": "Delivery Guarantees",
                                     "parentId": "26.3.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "At-most-once delivery removes the message before processing it, so a crash loses it. At-least-once removes it only after the consumer acknowledges, so a crash or lost acknowledgement makes it arrive again. Exactly-once delivery across a network is not available in general: the sender cannot distinguish a lost message from a lost reply. What you can build is exactly-once effect, at-least-once delivery plus idempotent handling (M26.L3, next section).\n\nIn a peek-lock broker such as Azure Service Bus, receiving locks the message (one minute by default, at most five). Complete removes it, Abandon releases it for redelivery, DeadLetter parks it, and silence lets the lock expire. After the maximum delivery count the message goes to the dead-letter queue. The lock can also be lost through a dropped connection or service maintenance, so even a handler that succeeded may fail to complete and run again.\n\nThat has design consequences. Processing that may outlast the lock needs renewal, or a second consumer starts while the first is still working. Prefetching many messages starts their locks early. Retrying a poison message forever blocks progress, so bound attempts and alert on the dead-letter queue, with a tool and a runbook to inspect and resubmit.\n\nProducers have the same ambiguity. A send that timed out may have succeeded, so resending creates a duplicate. Broker duplicate detection drops resends with the same message ID inside a window (10 minutes by default, up to 7 days, not on the Basic tier). It does nothing about redelivery to the consumer.\n\n\"Exactly once\" in product descriptions usually refers to a boundary: Kafka transactions, for example, cover reads, writes and offsets inside Kafka, not your database or an email. Ask where the guarantee ends.\n\nOrder is a separate guarantee. Retries reorder messages unless the key is processed serially, and dead-lettering one leaves a gap. Handlers should tolerate stale messages by comparing versions.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A lost acknowledgement causes a second delivery",
+                                            "language": "csharp",
+                                            "code": "var queue = new Queue<string>([\"charge order 1\"]);\nvar charges = 0;\nvar attempt = 0;\n\nwhile (queue.TryPeek(out var message))\n{\n    attempt++;\n    charges++;\n\n    // The work succeeded, but the first acknowledgement is lost.\n    if (attempt == 1)\n        continue;\n\n    queue.Dequeue();\n}\n\nConsole.WriteLine($\"attempts={attempt}\"); // Output 1: attempts=2\nConsole.WriteLine($\"charges={charges}\"); // Output 2: charges=2",
+                                            "expectedOutput": "attempts=2\ncharges=2",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Completing the message before the work is done, which silently turns delivery into at-most-once.",
+                                        "Ignoring the dead-letter queue, so failed business operations disappear from view.",
+                                        "Relying on broker duplicate detection to stop duplicate processing after a lock expires."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Change the loop so a message that always fails moves to a dead-letter list after three attempts.",
+                                        "starterCode": "var queue = new Queue<string>([\"bad\"]);\nvar attempts = 0;\n\nwhile (queue.TryPeek(out var message) && attempts < 10)\n{\n    attempts++;\n    // Processing always fails here.\n}\n\nConsole.WriteLine(attempts);",
+                                        "hints": [
+                                            "Count attempts per message.",
+                                            "Remove it from the queue only when you move it aside."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Message transfers, locks and settlement",
+                                            "url": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/message-transfers-locks-settlement",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Duplicate detection",
+                                            "url": "https://learn.microsoft.com/en-us/azure/service-bus-messaging/enable-duplicate-detection",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -398,48 +790,116 @@
                                     "level": "subsection",
                                     "title": "Idempotent Consumers",
                                     "parentId": "26.3.1.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A consumer is idempotent when processing a message again has the same effect as processing it once. Some operations are naturally so: setting a status to Shipped, or an upsert of the full current state. Others are not: adding to a balance, sending mail, creating a row with a new ID.\n\nThe general technique is an inbox: record the message's key in the same transaction as the business change, with a unique constraint on the key. If the insert conflicts, the work was already done and the message is completed. The atomicity is essential. \"Check if processed, do the work, then record\" fails when the process dies between the last two steps, and two concurrent deliveries can both pass the check. Let the database arbitrate.\n\nThe key must be stable across retries and resends: an ID assigned by the producer for the logical operation, or a business key such as (orderId, \"charge\"). A broker-generated ID or a timestamp changes and defeats the check. Keep records at least as long as a message can come back, including manual resubmission from the dead-letter queue weeks later.\n\nExternal side effects cannot join your transaction. Pass an idempotency key to the API if it supports one, which payment providers commonly do. If it does not, record \"in progress\" first, call, record \"done\", and reconcile stale in-progress rows, accepting that some cases need a query or a human.\n\nOrder is not solved by deduplication. If \"cancel\" overtakes \"create\", or an old price update arrives after a new one, compare a version and ignore what is stale.\n\nA real incident shape: a consumer's lock expired during a slow call, a second instance took the message, and customers were charged twice. Lock renewal reduced the frequency; only the unique key removed the bug.\n\nIn the snippet a concurrent set plays the unique constraint. It works inside one process only and is lost on restart.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Claim the key and apply the change as one step",
+                                            "language": "csharp",
+                                            "code": "var account = new Account();\nvar message = new Deposit(\"msg-1\", 50m);\n\naccount.Handle(message);\naccount.Handle(message);\naccount.Handle(new Deposit(\"msg-2\", 25m));\n\nConsole.WriteLine(account.Balance); // Output 1: 75\n\nrecord Deposit(string MessageId, decimal Amount);\n\nclass Account\n{\n    private readonly Lock _gate = new();\n    private readonly HashSet<string> _processed = [];\n\n    public decimal Balance { get; private set; }\n\n    public void Handle(Deposit deposit)\n    {\n        // Stands in for one database transaction.\n        lock (_gate)\n        {\n            if (_processed.Add(deposit.MessageId))\n                Balance += deposit.Amount;\n        }\n    }\n}",
+                                            "expectedOutput": "75",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Checking for the key and recording it in separate steps, which concurrent deliveries can both pass.",
+                                        "Using a broker delivery ID or timestamp as the key, so a resend looks new.",
+                                        "Deleting inbox records before the last possible redelivery, including dead-letter resubmissions."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Make Apply ignore both duplicates and stale updates, using the version number.",
+                                        "starterCode": "var price = 0m;\nvoid Apply(int version, decimal value) => price = value;\n\nApply(2, 12m);\nApply(1, 10m);\nApply(2, 12m);\n\nConsole.WriteLine(price);",
+                                        "hints": [
+                                            "Remember the last applied version.",
+                                            "Apply only when the incoming version is higher."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Idempotent Consumer pattern",
+                                            "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/idempotent-consumer",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "26.3.1.2.2",
                                     "level": "subsection",
                                     "title": "The Outbox Pattern",
                                     "parentId": "26.3.1.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "The dual-write problem: a service saves to its database and then publishes to a broker. These are two systems with no shared transaction. A crash after the save loses the event; publishing first risks announcing a change that then fails to commit. Reordering only chooses which inconsistency you get.\n\nThe outbox pattern writes the event as a row in the same database, in the same transaction as the state change. A separate relay reads unsent rows, publishes them and marks them sent. Either both the change and the intent to publish exist, or neither does. In EF Core, adding the outbox entity before one SaveChanges call does this; in Cosmos DB it is a transactional batch within one partition, read by the change feed.\n\nThe guarantee is at-least-once, not exactly-once. The relay can publish and crash before marking the row, then publish again. Use the outbox row's ID as the message ID so broker duplicate detection can help, and make consumers idempotent anyway.\n\nThe operational details decide whether it works. Polling adds latency and load; log-based capture avoids polling but adds infrastructure. With several relay instances you need row claiming (skip locked rows, or a lease), or they publish the same rows in parallel. Order is lost if a failed row is skipped and later ones are sent, so process per aggregate key in sequence when order matters. Delete or archive sent rows, or the table and its index grow without limit. Monitor the age of the oldest unsent row.\n\nStore the serialised integration event, not a reference to the entity. Publishing later from current state would send newer data than the event describes.\n\nThe alternative is to make the event the source of truth (event sourcing), or to accept loss where a periodic reconciliation can repair it. For an analytics ping that is reasonable; for an order it is not.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "State and message are committed together",
+                                            "language": "csharp",
+                                            "code": "var db = new Db();\ndb.PlaceOrder(\"A-1\");\n\nvar broker = new List<Guid>();\nRelay(db, broker, crashBeforeMark: true);\nRelay(db, broker, crashBeforeMark: false);\n\nConsole.WriteLine(broker.Count); // Output 1: 2\nConsole.WriteLine(broker.Distinct().Count()); // Output 2: 1\n\nstatic void Relay(Db db, List<Guid> broker, bool crashBeforeMark)\n{\n    foreach (var row in db.Outbox.Where(r => !r.Sent))\n    {\n        broker.Add(row.Id);\n        if (!crashBeforeMark)\n            row.Sent = true;\n    }\n}\n\nclass OutboxRow\n{\n    public Guid Id { get; } = Guid.CreateVersion7();\n    public bool Sent { get; set; }\n}\n\nclass Db\n{\n    public List<string> Orders { get; } = [];\n    public List<OutboxRow> Outbox { get; } = [];\n\n    // In a database, both adds are one transaction.\n    public void PlaceOrder(string id)\n    {\n        Orders.Add(id);\n        Outbox.Add(new OutboxRow());\n    }\n}",
+                                            "expectedOutput": "2\n1",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Publishing inside the database transaction and believing that makes the two atomic.",
+                                        "Running several relays without claiming rows, which multiplies duplicates and breaks order.",
+                                        "Never cleaning sent rows, until the relay's query slows the write path."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "The code loses the event if the publish fails. Record it first and send it from a second step.",
+                                        "starterCode": "var saved = new List<string>();\nvoid Publish(string id) => throw new IOException(\"broker down\");\n\nsaved.Add(\"A-1\");\ntry\n{\n    Publish(\"A-1\");\n}\ncatch (IOException) { }\n\nConsole.WriteLine(saved.Count);",
+                                        "hints": [
+                                            "Add an outbox list written alongside saved.",
+                                            "Mark an entry sent only after publish returns."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Transactional Outbox pattern with Azure Cosmos DB",
+                                            "url": "https://learn.microsoft.com/en-us/azure/architecture/databases/guide/transactional-out-box-cosmos",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Domain events: design and implementation",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/architecture/microservices/microservice-ddd-cqrs-patterns/domain-events-design-implementation",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "26.3.1.2.3",
                                     "level": "subsection",
                                     "title": "Sagas",
                                     "parentId": "26.3.1.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A saga coordinates one business operation across several services as a sequence of local transactions. When a later step fails, earlier ones are undone by compensating transactions: refund the charge, release the stock. It replaces a distributed transaction, which most brokers and cloud databases do not offer and which would lock resources across services.\n\nIn choreography each service reacts to the previous event. There is no central component, which suits two or three steps; beyond that the process exists only in people's heads, cycles appear and testing needs everything running. In orchestration a coordinator sends commands, stores the state of each instance and decides what happens next. The flow is explicit and observable, at the price of one more component that must itself be durable and that can accumulate business logic.\n\nSteps come in three kinds. Compensable steps can be undone. A pivot step is the point of no return, such as capturing payment or dispatching goods. Retryable steps follow it and must eventually succeed, so they must be idempotent. Order the steps so the hardest to reverse comes late.\n\nCompensation is not rollback. Others may already have seen or used the intermediate state: a refund leaves two lines on a statement, and an email cannot be unsent. Sagas lack isolation, so two can interfere (lost updates, dirty reads). Countermeasures include a semantic lock such as a Pending status, commutative updates, and rereading values before writing.\n\nPlan for the unhappy paths: a reply that never arrives (timeouts), a reply after timeout, a duplicate, and a compensation that fails, which needs retries and then a human. Persist state before sending the next command, with an outbox.\n\nLibraries and durable workflow engines provide persistence and timers. MassTransit, a common choice, is commercial from version 9, so check licensing. If two steps live in one database, use a local transaction and no saga at all.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Compensate completed steps in reverse order",
+                                            "language": "csharp",
+                                            "code": "var log = new Stack<(string Name, Action Undo)>();\n\ntry\n{\n    Step(\"reserve stock\", () => { }, \"release stock\");\n    Step(\"charge card\", () => { }, \"refund card\");\n    Step(\"book courier\", () => throw new TimeoutException(), \"cancel\");\n}\ncatch (TimeoutException)\n{\n    while (log.TryPop(out var step))\n        step.Undo();\n}\n// Output 1: refund card\n// Output 2: release stock\n\nvoid Step(string name, Action action, string undo)\n{\n    action();\n    log.Push((name, () => Console.WriteLine(undo)));\n}",
+                                            "expectedOutput": "refund card\nrelease stock",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Treating compensation as rollback, although others have already acted on the intermediate state.",
+                                        "Keeping saga state only in memory, so a restart strands half-finished operations.",
+                                        "Ignoring timeouts: a timed-out step may still have succeeded and needs checking or compensating."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Add a third step that fails after the pivot, and retry it up to three times instead of compensating.",
+                                        "starterCode": "var attempts = 0;\nvoid Ship()\n{\n    if (++attempts < 3)\n        throw new TimeoutException();\n}\n\nConsole.WriteLine(\"paid\");\ntry\n{\n    Ship();\n    Console.WriteLine(\"shipped\");\n}\ncatch (TimeoutException)\n{\n    Console.WriteLine(\"refunding\");\n}",
+                                        "hints": [
+                                            "Wrap Ship in a bounded retry loop.",
+                                            "After the last attempt, raise it for a person rather than refunding."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Saga design pattern",
+                                            "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/saga",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -462,32 +922,74 @@
                                     "level": "subsection",
                                     "title": "Consistency and Availability",
                                     "parentId": "26.3.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "The CAP result concerns one situation: a network partition splits replicas that cannot talk. Each side must then either refuse some requests (keeping consistency, in the sense of linearizability) or answer and risk disagreement (keeping availability). You do not choose \"two of three\" in advance; partitions happen, and the choice is how each operation behaves during one.\n\nThe more daily trade-off is latency. A strongly consistent write must wait for other replicas, possibly in another region, even when nothing is broken. An eventually consistent one answers locally and propagates later. That is the second half of the PACELC framing: else latency against consistency.\n\nConsistency also has grades. Read-your-writes (a user sees their own update), monotonic reads (no going back in time) and causal order are often all the user needs, and they are much cheaper than global linearizability. Databases such as Azure Cosmos DB expose several levels for this reason.\n\nQuorums give a way to tune. With N replicas, writing to W and reading from R, R + W > N means a read set overlaps the latest write set. Overlap alone does not guarantee linearizability: concurrent writes, failed partial writes and sloppy quorums still need versions and repair.\n\nDecide per operation, in business terms. A product description can be stale for a minute. A seat reservation or balance debit cannot, so route it to one authoritative owner and accept that it fails when that owner is unreachable. Sometimes the business already tolerates conflict: overbooking with compensation is a choice, not an accident.\n\nEventual consistency needs a conflict rule. Last-writer-wins by wall clock silently drops updates when clocks differ. Version checks reject the second writer; mergeable types such as per-node counters combine concurrent changes.\n\nIn an interview, avoid labelling a database \"CP\" or \"AP\". Name the operation, the failure and what the user sees.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Quorum overlap with three replicas",
+                                            "language": "csharp",
+                                            "code": "var replicas = new (int Version, string Value)[3];\nArray.Fill(replicas, (1, \"old\"));\n\n// W = 2: the third replica misses the write.\nreplicas[0] = replicas[1] = (2, \"new\");\n\n// R = 1 can hit the stale replica.\nConsole.WriteLine(replicas[2].Value); // Output 1: old\n\n// R = 2 must include one replica that has the write.\nvar newest = new[] { replicas[1], replicas[2] }.MaxBy(r => r.Version);\nConsole.WriteLine(newest.Value); // Output 2: new",
+                                            "expectedOutput": "old\nnew",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Saying a system picks two of consistency, availability and partition tolerance, as if partitions were optional.",
+                                        "Resolving conflicts by wall-clock time across machines, which loses updates without any error.",
+                                        "Demanding strong consistency everywhere and paying cross-region latency for data that may be stale."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Two writers read version 1 and both save. Make the second save fail instead of overwriting.",
+                                        "starterCode": "var version = 1;\nvar value = \"start\";\n\nvoid Save(string next, int readVersion) => value = next;\n\nSave(\"from A\", 1);\nSave(\"from B\", 1);\nConsole.WriteLine(value);",
+                                        "hints": [
+                                            "Compare readVersion with the current version before writing.",
+                                            "Increase the version on every successful write."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Relational vs. NoSQL data: CAP theorem",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/architecture/cloud-native/relational-vs-nosql-data",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "26.3.2.1.2",
                                     "level": "subsection",
                                     "title": "Distributed Locks and Leases",
                                     "parentId": "26.3.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A distributed lock tries to let only one process do something. Because the holder can crash, real locks are leases: they expire unless renewed. That creates the central problem. A holder can pause (a long GC, a stalled VM, a slow network) past its expiry, another process acquires the lock, and the first wakes up still believing it holds it. No timeout choice removes this; a longer lease only makes recovery slower.\n\nThe defence is a fencing token: each grant carries a number that only increases, and the protected resource rejects any write with a lower number than one it has seen. The check must happen at the resource. A client checking \"do I still hold the lease\" just before writing can pause between check and write.\n\nSo separate two uses. If the lock is for efficiency (avoid running a report twice), an occasional overlap is harmless and a simple Redis key with an expiry, or a blob lease, is fine. If it is for correctness, rely on the data store: a unique constraint, a version check, a conditional update or a transaction. Where those work, you often do not need the lock.\n\nFor scheduled work across instances, leader election uses the same lease idea: one instance holds it, renews well before expiry and stops working when renewal fails. Cancel the work through a CancellationToken rather than letting it finish. Also watch for a stuck leader that keeps renewing while doing nothing, and remember the lease store is a dependency whose outage stops the job.\n\nC#'s lock statement and SemaphoreSlim protect one process only. With two instances behind a load balancer they protect nothing across them. A database advisory or application lock works across instances but is tied to a connection or transaction, and dropping the connection releases it while your code may still be running.\n\nState in a design what happens when two holders overlap. If the answer is \"data is corrupted\", the lock alone is not enough.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A fencing token rejects a stale holder",
+                                            "language": "csharp",
+                                            "code": "var store = new Store();\n\nvar tokenA = 1;\n// A pauses, its lease expires, and B is granted the next token.\nvar tokenB = 2;\n\nConsole.WriteLine(store.Write(tokenB, \"from B\")); // Output 1: True\n\n// A wakes up and still believes it holds the lock.\nConsole.WriteLine(store.Write(tokenA, \"from A\")); // Output 2: False\nConsole.WriteLine(store.Value); // Output 3: from B\n\nclass Store\n{\n    private int _highest;\n\n    public string Value { get; private set; } = \"\";\n\n    public bool Write(int token, string value)\n    {\n        if (token < _highest)\n            return false;\n        _highest = token;\n        Value = value;\n        return true;\n    }\n}",
+                                            "expectedOutput": "True\nFalse\nfrom B",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Using an in-process lock and expecting it to coordinate several instances.",
+                                        "Assuming a lease is still held because no exception has been thrown yet.",
+                                        "Guarding correctness with an expiring lock and no check at the resource."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Make the job stop as soon as lease renewal fails.",
+                                        "starterCode": "var renewals = 0;\nbool Renew() => ++renewals < 3;\n\nfor (var item = 0; item < 5; item++)\n    Console.WriteLine($\"processing {item}\");",
+                                        "hints": [
+                                            "Call Renew before each item and break when it returns false.",
+                                            "In async code, cancel a CancellationTokenSource from the renewal loop."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Leader Election pattern",
+                                            "url": "https://learn.microsoft.com/en-us/azure/architecture/patterns/leader-election",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -502,16 +1004,37 @@
                                     "level": "subsection",
                                     "title": "Monolith or Services",
                                     "parentId": "26.3.2.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Microservices are independently deployable services, each owning its data. The benefit is organisational before it is technical: teams release without coordinating, and one part can scale or fail alone. The price is that method calls become network calls. You add latency, partial failure, retries and idempotency, contract versioning, distributed tracing, data duplication and sagas, plus a platform to run it all.\n\nSo start from the problem. Deployment queues and teams blocking each other, very different scaling profiles, a component that needs separate isolation or compliance: these justify a split. \"The code is messy\" does not. A messy monolith split over a network becomes a distributed monolith, where services share a database or must be deployed together and every request chains through several of them. That has the costs of both.\n\nAvailability multiplies along synchronous chains. Five dependencies each at 99.9 percent, all required, give about 99.5 percent. Breaking the chain with events and local copies of data helps, in exchange for staleness.\n\nA sensible path is a modular monolith first (M26.L2), then extract where pressure is real. Extract along business capabilities, not technical layers: a \"data service\" that everyone calls is a shared database with extra latency. Use the strangler approach: route one capability to the new service, move its data ownership, verify, then delete the old code. Data migration is the hard part, and dual writes during it need an outbox or change capture.\n\nConsider the cheaper options too: more instances of the monolith, a separate worker process from the same codebase for heavy background jobs, or a read replica. These solve many scaling problems with no new contract.\n\nMerging services is legitimate. If two always change together and call each other constantly, they are one service, and putting them back removes failure modes for free.\n\nIn interviews, say what you would measure before deciding: lead time, change coupling and load per component.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Availability falls along a synchronous chain",
+                                            "language": "csharp",
+                                            "code": "var each = 0.999;\n\nforeach (var hops in new[] { 1, 5, 20 })\n{\n    var total = Math.Pow(each, hops);\n    Console.WriteLine($\"{hops} required: {total * 100:0.0}%\");\n}\n// Output 1: 1 required: 99.9%\n// Output 2: 5 required: 99.5%\n// Output 3: 20 required: 98.0%",
+                                            "expectedOutput": "1 required: 99.9%\n5 required: 99.5%\n20 required: 98.0%",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Sharing one database between services, so none can change its schema or deploy alone.",
+                                        "Splitting by technical layer, which turns every feature into a change across several services.",
+                                        "Adopting services without tracing, automated deployment and on-call ownership to run them."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Compute the availability when one of five required services is cached and no longer required.",
+                                        "starterCode": "var each = 0.999;\nvar total = Math.Pow(each, 5);\nConsole.WriteLine($\"{total:P2}\");",
+                                        "hints": [
+                                            "Only required synchronous dependencies multiply.",
+                                            "Say what staleness the cache introduces."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Common web application architectures",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/architecture/modern-web-apps-azure/common-web-application-architectures",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -543,32 +1066,79 @@
                                     "level": "subsection",
                                     "title": "Naming and Framework Guidelines",
                                     "parentId": "26.4.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A public API is read far more often than it is written, and every name is a promise you cannot easily withdraw. The .NET framework design guidelines exist so that callers can guess: PascalCase for types and members, camelCase for parameters, interfaces starting with I, generic parameters starting with T, methods as verbs, types as nouns, booleans phrased as assertions (IsEmpty, CanSeek). Methods that return awaitables end in Async. Two-letter acronyms stay capital (IOStream) while longer ones are cased as words (HtmlParser).\n\nNaming is only part of the shape. Accept the least specific type you need (IEnumerable<T>, ReadOnlySpan<char>) and return something specific enough to be useful but not so specific that you cannot change it; returning IReadOnlyList<T> lets you swap the backing collection. Throw the standard exceptions, with the parameter name, and offer a Try pattern where failure is normal. Make invalid states hard to express: an options object or enum reads better than three booleans, since Connect(true, false, true) tells a reviewer nothing.\n\nEvery public or protected member is a commitment, including protected members of unsealed classes. Start internal and publish on demand; adding is compatible far more often than removing. Seal classes you have not designed for inheritance. Prefer extension points you chose (an interface, a delegate) over accidental virtual methods.\n\nInterfaces and abstract classes age differently. A class can gain a new virtual member safely in most cases. An interface member added without a default implementation breaks every implementer, and default members have their own limits, including for ref struct implementers.\n\nTooling carries the rules so review does not have to: .editorconfig naming rules, the built-in analyzers, XML documentation warnings, and public API tracking that makes every change to the surface show up in a diff. Consistency with the platform matters more than your own taste: if the BCL calls it Count, do not call it Size.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A shape callers can guess",
+                                            "language": "csharp",
+                                            "code": "var temperatures = new TemperatureLog();\ntemperatures.Add(21.5);\ntemperatures.Add(19.0);\n\nif (temperatures.TryGetLatest(out var latest))\n    Console.WriteLine(latest); // Output 1: 19\nConsole.WriteLine(temperatures.Count); // Output 2: 2\n\npublic sealed class TemperatureLog\n{\n    private readonly List<double> _readings = [];\n\n    public int Count => _readings.Count;\n\n    public void Add(double celsius) => _readings.Add(celsius);\n\n    public bool TryGetLatest(out double celsius)\n    {\n        celsius = _readings.Count > 0 ? _readings[^1] : default;\n        return _readings.Count > 0;\n    }\n}",
+                                            "expectedOutput": "19\n2",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Making a class public and unsealed by default, then being unable to change what subclasses depend on.",
+                                        "Boolean parameters that read as noise at the call site and cannot grow a third option.",
+                                        "Returning a mutable concrete collection, which callers then modify and which you can never replace."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Redesign Send so the call site explains itself and a third priority level can be added later.",
+                                        "starterCode": "Send(\"report\", true, false);\n\nstatic void Send(string body, bool urgent, bool html) =>\n    Console.WriteLine($\"{body} {urgent} {html}\");",
+                                        "hints": [
+                                            "Use an enum for the priority.",
+                                            "Group optional settings in a record with defaults."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Framework design guidelines: naming",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/design-guidelines/naming-guidelines",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": ".NET API change rules",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/compatibility/library-change-rules",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "26.4.1.1.2",
                                     "level": "subsection",
                                     "title": "Async and Cancellation in APIs",
                                     "parentId": "26.4.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "An async API should follow the task-based pattern exactly, because callers rely on it without reading your code. Name it with the Async suffix, return Task, Task<T> or ValueTask, and accept a CancellationToken as the last parameter, usually optional on public library methods. Validate arguments before the first await if you want misuse to fail at the call site: inside an async method, the exception is stored in the returned task instead, so split into a non-async wrapper and an async core when eager failure matters.\n\nCancellation is cooperative. Pass the token to everything you call and check it between units of CPU work. When you honour it, let OperationCanceledException propagate; do not catch it and return a partial or default result, which the caller cannot distinguish from success. Do not cancel after the side effect has happened: once a write is committed, finishing is more honest than reporting cancellation.\n\nIn library code use ConfigureAwait(false), so your continuations do not require the caller's synchronisation context, and never block on async work with .Result. Do not wrap synchronous CPU work in Task.Run and call it async; it only moves the work to another pool thread, and the caller can do that themselves. Likewise do not offer a synchronous method that blocks over the async one.\n\nValueTask avoids allocations when results are often already available, but a ValueTask must be awaited only once and not concurrently, so it is a sharper tool; default to Task. For streams of results return IAsyncEnumerable<T> and mark the token parameter with EnumeratorCancellation so WithCancellation works.\n\nTimeouts belong to the caller in most designs: they can create a linked CancellationTokenSource with CancelAfter. A separate timeout parameter duplicates that. Adding a token to an existing method later is a binary break if you change the signature, so add an overload, or include the token from the first release. TimeProvider (.NET 8) makes delays testable.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Eager validation and honoured cancellation",
+                                            "language": "csharp",
+                                            "code": "using var cts = new CancellationTokenSource();\ncts.Cancel();\n\ntry\n{\n    _ = Copier.CopyAsync(null!);\n}\ncatch (ArgumentNullException)\n{\n    Console.WriteLine(\"threw at the call\"); // Output 1: threw at the call\n}\n\ntry\n{\n    await Copier.CopyAsync(\"data\", cts.Token);\n}\ncatch (OperationCanceledException)\n{\n    Console.WriteLine(\"cancelled\"); // Output 2: cancelled\n}\n\nstatic class Copier\n{\n    // Not async, so the argument check runs immediately.\n    public static Task CopyAsync(\n        string source,\n        CancellationToken token = default\n    )\n    {\n        ArgumentNullException.ThrowIfNull(source);\n        return Core(source, token);\n    }\n\n    private static async Task Core(string source, CancellationToken token)\n    {\n        await Task.Delay(10, token).ConfigureAwait(false);\n    }\n}",
+                                            "expectedOutput": "threw at the call\ncancelled",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Catching OperationCanceledException inside the library and returning a default, which looks like success.",
+                                        "Wrapping synchronous work in Task.Run to offer an Async method.",
+                                        "Awaiting a ValueTask twice, or reading its result before it has completed."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Make SumAsync stop promptly when cancelled, and pass the token down.",
+                                        "starterCode": "using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));\nConsole.WriteLine(await SumAsync([1, 2, 3]));\n\nstatic async Task<int> SumAsync(int[] values)\n{\n    var total = 0;\n    foreach (var value in values)\n    {\n        await Task.Delay(1);\n        total += value;\n    }\n    return total;\n}",
+                                        "hints": [
+                                            "Add a CancellationToken parameter.",
+                                            "Pass it to Task.Delay and catch at the caller."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Task-based asynchronous pattern",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/asynchronous-programming-patterns/task-based-asynchronous-pattern-tap",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -583,32 +1153,89 @@
                                     "level": "subsection",
                                     "title": "Binary and Source Breaking Changes",
                                     "parentId": "26.4.1.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A source breaking change makes a consumer's code stop compiling, or compile to something different. A binary breaking change makes an already compiled consumer fail against the new assembly without rebuilding, typically with MissingMethodException or TypeLoadException. The two are independent. A behavioural change compiles and loads and then does something else, which is often the worst kind.\n\nBinary breaks matter because NuGet consumers often do not rebuild everything: your library is updated underneath another package compiled against the old one. Adding an optional parameter is the classic trap. Source still compiles, but the old method signature is gone from the binary. Add an overload instead. Changing a field to a property, a return type (even to a more derived one), or a parameter type also breaks binaries.\n\nSource-only breaks include renaming a parameter (callers using named arguments), adding an overload that makes a call ambiguous, adding an interface member with no default, and adding an enum member or union case that consumers' exhaustive switches do not handle.\n\nConstants and default argument values are copied into the caller at compile time. Change public const int MaxSize and old binaries keep the old number until rebuilt; the .NET rules disallow changing a public constant. Use a static readonly field or property for values that may change.\n\nOther breaks: sealing a previously unsealed type, adding an abstract member to an inheritable class, throwing a new exception type, and tightening validation. Some are allowed with judgment, and documented as such in the .NET change rules.\n\nFollow semantic versioning: breaking changes go in a major version. Do not rely on memory. Package validation and ApiCompat compare the new package against the previous one in the build and fail on removed or changed signatures. They catch signature breaks, not behaviour, which only tests of documented behaviour find.\n\nWhen a better overload is wanted without breaking binaries, OverloadResolutionPriority (C# 13) can steer recompiling callers to it while the old method remains.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A constant is baked into the caller",
+                                            "language": "csharp",
+                                            "code": "// The compiler copies a const into the calling assembly.\nConsole.WriteLine(Limits.Constant); // Output 1: 10\n\n// A static readonly field is read from the library at run time.\nConsole.WriteLine(Limits.ReadOnly); // Output 2: 10\n\n// An optional argument is also filled in at the call site.\nConsole.WriteLine(Limits.Page()); // Output 3: page of 20\n\npublic static class Limits\n{\n    public const int Constant = 10;\n    public static readonly int ReadOnly = 10;\n\n    public static string Page(int size = 20) => $\"page of {size}\";\n}",
+                                            "expectedOutput": "10\n10\npage of 20",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Adding an optional parameter to a shipped method, which removes the old signature from the binary.",
+                                        "Publishing a value that may change as const, so dependants keep the old number.",
+                                        "Trusting a successful build of your own solution, which recompiles everything and hides binary breaks."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Add a culture parameter to Format without breaking code compiled against the current method.",
+                                        "starterCode": "Console.WriteLine(Text.Format(3.5));\n\npublic static class Text\n{\n    public static string Format(double value) => value.ToString();\n}",
+                                        "hints": [
+                                            "Keep the existing signature.",
+                                            "Add a second overload and have the old one call it."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "How code changes can affect compatibility",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/compatibility/categories",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": ".NET API change rules",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/compatibility/library-change-rules",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "API compatibility tools",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/fundamentals/apicompat/overview",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "26.4.1.2.2",
                                     "level": "subsection",
                                     "title": "Obsoleting Members",
                                     "parentId": "26.4.1.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Removing a member is a breaking change, so you retire it in stages: add the replacement, mark the old member obsolete, give consumers at least one release to move, and remove it only in a major version, if ever. The .NET runtime libraries often keep obsolete members for many years.\n\nThe Obsolete attribute produces warning CS0618 (or CS0612 when there is no message), and becomes a compile error when its second argument is true. Write the message as an instruction: name the replacement and, when behaviour differs, what to check. Since .NET 5 you can set DiagnosticId, so consumers can suppress your specific deprecation without silencing every obsolete warning, and UrlFormat to link to a migration page.\n\nRemember what the attribute does not do. It acts only at compile time: binaries built earlier keep calling the method with no warning, and reflection-based use is invisible. Consumers with warnings treated as errors will find even a warning breaks their build, which is a reason to announce it and to avoid flipping error: true in a minor release. An error: true member still exists in the binary, so old compiled callers keep working, which is precisely its use.\n\nKeep the old member working by forwarding to the new one, so there is one implementation and bugs are fixed once. Mark it with EditorBrowsable(Never) if you want it out of completion lists, though that hides it only from editors.\n\nObsoleting is different from the Experimental attribute, which marks a new API as not yet stable and requires callers to opt in by suppressing its diagnostic.\n\nFor services the same staging applies to endpoints and message fields, but you cannot compile-check callers. Publish a date, measure who still calls, contact them, and remove only when the telemetry is quiet. A deprecation without measurement tends to last forever.\n\nA real situation: a library renamed a method and deleted the old one in a patch release. Another package compiled against it failed at run time in production.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Forward the old member to the new one",
+                                            "language": "csharp",
+                                            "code": "#pragma warning disable LIB0001\nConsole.WriteLine(Api.Add(2, 3)); // Output 1: 5\n#pragma warning restore LIB0001\nConsole.WriteLine(Api.Sum(2, 3)); // Output 2: 5\n\npublic static class Api\n{\n    [Obsolete(\"Use Sum instead.\", DiagnosticId = \"LIB0001\")]\n    public static int Add(int a, int b) => Sum(a, b);\n\n    public static int Sum(params ReadOnlySpan<int> values)\n    {\n        var total = 0;\n        foreach (var value in values)\n            total += value;\n        return total;\n    }\n}",
+                                            "expectedOutput": "5\n5",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Deleting a member in a minor or patch release with no deprecation period.",
+                                        "Writing an obsolete message that says only that it is obsolete, with no replacement.",
+                                        "Keeping two implementations, so the deprecated path drifts and stops being tested."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Deprecate Greet in favour of GreetAsync with a custom diagnostic ID, keeping old callers working.",
+                                        "starterCode": "Console.WriteLine(Greeter.Greet(\"Ada\"));\n\npublic static class Greeter\n{\n    public static string Greet(string name) => $\"Hello, {name}\";\n}",
+                                        "hints": [
+                                            "Add the Obsolete attribute with a message and DiagnosticId.",
+                                            "Avoid blocking over the async method: share a synchronous core instead."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Attributes: Obsolete, Experimental, OverloadResolutionPriority",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/attributes/general",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": ".NET API change rules",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/compatibility/library-change-rules",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -631,16 +1258,35 @@
                                     "level": "subsection",
                                     "title": "Architecture Decision Records",
                                     "parentId": "26.4.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "An Architecture Decision Record is a short document that captures one significant decision: its context, the options considered, what was chosen and the consequences. It exists because code shows what was built, not why. A year later nobody remembers whether the queue was chosen for load, for reliability or by accident, so people either preserve it out of fear or remove it and rediscover the reason in production.\n\nWrite one when a choice is expensive to reverse or likely to be questioned: a data store, a communication style, a module boundary, a public contract, a decision not to do something. Choosing a variable name does not qualify. Keep them in the repository beside the code, numbered, in Markdown, reviewed in the same pull request as the change.\n\nA useful record states the forces at the time (load, team size, deadline, constraints), at least two real options with their trade-offs, the decision in one sentence, and consequences including the bad ones. A record that lists only advantages is advertising. Include how you will know it was wrong, such as a metric or a limit that should trigger a review, and how confident you are.\n\nTreat accepted records as append-only. When the decision changes, add a new record that supersedes the old one and link both ways. Editing history removes the very thing the log is for: what was known then. Status values such as Proposed, Accepted and Superseded keep it readable.\n\nThe failure modes are practical. Too heavy a template and nobody writes them. Written months later, they become justification. Stored in a wiki far from the code, they rot unnoticed. A decision made in a meeting and never written is made again in the next one.\n\nA record also helps disagreement: people argue with written forces and options more productively than with someone's memory. For interviews, be able to describe one decision you made, what you rejected and what you would now change.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A record kept beside the code",
+                                            "language": "text",
+                                            "code": "# 7. Publish order events through an outbox\n\nStatus: Accepted (2026-12-01). Supersedes: 4.\n\n## Context\nEvents were lost when the broker was unreachable after a commit.\nLoss of an order event costs a manual repair.\n\n## Options\n- Publish after commit: simple, can lose events.\n- Outbox table and relay: no loss, duplicates, one more process.\n\n## Decision\nWe write events to an outbox in the order transaction.\n\n## Consequences\nConsumers must be idempotent. We alert when the oldest unsent\nrow is more than five minutes old."
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Rewriting an old record when the decision changes, which destroys the reasoning of the time.",
+                                        "Recording only the chosen option and its advantages, so no one can tell what was weighed.",
+                                        "Keeping records far from the code, where nobody updates or finds them."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write a record for choosing a modular monolith over services for a team of six. Include a condition that would reopen it.",
+                                        "starterCode": "Console.WriteLine(\"ADR: Status, Context, Options, Decision, Consequences\");",
+                                        "hints": [
+                                            "State the forces first: team size, load, release cadence.",
+                                            "Name a measurable trigger for revisiting."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Architecture decision record",
+                                            "url": "https://learn.microsoft.com/en-us/azure/well-architected/architect-role/architecture-decision-record",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
