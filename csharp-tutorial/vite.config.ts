@@ -1,7 +1,7 @@
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { execSync } from "node:child_process";
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 
 /** Runs a git command, or returns undefined where git or the history is missing. */
 function git(args: string): string | undefined {
@@ -29,6 +29,17 @@ const appVersion =
 // When this build was made, in UTC; the page shows it in the reader's own time zone.
 const buildTime = process.env.APP_BUILD_TIME || new Date().toISOString();
 
+/** Writes version.json beside the built page, which an open page reads to learn that a newer version is deployed. */
+function versionFile(): Plugin {
+    return {
+        name: "version-file",
+        apply: "build",
+        generateBundle() {
+            this.emitFile({ type: "asset", fileName: "version.json", source: JSON.stringify({ version: appVersion }) });
+        },
+    };
+}
+
 // https://vite.dev/config/
 export default defineConfig({
     devtools: {
@@ -39,7 +50,7 @@ export default defineConfig({
         __APP_VERSION__: JSON.stringify(appVersion),
         __BUILD_TIME__: JSON.stringify(buildTime),
     },
-    plugins: [react(), tailwindcss()],
+    plugins: [react(), tailwindcss(), versionFile()],
     server: {
         port: 5173,
         strictPort: true,

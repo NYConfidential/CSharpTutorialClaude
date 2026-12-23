@@ -3,12 +3,14 @@ import "./forms.css";
 import App from "./App.tsx";
 import { store } from "./app/store";
 import { onFrontPage, tutorial } from "./app/tutorials";
+import { watchForUpdate } from "./app/updateCheck";
 import { HomePage } from "./features/home/HomePage";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { Provider } from "react-redux";
 
 document.title = onFrontPage ? "Tutorials" : tutorial.title;
+watchForUpdate();
 
 createRoot(document.getElementById("root")!).render(
     <StrictMode>
