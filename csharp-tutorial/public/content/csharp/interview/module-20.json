@@ -1,0 +1,694 @@
+{
+    "moduleId": "20",
+    "questions": [
+        {
+            "id": "20-iq-1",
+            "topicId": "20.1.1",
+            "question": "When do you use a regular expression, and when do you avoid one?",
+            "answer": "I use one when the text has a variable but regular shape: identifiers, log fields, simple tokens. For fixed prefixes, separators or character sets I use StartsWith, IndexOf, span splitting or SearchValues<char>, which are clearer and faster.\n\nI avoid it for nested or recursive formats such as HTML, JSON or code, which have proper parsers. When I do use one for validation I anchor it with \\A and \\z, set a timeout and test near misses.",
+            "keyPoints": [
+                "variable but regular shape",
+                "prefer string and span APIs",
+                "not for nested formats",
+                "anchors and timeout"
+            ],
+            "followUps": [
+                {
+                    "question": "Why not ^ and $?",
+                    "answer": "$ also matches before a final newline."
+                }
+            ],
+            "relatedIds": ["20.1.1.1.1"]
+        },
+        {
+            "id": "20-iq-2",
+            "topicId": "20.1.1",
+            "question": "A service's CPU spikes to 100 percent on certain requests and stacks show the regex engine. What do you do?",
+            "answer": "That is the signature of catastrophic backtracking. I capture the input and pattern, reproduce it in a test, and look for nested or overlapping quantifiers.\n\nThe immediate fix is a match timeout and an input length limit. The real fix is rewriting the pattern so each character can match one way, using atomic groups, or switching to NonBacktracking if the features allow. I also set REGEX_DEFAULT_MATCH_TIMEOUT so that other call sites are covered.",
+            "keyPoints": [
+                "catastrophic backtracking",
+                "timeout and length limit",
+                "rewrite or atomic group",
+                "NonBacktracking",
+                "default timeout"
+            ],
+            "followUps": [
+                {
+                    "question": "What does the timeout exception tell you?",
+                    "answer": "Only that time ran out, not why, so log the input length and pattern."
+                }
+            ],
+            "relatedIds": ["20.1.1.2.1"]
+        },
+        {
+            "id": "20-iq-3",
+            "topicId": "20.1.1",
+            "question": "Compare interpreted, compiled and source-generated regexes.",
+            "answer": "Interpreted is cheapest to construct and slowest to match. Compiled emits IL at run time, which costs startup and is unavailable under Native AOT. The source generator writes C# at build time, giving fast matching, cheap startup, trimming support and debuggable code.\n\nI default to the generator for constant patterns, keep interpreted for rare ones, and use Compiled only for hot patterns that are known at run time.",
+            "keyPoints": [
+                "construction versus match cost",
+                "AOT and trimming",
+                "constant patterns only for generator",
+                "cache instances"
+            ],
+            "followUps": [
+                {
+                    "question": "When does the generator fall back?",
+                    "answer": "For example with a case-insensitive backreference, where it returns a normal instance and reports a diagnostic."
+                }
+            ],
+            "relatedIds": ["20.1.1.2.2"]
+        },
+        {
+            "id": "20-iq-4",
+            "topicId": "20.1.1",
+            "question": "How do you handle user text in a pattern or in a replacement?",
+            "answer": "In a pattern, user text goes through Regex.Escape so metacharacters are literal. In a replacement, the string is also interpreted, so I use a MatchEvaluator which inserts its result as written.\n\nIf users may write whole patterns, escaping is not an option, so I restrict who can, use NonBacktracking, limit length and time out.",
+            "keyPoints": ["Regex.Escape", "MatchEvaluator for literal replacement", "untrusted patterns need limits"],
+            "followUps": [
+                {
+                    "question": "Does NonBacktracking make user patterns safe?",
+                    "answer": "No. A pattern can still be expensive to construct or large."
+                }
+            ],
+            "relatedIds": ["20.1.1.1.2"]
+        },
+        {
+            "id": "20-iq-5",
+            "topicId": "20.1.1",
+            "question": "Why prefer named groups, and what does a repeated group capture?",
+            "answer": "Names document intent and survive edits to the pattern, whereas numbers shift. For a repeated group Value is the last iteration and Captures holds all of them, which is specific to .NET.\n\nI use non-capturing groups or ExplicitCapture for structure I do not read, to cut allocations.",
+            "keyPoints": ["names survive edits", "Value is last capture", "Captures collection", "ExplicitCapture"],
+            "followUps": [
+                {
+                    "question": "What is an unmatched optional group?",
+                    "answer": "A group with Success false and an empty value."
+                }
+            ],
+            "relatedIds": ["20.1.1.1.2"]
+        },
+        {
+            "id": "20-iq-6",
+            "topicId": "20.2.1",
+            "question": "What is wrong with DateTime, and when is it still fine?",
+            "answer": "It carries only a Kind, not a zone or offset, and comparisons ignore even that. Conversions treat Unspecified differently depending on direction, so bugs are silent.\n\nIt is fine for UTC timestamps by firm convention, applied at the boundaries, and for wall-clock readings whose zone is kept beside them.",
+            "keyPoints": ["Kind is not a zone", "comparisons ignore Kind", "Unspecified conversions", "UTC by convention"],
+            "followUps": [
+                {
+                    "question": "How do you enforce UTC?",
+                    "answer": "Convert or SpecifyKind at data access and serialization boundaries, or use DateTimeOffset in the contracts."
+                }
+            ],
+            "relatedIds": ["20.2.1.1.1"]
+        },
+        {
+            "id": "20-iq-7",
+            "topicId": "20.2.1",
+            "question": "DateTime or DateTimeOffset for an API contract?",
+            "answer": "For instants I use DateTimeOffset: the value identifies one moment without outside knowledge, and serializes with its offset. It is still not a zone, so anything that must follow local rules also carries a zone ID.\n\nFor dates and times of day I use DateOnly and TimeOnly.",
+            "keyPoints": ["offset identifies instant", "offset is not a zone", "zone ID for local rules", "DateOnly for dates"],
+            "followUps": [
+                {
+                    "question": "What does equality compare?",
+                    "answer": "The instant; EqualsExact also compares offsets."
+                }
+            ],
+            "relatedIds": ["20.2.1.1.2"]
+        },
+        {
+            "id": "20-iq-8",
+            "topicId": "20.2.1",
+            "question": "A user's birth date shows one day early for some users. Diagnose it.",
+            "answer": "The date is probably held as midnight in a DateTime or a JavaScript Date and converted between zones. West of UTC, midnight UTC is the previous day.\n\nI model it as DateOnly, a date column and a plain yyyy-MM-dd string, and check that the client does not parse it as an instant.",
+            "keyPoints": ["zone conversion of midnight", "DateOnly end to end", "date column", "client parsing"],
+            "followUps": [
+                {
+                    "question": "How would you test it?",
+                    "answer": "Run with a zone behind and ahead of UTC, on both client and server."
+                }
+            ],
+            "relatedIds": ["20.2.1.1.3"]
+        },
+        {
+            "id": "20-iq-9",
+            "topicId": "20.2.1",
+            "question": "How would you measure how long an operation took, and why not subtract two UtcNow readings?",
+            "answer": "I use Stopwatch.GetTimestamp with Stopwatch.GetElapsedTime, or the same members on TimeProvider. Those timestamps are monotonic.\n\nUtcNow follows the system clock, which time synchronization or an administrator can move, so a duration can come out negative or far too large.",
+            "keyPoints": ["monotonic timestamp", "clock corrections", "no allocation with timestamps"],
+            "followUps": [
+                {
+                    "question": "When do you need wall-clock time instead?",
+                    "answer": "When recording when something happened, for logs and audit."
+                }
+            ],
+            "relatedIds": ["20.2.1.1.1"]
+        },
+        {
+            "id": "20-iq-10",
+            "topicId": "20.2.1",
+            "question": "An API receives \"2026-05-01T10:00:00\" with no offset. What do you do?",
+            "answer": "The text does not identify an instant. For an instant I reject it and require Z or an offset in the contract. If it is meant as a local wall-clock value, I model it as date and time plus a zone ID supplied separately.\n\nLetting the parser assume the server's zone is the one option I avoid.",
+            "keyPoints": ["not an instant", "require offset", "or separate zone", "never assume server zone"],
+            "followUps": [
+                {
+                    "question": "How does DateTimeOffset.Parse treat it?",
+                    "answer": "It assumes the local offset unless told otherwise."
+                }
+            ],
+            "relatedIds": ["20.2.1.1.2"]
+        },
+        {
+            "id": "20-iq-11",
+            "topicId": "20.2.2",
+            "question": "How do you show server timestamps in each user's time zone?",
+            "answer": "I store UTC, learn the user's IANA zone from the client and save it with the profile, and convert with TimeZoneInfo.ConvertTime as late as possible, at presentation.\n\nI never use the server's local zone, and I make sure production images include zone data and get updates.",
+            "keyPoints": ["store UTC", "IANA zone per user", "convert at the edge", "zone data in images"],
+            "followUps": [
+                {
+                    "question": "Where can the conversion happen instead?",
+                    "answer": "In the browser, with Intl.DateTimeFormat, if the server sends ISO 8601 instants."
+                }
+            ],
+            "relatedIds": ["20.2.2.1.1"]
+        },
+        {
+            "id": "20-iq-12",
+            "topicId": "20.2.2",
+            "question": "Design a scheduler that runs \"daily at 02:30\" in a user's zone.",
+            "answer": "I keep the rule as local time plus zone and compute each occurrence separately, never by adding 24 hours. In the spring gap I move forward by the jump; in the autumn overlap I run once, at the first occurrence.\n\nI record the last local date executed for idempotency and test with real transition dates.",
+            "keyPoints": [
+                "local rule plus zone",
+                "gap and overlap policy",
+                "per-occurrence conversion",
+                "idempotency",
+                "transition tests"
+            ],
+            "followUps": [
+                {
+                    "question": "How do you make transition tests deterministic?",
+                    "answer": "Inject TimeProvider and use fixed zones and dates."
+                }
+            ],
+            "relatedIds": ["20.2.2.1.2"]
+        },
+        {
+            "id": "20-iq-13",
+            "topicId": "20.2.2",
+            "question": "What do you store for past events and for future ones?",
+            "answer": "Past events are instants: UTC, optionally with the zone for display. Future local events are wall-clock promises: local date and time plus zone ID, with a derived UTC column for querying that I recompute when zone rules change.\n\nPure dates have no zone.",
+            "keyPoints": ["past as UTC", "future as local plus zone", "derived column recompute", "dates without zones"],
+            "followUps": [
+                {
+                    "question": "What precision do you keep?",
+                    "answer": "What every store and client can round-trip, often microseconds or milliseconds."
+                }
+            ],
+            "relatedIds": ["20.2.2.2.1"]
+        },
+        {
+            "id": "20-iq-14",
+            "topicId": "20.2.2",
+            "question": "Time conversions are wrong only in production. Where do you look?",
+            "answer": "At the zone data and globalization setup of the image: whether tzdata is present and current, whether invariant mode or NLS changes ID lookup, and which zone the code takes as local.\n\nI reproduce inside the production image and search for DateTime.Now and TimeZoneInfo.Local.",
+            "keyPoints": ["tzdata version", "invariant mode", "server local zone", "reproduce in image"],
+            "followUps": [
+                {
+                    "question": "Why might a restart fix it?",
+                    "answer": "Loaded zones are cached until the process restarts or the cache is cleared."
+                }
+            ],
+            "relatedIds": ["20.2.2.1.1"]
+        },
+        {
+            "id": "20-iq-15",
+            "topicId": "20.2.2",
+            "question": "How would you produce a \"sales per day\" report for stores in several countries?",
+            "answer": "The day is each store's local day, so I compute each day's start and end by converting both local midnights with the store's zone, and query the UTC column with a half-open range.\n\nSome days have 23 or 25 hours, which the report should not treat as an error.",
+            "keyPoints": ["local day boundaries", "half-open range", "zone per store", "23 and 25 hour days"],
+            "followUps": [
+                {
+                    "question": "Why half-open?",
+                    "answer": "So an event on the boundary is counted exactly once."
+                }
+            ],
+            "relatedIds": ["20.2.2.2.1"]
+        },
+        {
+            "id": "20-iq-16",
+            "topicId": "20.2.3",
+            "question": "How do you test code that depends on time?",
+            "answer": "I inject TimeProvider and use it for reading time, delays, timeouts and periodic timers. In tests FakeTimeProvider stands still until I advance it, so expiry and retry logic run instantly and deterministically.\n\nI start the operation, then advance, then await with a safety timeout.",
+            "keyPoints": ["inject TimeProvider", "FakeTimeProvider", "start then advance", "safety timeout"],
+            "followUps": [
+                {
+                    "question": "What about libraries that ignore it?",
+                    "answer": "Put them behind an interface, or test that part with integration tests."
+                }
+            ],
+            "relatedIds": ["20.2.3.1.1"]
+        },
+        {
+            "id": "20-iq-17",
+            "topicId": "20.2.3",
+            "question": "Why prefer TimeProvider over a home-made IClock?",
+            "answer": "It is in the framework and covers more than the current time: timers, delays, timestamps and the local zone. Framework types accept it, so one fake controls my code and theirs.\n\nA narrow custom interface is only worth it when I want to hide those capabilities.",
+            "keyPoints": ["built in", "timers and delays", "framework integration", "one fake"],
+            "followUps": [
+                {
+                    "question": "How do you target older frameworks?",
+                    "answer": "With the Microsoft.Bcl.TimeProvider package."
+                }
+            ],
+            "relatedIds": ["20.2.3.1.1"]
+        },
+        {
+            "id": "20-iq-18",
+            "topicId": "20.2.3",
+            "question": "A test using FakeTimeProvider passes locally but sometimes hangs in CI. Why?",
+            "answer": "Most likely a race: the test advances the clock before the code under test has registered its timer, for example when the work was started on the thread pool. The timer then waits for time that never comes.\n\nI start the call directly so the delay is created before the first await returns, or signal from the code when it is ready, and add a timeout to the await.",
+            "keyPoints": ["advance raced timer creation", "start on the calling path", "ready signal", "timeout on await"],
+            "followUps": [
+                {
+                    "question": "Would a real Thread.Sleep in the test fix it?",
+                    "answer": "It hides the race and stays flaky."
+                }
+            ],
+            "relatedIds": ["20.2.3.1.1"]
+        },
+        {
+            "id": "20-iq-19",
+            "topicId": "20.2.3",
+            "question": "Which time-related behaviors would you test with a fake clock?",
+            "answer": "Expiry at the exact boundary, retry backoff and timeouts, periodic work, date changes at midnight and daylight saving transitions with a chosen local zone. I also move the clock as a correction would, to see that elapsed-time logic uses timestamps.",
+            "keyPoints": ["boundaries", "backoff and timeouts", "DST with fixed zone", "clock jumps"],
+            "followUps": [
+                {
+                    "question": "Which member sets the zone?",
+                    "answer": "SetLocalTimeZone on FakeTimeProvider."
+                }
+            ],
+            "relatedIds": ["20.2.3.1.1"]
+        },
+        {
+            "id": "20-iq-20",
+            "topicId": "20.2.3",
+            "question": "How do you introduce TimeProvider into a large codebase full of DateTime.UtcNow?",
+            "answer": "Incrementally: register TimeProvider.System, inject it where behavior depends on time, and ban the static members in those areas with an analyzer so they do not return. I start with expiry, billing and scheduling, where tests pay off first.",
+            "keyPoints": ["incremental", "inject system provider", "banned API analyzer", "highest risk first"],
+            "followUps": [
+                {
+                    "question": "What about static helpers?",
+                    "answer": "Pass the instant or the provider as a parameter."
+                }
+            ],
+            "relatedIds": ["20.2.3.1.1"]
+        },
+        {
+            "id": "20-iq-21",
+            "topicId": "20.3.1",
+            "question": "How do you decide which culture to use?",
+            "answer": "By the reader. Text for people uses their culture; text for machines uses the invariant culture, passed explicitly. Libraries accept an IFormatProvider rather than reading ambient state.\n\nI turn on analyzers CA1304, CA1305 and CA1310 so implicit choices are flagged.",
+            "keyPoints": ["human versus machine", "explicit invariant", "libraries take IFormatProvider", "analyzers"],
+            "followUps": [
+                {
+                    "question": "Does a culture set on a request leak to other requests?",
+                    "answer": "No, it flows with that execution context only."
+                }
+            ],
+            "relatedIds": ["20.3.1.1.1"]
+        },
+        {
+            "id": "20-iq-22",
+            "topicId": "20.3.1",
+            "question": "What is the Turkish I problem and how do you avoid it?",
+            "answer": "Turkish casing maps I to a dotless ı, so lowercasing identifiers and comparing fails under that culture, and can bypass security checks.\n\nI compare with Ordinal or OrdinalIgnoreCase without changing case, and use invariant casing when a normalized key must be stored.",
+            "keyPoints": ["dotless i", "ordinal comparison", "no case normalizing for equality", "ToUpperInvariant for keys"],
+            "followUps": [
+                {
+                    "question": "Is == safe?",
+                    "answer": "Yes, it is ordinal."
+                }
+            ],
+            "relatedIds": ["20.3.1.1.2"]
+        },
+        {
+            "id": "20-iq-23",
+            "topicId": "20.3.1",
+            "question": "Tests pass on a laptop but dates format differently in the container. Why?",
+            "answer": "Either the container has a different current culture, different ICU data, or invariant globalization is on. I log the culture name, a sample formatted value and the setting at startup.\n\nThen I make formats explicit, pin app-local ICU if exact data matters, and test in the production image.",
+            "keyPoints": ["culture defaults", "ICU versions", "invariant mode", "explicit formats", "test in the image"],
+            "followUps": [
+                {
+                    "question": "When is invariant mode a good choice?",
+                    "answer": "For services that only exchange machine-readable data."
+                }
+            ],
+            "relatedIds": ["20.3.1.2.1"]
+        },
+        {
+            "id": "20-iq-24",
+            "topicId": "20.3.1",
+            "question": "How should string keys be compared and stored in a lookup of user names?",
+            "answer": "I choose one rule, usually ordinal ignore-case, apply it in the dictionary's comparer and make the database collation agree. I normalize Unicode form at the boundary, and never lowercase by the current culture.",
+            "keyPoints": ["explicit comparer", "matching database collation", "Unicode normalization", "no culture casing"],
+            "followUps": [
+                {
+                    "question": "What if they disagree?",
+                    "answer": "The application can treat two names as different that the database treats as one."
+                }
+            ],
+            "relatedIds": ["20.3.1.1.2"]
+        },
+        {
+            "id": "20-iq-25",
+            "topicId": "20.3.1",
+            "question": "What changed for .NET applications when they moved to ICU?",
+            "answer": "Linguistic operations follow ICU rules on every current platform, so sorting and culture-sensitive searching differ from the old Windows behavior. For example, zero-weight characters are ignored.\n\nOrdinal operations are unaffected, which is one more reason to state the comparison.",
+            "keyPoints": [
+                "same library across platforms",
+                "linguistic results differ",
+                "zero-weight characters",
+                "ordinal unaffected"
+            ],
+            "followUps": [
+                {
+                    "question": "Can you go back?",
+                    "answer": "On Windows, System.Globalization.UseNls opts into NLS."
+                }
+            ],
+            "relatedIds": ["20.3.1.2.1"]
+        },
+        {
+            "id": "20-iq-26",
+            "topicId": "20.3.2",
+            "question": "How would you structure localization for a .NET application?",
+            "answer": "Neutral .resx files with stable keys, one file per language and only differences in regional ones. Code asks for whole sentences with placeholders, and the neutral language is declared.\n\nI add tests for missing keys and mismatched placeholders, and confirm satellite assemblies are published.",
+            "keyPoints": ["stable keys", "fallback chain", "whole sentences", "automated checks", "satellite assemblies"],
+            "followUps": [
+                {
+                    "question": "How about plurals?",
+                    "answer": "Separate keys chosen by rule, or an ICU message format library."
+                }
+            ],
+            "relatedIds": ["20.3.2.1.1"]
+        },
+        {
+            "id": "20-iq-27",
+            "topicId": "20.3.2",
+            "question": "How does IStringLocalizer choose a string, and what are its traps?",
+            "answer": "It maps the type argument to a resource base name, then uses CurrentUICulture with parent fallback. A missing key returns the key with ResourceNotFound.\n\nTraps are silent misses, cached strings that freeze a language, background work with no culture set and wrong folder paths.",
+            "keyPoints": ["type gives base name", "CurrentUICulture at lookup", "ResourceNotFound", "no caching"],
+            "followUps": [
+                {
+                    "question": "Can translations come from a database?",
+                    "answer": "Yes, through a custom IStringLocalizerFactory."
+                }
+            ],
+            "relatedIds": ["20.3.2.1.2"]
+        },
+        {
+            "id": "20-iq-28",
+            "topicId": "20.3.2",
+            "question": "Product wants to fix translations without redeploying. What do you propose?",
+            "answer": "A localizer factory backed by a store, with in-memory caching keyed by culture, an invalidation path, and fallback to the compiled resources when the store is unavailable.\n\nTranslations are untrusted input, so I validate placeholders before publishing them.",
+            "keyPoints": ["custom factory", "cache per culture", "fallback to resources", "validate placeholders"],
+            "followUps": [
+                {
+                    "question": "What can a bad placeholder do?",
+                    "answer": "Throw FormatException at run time for that language only."
+                }
+            ],
+            "relatedIds": ["20.3.2.1.2"]
+        },
+        {
+            "id": "20-iq-29",
+            "topicId": "20.3.2",
+            "question": "A release shows English text to French users. How do you investigate?",
+            "answer": "I check that the French satellite assembly is in the published output, that the resource base name matches, that CurrentUICulture is really French at the lookup, and that the key exists.\n\nFallback is silent, so I log ResourceNotFound and add a test per culture.",
+            "keyPoints": ["satellite deployed", "base name", "UI culture at lookup", "silent fallback"],
+            "followUps": [
+                {
+                    "question": "What limits which satellites are published?",
+                    "answer": "The SatelliteResourceLanguages property."
+                }
+            ],
+            "relatedIds": ["20.3.2.1.1"]
+        },
+        {
+            "id": "20-iq-30",
+            "topicId": "20.3.2",
+            "question": "Which text should not be localized?",
+            "answer": "Anything a program reads: log event names, error codes, API field names, configuration keys and storage formats. Operators often want logs in one language too.\n\nI localize at the presentation edge and pass codes and arguments inward.",
+            "keyPoints": ["machine text stays invariant", "error codes", "localize at the edge"],
+            "followUps": [
+                {
+                    "question": "How do you return a localizable error?",
+                    "answer": "A stable code plus arguments, translated by whoever shows it."
+                }
+            ],
+            "relatedIds": ["20.3.2.1.2"]
+        },
+        {
+            "id": "20-iq-31",
+            "topicId": "20.4.1",
+            "question": "How would you design the command structure of a tool with many features?",
+            "answer": "Nouns as command groups and verbs as actions, such as tool user add. Positional arguments only for the obvious main input, options for everything else, consistent names across commands and recursive options for global switches.\n\nI treat the grammar as a public contract.",
+            "keyPoints": ["noun-verb hierarchy", "few positionals", "consistent options", "backward compatibility"],
+            "followUps": [
+                {
+                    "question": "How do you rename an option safely?",
+                    "answer": "Add the new name and keep the old one as an alias."
+                }
+            ],
+            "relatedIds": ["20.4.1.1.1"]
+        },
+        {
+            "id": "20-iq-32",
+            "topicId": "20.4.1",
+            "question": "How do you test a command-line application?",
+            "answer": "Keep actions thin over plain classes and unit test those. Test the grammar with Parse and assertions on values and errors. For a few end-to-end cases, invoke with captured writers or run the packed tool and check stdout, stderr and the exit code.",
+            "keyPoints": ["thin actions", "Parse tests", "captured output", "end-to-end exit codes"],
+            "followUps": [
+                {
+                    "question": "What about help text?",
+                    "answer": "Snapshot it to catch accidental interface changes."
+                }
+            ],
+            "relatedIds": ["20.4.1.1.1"]
+        },
+        {
+            "id": "20-iq-33",
+            "topicId": "20.4.1",
+            "question": "Where do you validate input, and why?",
+            "answer": "In the parser, through required options, allowed lists and validators, so bad input fails before any side effect with a consistent message and code.\n\nChecks that depend on the world, such as file access, are repeated where the resource is used.",
+            "keyPoints": ["before side effects", "validators", "consistent errors", "recheck external state"],
+            "followUps": [
+                {
+                    "question": "Validator or custom parser?",
+                    "answer": "A validator checks a value; a parser builds one and can also report errors."
+                }
+            ],
+            "relatedIds": ["20.4.1.1.2"]
+        },
+        {
+            "id": "20-iq-34",
+            "topicId": "20.4.1",
+            "question": "You are moving a tool from a beta of System.CommandLine to a stable release. What do you expect to change?",
+            "answer": "The API was reshaped: actions are set with SetAction and read values from ParseResult, custom parsing and validators are properties on symbols, and output is configured through InvocationConfiguration.\n\nI first capture current behavior and help output in tests, then port.",
+            "keyPoints": ["API reshaped", "SetAction and ParseResult", "characterization tests first"],
+            "followUps": [
+                {
+                    "question": "Why test help text?",
+                    "answer": "Users and scripts depend on the interface."
+                }
+            ],
+            "relatedIds": ["20.4.1.1.1"]
+        },
+        {
+            "id": "20-iq-35",
+            "topicId": "20.4.1",
+            "question": "How should a tool report a bad command line?",
+            "answer": "With a short message naming the offending option, on standard error, plus usage, and a non-zero code. Nothing should have been changed.\n\nThe library does this when the rules are declared in the parser.",
+            "keyPoints": ["stderr", "specific message", "non-zero code", "no side effects"],
+            "followUps": [
+                {
+                    "question": "Why not throw?",
+                    "answer": "A stack trace does not help the user fix the command."
+                }
+            ],
+            "relatedIds": ["20.4.1.1.2"]
+        },
+        {
+            "id": "20-iq-36",
+            "topicId": "20.4.2",
+            "question": "What makes a CLI tool behave well in scripts and CI?",
+            "answer": "Results on stdout, everything else on stderr, documented exit codes, no prompts when input is redirected, a stable machine format and no color when redirected.\n\nIt also stops cleanly on cancellation.",
+            "keyPoints": ["streams", "exit codes", "non-interactive", "stable format"],
+            "followUps": [
+                {
+                    "question": "What is special about exit codes on Linux?",
+                    "answer": "Only the low 8 bits survive."
+                }
+            ],
+            "relatedIds": ["20.4.2.1.1"]
+        },
+        {
+            "id": "20-iq-37",
+            "topicId": "20.4.2",
+            "question": "How do you implement graceful shutdown in a console tool?",
+            "answer": "Turn Ctrl+C and SIGTERM into a CancellationToken, pass it through, finish or roll back the current unit of work within a time limit, clean up with a fresh token and exit with a distinct code. A second signal forces exit.",
+            "keyPoints": ["signals to token", "pass the token", "bounded cleanup", "second press"],
+            "followUps": [
+                {
+                    "question": "What can you not handle?",
+                    "answer": "SIGKILL, so writes must be safe to interrupt anyway."
+                }
+            ],
+            "relatedIds": ["20.4.2.1.2"]
+        },
+        {
+            "id": "20-iq-38",
+            "topicId": "20.4.2",
+            "question": "How do you distribute an internal tool to many developers?",
+            "answer": "As a NuGet tool on a private feed, pinned through a local manifest in each repository, so restore gives the same version to people and CI. I set RollForward or multi-target, test the packed artifact and control who can publish.",
+            "keyPoints": ["private feed", "local manifest", "roll forward", "supply chain"],
+            "followUps": [
+                {
+                    "question": "When would you ship AOT packages?",
+                    "answer": "When startup time matters or the runtime cannot be assumed, and the code is AOT compatible."
+                }
+            ],
+            "relatedIds": ["20.4.2.2.1"]
+        },
+        {
+            "id": "20-iq-39",
+            "topicId": "20.4.2",
+            "question": "A tool deletes resources. How do you make it safe for both people and CI?",
+            "answer": "It shows what it will do and asks for confirmation on a terminal. When input is redirected it does not prompt: it fails unless --yes is given. It offers --dry-run, and its exit code reports partial failure.",
+            "keyPoints": ["confirm interactively", "explicit --yes", "dry run", "partial failure code"],
+            "followUps": [
+                {
+                    "question": "How do you detect redirection?",
+                    "answer": "Console.IsInputRedirected."
+                }
+            ],
+            "relatedIds": ["20.4.2.1.1"]
+        },
+        {
+            "id": "20-iq-40",
+            "topicId": "20.4.2",
+            "question": "A canceled export left a truncated file that a later job consumed. How do you prevent it?",
+            "answer": "Write to a temporary file in the same directory, flush, then rename over the destination only on success. Delete the temporary file in cleanup. A consumer then sees the old file or the complete new one.",
+            "keyPoints": ["temp file then rename", "same file system", "cleanup", "consumer never sees partial"],
+            "followUps": [
+                {
+                    "question": "Why the same directory?",
+                    "answer": "A rename within one file system is atomic in the way a copy across is not."
+                }
+            ],
+            "relatedIds": ["20.4.2.1.2"]
+        }
+    ],
+    "sources": [
+        {
+            "name": "Backtracking in regular expressions",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/base-types/backtracking-in-regular-expressions",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Best practices for regular expressions",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/base-types/best-practices-regex",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Runtime configuration options for globalization",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/runtime-config/globalization",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Choose between date and time types",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/datetime/choosing-between-datetime",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Best practices for comparing strings in .NET",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/base-types/best-practices-strings",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Converting times between time zones",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/datetime/converting-between-time-zones",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Create a .NET tool",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/tools/global-tools-how-to-create",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Design guidance for System.CommandLine",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/commandline/design-guidance",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Regular expression source generators",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/base-types/regular-expression-source-generators",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Globalization and ICU",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/extensions/globalization-icu",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": ".NET globalization invariant mode",
+            "url": "https://github.com/dotnet/runtime/blob/main/docs/design/features/globalization-invariant-mode.md",
+            "license": "MIT"
+        },
+        {
+            "name": "Localization in .NET",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/extensions/localization",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Parsing and invocation in System.CommandLine",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/commandline/how-to-parse-and-invoke",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Regular expression options",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/base-types/regular-expression-options",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Create RID-specific, self-contained and AOT .NET tools",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/tools/rid-specific-tools",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Substitutions in regular expressions",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/base-types/substitutions-in-regular-expressions",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Command-line syntax overview for System.CommandLine",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/commandline/syntax",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "How to manage .NET tools",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/tools/global-tools",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "What is TimeProvider?",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/datetime/timeprovider-overview",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Customize parsing and validation in System.CommandLine",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/commandline/how-to-customize-parsing-and-validation",
+            "license": "CC BY 4.0"
+        }
+    ]
+}

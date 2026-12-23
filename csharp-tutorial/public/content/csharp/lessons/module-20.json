@@ -28,32 +28,97 @@
                                     "level": "subsection",
                                     "title": "Patterns and Matches",
                                     "parentId": "20.1.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A Regex searches the input for text that fits a pattern. IsMatch answers yes or no, Match returns the first hit, Matches returns all of them, and EnumerateMatches yields only the index and length of each hit without allocating a Match object. Choose the cheapest method that answers your question, because Match and its groups and captures are all objects the garbage collector must reclaim.\n\nA pattern is not anchored unless you say so. \\d{4} is satisfied by any four digits anywhere inside a longer string, so validation needs ^ and $ or, better, \\A and \\z. The difference matters: $ also matches just before a final \\n, so ^\\d+$ accepts \"42\\n\". \\z accepts only the true end of the input, which is what you want when the value becomes a file name, a header or a key.\n\nCharacter classes are Unicode-aware. \\d matches decimal digits from every script, and \\w matches letters far beyond ASCII. If the value feeds a protocol that means ASCII, write [0-9] and [A-Za-z0-9_], or pass RegexOptions.ECMAScript with its narrower rules. IgnoreCase follows the current culture unless you add CultureInvariant, so the same pattern can behave differently on a server with Turkish settings.\n\nMatching is lazy where it can be. Matches returns a MatchCollection that runs the engine as you enumerate it, so reading Count forces the whole scan. Match.Success must be checked before using a result: a failed match is not null, it is an empty object whose Value is \"\". Code that skips the check silently carries empty strings into the rest of the system.\n\nStatic methods such as Regex.IsMatch(input, pattern) cache the parsed form of the most recent 15 patterns (Regex.CacheSize). That is fine for a handful of fixed patterns. A service that builds patterns from data will churn the cache and pay parsing cost repeatedly. Keep a static readonly Regex or use the source generator (M20.L1.T1.S2.Ss2).\n\nLine endings deserve a thought too. $ and . treat only \\n as a newline, so text with Windows endings leaves a \\r at the end of each line. .NET 11 adds RegexOptions.AnyNewLine for this; on earlier versions write \\r?$. It cannot be combined with NonBacktracking.\n\nFinally, ask whether you need a regex at all. StartsWith, IndexOf, Split on spans and SearchValues<char> are clearer and often much faster for fixed text. Use a regex when the shape is variable, and do not use one to parse nested formats such as HTML or JSON, which have real parsers.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Anchors decide what counts as valid",
+                                            "language": "csharp",
+                                            "code": "using System.Text.RegularExpressions;\n\nvar loose = new Regex(@\"^\\d{4}$\");\nvar strict = new Regex(@\"\\A[0-9]{4}\\z\");\n\nConsole.WriteLine(loose.IsMatch(\"2026\\n\")); // Output 1: True\nConsole.WriteLine(strict.IsMatch(\"2026\\n\")); // Output 2: False\n\n// Arabic-Indic digits are digits to \\d, but not to [0-9].\nConsole.WriteLine(loose.IsMatch(\"٢٠٢٦\")); // Output 3: True\nConsole.WriteLine(strict.IsMatch(\"٢٠٢٦\")); // Output 4: False",
+                                            "expectedOutput": "True\nFalse\nTrue\nFalse",
+                                            "runnable": true
+                                        },
+                                        {
+                                            "title": "Enumerating matches without allocating Match objects",
+                                            "language": "csharp",
+                                            "code": "using System.Text.RegularExpressions;\n\nvar line = \"GET /a 200 12ms, GET /b 500 840ms\";\nvar total = 0;\n\n// EnumerateMatches gives only index and length, so slice the span.\nforeach (var m in Regex.EnumerateMatches(line, @\"[0-9]+(?=ms)\"))\n{\n    total += int.Parse(line.AsSpan(m.Index, m.Length));\n}\n\nConsole.WriteLine(total); // Output 1: 852",
+                                            "expectedOutput": "852",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Validating input with an unanchored pattern, so any string that merely contains a valid part passes.",
+                                        "Trusting $ for end of input, which lets a trailing newline through into headers, logs or file names.",
+                                        "Using \\d where ASCII digits are required, so digits from other scripts pass validation and fail later.",
+                                        "Reading match.Value without checking Success and carrying an empty string onwards."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write an IsOrderCode method that accepts exactly two ASCII capital letters, a dash and six ASCII digits. Test it with a trailing newline and with non-ASCII digits.",
+                                        "starterCode": "using System.Text.RegularExpressions;\n\nbool IsOrderCode(string s)\n{\n    // TODO: anchor both ends and avoid \\d\n    return false;\n}\n\nConsole.WriteLine(IsOrderCode(\"AB-123456\"));\nConsole.WriteLine(IsOrderCode(\"AB-123456\\n\"));",
+                                        "hints": ["Use \\A and \\z instead of ^ and $.", "[A-Z] and [0-9] mean ASCII only."]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Regular expression options",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/base-types/regular-expression-options",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Best practices for regular expressions",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/base-types/best-practices-regex",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "20.1.1.1.2",
                                     "level": "subsection",
                                     "title": "Groups and Replacement",
                                     "parentId": "20.1.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Parentheses do two jobs: they group part of a pattern so a quantifier or alternation applies to it, and they capture the text that part matched. Captures are numbered from 1 by the position of the opening parenthesis, and group 0 is the whole match. Numbers break as soon as someone adds a group earlier in the pattern, so name the groups you read: (?<year>[0-9]{4}), then match.Groups[\"year\"].Value. Use (?:...) when you only need grouping, or pass RegexOptions.ExplicitCapture so plain parentheses stop capturing. Fewer captures means fewer allocations.\n\nA group inside a quantifier matches repeatedly. Group.Value holds only the last iteration, while Group.Captures keeps every one, which is unusual among regex engines. A group that did not take part in the match has Success false and Value \"\", so optional parts must be tested, not assumed.\n\nReplacement strings have their own small language. $1 and ${name} insert a group, $0 or $& the whole match, and $$ a literal dollar sign. ${1}0 is needed when a digit follows the reference, because $10 means group 10. A replacement string that comes from a user is therefore not inert: $&, $' and similar tokens expand to parts of the input. To insert user text literally, use a MatchEvaluator delegate, whose return value is taken exactly as written.\n\nThe delegate form is also the right choice when the new text must be computed, such as masking all but the last four digits or converting units. It costs a delegate call and a Match per hit, which is rarely significant next to the string building itself.\n\nThe mirror problem is on the pattern side. Text that should be matched literally but is placed inside a pattern must go through Regex.Escape, or a dot, bracket or plus changes the meaning, and hostile input can create a catastrophically slow pattern.\n\nRegex.Split keeps captured delimiters in the result. Splitting on ([,;]) returns the separators between the fields, which is handy for tokenizers and a surprise when you only wanted the fields. Use (?:[,;]) or a character class without parentheses in that case.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Named groups, a computed replacement and a literal one",
+                                            "language": "csharp",
+                                            "code": "using System.Text.RegularExpressions;\n\nvar date = new Regex(@\"(?<y>[0-9]{4})-(?<m>[0-9]{2})-(?<d>[0-9]{2})\");\nvar text = \"Due 2026-03-09.\";\n\nConsole.WriteLine(date.Replace(text, \"${d}/${m}/${y}\")); // Output 1: Due 09/03/2026.\n\n// The delegate result is inserted as written: no $ expansion.\nvar userText = \"$& tomorrow\";\nConsole.WriteLine(date.Replace(text, _ => userText)); // Output 2: Due $& tomorrow.\nConsole.WriteLine(date.Replace(text, userText)); // Output 3: Due 2026-03-09 tomorrow.",
+                                            "expectedOutput": "Due 09/03/2026.\nDue $& tomorrow.\nDue 2026-03-09 tomorrow.",
+                                            "runnable": true
+                                        },
+                                        {
+                                            "title": "Repeated captures and optional groups",
+                                            "language": "csharp",
+                                            "code": "using System.Text.RegularExpressions;\n\nvar m = Regex.Match(\"v1.22.333\", @\"\\Av(?:(?<part>[0-9]+)\\.?)+(?<tag>-\\w+)?\\z\");\n\nvar part = m.Groups[\"part\"];\nConsole.WriteLine(part.Value); // Output 1: 333\nConsole.WriteLine(string.Join(\"|\", part.Captures.Select(c => c.Value))); // Output 2: 1|22|333\nConsole.WriteLine(m.Groups[\"tag\"].Success); // Output 3: False",
+                                            "expectedOutput": "333\n1|22|333\nFalse",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Reading groups by number, so adding a parenthesis later silently shifts every index.",
+                                        "Passing user text as the replacement string, where $ sequences expand to parts of the input.",
+                                        "Concatenating user text into a pattern without Regex.Escape, which changes the meaning and can cause a denial of service.",
+                                        "Expecting Group.Value to hold every repetition of a quantified group; it holds only the last."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Mask card-like numbers in a log line: replace every run of 16 ASCII digits with 12 asterisks and the last four digits.",
+                                        "starterCode": "using System.Text.RegularExpressions;\n\nvar log = \"paid with 4111111111111111 ok\";\n// TODO: replace with a named group for the last four digits\nConsole.WriteLine(log);",
+                                        "hints": [
+                                            "Capture the last four digits in a named group.",
+                                            "Surround the pattern with (?<![0-9]) and (?![0-9]) so longer numbers are left alone."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Substitutions in regular expressions",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/base-types/substitutions-in-regular-expressions",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Regular expression options",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/base-types/regular-expression-options",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -68,32 +133,86 @@
                                     "level": "subsection",
                                     "title": "Backtracking and Timeouts",
                                     "parentId": "20.1.1.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "The default .NET engine backtracks. When a later part of the pattern fails, it returns to an earlier choice (how much a quantifier took, which alternative matched) and tries another. That makes backreferences and lookarounds possible, and it also means the number of paths can grow exponentially with input length.\n\nThe classic shape is a quantifier inside a quantifier where both can consume the same characters, such as (a+)+$ or (\\w+\\s?)*$. On input that almost matches, a run of letters followed by one bad character, the engine tries every way of dividing the run before giving up. Thirty characters can take seconds and forty can take hours. When the input comes from a request, this is regular expression denial of service: one small payload pins a core.\n\nThere are four defences, best used together. First, set a timeout. The default is infinite. Pass a TimeSpan to the constructor or static method, or set REGEX_DEFAULT_MATCH_TIMEOUT once at startup with AppContext/AppDomain data so that forgotten call sites are covered. A RegexMatchTimeoutException means only that time ran out, so log it with the input length and treat the value as rejected rather than retrying.\n\nSecond, consider RegexOptions.NonBacktracking (.NET 7 and later). It runs in time proportional to the input length. The price is no backreferences, lookarounds or atomic groups, more costly construction, and only the last capture of a repeated group. It protects against hostile input, not hostile patterns, so never accept patterns from users without other limits.\n\nThird, rewrite the pattern so that each character can be matched only one way: \\A(?:\\w+(?:\\s\\w+)*)?\\z instead of (\\w+\\s?)*. Atomic groups (?>...) tell the engine not to revisit a choice once made.\n\nFourth, limit input length before matching. A 100 character email field never needs to scan a megabyte.\n\nTimeouts are not exact: the engine checks periodically, so a match can run somewhat past the limit. Choose a value well above normal latency under load, because a limit of a few milliseconds can fire falsely on a busy machine.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A timeout stops a runaway match",
+                                            "language": "csharp",
+                                            "code": "using System.Text.RegularExpressions;\n\nvar input = new string('a', 40) + \"!\";\nvar risky = new Regex(\n    @\"\\A(a+)+\\z\",\n    RegexOptions.None,\n    TimeSpan.FromMilliseconds(100)\n);\n\ntry\n{\n    Console.WriteLine(risky.IsMatch(input));\n}\ncatch (RegexMatchTimeoutException ex)\n{\n    Console.WriteLine(\n        $\"Timed out after {ex.MatchTimeout.TotalMilliseconds} ms\"\n    ); // Output 1: Timed out after 100 ms\n}\n\n// The non-backtracking engine answers the same question at once.\nvar safe = new Regex(@\"\\A(a+)+\\z\", RegexOptions.NonBacktracking);\nConsole.WriteLine(safe.IsMatch(input)); // Output 2: False",
+                                            "expectedOutput": "Timed out after 100 ms\nFalse",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Leaving the default infinite timeout on a pattern that runs over request data.",
+                                        "Assuming a passing unit test proves safety, when only long near-miss inputs trigger the blow-up.",
+                                        "Catching the timeout and retrying with a longer limit for untrusted input, which gives the attacker more CPU.",
+                                        "Switching to NonBacktracking and expecting lookarounds or backreferences to work: construction throws NotSupportedException."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Take the pattern \\A(\\w+\\s?)*\\z and rewrite it so that it cannot backtrack exponentially. Prove it with a long input that ends in ! and a 200 ms timeout.",
+                                        "starterCode": "using System.Text.RegularExpressions;\n\nvar input = new string('a', 5000) + \"!\";\n// TODO: write a pattern where each character has one way to match\nvar pattern = @\"\\A(\\w+\\s?)*\\z\";\nvar re = new Regex(pattern, RegexOptions.None, TimeSpan.FromMilliseconds(200));\nConsole.WriteLine(re.IsMatch(input));",
+                                        "hints": [
+                                            "Make the separator mandatory between words.",
+                                            "An atomic group (?>\\w+) also removes the alternatives."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Backtracking in regular expressions",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/base-types/backtracking-in-regular-expressions",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Best practices for regular expressions",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/base-types/best-practices-regex",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "20.1.1.2.2",
                                     "level": "subsection",
                                     "title": "Source-Generated Regex",
                                     "parentId": "20.1.1.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A regex can be executed three ways. Interpreted, the default, parses the pattern into opcodes that are walked at run time: cheap to build, slowest to run. RegexOptions.Compiled emits IL when the object is constructed, which the JIT then compiles: much faster matching, but startup can cost milliseconds per pattern. The source generator (.NET 7 and later) does that work at build time. You write a partial method or property marked [GeneratedRegex], and the compiler adds C# that implements the matcher.\n\nThe generated code gives compiled-like throughput, often better, with almost no startup cost. It works with trimming and Native AOT, where runtime IL emission is unavailable and Compiled falls back to interpretation. It is readable: go to definition to see the loops it wrote, and the XML comment on the method describes in words how the pattern will execute, which is a practical way to spot unwanted backtracking. You can step through it in the debugger.\n\nThe analyzer SYSLIB1045 flags new Regex and static calls with constant patterns and offers a fix that converts them. The containing type must be partial. Since .NET 9 the attribute can be on a partial property as well as a method, which reads well for a cached instance.\n\nThe options and the timeout go in the attribute: [GeneratedRegex(pattern, RegexOptions.IgnoreCase, matchTimeoutMilliseconds: 250)]. With IgnoreCase, casing is resolved at build time, so also give a culture name or add CultureInvariant to avoid depending on the build machine.\n\nLimits are few. The pattern must be a compile-time constant, so patterns loaded from configuration still need new Regex. A case-insensitive backreference is not generated: the generator emits a method that returns an ordinary interpreted instance, with a diagnostic to tell you. Each generated pattern adds code to the assembly, so hundreds of them grow binary size, and a pattern used once in a short tool may not be worth it.\n\nCompiled still has a place for runtime-built patterns that are used heavily. Never construct a compiled regex inside a loop or per request, since each construction may pay the full compilation again.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A generated partial property",
+                                            "language": "csharp",
+                                            "code": "using System.Text.RegularExpressions;\n\nConsole.WriteLine(Patterns.OrderCode.IsMatch(\"AB-123456\")); // Output 1: True\nConsole.WriteLine(Patterns.Key().Match(\"Retry=3\").Groups[\"k\"].Value); // Output 2: Retry\n\nstatic partial class Patterns\n{\n    [GeneratedRegex(\n        @\"\\A[A-Z]{2}-[0-9]{6}\\z\",\n        RegexOptions.None,\n        matchTimeoutMilliseconds: 250\n    )]\n    public static partial Regex OrderCode { get; }\n\n    [GeneratedRegex(\n        @\"\\A(?<k>\\w+)=\",\n        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant\n    )]\n    public static partial Regex Key();\n}",
+                                            "expectedOutput": "True\nRetry",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Building new Regex(..., RegexOptions.Compiled) per call, which is far slower than interpreting.",
+                                        "Forgetting partial on the containing type, so the generator cannot add the implementation.",
+                                        "Using IgnoreCase without a culture decision, which bakes the build settings into matching behavior.",
+                                        "Assuming Compiled helps under Native AOT, where the runtime cannot emit IL and interprets instead."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Convert the two inline patterns below to source-generated members, each with a timeout.",
+                                        "starterCode": "using System.Text.RegularExpressions;\n\nvar ok = Regex.IsMatch(\"a@b.io\", @\"\\A[^@\\s]+@[^@\\s]+\\z\");\nvar digits = new Regex(\"[0-9]+\", RegexOptions.Compiled).Count(\"a1b22\");\nConsole.WriteLine($\"{ok} {digits}\");",
+                                        "hints": [
+                                            "Put the members in a static partial class.",
+                                            "Pass matchTimeoutMilliseconds to the attribute."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Regular expression source generators",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/base-types/regular-expression-source-generators",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Best practices for regular expressions",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/base-types/best-practices-regex",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -125,48 +244,114 @@
                                     "level": "subsection",
                                     "title": "DateTime and Its Kind",
                                     "parentId": "20.2.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "DateTime stores a number of ticks (100 ns units) and a two-bit Kind: Utc, Local or Unspecified. It does not store a time zone or an offset. That design is the source of most date bugs, because two values that look alike can mean different instants, and the type does not stop you from mixing them.\n\nComparison and subtraction ignore Kind. Comparing a UTC 12:00 with a local 12:00 reports them equal even though they are hours apart. Arithmetic on a Local value works on wall-clock ticks and ignores daylight saving transitions, so adding 24 hours across a clock change does not behave as a person expects. Convert to UTC, do the arithmetic, and convert back for display.\n\nThe conversions are forgiving in a dangerous way. ToUniversalTime() treats an Unspecified value as local, and ToLocalTime() treats it as UTC. So a value read from a database column, which usually arrives as Unspecified, gets a different meaning depending on which method you call first. Fix it at the boundary with DateTime.SpecifyKind(value, DateTimeKind.Utc), which relabels without changing the ticks.\n\nPrefer DateTime.UtcNow over DateTime.Now. It is cheaper, because no zone lookup is needed, and it does not jump at clock changes. Now is right only when you mean \"the wall clock on this machine\", which on a server is rarely meaningful.\n\nSerialization preserves some of this. The round-trip format \"O\" writes Z for UTC, an offset for local and nothing for unspecified, and parsing with DateTimeStyles.RoundtripKind restores the Kind. Without it a Z input is converted to local time, which surprises many tests that pass only on machines set to UTC.\n\nDateTime still fits when the value is a UTC timestamp by convention, or a wall-clock reading whose zone is stored elsewhere. When the instant matters and the value crosses a process boundary, DateTimeOffset (M20.L2.T1.S1.Ss2) says so in the type. To measure elapsed time, use neither: Stopwatch.GetTimestamp is monotonic, while the system clock can be adjusted backwards.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Kind changes what conversions do, not what comparisons see",
+                                            "language": "csharp",
+                                            "code": "using System.Globalization;\n\nvar utc = new DateTime(2026, 7, 1, 12, 0, 0, DateTimeKind.Utc);\nvar unspecified = new DateTime(2026, 7, 1, 12, 0, 0);\n\nConsole.WriteLine(utc == unspecified); // Output 1: True\nConsole.WriteLine(unspecified.Kind); // Output 2: Unspecified\n\nvar tagged = DateTime.SpecifyKind(unspecified, DateTimeKind.Utc);\nConsole.WriteLine(tagged.ToString(\"O\")); // Output 3: 2026-07-01T12:00:00.0000000Z\n\nvar parsed = DateTime.Parse(\n    \"2026-07-01T12:00:00Z\",\n    CultureInfo.InvariantCulture,\n    DateTimeStyles.RoundtripKind\n);\nConsole.WriteLine(parsed.Kind); // Output 4: Utc",
+                                            "expectedOutput": "True\nUnspecified\n2026-07-01T12:00:00.0000000Z\nUtc",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Comparing or subtracting values with different Kind and getting an answer that is off by the zone offset.",
+                                        "Calling ToUniversalTime() on an Unspecified value from a database, which shifts UTC data by the server's offset.",
+                                        "Using DateTime.Now for stored timestamps, which repeat or skip at clock changes.",
+                                        "Measuring durations with UtcNow, which jumps when the clock is corrected."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "A repository returns order timestamps that were saved as UTC but arrive with Kind Unspecified. Write AsUtc that labels them correctly and refuses a Local value.",
+                                        "starterCode": "DateTime AsUtc(DateTime value)\n{\n    // TODO: handle Utc, Unspecified and Local\n    return value;\n}\n\nvar fromDb = new DateTime(2026, 1, 5, 9, 30, 0);\nConsole.WriteLine(AsUtc(fromDb).ToString(\"O\"));",
+                                        "hints": [
+                                            "DateTime.SpecifyKind changes the label and keeps the ticks.",
+                                            "A switch expression on Kind can throw for Local."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Choose between date and time types",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/datetime/choosing-between-datetime",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "20.2.1.1.2",
                                     "level": "subsection",
                                     "title": "DateTimeOffset",
                                     "parentId": "20.2.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "DateTimeOffset stores a date and time together with its offset from UTC, so it identifies one instant without any outside knowledge. That is why it is the usual choice for timestamps in APIs, logs, messages and databases.\n\nEquality and ordering compare the instant, not the text. 14:00+02:00 equals 12:00+00:00, sorting works across offsets, and subtraction gives real elapsed time. When you need the offset to match too, use EqualsExact. Hash codes follow the instant, so two such values collapse into one dictionary key.\n\nThe offset is not a time zone. +01:00 could be Berlin in winter, Lagos at any time or London in summer. Given only an offset you cannot know what the clock will read after AddMonths(6), because the rules of the place are lost: the result keeps the old offset. For a recurring meeting or a future appointment, store a time zone ID as well (M20.L2.T2.S2.Ss1).\n\nUseful members avoid conversions by hand. UtcDateTime gives the instant as a DateTime with Kind Utc, LocalDateTime applies the machine's zone, DateTime returns the wall-clock part with Kind Unspecified, and ToOffset shows the same instant at another offset. ToUnixTimeSeconds and FromUnixTimeMilliseconds bridge to systems that use epoch numbers.\n\nConstruction has a trap. The implicit conversion from DateTime assigns the local offset to an Unspecified or Local value and zero to a Utc one. The same line of code therefore produces different instants on a developer laptop and on a UTC server. Pass the offset explicitly. When parsing, DateTimeOffset.Parse likewise assumes local time for text without an offset, so require the offset in your format or pass DateTimeStyles.AssumeUniversal.\n\nStorage support varies. SQL Server datetimeoffset keeps the offset. PostgreSQL timestamp with time zone stores only the UTC instant and returns it as UTC, and its .NET provider rejects non-zero offsets on write. If the user's original offset matters, persist it in its own column rather than assuming the database remembers.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Same instant, different offsets",
+                                            "language": "csharp",
+                                            "code": "var berlin = new DateTimeOffset(2026, 3, 1, 14, 0, 0, TimeSpan.FromHours(1));\nvar utc = new DateTimeOffset(2026, 3, 1, 13, 0, 0, TimeSpan.Zero);\n\nConsole.WriteLine(berlin == utc); // Output 1: True\nConsole.WriteLine(berlin.EqualsExact(utc)); // Output 2: False\nConsole.WriteLine(berlin.ToUniversalTime().Hour); // Output 3: 13\n\n// The offset is fixed: no daylight saving rules are applied.\nConsole.WriteLine(berlin.AddMonths(6).Offset); // Output 4: 01:00:00",
+                                            "expectedOutput": "True\nFalse\n13\n01:00:00",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Treating the offset as a time zone and producing wrong times after a clock change.",
+                                        "Relying on the implicit conversion from DateTime, which picks up the machine's zone.",
+                                        "Parsing text without an offset and silently assuming local time.",
+                                        "Expecting every database to keep the offset that was written."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write TryReadInstant that parses only ISO 8601 text with an explicit offset or Z, and returns false for anything else.",
+                                        "starterCode": "using System.Globalization;\n\nbool TryReadInstant(string text, out DateTimeOffset value)\n{\n    value = default;\n    // TODO: use TryParseExact with formats that require an offset\n    return false;\n}\n\nConsole.WriteLine(TryReadInstant(\"2026-05-01T10:00:00+02:00\", out var a));\nConsole.WriteLine(TryReadInstant(\"2026-05-01T10:00:00\", out var b));",
+                                        "hints": [
+                                            "The format specifier K also accepts nothing, so check for an offset or use zzz.",
+                                            "Pass CultureInfo.InvariantCulture."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Choose between date and time types",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/datetime/choosing-between-datetime",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "20.2.1.1.3",
                                     "level": "subsection",
                                     "title": "DateOnly and TimeOnly",
                                     "parentId": "20.2.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "DateOnly and TimeOnly, added in .NET 6, name two ideas that DateTime used to fake. A birthday, a holiday or an invoice due date is a calendar day with no time and no zone. A shop's opening time is a time of day with no date.\n\nUsing DateTime for a date invites a classic bug: store 1990-05-10 00:00, convert it between zones somewhere on the way, and the person was born on the 9th. DateOnly has no time to shift and no Kind to misread. It also compares correctly without stripping .Date everywhere, and it documents intent in signatures.\n\nA DateOnly is a day number. AddDays, AddMonths and AddYears work as expected, and month addition clamps: 31 January plus one month is the last day of February. There is no subtraction operator between two dates; use b.DayNumber - a.DayNumber. Turning a date into an instant requires two more facts, a time and a zone: date.ToDateTime(time) returns an Unspecified value that you then convert with TimeZoneInfo.\n\nTimeOnly represents a point on a 24 hour clock, from 00:00 to just under 24:00. Arithmetic wraps around midnight, so 23:00 plus two hours is 01:00, and an overload reports the number of days wrapped. IsBetween(start, end) handles ranges that cross midnight, treating the start as included and the end as excluded, which is exactly what a night shift needs. It is not a duration: use TimeSpan for \"how long\".\n\nThe types work with System.Text.Json from .NET 7, writing \"2026-05-10\" and \"14:30:00\". Database providers map them to date and time columns in current versions; older libraries may need converters.\n\n\"Today\" still depends on a zone. DateOnly.FromDateTime(DateTime.Now) gives the server's date, which is not the customer's date for part of every day. Convert the current instant to the relevant zone first, then take the date.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Clamping dates and wrapping times",
+                                            "language": "csharp",
+                                            "code": "var endOfJanuary = new DateOnly(2027, 1, 31);\nConsole.WriteLine(endOfJanuary.AddMonths(1).ToString(\"yyyy-MM-dd\")); // Output 1: 2027-02-28\n\nvar start = new TimeOnly(22, 0);\nvar end = new TimeOnly(6, 0);\nConsole.WriteLine(new TimeOnly(2, 30).IsBetween(start, end)); // Output 2: True\nConsole.WriteLine(end.IsBetween(start, end)); // Output 3: False\n\nvar later = new TimeOnly(23, 0).AddHours(2, out var days);\nConsole.WriteLine($\"{later:HH:mm} +{days}\"); // Output 4: 01:00 +1",
+                                            "expectedOutput": "2027-02-28\nTrue\nFalse\n01:00 +1",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Keeping birthdays or due dates in DateTime, where a zone conversion moves them by a day.",
+                                        "Taking today's date from the server clock for a customer in another zone.",
+                                        "Using TimeOnly for a duration, so anything of 24 hours or more wraps to nonsense.",
+                                        "Assuming month arithmetic is reversible: 31 January plus and then minus one month gives the 28th."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Given a night shift from 22:00 to 06:00, write IsOnShift and count the days between two DateOnly values.",
+                                        "starterCode": "var start = new TimeOnly(22, 0);\nvar end = new TimeOnly(6, 0);\n\n// TODO\nbool IsOnShift(TimeOnly now) => false;\n// TODO\nint DaysBetween(DateOnly a, DateOnly b) => 0;\n\nConsole.WriteLine(IsOnShift(new TimeOnly(23, 30)));\nConsole.WriteLine(\n    DaysBetween(new DateOnly(2026, 12, 23), new DateOnly(2027, 1, 1))\n);",
+                                        "hints": [
+                                            "TimeOnly.IsBetween handles ranges over midnight.",
+                                            "Subtract the DayNumber properties."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Choose between date and time types",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/datetime/choosing-between-datetime",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -189,32 +374,81 @@
                                     "level": "subsection",
                                     "title": "TimeZoneInfo",
                                     "parentId": "20.2.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "TimeZoneInfo holds the rules of a zone: its base offset and the history of daylight saving adjustments. FindSystemTimeZoneById loads one from the operating system, and ConvertTime, ConvertTimeFromUtc and ConvertTimeToUtc apply its rules to a particular date, which a fixed offset cannot do.\n\nTwo ID schemes exist. Linux and macOS use IANA names such as Europe/Paris, while Windows has its own, such as Romance Standard Time. Since .NET 6, on systems using ICU, either kind is accepted on either platform. That depends on ICU: in NLS mode or with invariant globalization the cross-platform lookup is not available, and a minimal container may lack the time zone database altogether, so FindSystemTimeZoneById throws TimeZoneNotFoundException. Test in the image you ship. TryFindSystemTimeZoneById (.NET 8) lets you handle bad input without exceptions, and TryConvertWindowsIdToIanaId translates between schemes. Prefer IANA IDs in stored data, since browsers, databases and other languages understand them.\n\nConvertTime with a DateTimeOffset is the least ambiguous call: the input is an instant, and the result is the same instant with the zone's offset for that date. With a DateTime, the method must guess from Kind. ConvertTimeToUtc(value, zone) requires Kind to be Unspecified, or to agree with the zone, and throws ArgumentException otherwise. Passing DateTime.Now together with another zone is the usual way to meet that error.\n\nThe rules come from the machine, and governments change them, sometimes with weeks of notice. Keeping the operating system and container base images updated is therefore part of correctness. .NET caches loaded zones, so a long-running process keeps old rules until it restarts or calls TimeZoneInfo.ClearCachedData.\n\nTimeZoneInfo.Local describes the machine, not the user. A web server has to be told the user's zone, typically as an IANA ID sent by the browser from Intl.DateTimeFormat().resolvedOptions().timeZone and saved with the profile.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Converting one instant into two zones",
+                                            "language": "csharp",
+                                            "code": "var paris = TimeZoneInfo.FindSystemTimeZoneById(\"Europe/Paris\");\nvar tokyo = TimeZoneInfo.FindSystemTimeZoneById(\"Asia/Tokyo\");\n\nvar winter = new DateTimeOffset(2026, 1, 15, 12, 0, 0, TimeSpan.Zero);\nvar summer = new DateTimeOffset(2026, 7, 15, 12, 0, 0, TimeSpan.Zero);\n\nConsole.WriteLine(\n    TimeZoneInfo.ConvertTime(winter, paris).ToString(\"HH:mm zzz\")\n); // Output 1: 13:00 +01:00\nConsole.WriteLine(\n    TimeZoneInfo.ConvertTime(summer, paris).ToString(\"HH:mm zzz\")\n); // Output 2: 14:00 +02:00\nConsole.WriteLine(\n    TimeZoneInfo.ConvertTime(summer, tokyo).ToString(\"HH:mm zzz\")\n); // Output 3: 21:00 +09:00",
+                                            "expectedOutput": "13:00 +01:00\n14:00 +02:00\n21:00 +09:00",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Storing Windows zone IDs and then failing to read them in a container without ICU.",
+                                        "Using TimeZoneInfo.Local in server code, which reports the server's zone.",
+                                        "Passing a DateTime with Kind Local to ConvertTimeToUtc with a different zone, which throws.",
+                                        "Shipping a base image with no time zone data and discovering it at the first lookup."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write ShowIn(instant, zoneId) that returns the local text with offset, or \"unknown zone\" without throwing.",
+                                        "starterCode": "string ShowIn(DateTimeOffset instant, string zoneId)\n{\n    // TODO: use TryFindSystemTimeZoneById and ConvertTime\n    return \"\";\n}\n\nvar t = new DateTimeOffset(2026, 7, 1, 0, 0, 0, TimeSpan.Zero);\nConsole.WriteLine(ShowIn(t, \"America/New_York\"));\nConsole.WriteLine(ShowIn(t, \"Mars/Olympus\"));",
+                                        "hints": [
+                                            "TryFindSystemTimeZoneById was added in .NET 8.",
+                                            "Use the zzz format specifier for the offset."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Converting times between time zones",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/datetime/converting-between-time-zones",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Globalization and ICU",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/extensions/globalization-icu",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "20.2.2.1.2",
                                     "level": "subsection",
                                     "title": "Daylight Saving Traps",
                                     "parentId": "20.2.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Where clocks change, local time is not a continuous line. When they jump forward, a range of wall-clock times never happens. When they fall back, a range happens twice. Code that treats local time as ordinary numbers fails on those two nights a year, usually in production.\n\nTimeZoneInfo tells you which case you have. IsInvalidTime is true for a time inside the spring gap. ConvertTimeToUtc throws ArgumentException for such a value, so a user picking 02:30 on that night can crash a scheduler. IsAmbiguousTime is true in the autumn overlap, and GetAmbiguousTimeOffsets returns both offsets. .NET resolves an ambiguous time to standard time, the later instant, without telling you.\n\nDecide the policy rather than inheriting it. For a gap you might move forward by the size of the jump, so a 02:30 job runs at 03:30. For an overlap you might run once, at the first occurrence, so that a billing job is not executed twice. Write the policy as a function and test it with real transition dates for the zones you serve.\n\nArithmetic is the other trap. \"In 24 hours\" and \"tomorrow at the same time\" differ by an hour across a transition. For a duration, convert to UTC, add, and convert back. For a calendar rule such as \"every day at 09:00 in Paris\", keep the local time and zone, build the next local date and time, and convert each occurrence separately. Adding TimeSpan.FromDays(1) to the previous UTC instant drifts by an hour after the change and stays wrong.\n\nA day can also be 23 or 25 hours long. Reports that group by local day must compute each day's start and end by converting both local midnights, not by adding 24 hours. Some zones have shifted by 30 minutes, changed at midnight so that 00:00 did not exist, or skipped an entire day when moving across the date line, so avoid assumptions about offsets being whole hours.\n\nSchedulers that run in UTC avoid all of this for technical jobs. Business schedules are local, and need the handling above.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "The gap and the overlap in Paris",
+                                            "language": "csharp",
+                                            "code": "var zone = TimeZoneInfo.FindSystemTimeZoneById(\"Europe/Paris\");\n\n// Clocks jump 02:00 to 03:00 on 28 March 2027.\nvar gap = new DateTime(2027, 3, 28, 2, 30, 0);\nConsole.WriteLine(zone.IsInvalidTime(gap)); // Output 1: True\n\n// Clocks fall 03:00 to 02:00 on 31 October 2027.\nvar twice = new DateTime(2027, 10, 31, 2, 30, 0);\nConsole.WriteLine(zone.IsAmbiguousTime(twice)); // Output 2: True\nConsole.WriteLine(TimeZoneInfo.ConvertTimeToUtc(twice, zone).ToString(\"HH:mm\")); // Output 3: 01:30\n\nvar from = TimeZoneInfo.ConvertTimeToUtc(new DateTime(2027, 3, 28), zone);\nvar to = TimeZoneInfo.ConvertTimeToUtc(new DateTime(2027, 3, 29), zone);\nConsole.WriteLine((to - from).TotalHours); // Output 4: 23",
+                                            "expectedOutput": "True\nTrue\n01:30\n23",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Letting a user-chosen time in the spring gap reach ConvertTimeToUtc, which throws.",
+                                        "Running a job twice because the repeated autumn hour matched the schedule both times.",
+                                        "Computing the next daily occurrence by adding 24 hours, which drifts after a transition.",
+                                        "Assuming every local day has 24 hours in reports and billing."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write ToUtcSafe(local, zone) that moves a time in the gap forward by one hour and takes the earlier instant for an ambiguous time.",
+                                        "starterCode": "DateTime ToUtcSafe(DateTime local, TimeZoneInfo zone)\n{\n    // TODO: handle IsInvalidTime and IsAmbiguousTime\n    return TimeZoneInfo.ConvertTimeToUtc(local, zone);\n}\n\nvar zone = TimeZoneInfo.FindSystemTimeZoneById(\"Europe/Paris\");\nConsole.WriteLine(\n    ToUtcSafe(new DateTime(2027, 3, 28, 2, 30, 0), zone).ToString(\"HH:mm\")\n);\nConsole.WriteLine(\n    ToUtcSafe(new DateTime(2027, 10, 31, 2, 30, 0), zone).ToString(\"HH:mm\")\n);",
+                                        "hints": [
+                                            "For an ambiguous time, the earlier instant uses the larger offset.",
+                                            "GetAmbiguousTimeOffsets returns both offsets."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Converting times between time zones",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/datetime/converting-between-time-zones",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -229,16 +463,43 @@
                                     "level": "subsection",
                                     "title": "What to Persist",
                                     "parentId": "20.2.2.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "What you should persist depends on what the value means. Ask whether it records something that already happened or a promise about the future, and whether it belongs to a place.\n\nA past event, such as a payment or a log entry, is an instant. Store UTC, as DateTimeOffset with offset zero or a UTC column type. It sorts, compares and aggregates correctly, and it cannot become wrong later, because the instant has passed. If you also need to show what the user's clock said, keep their zone ID or offset in a second column.\n\nA future local event is different. \"Appointment at 09:00 on 5 May in São Paulo\" is a statement about a wall clock. If you convert it to UTC when it is booked and the government then changes its daylight saving law, which Brazil did in 2019, the stored instant now shows 08:00 or 10:00. Store the local date and time plus the IANA zone ID as the source of truth, and derive the UTC instant for scheduling. Recompute the derived column when time zone data is updated.\n\nA recurring event needs a rule, not a list of instants: the local time, the days, the zone and the policy for gaps and overlaps. A pure date, such as a birthday or a contract end date, is a DateOnly with no zone at all. A duration is a number with a unit in its name, such as timeout_seconds, or an ISO 8601 duration.\n\nOn the wire, use ISO 8601 with an explicit offset or Z for instants. It is unambiguous and sorts as text when the offset and width are consistent. \"O\" preserves full tick precision, but many systems keep less: PostgreSQL has microseconds and JavaScript has milliseconds, so a value can fail an equality check after a round trip. Truncate to the precision you keep, or compare with a tolerance.\n\nEpoch integers are compact and zone-free, but readers must know whether they are seconds or milliseconds, and they cannot express a local future time. Whatever you choose, write it into the column name and the API contract, such as createdAtUtc.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Keeping the meaning of a future appointment",
+                                            "language": "csharp",
+                                            "code": "// File-based apps turn reflection-based JSON off unless AOT is off.\n#:property PublishAot=false\nusing System.Text.Json;\n\nvar booking = new Appointment(\n    new DateOnly(2027, 5, 5),\n    new TimeOnly(9, 0),\n    \"America/Sao_Paulo\"\n);\n\nConsole.WriteLine(JsonSerializer.Serialize(booking)); // Output 1: {\"Date\":\"2027-05-05\",\"Time\":\"09:00:00\",\"ZoneId\":\"America/Sao_Paulo\"}\nConsole.WriteLine(booking.ToUtc().ToString(\"O\")); // Output 2: 2027-05-05T12:00:00.0000000Z\n\nrecord Appointment(DateOnly Date, TimeOnly Time, string ZoneId)\n{\n    // Derived when needed, so new time zone rules are picked up.\n    public DateTime ToUtc() =>\n        TimeZoneInfo.ConvertTimeToUtc(\n            Date.ToDateTime(Time),\n            TimeZoneInfo.FindSystemTimeZoneById(ZoneId)\n        );\n}",
+                                            "expectedOutput": "{\"Date\":\"2027-05-05\",\"Time\":\"09:00:00\",\"ZoneId\":\"America/Sao_Paulo\"}\n2027-05-05T12:00:00.0000000Z",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Converting future appointments to UTC and discarding the zone, so a rule change moves them.",
+                                        "Storing local times with no zone, which makes every later comparison a guess.",
+                                        "Expecting full tick precision to survive a database or a JavaScript client.",
+                                        "Naming columns created_date with nothing to say whether it is UTC."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Design a record for a weekly class held on Mondays at 18:00 in London, and a method that returns the UTC instant of its next occurrence after a given instant.",
+                                        "starterCode": "record WeeklyClass(DayOfWeek Day, TimeOnly Time, string ZoneId)\n{\n    public DateTimeOffset NextAfter(DateTimeOffset instant)\n    {\n        // TODO: convert to the zone, find the next local date, convert back\n        return instant;\n    }\n}",
+                                        "hints": [
+                                            "Work in local dates and convert only the final answer.",
+                                            "Test across the last Sunday of March."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Choose between date and time types",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/datetime/choosing-between-datetime",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Converting times between time zones",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/datetime/converting-between-time-zones",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -261,16 +522,38 @@
                                     "level": "subsection",
                                     "title": "FakeTimeProvider in Tests",
                                     "parentId": "20.2.3.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Code that reads DateTime.UtcNow or calls Task.Delay directly is hard to test: expiry rules, retries and schedules would need tests that sleep, or that only work on certain days. TimeProvider (.NET 8, with a Microsoft.Bcl.TimeProvider package for older targets) makes time a dependency you pass in. M17.L3.T3.S1.Ss2 introduces it as a testing tool; this subsection covers how the fake behaves.\n\nThe abstract class supplies GetUtcNow, GetLocalNow with a LocalTimeZone, monotonic GetTimestamp and GetElapsedTime, and CreateTimer. The delay and timeout helpers accept it too: Task.Delay(delay, provider), task.WaitAsync(timeout, provider), new CancellationTokenSource(delay, provider) and new PeriodicTimer(period, provider). Code that uses these becomes controllable. Code that still calls Stopwatch or Thread.Sleep does not.\n\nFakeTimeProvider, in Microsoft.Extensions.TimeProvider.Testing, stands still until the test says otherwise. Advance(TimeSpan) moves it and fires the timers that fall due. SetUtcNow jumps to a date but refuses to go backwards, AdjustTime changes the clock without moving timers, which simulates a clock correction, and SetLocalTimeZone makes daylight saving cases reproducible. AutoAdvanceAmount adds a step on every read.\n\nThe usual stumbling block is ordering. Start the operation first, keep the task, then advance. If you advance before the code has created its timer, nothing fires and the test hangs. Continuations may also run asynchronously after Advance returns, so await the task instead of asserting IsCompleted immediately. Protect against hangs with a real timeout on the await.\n\nDesign the time-dependent code so that one instant is read once and passed along. A method that reads the clock three times can see midnight pass between the reads, and a fake with AutoAdvanceAmount is a cheap way to expose that. The same habit helps production code, where a log line, a stored row and an expiry calculation should agree with each other. Where a domain rule depends on the user's calendar day, combine the provider with an explicit zone rather than GetLocalNow, which describes the server.\n\nRegister TimeProvider.System once in dependency injection and take TimeProvider in constructors. Do not wrap it in your own IClock unless you need a narrower contract: framework components and libraries already accept TimeProvider, so one fake then controls them all.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Testing a delay without waiting for it",
+                                            "language": "csharp",
+                                            "code": "#:package Microsoft.Extensions.TimeProvider.Testing@10.0.0\n\nusing Microsoft.Extensions.Time.Testing;\n\nvar time = new FakeTimeProvider(\n    new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero)\n);\n\n// Start first, so the timer exists before the clock moves.\nvar reminder = RemindAsync(TimeSpan.FromDays(7), time);\nConsole.WriteLine(reminder.IsCompleted); // Output 1: False\n\ntime.Advance(TimeSpan.FromDays(7));\nvar sentAt = await reminder.WaitAsync(TimeSpan.FromSeconds(5));\nConsole.WriteLine(sentAt.ToString(\"yyyy-MM-dd\")); // Output 2: 2026-01-08\n\nstatic async Task<DateTimeOffset> RemindAsync(TimeSpan after, TimeProvider time)\n{\n    await Task.Delay(after, time);\n    return time.GetUtcNow();\n}",
+                                            "expectedOutput": "False\n2026-01-08",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Advancing the fake clock before the code under test has started its delay, so the test hangs.",
+                                        "Injecting TimeProvider but still calling DateTime.UtcNow or Task.Delay without it somewhere in the path.",
+                                        "Asserting completion immediately after Advance, before the continuation has run.",
+                                        "Sharing one fake across parallel tests, so one test moves another's clock."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "A Token expires 30 minutes after creation. Make it use TimeProvider, then test just before and exactly at expiry with FakeTimeProvider.",
+                                        "starterCode": "class Token\n{\n    private readonly DateTime _expires = DateTime.UtcNow.AddMinutes(30);\n\n    // TODO: take a TimeProvider instead\n    public bool IsExpired => DateTime.UtcNow >= _expires;\n}",
+                                        "hints": [
+                                            "Store DateTimeOffset from GetUtcNow in the constructor.",
+                                            "Advance by 29 minutes 59 seconds, then by one second."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "What is TimeProvider?",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/datetime/timeprovider-overview",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -302,32 +585,81 @@
                                     "level": "subsection",
                                     "title": "Current and Invariant Culture",
                                     "parentId": "20.3.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": ".NET carries two ambient cultures on the executing flow. CurrentCulture controls formatting, parsing and comparison of numbers, dates and strings. CurrentUICulture controls which translated resources are loaded. A German server operator can read English messages while numbers are formatted the German way, because the two are independent.\n\nThe rule that prevents most bugs is to decide who reads the text. Text for a person uses their culture. Text for a machine, such as files, protocols, URLs, configuration, database literals and log fields, uses CultureInfo.InvariantCulture. The current culture is the default for ToString, Parse and interpolation, so forgetting to choose means choosing the user's. A price written as \"3,5\" on one server is read as 35 by another, with no exception. M2.L2.T4.S1.Ss2 and M2.L4.T2.S1.Ss2 cover the formatting and parsing calls; here the concern is how the setting travels.\n\nThe current culture flows with the execution context into tasks and across await, so setting it at the start of a request affects that request's continuations and nothing else. It does not flow back to the caller: a change made inside an async method is undone when the method returns. CultureInfo.DefaultThreadCurrentCulture sets the default for new threads in the process and is meant for startup, not per request.\n\nWhere the value comes from matters. By default it is the operating system setting, which in containers is usually invariant. On Windows, user overrides can change the separators of a named culture, so CurrentCulture may differ from a new CultureInfo(\"de-DE\", useUserOverride: false). Culture data also changes with ICU versions: currency formats, spaces (often a non-breaking or narrow space) and abbreviations have all changed. Never compare formatted text exactly in tests or parse it later as if it were a storage format.\n\nFor libraries, never read or set the ambient culture to get a result. Accept an IFormatProvider, or fix the invariant culture when the output is a format. Analyzer rules CA1304 and CA1305 find calls that leave it implicit.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "The same number, two cultures, and how the setting flows",
+                                            "language": "csharp",
+                                            "code": "using System.Globalization;\n\nvar german = CultureInfo.GetCultureInfo(\"de-DE\");\nvar price = 1234.5m;\n\nConsole.WriteLine(price.ToString(\"N2\", german)); // Output 1: 1.234,50\nConsole.WriteLine(price.ToString(\"N2\", CultureInfo.InvariantCulture)); // Output 2: 1,234.50\n\n// No exception: the dot is read as a group separator.\nConsole.WriteLine(decimal.Parse(\"3.5\", german)); // Output 3: 35\n\nCultureInfo.CurrentCulture = CultureInfo.InvariantCulture;\nawait SwitchAsync(german);\nConsole.WriteLine(CultureInfo.CurrentCulture.Name.Length); // Output 5: 0\n\nstatic async Task SwitchAsync(CultureInfo culture)\n{\n    CultureInfo.CurrentCulture = culture;\n    await Task.Yield();\n    Console.WriteLine(CultureInfo.CurrentCulture.Name); // Output 4: de-DE\n}",
+                                            "expectedOutput": "1.234,50\n1,234.50\n35\nde-DE\n0",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Writing machine data with the current culture, so another server reads different numbers without any error.",
+                                        "Setting DefaultThreadCurrentCulture per request, which changes behavior for unrelated work.",
+                                        "Expecting a culture set inside an async method to remain after it returns.",
+                                        "Asserting exact formatted strings in tests, which break when ICU data is updated."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write ToCsvLine(decimal amount, DateOnly day) so that the output is the same under any current culture. Set the current culture to fr-FR to prove it.",
+                                        "starterCode": "using System.Globalization;\n\nCultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(\"fr-FR\");\n\nstring ToCsvLine(decimal amount, DateOnly day) => $\"{day},{amount}\";\n\nConsole.WriteLine(ToCsvLine(12.5m, new DateOnly(2026, 3, 1)));",
+                                        "hints": [
+                                            "string.Create accepts an IFormatProvider for interpolation.",
+                                            "Use the yyyy-MM-dd format for the date."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Best practices for comparing strings in .NET",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/base-types/best-practices-strings",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "20.3.1.1.2",
                                     "level": "subsection",
                                     "title": "Comparison and Casing Traps",
                                     "parentId": "20.3.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "String comparison has two different meanings, and .NET's defaults mix them. Ordinal comparison looks at UTF-16 code units. Linguistic comparison applies a culture's sorting rules, where accents, hyphens and composed characters are treated as a reader would treat them.\n\n==, Equals and Contains are ordinal. string.Compare, CompareTo, StartsWith(string), EndsWith(string) and IndexOf(string) use the current culture. Since .NET 5 uses ICU on all platforms, some of these give results that surprise: characters such as the null character or a soft hyphen have zero weight and are ignored, so IndexOf can report a match that no byte comparison would find. M2.L2.T3.S2.Ss2 shows the correct calls; the rule is to pass a StringComparison every time and default to Ordinal or OrdinalIgnoreCase.\n\nCasing is the second trap. In Turkish and Azerbaijani, lowercase of I is the dotless ı, and uppercase of i is İ. Code that does command.ToLower() == \"quit\" fails for a Turkish user who types \"QUIT\". Do not normalize case to compare. Use string.Equals(a, b, StringComparison.OrdinalIgnoreCase), which also avoids allocating new strings. When you must store a normalized key, use ToUpperInvariant, which round-trips better than lowercase for some characters.\n\nThe same choice reaches collections. A Dictionary<string,T> is ordinal by default, a SortedDictionary or List.Sort uses culture comparison, so two structures over the same keys can order them differently, and the order can change between machines. Pass StringComparer.Ordinal or OrdinalIgnoreCase explicitly (M9.L2.T1.S2.Ss2).\n\nSecurity decisions must be ordinal. A linguistic check of a path prefix, a scheme such as \"file:\", or a user name can be bypassed with characters the comparison ignores or folds together. Note too that two visually identical strings may differ: \"é\" can be one code point or two. Ordinal comparison says they differ, so normalize input with Normalize() at the boundary if names must match.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Turkish casing and a safe comparison",
+                                            "language": "csharp",
+                                            "code": "using System.Globalization;\n\nCultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(\"tr-TR\");\nvar command = \"QUIT\";\n\nConsole.WriteLine(command.ToLower() == \"quit\"); // Output 1: False\nConsole.WriteLine(command.ToLowerInvariant() == \"quit\"); // Output 2: True\nConsole.WriteLine(command.Equals(\"quit\", StringComparison.OrdinalIgnoreCase)); // Output 3: True\n\nvar composed = \"caf\\u00e9\";\nvar decomposed = \"cafe\\u0301\";\nConsole.WriteLine(composed == decomposed); // Output 4: False\nConsole.WriteLine(composed == decomposed.Normalize()); // Output 5: True",
+                                            "expectedOutput": "False\nTrue\nTrue\nFalse\nTrue",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Lowercasing both sides to compare, which fails under Turkish casing and allocates.",
+                                        "Calling StartsWith or IndexOf with a string and no StringComparison in security checks.",
+                                        "Sorting with the default comparer and expecting the same order on every machine.",
+                                        "Comparing user names without normalizing, so identical-looking names are treated as different."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "IsBlocked must reject any URL that starts with the scheme file: regardless of case and culture. Fix it.",
+                                        "starterCode": "using System.Globalization;\n\nCultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(\"tr-TR\");\n\nbool IsBlocked(string url) => url.ToLower().StartsWith(\"file:\");\n\nConsole.WriteLine(IsBlocked(\"FILE:///etc/passwd\"));",
+                                        "hints": [
+                                            "Do not change case at all.",
+                                            "StartsWith has an overload taking StringComparison."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Best practices for comparing strings in .NET",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/base-types/best-practices-strings",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Globalization and ICU",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/extensions/globalization-icu",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -342,16 +674,53 @@
                                     "level": "subsection",
                                     "title": "ICU and Invariant Globalization",
                                     "parentId": "20.3.1.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Globalization data does not live in the runtime. On Linux, macOS and current Windows, .NET uses the ICU libraries, fed by the CLDR data set. Windows alone can fall back to the older NLS APIs, either on old versions or with the System.Globalization.UseNls switch. Because the data comes from the platform, two machines with different ICU versions can format or sort the same value differently. App-local ICU, through the Microsoft.ICU.ICU4C.Runtime package and System.Globalization.AppLocalIcu, pins one version when that consistency is worth about an extra library to ship and patch.\n\nInvariant mode removes the dependency altogether. Set <InvariantGlobalization>true</InvariantGlobalization>, the runtimeconfig property, or DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1. It makes small container images possible, since libicu need not be installed, and behavior is identical everywhere. On Linux, without ICU and without this setting the process fails at startup.\n\nThe price is real. By default creating any culture other than the invariant one throws CultureNotFoundException. With PredefinedCulturesOnly set to false, new CultureInfo(\"de-DE\") succeeds but formats like invariant, which is worse because it fails silently. Linguistic comparison becomes ordinal, simple casing and ordinal ignore-case still cover all of Unicode on current .NET although early versions handled only ASCII, normalization does nothing, and IDN handling is wrong for some names.\n\nChoose it for services whose output is machine-readable only. Do not choose it for anything that shows money or dates to users in their language, or connects through libraries that require cultures; some database drivers have refused to run in this mode. Time zones are separate: they come from the operating system's zone database, although Windows-to-IANA ID translation needs ICU.\n\nThe setting is easy to inherit without noticing, because slim or Alpine images and some project templates enable it. Log CultureInfo.CurrentCulture and a sample formatted date at startup when diagnosing differences between environments.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Turning on invariant mode in a project",
+                                            "language": "xml",
+                                            "code": "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <OutputType>Exe</OutputType>\n    <TargetFramework>net11.0</TargetFramework>\n    <!-- No ICU needed, and no culture-specific data either. -->\n    <InvariantGlobalization>true</InvariantGlobalization>\n  </PropertyGroup>\n</Project>"
+                                        },
+                                        {
+                                            "title": "What a program sees in invariant mode",
+                                            "language": "csharp",
+                                            "code": "#:property InvariantGlobalization=true\nusing System.Globalization;\n\ntry\n{\n    CultureInfo.GetCultureInfo(\"de-DE\");\n}\ncatch (CultureNotFoundException)\n{\n    Console.WriteLine(\"no de-DE\"); // Output 1: no de-DE\n}\n\nConsole.WriteLine(1234.5m.ToString(\"N1\")); // Output 2: 1,234.5",
+                                            "expectedOutput": "no de-DE\n1,234.5",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Shipping a slim image with invariant mode and finding every customer's dates formatted the US way.",
+                                        "Setting PredefinedCulturesOnly to false and believing the named culture is honored.",
+                                        "Removing ICU from an image without enabling invariant mode, which crashes on startup.",
+                                        "Assuming identical sorting across machines that have different ICU versions."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "A service must refuse to start if it cannot format German values, because it emails invoices. Write that startup check.",
+                                        "starterCode": "using System.Globalization;\n\nvoid EnsureGlobalization()\n{\n    // TODO: fail fast when de-DE is missing or behaves like invariant\n}\n\nEnsureGlobalization();\nConsole.WriteLine(\"started\");",
+                                        "hints": [
+                                            "Catch CultureNotFoundException.",
+                                            "Also check that the decimal separator is a comma."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Globalization and ICU",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/extensions/globalization-icu",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": ".NET globalization invariant mode",
+                                            "url": "https://github.com/dotnet/runtime/blob/main/docs/design/features/globalization-invariant-mode.md",
+                                            "license": "MIT"
+                                        },
+                                        {
+                                            "name": "Runtime configuration options for globalization",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/runtime-config/globalization",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -374,32 +743,74 @@
                                     "level": "subsection",
                                     "title": "Resource Files",
                                     "parentId": "20.3.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Localization separates the words from the code. In .NET the words live in .resx files: XML name and value pairs, one file per culture. Messages.resx is the neutral fallback, Messages.fr.resx holds French, and Messages.fr-CA.resx only what differs in Canada. The build compiles them into binary resources, with culture-specific ones placed in satellite assemblies in folders named after the culture.\n\nResourceManager reads them. It takes the resource base name, which by default is the root namespace plus folder path plus file name, and picks a value for CurrentUICulture or for a culture you pass. A wrong base name throws MissingManifestResourceException at run time, not at build time, which is why strongly typed wrappers generated from the .resx are popular: a renamed key then fails to compile.\n\nFallback walks from specific to general: fr-CA, then fr, then the neutral resources in the main assembly. A missing key in one file is found in its parent, so translation files can be partial. [assembly: NeutralResourcesLanguage(\"en\")] states the language of the neutral file, so that requests for English do not search for an English satellite.\n\nTranslate whole sentences with numbered placeholders, \"{0} of {1} files copied\", and never glue fragments together, since word order differs between languages. Plural forms are a harder problem: many languages have more than two, and .resx offers no rules, so either use separate keys chosen in code or an ICU message format library. Give translators a comment per entry explaining context and placeholder meaning.\n\nOperationally, check that satellite assemblies are deployed. Trimming and single-file publishing keep them by default, but the SatelliteResourceLanguages property limits which languages are copied, and a build that omits one falls back silently. A test that loads each supported culture and checks that placeholders match the neutral string catches most translation mistakes before users see them.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A neutral resource file",
+                                            "language": "xml",
+                                            "code": "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<root>\n  <resheader name=\"resmimetype\">\n    <value>text/microsoft-resx</value>\n  </resheader>\n  <data name=\"Copied\" xml:space=\"preserve\">\n    <value>{0} of {1} files copied</value>\n    <comment>{0} is the done count, {1} the total</comment>\n  </data>\n</root>"
+                                        },
+                                        {
+                                            "title": "Reading it with ResourceManager",
+                                            "language": "csharp",
+                                            "code": "using System.Globalization;\nusing System.Resources;\n\n// Messages.resx and Messages.fr.resx sit beside this file.\nvar resources = new ResourceManager(\"Demo.Messages\", typeof(Program).Assembly);\nvar french = CultureInfo.GetCultureInfo(\"fr-CA\");\n\n// fr-CA has no file of its own, so the fr value is used.\nvar format = resources.GetString(\"Copied\", french)!;\nConsole.WriteLine(string.Format(french, format, 3, 9));"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Concatenating translated fragments, which produces wrong word order in other languages.",
+                                        "Getting the base name wrong after moving a file, so lookups throw only at run time.",
+                                        "Leaving satellite folders out of the deployment and silently showing the neutral language.",
+                                        "Translators changing or dropping a placeholder, which throws FormatException in that language only."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write a check that, for each culture in a list, verifies every translated format string uses the same placeholders as the neutral one.",
+                                        "starterCode": "using System.Globalization;\nusing System.Resources;\nusing System.Text.RegularExpressions;\n\nstatic bool SamePlaceholders(string neutral, string translated)\n{\n    // TODO: compare the sets of {0}, {1}, ...\n    return false;\n}\n\nConsole.WriteLine(SamePlaceholders(\"{0} of {1}\", \"{1}: {0}\"));",
+                                        "hints": [
+                                            "Extract numbers with the pattern \\{(\\d+).",
+                                            "Compare as sets, because order may change."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Localization in .NET",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/extensions/localization",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "20.3.2.1.2",
                                     "level": "subsection",
                                     "title": "IStringLocalizer and Fallback",
                                     "parentId": "20.3.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "IStringLocalizer<T>, in Microsoft.Extensions.Localization, is the abstraction over resources for applications built on dependency injection. You register it with services.AddLocalization(o => o.ResourcesPath = \"Resources\") and ask for IStringLocalizer<OrderService>. The type argument picks the resource file by the type's name, so OrderService reads Resources/OrderService.fr.resx.\n\nIts indexer returns a LocalizedString, not a plain string, with Name, Value and ResourceNotFound. A missing key does not throw: the value is the key itself. That supports a style where the English text is the key and no neutral file is needed, at the cost that editing the English sentence breaks every translation. Short stable keys such as Order.Shipped avoid that. In both styles, ResourceNotFound is the signal to log or to fail a test, otherwise missing translations go unnoticed.\n\nlocalizer[\"Copied\", 3, 9] formats the arguments into the found string using the current culture.\n\nThe culture used is CurrentUICulture at the moment of the lookup, not at the moment of injection. A singleton can safely hold a localizer and serve French and German callers, provided each flow sets its culture. Looking a string up once and caching it in a static field freezes whichever language came first. In background jobs there is no request to set the culture, so take the recipient's culture from data and set both cultures around the work, restoring afterwards.\n\nFallback follows the same parent chain as ResourceManager, which the default implementation uses underneath. A shared resource for common strings uses an empty marker class, IStringLocalizer<SharedResource>; keep that class in the root namespace, because with ResourcesPath set, a class inside the Resources folder resolves to a doubled path and finds nothing. The same interface can be backed by a database through a custom IStringLocalizerFactory when translations change without redeploying. ASP.NET Core's request culture middleware belongs to the separate web tutorial.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A localizer that reports missing keys",
+                                            "language": "csharp",
+                                            "code": "using System.Globalization;\nusing Microsoft.Extensions.Localization;\n\npublic class CopyReport(IStringLocalizer<CopyReport> localizer)\n{\n    public string Describe(int done, int total)\n    {\n        // The culture is read now, not when the localizer was injected.\n        var text = localizer[\"Copied\", done, total];\n        if (text.ResourceNotFound)\n        {\n            Console.Error.WriteLine(\n                $\"Missing {text.Name} for {CultureInfo.CurrentUICulture.Name}\"\n            );\n        }\n\n        return text.Value;\n    }\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Expecting an exception for a missing key; the key itself is returned and may reach the screen.",
+                                        "Using the English sentence as the key and then editing it, which orphans every translation.",
+                                        "Caching a looked-up string, which fixes the language for all later callers.",
+                                        "Placing the shared marker class inside the Resources folder, so lookups miss."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write a background-job helper that runs an action under a given culture and always restores the previous ones.",
+                                        "starterCode": "using System.Globalization;\n\nvoid RunAs(string cultureName, Action action)\n{\n    // TODO: set CurrentCulture and CurrentUICulture, then restore\n    action();\n}\n\nRunAs(\"fr-FR\", () => Console.WriteLine(1.5.ToString()));\nConsole.WriteLine(CultureInfo.CurrentCulture.Name);",
+                                        "hints": ["Save both cultures before changing them.", "Restore in a finally block."]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Localization in .NET",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/extensions/localization",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -431,32 +842,83 @@
                                     "level": "subsection",
                                     "title": "Commands, Options and Arguments",
                                     "parentId": "20.4.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "System.CommandLine is the library the dotnet CLI itself uses. The 2.x line reached a stable release alongside .NET 10, with an API quite different from the long-running betas, and 3.x ships with .NET 11. Older blog posts use SetHandler and binder classes that no longer exist, so check the version of any sample.\n\nThe model is a tree of symbols. A RootCommand is the executable. A Command is a verb, and commands nest to form tool remote add. An Argument<T> is positional: its meaning comes from its place. An Option<T> is named, such as --output or -o, can appear in any order and can have aliases. The guidance is to use nouns for groups and verbs for actions, and to prefer options when a value is not obvious from its position.\n\nParsing and execution are separate. rootCommand.Parse(args) returns a ParseResult without running anything, which makes the grammar testable: assert on Errors or on GetValue for many input strings. Invoke or InvokeAsync then runs the action set with SetAction on the matched command. The action receives the ParseResult, reads typed values from it, and returns the exit code.\n\nTypes drive conversion. int, bool, enums, FileInfo, DirectoryInfo, Guid and arrays work without code; other types take a CustomParser. An option can be Required, have a DefaultValueFactory, or be Recursive so that subcommands inherit it, which suits --verbose.\n\nThe parser follows common conventions: --name value, --name=value and --name:value are equivalent, short flags can be bundled, -- ends option parsing so that file names starting with a dash pass through, and @file reads arguments from a response file. Be aware of that last one if your arguments can begin with @.\n\nKeep the action thin. Parse, then call an ordinary class that does the work and knows nothing about the command line. It can then be tested without strings and reused from another host.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A command with an argument, an option and a subcommand",
+                                            "language": "csharp",
+                                            "code": "#:package System.CommandLine@3.0.1\nusing System.CommandLine;\n\nvar files = new Argument<string[]>(\"files\") { Description = \"Files to pack\" };\nvar level = new Option<int>(\"--level\", \"-l\")\n{\n    Description = \"Compression level\",\n    DefaultValueFactory = _ => 5,\n};\n\nvar pack = new Command(\"pack\", \"Create an archive\") { files, level };\npack.SetAction(result =>\n{\n    var names = result.GetValue(files) ?? [];\n    Console.WriteLine(\n        $\"{names.Length} files at level {result.GetValue(level)}\"\n    );\n    return 0;\n});\n\nvar root = new RootCommand(\"Archive tool\") { pack };\n\nroot.Parse([\"pack\", \"a.txt\", \"b.txt\", \"-l\", \"9\"]).Invoke(); // Output 1: 2 files at level 9\nroot.Parse([\"pack\", \"--level=1\", \"--\", \"-odd.txt\"]).Invoke(); // Output 2: 1 files at level 1",
+                                            "expectedOutput": "2 files at level 9\n1 files at level 1",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Following samples for the beta API, which no longer compiles.",
+                                        "Using several positional arguments of the same type, so users swap them without any error.",
+                                        "Putting business logic inside the action, which can then only be tested through strings.",
+                                        "Forgetting to return the value of Invoke from the program, so every run exits with 0."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Build todo add <text> --priority <n> and todo list. Priority defaults to 3. Print what each command would do.",
+                                        "starterCode": "#:package System.CommandLine@3.0.1\nusing System.CommandLine;\n\nvar root = new RootCommand(\"Todo\");\n// TODO: add the two commands\nreturn root.Parse(args).Invoke();",
+                                        "hints": ["Use Argument<string> for the text.", "Set DefaultValueFactory on the option."]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Command-line syntax overview for System.CommandLine",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/commandline/syntax",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Parsing and invocation in System.CommandLine",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/commandline/how-to-parse-and-invoke",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "20.4.1.1.2",
                                     "level": "subsection",
                                     "title": "Validation and Help",
                                     "parentId": "20.4.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Validation belongs in the parser, so that a bad command line fails before any work starts, with one consistent message and a non-zero exit code. Invoke prints parse errors to standard error, shows help for the command that failed and returns 1. The action never runs.\n\nSeveral checks are built in. Required = true demands an option. Arity says how many values are allowed. AcceptOnlyFromAmong restricts a value to a list, which also feeds help and completion. AcceptExistingOnly checks that a file or directory exists, and AcceptLegalFileNamesOnly rejects illegal names. For anything else, add a delegate to Validators that calls result.AddError. A validator on a command can compare several symbols, such as rejecting --quiet together with --verbose.\n\nA CustomParser converts text into your own type and reports errors the same way. Use a validator to check a value and a parser to build one. Calling GetValueOrDefault inside a validator for a value that failed to convert can throw, so keep checks tolerant.\n\nHelp comes from the same declarations. -h, --help and -? are added to the root command, as is --version, which reads the assembly's informational version. Set Description on every command, argument and option, use HelpName for a readable placeholder, and set Hidden for internal switches. The library also offers tab completion through a [suggest] directive that shells can be wired to.\n\nOutput is configurable for tests: Invoke(new InvocationConfiguration { Output = writer, Error = writer }) captures help and errors in a StringWriter. Snapshot tests of help text catch accidental changes to the interface, which for a tool used in scripts is a public contract. Renaming an option breaks callers, so add an alias and keep the old name.\n\nExistence checks are only a courtesy. The file can vanish or be locked between validation and use, so the action must still handle I/O errors and report them clearly.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A validator and an allowed list",
+                                            "language": "csharp",
+                                            "code": "#:package System.CommandLine@3.0.1\nusing System.CommandLine;\n\nvar port = new Option<int>(\"--port\") { Required = true };\nport.Validators.Add(result =>\n{\n    if (result.GetValueOrDefault<int>() is < 1 or > 65535)\n    {\n        result.AddError(\"--port must be between 1 and 65535\");\n    }\n});\n\nvar mode = new Option<string>(\"--mode\");\nmode.AcceptOnlyFromAmong(\"fast\", \"safe\");\n\nvar root = new RootCommand(\"Server\") { port, mode };\n\nvar bad = root.Parse([\"--port\", \"70000\"]);\nConsole.WriteLine(bad.Errors.Count); // Output 1: 1\nConsole.WriteLine(bad.Errors[0].Message); // Output 2: --port must be between 1 and 65535\n\nConsole.WriteLine(root.Parse([\"--port\", \"80\", \"--mode\", \"slow\"]).Errors.Count); // Output 3: 1\nConsole.WriteLine(root.Parse([\"--port=80\"]).Errors.Count); // Output 4: 0",
+                                            "expectedOutput": "1\n--port must be between 1 and 65535\n1\n0",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Validating inside the action, after side effects have started, with inconsistent messages.",
+                                        "Leaving symbols without descriptions, so --help lists names that explain nothing.",
+                                        "Renaming an option in a released tool and breaking every script that calls it.",
+                                        "Relying on AcceptExistingOnly alone and not handling the file disappearing later."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Add a command-level validator that rejects using --quiet and --verbose together.",
+                                        "starterCode": "#:package System.CommandLine@3.0.1\nusing System.CommandLine;\n\nvar quiet = new Option<bool>(\"--quiet\");\nvar verbose = new Option<bool>(\"--verbose\");\nvar root = new RootCommand { quiet, verbose };\n// TODO: add a validator to root\nConsole.WriteLine(root.Parse([\"--quiet\", \"--verbose\"]).Errors.Count);",
+                                        "hints": [
+                                            "root.Validators.Add receives a CommandResult.",
+                                            "GetValue works on the result."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Customize parsing and validation in System.CommandLine",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/commandline/how-to-customize-parsing-and-validation",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Parsing and invocation in System.CommandLine",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/commandline/how-to-parse-and-invoke",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -479,32 +941,83 @@
                                     "level": "subsection",
                                     "title": "Exit Codes and Streams",
                                     "parentId": "20.4.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A command-line tool is used by people and by programs, and the programs cannot read your prose. Their interface is the exit code and two output streams.\n\nZero means success and anything else means failure. Return the code from Main or top-level statements, or set Environment.ExitCode. Keep a small documented set: 1 for a general failure, 2 is a common choice for bad usage, and some shells use 128 plus the signal number, so 130 reads as \"interrupted\". Linux keeps only the low 8 bits, so 256 arrives as 0 and looks like success, and negative values turn into large ones. An unhandled exception also gives a non-zero code, but prints a stack trace that helps no user; catch at the top, print one clear line and return your code.\n\nStandard output carries the result. Standard error carries everything else: progress, warnings, diagnostics and errors. With that split, tool list | grep x sees only data, and tool export > file does not bury a warning inside the file. Write errors with Console.Error.WriteLine, and configure logging so that console logs also go to standard error.\n\nDetect whether you are talking to a terminal. Console.IsOutputRedirected and IsInputRedirected say when to drop spinners, colors and prompts. A tool that prompts in CI hangs until the job times out, so provide --yes or fail with a message. Respect the NO_COLOR convention. For scripts, offer a stable machine format such as --json, and do not let localization or culture change it.\n\nSupport - or redirected input for filters, stream rather than loading everything, and flush before exiting. When the reader closes the pipe early, as head does, writes can throw IOException, which should end quietly. Calling Environment.Exit in the middle of the work skips finally blocks and pending disposals, so prefer returning from the entry point.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Data on stdout, diagnostics on stderr, and a meaningful code",
+                                            "language": "csharp",
+                                            "code": "return Run([\"3\", \"x\", \"4\"], Console.Out, Console.Error);\n\nstatic int Run(string[] items, TextWriter output, TextWriter error)\n{\n    var sum = 0;\n    var bad = 0;\n    foreach (var item in items)\n    {\n        if (int.TryParse(item, out var n))\n        {\n            sum += n;\n        }\n        else\n        {\n            bad++;\n            error.WriteLine($\"warning: skipped '{item}'\");\n        }\n    }\n\n    output.WriteLine(sum);\n    return bad == 0 ? 0 : 2;\n}"
+                                        },
+                                        {
+                                            "title": "Using the streams and the code from a shell",
+                                            "language": "bash",
+                                            "code": "# Only the result goes into the file; warnings stay on screen.\nmytool sum data.txt > total.txt\n\n# The shell sees the exit code.\nmytool sum data.txt || echo \"failed with $?\"\n\n# Keep the two streams apart in CI logs.\nmytool sum data.txt 2> diagnostics.log"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Printing errors to standard output, which corrupts piped data.",
+                                        "Returning 0 after a partial failure, so CI reports success.",
+                                        "Prompting for input when stdin is redirected, which hangs pipelines.",
+                                        "Calling Environment.Exit deep in the code and skipping cleanup."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write Main for a tool that reads numbers from standard input, prints their sum to stdout, reports bad lines to stderr and returns 2 if any line was bad.",
+                                        "starterCode": "var sum = 0;\nstring? line;\nwhile ((line = Console.ReadLine()) is not null)\n{\n    // TODO: parse, add or report\n}\n\nConsole.WriteLine(sum);\nreturn 0;",
+                                        "hints": ["int.TryParse avoids exceptions.", "Console.Error writes to standard error."]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Design guidance for System.CommandLine",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/commandline/design-guidance",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "20.4.2.1.2",
                                     "level": "subsection",
                                     "title": "Cancellation With Ctrl+C",
                                     "parentId": "20.4.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "By default Ctrl+C ends the process at once. finally blocks may not run, temporary files stay behind and a half-written output looks complete. A well behaved tool turns the signal into cooperative cancellation, the same CancellationToken model used elsewhere in .NET (M14).\n\nWith System.CommandLine this is mostly done for you. Use InvokeAsync and the SetAction overload that receives a CancellationToken. On Ctrl+C or SIGTERM the token is canceled, and if the action has not finished within ProcessTerminationTimeout, 2 seconds by default, the process is terminated anyway. Set the timeout on InvocationConfiguration, or set it to null to handle signals yourself. Only async actions get the token, so the value of the feature depends on passing it to every I/O call and checking it in CPU loops.\n\nWithout the library, subscribe to Console.CancelKeyPress, set e.Cancel = true to stop the default termination, and cancel a source. It covers Ctrl+C and Ctrl+Break only. A container stop or kill sends SIGTERM, which you handle with PosixSignalRegistration.Create; SIGKILL cannot be handled by anyone. A second Ctrl+C should force an exit, because users press it again when nothing seems to happen.\n\nOn the way out, leave the world consistent. Write to a temporary file and rename it into place when complete, so a cancel cannot leave a truncated result. Do cleanup with a fresh, short-lived token, because the canceled one would abort the cleanup itself. Catch OperationCanceledException at the top, print a short note to standard error and return a distinct code such as 130 so that callers can tell an interruption from a failure.\n\nChild processes need thought as well. Ctrl+C in a terminal reaches the whole process group, but a SIGTERM sent to your process alone does not, so kill the tree with process.Kill(entireProcessTree: true) if they must not outlive you. Generic Host applications handle signals themselves (M13.L1.T2.S2.Ss2).",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Turning Ctrl+C into a token",
+                                            "language": "csharp",
+                                            "code": "using var cts = new CancellationTokenSource();\nConsole.CancelKeyPress += (_, e) =>\n{\n    // First press asks nicely; a second one is allowed to kill.\n    if (!cts.IsCancellationRequested)\n    {\n        e.Cancel = true;\n        cts.Cancel();\n    }\n};\n\ntry\n{\n    // Stands in for the user pressing Ctrl+C.\n    cts.CancelAfter(TimeSpan.FromMilliseconds(100));\n    await Task.Delay(TimeSpan.FromSeconds(30), cts.Token);\n    return 0;\n}\ncatch (OperationCanceledException)\n{\n    Console.WriteLine(\"interrupted, cleaned up\"); // Output 1: interrupted, cleaned up\n    return 0;\n}",
+                                            "expectedOutput": "interrupted, cleaned up",
+                                            "runnable": true
+                                        },
+                                        {
+                                            "title": "An async action that receives the token",
+                                            "language": "csharp",
+                                            "code": "#:package System.CommandLine@3.0.1\nusing System.CommandLine;\n\nvar root = new RootCommand(\"Downloader\");\nroot.SetAction(\n    async (result, token) =>\n    {\n        await Task.Delay(TimeSpan.FromMilliseconds(10), token);\n        Console.WriteLine(token.CanBeCanceled);\n        return 0;\n    }\n);\n\nreturn await root.Parse([]).InvokeAsync(); // Output 1: True",
+                                            "expectedOutput": "True",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Accepting a token in the action and not passing it on, so Ctrl+C waits for the timeout and then kills.",
+                                        "Setting e.Cancel = true on every press, leaving a stuck tool that cannot be interrupted.",
+                                        "Cleaning up with the already canceled token, so the cleanup is skipped.",
+                                        "Handling only Ctrl+C and losing data when a container sends SIGTERM."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Copy lines from one file to another so that a canceled run leaves no partial destination file.",
+                                        "starterCode": "async Task CopyAsync(string from, string to, CancellationToken token)\n{\n    // TODO: write to a temporary file, then move it into place\n    await File.WriteAllLinesAsync(\n        to,\n        await File.ReadAllLinesAsync(from, token),\n        token\n    );\n}",
+                                        "hints": [
+                                            "Delete the temporary file in a finally block.",
+                                            "File.Move has an overwrite parameter."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Parsing and invocation in System.CommandLine",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/commandline/how-to-parse-and-invoke",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -519,16 +1032,51 @@
                                     "level": "subsection",
                                     "title": "Packaging a .NET Tool",
                                     "parentId": "20.4.2.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A .NET tool is a console application packed as a NuGet package. Add <PackAsTool>true</PackAsTool> and a <ToolCommandName> to the project, run dotnet pack, and publish the package to NuGet.org or a private feed. Give it a PackageId, a version, a license and a readme, as for any package.\n\nUsers have several ways to run it. dotnet tool install -g puts it on their PATH. --tool-path installs into a directory of your choice. A local tool is recorded with its exact version in a manifest, .config/dotnet-tools.json, that you commit; dotnet tool restore then gives every developer and the build server the same version. That is the right default for repository tooling such as formatters and code generators, since a global install drifts between machines. Starting with .NET 10, dnx <package> or dotnet tool exec runs a tool without installing it, which suits one-off jobs.\n\nTest the package, not only the project: pack into a folder, install with --add-source into a temporary tool path and run it in CI.\n\nA framework-dependent tool is small and runs anywhere the matching runtime exists. A user with only a newer major runtime gets a failure unless you set RollForward to Major or target several frameworks. Since the .NET 10 SDK a tool can also be packed per runtime identifier, self-contained, trimmed or Native AOT, with a small pointer package that selects the right one. AOT gives fast startup, which matters for a tool run in a loop, at the cost of building on each operating system and of reflection restrictions. Listing any as well keeps a portable fallback.\n\nTools run with the full rights of the user. Pin versions, install only from trusted sources and protect the manifest, since a changed version there is code that runs on the next restore. As a publisher, sign packages and secure the publishing key.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Project settings for a tool",
+                                            "language": "xml",
+                                            "code": "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <OutputType>Exe</OutputType>\n    <TargetFramework>net10.0</TargetFramework>\n    <!-- Lets the tool run when only a newer major runtime exists. -->\n    <RollForward>Major</RollForward>\n    <PackAsTool>true</PackAsTool>\n    <ToolCommandName>sumtool</ToolCommandName>\n    <PackageId>Contoso.SumTool</PackageId>\n    <Version>1.2.0</Version>\n    <PackageOutputPath>./nupkg</PackageOutputPath>\n  </PropertyGroup>\n</Project>"
+                                        },
+                                        {
+                                            "title": "Pack, try it locally and pin it in a repository",
+                                            "language": "bash",
+                                            "code": "dotnet pack\n\n# Try the real package in a throwaway directory.\ndotnet tool install Contoso.SumTool --tool-path ./tmp --add-source ./nupkg\n\n# Pin it for everyone who clones the repository.\ndotnet new tool-manifest\ndotnet tool install Contoso.SumTool --add-source ./nupkg\ndotnet tool restore"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Relying on global installs in CI, so builds differ by machine.",
+                                        "Targeting one old framework without RollForward, which fails where only a newer runtime exists.",
+                                        "Testing with dotnet run only and shipping a package that misses files.",
+                                        "Assuming Native AOT packages can all be built on one operating system."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Turn a console project into a tool named greet, pack it, install it from the local folder into a temporary path and run it.",
+                                        "starterCode": "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <OutputType>Exe</OutputType>\n    <TargetFramework>net10.0</TargetFramework>\n    <!-- TODO: add the tool settings -->\n  </PropertyGroup>\n</Project>",
+                                        "hints": [
+                                            "PackAsTool and ToolCommandName are the required properties.",
+                                            "Use --tool-path and --add-source when installing."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Create a .NET tool",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/tools/global-tools-how-to-create",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "How to manage .NET tools",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/tools/global-tools",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Create RID-specific, self-contained and AOT .NET tools",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/tools/rid-specific-tools",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
