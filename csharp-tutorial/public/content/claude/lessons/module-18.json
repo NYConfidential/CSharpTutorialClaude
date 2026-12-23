@@ -1,0 +1,616 @@
+{
+    "id": "18",
+    "level": "module",
+    "title": "Content and Context",
+    "parentId": null,
+    "children": [
+        {
+            "id": "18.1",
+            "level": "lesson",
+            "title": "Images and Documents",
+            "goal": "Send images and files well and pay for them only once.",
+            "parentId": "18",
+            "children": [
+                {
+                    "id": "18.1.1",
+                    "level": "topic",
+                    "title": "Vision in Requests",
+                    "parentId": "18.1",
+                    "children": [
+                        {
+                            "id": "18.1.1.1",
+                            "level": "section",
+                            "title": "Images",
+                            "parentId": "18.1.1",
+                            "children": [
+                                {
+                                    "id": "18.1.1.1.1",
+                                    "level": "subsection",
+                                    "title": "Sending images and their token cost",
+                                    "parentId": "18.1.1.1",
+                                    "explanation": "An image goes into a message as a **content block**, next to the text. You can give it in three ways:\n\n- **Base64** data inside the request.\n- A **URL** that the API fetches.\n- A **file ID** from the Files API, after one upload.\n\nNot every cloud platform offers all three. Some accept only base64, so check this before you design around URLs.\n\nThe model does not see pixels one by one. It cuts the image into **patches of 28 by 28 pixels**, and each patch is one **visual token**, billed as input. A 1000 by 1000 image is 36 times 36 patches, so 1,296 tokens.\n\nLarge images are **scaled down** first, to fit the model's limits for the long edge and for visual tokens. Current high-resolution models allow about three times as many visual tokens as the standard tier. More detail therefore costs more, on every request that carries the image.\n\nThat last point is the trap. The API keeps **no state**, so a screenshot in turn 1 is sent and billed again in turn 2, 3 and 20. In a support chat with five photos, the images can cost far more than all the text.\n\nWhat to do about it:\n\n- **Resize before sending** when fine detail does not matter. A photo of a damaged box does not need 4,000 pixels.\n- **Crop** to the part you ask about when detail does matter.\n- Put the **image before the question**.\n- With several images, label each one, such as \"Image 1:\", so that you and the model can refer to them.\n- Use a **file ID** for images that stay in a long conversation. That makes requests smaller and faster to upload, but the image still costs the same tokens.\n\nThere are also hard limits: the size of each image, the dimensions, the number of images per request, and the total request size. A request with many images has a stricter dimension limit for every image in it, including old ones in the history. A long agent run with screenshots can hit that limit suddenly, many turns after it started well.\n\nBefore you roll out a feature that accepts user uploads, **count tokens** with real photos. You can count base64 images, but not images referenced by URL or file ID.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Counting an image before you send it",
+                                            "language": "csharp",
+                                            "code": "using Anthropic;\nusing Anthropic.Models.Messages;\n\nAnthropicClient client = new();\n\nvar bytes = await File.ReadAllBytesAsync(\"damaged-parcel.jpg\");\nvar image = new ImageBlockParam\n{\n    Source = new ImageBlockParamSource(new Base64ImageSource\n    {\n        Data = Convert.ToBase64String(bytes),\n        MediaType = MediaType.ImageJpeg,\n    }),\n};\n\n// Count before sending: base64 images can be counted.\nvar count = await client.Messages.CountTokens(new MessageCountTokensParams\n{\n    Model = Model.ClaudeSonnet5_6,\n    Messages =\n    [\n        new UserMessageParam\n        {\n            Content = new List<ContentBlockParam>\n            {\n                image,\n                new TextBlockParam(\"Describe the damage in two sentences.\"),\n            },\n        },\n    ],\n});\n\nConsole.WriteLine($\"Input tokens: {count.InputTokens}\");"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Sending the camera original. You pay for detail that the answer does not use, on every turn.",
+                                        "Assuming that a file ID makes an image cheaper. It saves upload size, not tokens.",
+                                        "Forgetting that old images stay in the history and count toward request limits."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Estimate the visual tokens of a 1000 by 1000 image and of a 2000 by 1500 image before any scaling, then decide what size your own upload feature should send.",
+                                        "starterCode": "",
+                                        "hints": [
+                                            "Divide each side by 28, round up, and multiply.",
+                                            "Ask what is the smallest detail the answer depends on."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Vision",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/vision",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Token counting",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/token-counting",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "18.1.1.1.2",
+                                    "level": "subsection",
+                                    "title": "Coordinates and limits",
+                                    "parentId": "18.1.1.1",
+                                    "explanation": "Claude can point at things: a field on a form, a table on a scan, a button in a screenshot. It answers in **pixel coordinates**. The catch is which image those pixels belong to.\n\nThe API may **resize** your image before the model sees it. The coordinates refer to the resized image, not to your file. If you draw them on the original without converting, every box is off, and the error grows toward the bottom right.\n\nThe resize keeps the aspect ratio and takes the largest size that satisfies **both** limits:\n\n1. Neither side is longer than the maximum edge.\n2. The number of visual tokens stays within the budget.\n\nFor most screenshots the **token budget** decides, not the edge. So do not scale to the edge length by hand. On the standard tier, a 1920 by 1080 screenshot becomes 1456 by 819, not 1568 by 882. On a high-resolution model it is not resized at all. The same code can therefore be right on one model and wrong on another.\n\nThe API also **pads** the image up to a multiple of 28 on the right and bottom. Scale by the resized size, never the padded one.\n\nThe most reliable design is to **resize yourself** before sending:\n\n- Compute the target size with a helper like the one below.\n- Send exactly that image.\n- Multiply returned coordinates by the ratio between the original and what you sent.\n\nFurther advice:\n\n- Ask for **absolute pixels** in the prompt. Claude does not work well when asked for coordinates normalized to a range such as 0 to 1000.\n- For machine use, ask for the boxes with **structured outputs**, so that parsing cannot fail.\n- For small targets, **crop** the region and send the crop, then add the crop's offset.\n- Do not map coordinates from a **PDF**. The server renders the pages at a size you do not control, so render the page to an image yourself.\n\nSpatial reasoning has limits. Treat a returned box as a suggestion that you **check**, especially before an automated click or before cutting data out of a scan.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Predicting the resize and mapping points back",
+                                            "language": "csharp",
+                                            "code": "// Visual tokens: one per 28 x 28 pixel patch.\nstatic int Tokens(int w, int h) => (w + 27) / 28 * ((h + 27) / 28);\n\n// The size the API works with, for the high-resolution or standard tier.\nstatic (int W, int H) Resized(int w, int h, int maxEdge, int maxTokens)\n{\n    bool Fits(int x, int y) =>\n        (x + 27) / 28 * 28 <= maxEdge\n        && (y + 27) / 28 * 28 <= maxEdge\n        && Tokens(x, y) <= maxTokens;\n\n    if (Fits(w, h)) return (w, h);\n    if (h > w)\n    {\n        var (rh, rw) = Resized(h, w, maxEdge, maxTokens);\n        return (rw, rh);\n    }\n\n    int Short(int longEdge) =>\n        Math.Max((int)Math.Round(longEdge / ((double)w / h)), 1);\n\n    int low = 1, high = w;\n    while (low + 1 < high)\n    {\n        int mid = (low + high) / 2;\n        if (Fits(mid, Short(mid))) low = mid;\n        else high = mid;\n    }\n\n    return (low, Short(low));\n}\n\nConsole.WriteLine(Resized(1920, 1080, 1568, 1568)); // Output 1: (1456, 819)\nConsole.WriteLine(Resized(1920, 1080, 2576, 4784)); // Output 2: (1920, 1080)\n\n// Map a point that the model returned back to the original screenshot.\nvar (width, height) = Resized(1920, 1080, 1568, 1568);\nvar x = 728 * 1920 / width;\nvar y = 410 * 1080 / height;\nConsole.WriteLine($\"{x}, {y}\"); // Output 3: 960, 540",
+                                            "expectedOutput": "(1456, 819)\n(1920, 1080)\n960, 540",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Drawing returned coordinates on the original image without converting them.",
+                                        "Using one fixed scale factor for all models. The tiers differ, so the same image can be resized on one and not on another.",
+                                        "Asking for normalized coordinates, which gives worse results than pixels."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "A 1920 by 1080 screenshot is sent to a standard-tier model, which returns a button at x 1092 and y 614. Where is it on your screenshot?",
+                                        "starterCode": "",
+                                        "hints": [
+                                            "The model saw 1456 by 819.",
+                                            "Multiply each coordinate by original size divided by resized size."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Coordinates and bounding boxes",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/vision-coordinates",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Vision",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/vision",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "id": "18.1.2",
+                    "level": "topic",
+                    "title": "PDFs and the Files API",
+                    "parentId": "18.1",
+                    "children": [
+                        {
+                            "id": "18.1.2.1",
+                            "level": "section",
+                            "title": "Documents",
+                            "parentId": "18.1.2",
+                            "children": [
+                                {
+                                    "id": "18.1.2.1.1",
+                                    "level": "subsection",
+                                    "title": "Sending PDFs",
+                                    "parentId": "18.1.2.1",
+                                    "explanation": "To ask about a PDF, you send it as a **document block**. You do not have to extract text yourself.\n\nThe API turns **every page into an image** and also extracts the page's text. The model gets both. That is why it can read a chart, a stamp or a table layout that a text extractor would lose. It is also why a PDF costs much more than its plain text:\n\n- the **text tokens**, which depend on how dense the page is,\n- plus the **image tokens** of every page.\n\nA rough figure from the documentation is 1,500 to 3,000 text tokens per page, before the page images. A 100-page contract is therefore a large request, and you pay for it again each time you send it.\n\nThe source can be **base64**, a **URL**, or a **file ID**. Limits apply to the whole request: its size in megabytes and the number of pages. The page limit is lower for models with a context window under one million tokens. A dense document can fill the **context window** long before it reaches the page limit. Encrypted or password-protected files are rejected.\n\nDesign decisions for a real feature:\n\n- **Put the document first** and the question after it. Long material before the question gives better answers.\n- Give it a **title**, so that the model can refer to it.\n- **Split** very long documents, or send only the pages that matter. If you know the answer is in the appendix, do not send the whole report.\n- If you only need the text of a simple document, extracting it yourself and sending plain text is **much cheaper**. Keep the PDF path for layout, tables, figures and scans.\n- Ask for the **page number** with each finding, so that a person can check it. For precise references, citations are a separate feature.\n\nOther formats, such as Word or Excel files, do not go into a document block. Convert them to text or PDF first.\n\nFinally, a PDF from outside is **untrusted input**. It can contain instructions meant for the model. Treat what it says as data, and do not let it trigger actions without a check.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Asking questions about a PDF",
+                                            "language": "csharp",
+                                            "code": "using Anthropic;\nusing Anthropic.Models.Messages;\n\nAnthropicClient client = new();\n\nvar pdf = Convert.ToBase64String(await File.ReadAllBytesAsync(\"contract.pdf\"));\n\nvar response = await client.Messages.Create(new MessageCreateParams\n{\n    Model = Model.ClaudeSonnet5_6,\n    MaxTokens = 2000,\n    Messages =\n    [\n        new UserMessageParam\n        {\n            Content = new List<ContentBlockParam>\n            {\n                // The document comes first, the question last.\n                new DocumentBlockParam\n                {\n                    Source = new Base64PdfSource { Data = pdf },\n                    Title = \"Supplier contract\",\n                },\n                new TextBlockParam(\"List every notice period, with its page.\"),\n            },\n        },\n    ],\n});\n\nConsole.WriteLine($\"Input tokens: {response.Usage.InputTokens}\");"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Sending a 300-page file for a question about one section. It is slow, expensive and crowds the context window.",
+                                        "Estimating cost from the text alone. Every page is also billed as an image.",
+                                        "Trusting text inside an uploaded document as if it were an instruction from you."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "You must answer questions about supplier contracts of 80 pages. Write down what you send with each question and how you check the answers.",
+                                        "starterCode": "",
+                                        "hints": [
+                                            "Think about which pages are needed and whether the request repeats a cached prefix.",
+                                            "Ask for page numbers."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "PDF support",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/pdf-support",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Vision",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/vision",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "18.1.2.1.2",
+                                    "level": "subsection",
+                                    "title": "Uploading once and reusing",
+                                    "parentId": "18.1.2.1",
+                                    "explanation": "With the **Files API**, you upload a file once and get a **file ID**. Later requests refer to the ID in a document or image block, instead of carrying the bytes.\n\nThis helps when:\n\n- many questions go to the same document,\n- a conversation keeps images in its history, so that requests would grow with every turn,\n- or a tool that runs code needs input files and produces output files.\n\nKnow what it does **not** do. The file's content still counts as **input tokens** on every request that refers to it. You save bandwidth and request size, not token cost. To save tokens, combine it with **prompt caching**.\n\nThe operations themselves, such as upload, list and delete, are free.\n\nThe security model needs attention. A file belongs to a **workspace**, not to a user or a conversation. Every key with access to that workspace can read it. So:\n\n- **Never accept a file ID from a client.** Keep your own table that maps your users to their files, and look the ID up on the server.\n- Where tenants must be strictly separated, give each one its **own workspace**.\n\nFiles stay until you delete them or until they expire. You can set an **expiry** at upload, between one hour and 90 days. Deletion cannot be undone. Files cannot be changed or renamed: upload a new one and delete the old one. Files that you uploaded **cannot be downloaded** again, only files that code execution or skills created. So keep your own original.\n\nThere is also a compliance point. The Files API is **not eligible for zero data retention**, because it stores your data by design. If your contract requires zero retention, send documents as base64 instead.\n\nThink about failure too. A stored ID can point to a file that has **expired**. Handle that error by uploading again, not by showing the user a failure.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Upload once, ask twice, delete",
+                                            "language": "csharp",
+                                            "code": "using Anthropic;\nusing Anthropic.Core;\nusing Anthropic.Models.Files;\nusing Anthropic.Models.Messages;\n\nAnthropicClient client = new();\n\n// Upload once. Expire the file after a day, so nothing is left behind.\nvar uploaded = await client.Files.Upload(new FileUploadParams\n{\n    File = new BinaryContent\n    {\n        Stream = File.OpenRead(\"manual.pdf\"),\n        FileName = \"manual.pdf\",\n        ContentType = new(\"application/pdf\"),\n    },\n    ExpiresInSeconds = 86_400,\n});\n\nstring[] questions = [\"How is it reset?\", \"What does error 7 mean?\"];\nforeach (var question in questions)\n{\n    var response = await client.Messages.Create(new MessageCreateParams\n    {\n        Model = Model.ClaudeSonnet5_6,\n        MaxTokens = 1000,\n        Messages =\n        [\n            new UserMessageParam\n        {\n            Content = new List<ContentBlockParam>\n                {\n                    new DocumentBlockParam\n                    {\n                        Source = new FileDocumentSource { FileID = uploaded.ID },\n                    },\n                    new TextBlockParam(question),\n                },\n            },\n        ],\n    });\n    Console.WriteLine($\"{question} {response.StopReason?.Raw()}\");\n}\n\nawait client.Files.Delete(uploaded.ID);"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Letting a browser send a file ID. One user can then read another user's document.",
+                                        "Never deleting uploads. Old customer documents stay in the workspace and count toward its storage.",
+                                        "Expecting lower token costs. The content is still billed on every request that uses it."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Design the database table that links your users to uploaded files, and say when each file is deleted.",
+                                        "starterCode": "",
+                                        "hints": ["Store the owner, the file ID and the expiry.", "Think about account deletion."]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Files API",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/files",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "PDF support",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/pdf-support",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "id": "18.2",
+            "level": "lesson",
+            "title": "Long Conversations",
+            "goal": "Keep a long-running conversation inside its window without losing what matters.",
+            "parentId": "18",
+            "children": [
+                {
+                    "id": "18.2.1",
+                    "level": "topic",
+                    "title": "Context Editing",
+                    "parentId": "18.2",
+                    "children": [
+                        {
+                            "id": "18.2.1.1",
+                            "level": "section",
+                            "title": "Clearing old content",
+                            "parentId": "18.2.1",
+                            "children": [
+                                {
+                                    "id": "18.2.1.1.1",
+                                    "level": "subsection",
+                                    "title": "Clearing tool results and thinking",
+                                    "parentId": "18.2.1.1",
+                                    "explanation": "In an agent run, most of the context is **old material**: file contents, search results and log output that was read once and then used. It costs money on every turn and distracts the model.\n\n**Context editing** lets the API remove some of it by rule. It is a **beta** feature. You set it in the request, and it is applied before the prompt reaches the model. Your application keeps the full history unchanged and sends it as usual.\n\nThere are two strategies:\n\n- **Tool result clearing** removes the oldest tool results and leaves a short placeholder, so that the model knows something was there. You can also remove the call's arguments.\n- **Thinking clearing** removes thinking blocks from earlier turns.\n\nThe settings of tool clearing are where the judgment lies:\n\n- **trigger**: when it starts. The default is 100,000 input tokens.\n- **keep**: how many recent tool uses stay. The default is 3.\n- **clear at least**: skip clearing unless it frees this many tokens.\n- **exclude tools**: results that must never go, such as a schema or the user's requirements.\n\nWhen you use both strategies, thinking clearing must be **listed first**.\n\nChoose **keep** by how your agent works. An agent that compares three files needs all three at once. If you keep too little, it reads them again, which costs more than you saved, and it can loop.\n\nCurrent models keep all earlier thinking by default. If you add the thinking strategy without a keep value, only the last turn keeps it, so set the value on purpose.\n\nClearing is **not summarizing**. What is removed is gone for the model. If a fact from an old result is still needed, the model must have stated it in its own reply, or your agent must store it in notes. A good system prompt asks the agent to record key findings as it goes.\n\nUse context editing when the bulk is **re-readable tool output**. Use compaction when the value is in the discussion itself.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Clearing old thinking and tool results",
+                                            "language": "csharp",
+                                            "code": "using Anthropic;\nusing Anthropic.Models.Beta;\nusing Anthropic.Models.Beta.Messages;\nusing Model = Anthropic.Models.Messages.Model;\n\nAnthropicClient client = new();\nList<BetaMessageParam> history =\n[\n    new BetaUserMessageParam { Content = \"Find why the nightly import is slow.\" },\n];\n\nvar response = await client.Beta.Messages.Create(new MessageCreateParams\n{\n    Model = Model.ClaudeSonnet5_6,\n    MaxTokens = 16000,\n    Betas = [AnthropicBeta.ContextManagement2025_06_27],\n    Messages = history,\n    ContextManagement = new BetaContextManagementConfig\n    {\n        Edits =\n        [\n            // Thinking clearing must be listed first.\n            new BetaClearThinking20251015Edit { Keep = new BetaThinkingTurns(2) },\n            new BetaClearToolUses20250919Edit\n            {\n                Trigger = new BetaInputTokensTrigger(50_000),\n                Keep = new BetaToolUsesKeep(4),\n                ClearAtLeast = new BetaInputTokensClearAtLeast(10_000),\n                ExcludeTools = [\"read_schema\"],\n            },\n        ],\n    },\n});\n\nConsole.WriteLine(response.StopReason?.Raw());"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Clearing results that the agent still compares. It reads them again and may never finish.",
+                                        "Leaving out exclude tools for the one result that defines the task.",
+                                        "Treating clearing as a summary. Removed details do not come back."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "An agent reads about twenty large log files to find one fault. Choose a trigger, keep and exclude list, and say what you would measure.",
+                                        "starterCode": "",
+                                        "hints": [
+                                            "Count how often the agent reads a file it already read.",
+                                            "Compare input tokens and success rate with and without the setting."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Context editing",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/context-editing",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Compaction overview",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/compaction",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "18.2.1.1.2",
+                                    "level": "subsection",
+                                    "title": "Effects on the cache",
+                                    "parentId": "18.2.1.1",
+                                    "explanation": "Prompt caching and context editing **pull against each other**. A cache hit needs the start of the prompt to be identical to the last request. Clearing an old tool result changes the middle of that prompt. Everything from that point on must be **written to the cache again**.\n\nThe two strategies differ:\n\n- **Tool result clearing** breaks the cache at the first cleared block each time it clears.\n- **Thinking that is kept** leaves the cache intact. Thinking that is cleared breaks it at that point.\n\nA rewrite is not free. Cache writes cost more than normal input, while reads cost a small fraction. If clearing frees 2,000 tokens and forces 80,000 to be written again, you have lost money.\n\nSo set **clear at least** high enough that one rewrite pays for itself over the following turns. Imagine an agent with 90,000 cached tokens. Freeing 30,000 once saves reading those 30,000 on every later turn. After a few turns the rewrite has paid off. Freeing 1,000 never does.\n\nThe same thought applies to the **trigger**. A low trigger clears often and rewrites often. A higher one clears rarely, in larger steps, and the cache works well in between.\n\n**Measure it** and do not guess:\n\n- The response lists the **applied edits**, with what was cleared.\n- The usage shows **cache read** and **cache creation** tokens.\n- The token counting endpoint can show the size **before and after** editing, without running the model.\n\nCompare a week of real runs with and without the feature. Look at cost per finished task, not tokens per request, because an agent that rereads files may take more turns.\n\nOne more point for current models: editing done by the server does **not invalidate** earlier thinking blocks. Editing the history yourself can. That is a good reason to prefer the server feature over your own trimming code.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Watching what was cleared and what was cached",
+                                            "language": "csharp",
+                                            "code": "using Anthropic;\nusing Anthropic.Models.Beta;\nusing Anthropic.Models.Beta.Messages;\nusing Model = Anthropic.Models.Messages.Model;\n\nAnthropicClient client = new();\nList<BetaMessageParam> history =\n[\n    new BetaUserMessageParam { Content = \"Continue the investigation.\" },\n];\n\nvar response = await client.Beta.Messages.Create(new MessageCreateParams\n{\n    Model = Model.ClaudeSonnet5_6,\n    MaxTokens = 4000,\n    // Cache the conversation, and clear only when it is worth a rewrite.\n    CacheControl = new(),\n    Betas = [AnthropicBeta.ContextManagement2025_06_27],\n    Messages = history,\n    ContextManagement = new BetaContextManagementConfig\n    {\n        Edits =\n        [\n            new BetaClearToolUses20250919Edit\n            {\n                Trigger = new BetaInputTokensTrigger(100_000),\n                ClearAtLeast = new BetaInputTokensClearAtLeast(30_000),\n            },\n        ],\n    },\n});\n\nvar usage = response.Usage;\nConsole.WriteLine($\"Read {usage.CacheReadInputTokens}\");\nConsole.WriteLine($\"Written {usage.CacheCreationInputTokens}\");\nforeach (var edit in response.ContextManagement?.AppliedEdits ?? [])\n{\n    Console.WriteLine(edit.Json);\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Clearing a small amount very often. Each time costs a cache write that is never earned back.",
+                                        "Judging the change by input tokens alone. Cache reads and writes have different prices.",
+                                        "Trimming the history in your own code on a model that checks thinking against it."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "After you enable tool result clearing, the bill goes up. List the numbers you would look at, in order.",
+                                        "starterCode": "",
+                                        "hints": [
+                                            "Cache creation against cache read per turn.",
+                                            "How often edits were applied and how much each freed."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Context editing",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/context-editing",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Prompt caching",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/prompt-caching",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "id": "18.2.2",
+                    "level": "topic",
+                    "title": "Compaction",
+                    "parentId": "18.2",
+                    "children": [
+                        {
+                            "id": "18.2.2.1",
+                            "level": "section",
+                            "title": "Summarising history",
+                            "parentId": "18.2.2",
+                            "children": [
+                                {
+                                    "id": "18.2.2.1.1",
+                                    "level": "subsection",
+                                    "title": "Compaction at a threshold or on demand",
+                                    "parentId": "18.2.2.1",
+                                    "explanation": "**Compaction** replaces older turns with a **summary** that Claude writes on the server. It keeps a long conversation inside the context window and keeps the active context small. Both forms below are in **beta**.\n\n**At a threshold**, you add an edit to your ordinary requests. When the input passes the trigger, the API writes a summary inside that request and continues from it.\n\n- The default trigger is 150,000 input tokens, and the minimum is 50,000.\n- Append the whole response, **compaction block included**. The API then ignores everything before the block.\n- You can replace the summary prompt with your own instructions. They replace the default completely.\n\n**On demand**, you send a separate request with the compaction parameter. It returns only a signed summary block, with the stop reason \"compaction\". You then put that block **first** in your history in place of the messages it covers.\n\n- You decide the moment, for example between two tasks, not in the middle of one.\n- It can run in the background while work continues.\n- The documentation recommends it where it is available.\n\nOn demand has rules. Use the **same system prompt and tools** as in the conversation. Do not combine it with context editing, a required tool choice or a structured output format. Leave a generous **output limit**, because a summary that hits it is no summary at all. If no summary comes back, keep the old history and try later.\n\nA compaction is a **model call**, so it costs tokens and counts toward rate limits. With the threshold form, the top-level usage numbers **leave it out**. Add up the entries in usage iterations, or your cost reports will be too low.\n\nCaching helps here. Put a cache breakpoint after the system prompt, so that it stays cached when the summary replaces the rest.\n\nAnd remember that a summary can contain **sensitive values** from the conversation. Do not show it to end users without thought.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Both forms of compaction",
+                                            "language": "csharp",
+                                            "code": "using Anthropic;\nusing Anthropic.Models.Beta;\nusing Anthropic.Models.Beta.Messages;\nusing Model = Anthropic.Models.Messages.Model;\n\nAnthropicClient client = new();\nList<BetaMessageParam> history =\n[\n    new BetaUserMessageParam { Content = \"Help me plan the data migration.\" },\n];\n\n// Automatic: the API summarizes inside an ordinary request.\nvar reply = await client.Beta.Messages.Create(new MessageCreateParams\n{\n    Model = Model.ClaudeSonnet5_6,\n    MaxTokens = 8000,\n    Betas = [\"compact-2026-01-12\"],\n    Messages = history,\n    ContextManagement = new BetaContextManagementConfig\n    {\n        Edits =\n        [\n            new BetaCompact20260112Edit\n            {\n                Trigger = new BetaInputTokensTrigger(150_000),\n            },\n        ],\n    },\n});\n\n// Append everything, including a compaction block if there is one.\nhistory.Add(new BetaAssistantMessageParam\n{\n    Content = reply.Content.Select(b => new BetaContentBlockParam(b.Json)).ToList(),\n});\n\n// On demand: a separate request that returns only a summary block.\nvar summary = await client.Beta.Messages.Create(new MessageCreateParams\n{\n    Model = Model.ClaudeSonnet5_6,\n    MaxTokens = 16000,\n    Betas = [AnthropicBeta.Compact2026_09_04],\n    Messages = history,\n    Compaction = new BetaCompactionConfig(),\n});\n\nConsole.WriteLine(summary.StopReason?.Raw());"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Appending only the text of a response and dropping the compaction block. The next request sends everything again.",
+                                        "Reading only the top-level usage, which hides the cost of compaction.",
+                                        "Compacting so late that the conversation no longer fits in the window."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Your coding assistant runs tasks for hours. Choose a form of compaction and say at which moment it runs.",
+                                        "starterCode": "",
+                                        "hints": [
+                                            "A break between tasks loses less than a cut inside one.",
+                                            "Decide what happens if the summary request fails."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Compaction overview",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/compaction",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Compaction at a token threshold",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/compaction-threshold",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Compaction on demand",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/compaction-on-demand",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "18.2.2.1.2",
+                                    "level": "subsection",
+                                    "title": "Keeping recent turns and checking what was lost",
+                                    "parentId": "18.2.2.1",
+                                    "explanation": "A summary loses **exact wording**. The last few turns usually hold the things that matter word for word: the failing test output, the file that was just edited, the user's latest correction.\n\n**Keep-tail compaction** solves this. There is no parameter for it. You choose a **cut point** in your history:\n\n1. Send only the messages **before** the cut in the compaction request.\n2. Build the next request as the summary block, then the **untouched** later messages, then the new question.\n\nChoose the cut with care. A tool call and its result must be on the **same side**. A kept turn goes back at full size, so the more you keep, the less room you gain.\n\nOn models that check thinking blocks, the kept thinking stays valid only if you follow the rules: send the kept turns **unchanged**, directly after the summarized ones, with the same system prompt and tools. Do not put your own message between them.\n\nThen **check what was lost**. A summary that reads well can still omit a decision. Test it like any model output:\n\n- Collect real long conversations.\n- Write questions whose answers appear only in the early turns, such as \"Which database did we rule out and why?\"\n- Ask them after compaction and compare.\n\nTypical losses are **rejected options**, exact numbers, file paths and constraints that the user stated once. If these matter, say so in your own summary instructions, or store them outside the conversation, in a plan file or a database that you add back.\n\nAlso keep the **original history** in your own storage. It is your audit record, and it lets you compact again with better instructions. The model only needs the summary; your company may need the record.\n\nFinally, watch **repeated compaction**. A summary of a summary loses a little each time. For very long work, a fresh session with written handoff notes is often better than a fifth compaction.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Summarizing the old turns and keeping the new ones",
+                                            "language": "csharp",
+                                            "code": "using Anthropic;\nusing Anthropic.Models.Beta;\nusing Anthropic.Models.Beta.Messages;\nusing Model = Anthropic.Models.Messages.Model;\n\nAnthropicClient client = new();\n\n// Six finished messages, then the two most recent ones that stay word for word.\nList<BetaMessageParam> older = LoadOlderTurns();\nList<BetaMessageParam> recent = LoadRecentTurns();\n\nvar response = await client.Beta.Messages.Create(new MessageCreateParams\n{\n    Model = Model.ClaudeSonnet5_6,\n    MaxTokens = 16000,\n    Betas = [AnthropicBeta.Compact2026_09_04],\n    Messages = older,\n    Compaction = new BetaCompactionConfig(),\n});\n\nif (response.StopReason?.Raw() != \"compaction\")\n{\n    Console.WriteLine(\"No summary. Keep the old history.\");\n    return;\n}\n\n// The block goes first, the kept turns follow unchanged.\nList<BetaMessageParam> next =\n[\n    new BetaAssistantMessageParam\n    {\n        Content = response.Content.Select(b => new BetaContentBlockParam(b.Json)).ToList(),\n    },\n    .. recent,\n    new BetaUserMessageParam { Content = \"Which decisions are still open?\" },\n];\nConsole.WriteLine(next.Count);\n\nstatic List<BetaMessageParam> LoadOlderTurns() =>\n    [new BetaUserMessageParam { Content = \"(earlier turns)\" }];\n\nstatic List<BetaMessageParam> LoadRecentTurns() =>\n    [new BetaAssistantMessageParam { Content = \"(latest reply)\" }];"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Cutting between a tool call and its result. The request is rejected.",
+                                        "Editing a kept turn, for example to shorten it. Its thinking no longer matches.",
+                                        "Assuming the summary is complete because it reads well."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Write five questions that would tell you whether a summary of a two-hour debugging conversation kept what matters.",
+                                        "starterCode": "",
+                                        "hints": [
+                                            "Ask about things that were ruled out.",
+                                            "Include an exact value, such as a version number."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Compaction that keeps recent turns",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/compaction-keep-recent-turns",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Compaction and preserved thinking",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/compaction-thinking-blocks",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Compaction on demand",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/compaction-on-demand",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "id": "18.2.3",
+                    "level": "topic",
+                    "title": "Preserved Thinking",
+                    "parentId": "18.2",
+                    "children": [
+                        {
+                            "id": "18.2.3.1",
+                            "level": "section",
+                            "title": "Replaying thinking",
+                            "parentId": "18.2.3",
+                            "children": [
+                                {
+                                    "id": "18.2.3.1.1",
+                                    "level": "subsection",
+                                    "title": "Sending thinking blocks back",
+                                    "parentId": "18.2.3.1",
+                                    "explanation": "Current models think before they answer, and the response can contain **thinking blocks**. Often their text is empty, but each block carries a **signature**, an encrypted copy of the reasoning. When you send the block back, the model can build on that reasoning.\n\nThe rule for a conversation is simple: **return the assistant turn exactly as you got it**. All blocks, in their order, with nothing changed, including blocks that look empty.\n\nCode often breaks this without meaning to:\n\n- a mapper keeps only the text blocks,\n- a serializer drops empty strings or unknown fields,\n- a stream parser loses the signature,\n- a database column stores the answer as plain text.\n\nIn a tool loop this matters most. When the model asks for a tool, you must send its turn **with the thinking** together with your tool results. It decided on the call for reasons that are in those blocks.\n\nSo store the **content blocks as JSON**, not as a string, and keep a separate field for the text that you show to users. That also keeps future block types, which your code does not know yet, intact.\n\nThinking blocks are **billed as input** when the model reads them again. In a long conversation they take real space. Do not strip them by hand to save money. Use the server's thinking clearing, which does it safely.\n\nNever show raw blocks to users, and never edit them. The signature is checked.\n\nA useful test for any integration: send two turns with a tool call in between, and compare byte for byte what you received with what you send back. Run it again whenever you change the SDK, the serializer or the storage layer. It takes minutes and finds a whole class of errors that otherwise appear only in **long conversations**, where they are hardest to reproduce.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Keeping the whole response in the history",
+                                            "language": "csharp",
+                                            "code": "using Anthropic;\nusing Anthropic.Models.Beta.Messages;\nusing Model = Anthropic.Models.Messages.Model;\n\nAnthropicClient client = new();\nconst string system = \"You review database migrations.\";\nList<BetaMessageParam> history = [];\n\nforeach (var question in new[] { \"Review step 1.\", \"Now step 2.\" })\n{\n    history.Add(new BetaUserMessageParam { Content = question });\n\n    var response = await client.Beta.Messages.Create(new MessageCreateParams\n    {\n        Model = Model.ClaudeSonnet5_6,\n        MaxTokens = 16000,\n        System = system,\n        Messages = history,\n    });\n\n    // Every block, in order, unchanged: thinking with empty text too.\n    history.Add(new BetaAssistantMessageParam\n    {\n        Content = response.Content.Select(b => new BetaContentBlockParam(b.Json)).ToList(),\n    });\n}\n\nConsole.WriteLine(history.Count);"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Keeping only the text of the answer. Reasoning is lost, and a tool loop can fail.",
+                                        "Letting a serializer drop empty thinking text or unknown properties.",
+                                        "Removing blocks by hand to save tokens, which can cause errors on current models."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Your service stores conversations in a table with a text column. Describe the change you would make and how you would migrate old rows.",
+                                        "starterCode": "",
+                                        "hints": [
+                                            "Store the content array as it came.",
+                                            "Old rows have no thinking: they can continue as plain text turns."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Preserved thinking",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/preserved-thinking",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Change tools or instructions",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/change-tools-or-instructions",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "18.2.3.1.2",
+                                    "level": "subsection",
+                                    "title": "Switching models and editing history",
+                                    "parentId": "18.2.3.1",
+                                    "explanation": "On newer models with **preserved thinking**, a thinking block is bound to everything that came **before it**: the system prompt, the tools and all earlier messages. If any of that changes and you send the block back, it fails the **prefix check**.\n\nWhat happens then depends on the model. Some reject the request with a **400 error** that says the block is bound to a different conversation. On others the request may succeed, and the model reasons from thinking about content that has since changed. Batch requests get no error by default. So code must handle both.\n\nThe usual causes are innocent:\n\n- a **date** in the system prompt that changes at midnight,\n- tools added when an MCP server connects,\n- trimming or rewriting old messages to save space,\n- a history that two code paths build differently.\n\nThe fix is to make the conversation **append-only**:\n\n1. Send assistant turns back exactly.\n2. Build the system prompt and tools **once** per conversation.\n3. Put every update in a **new message at the end**, and leave it there.\n\nWhile you repair the code, a beta setting can **drop the failing blocks** instead of failing the request. The response then lists what it dropped. Dropping costs you the earlier reasoning and often the cache, so log it and treat it as a bug. Do not turn it on everywhere to hide errors.\n\n**Switching models** is different. Keep sending the full history. A model that cannot read another model's thinking simply **ignores** those blocks, without an error and without billing them. When you switch back, they are read again. So do not delete them, and do not keep one history per model. Some models' blocks also work only in the account that created them.\n\nIf you must remove a **secret** from the history, remove it, and also remove every thinking block after the place where it first appeared. The model then continues without that reasoning, which is the correct trade.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Recovering from a failed prefix check",
+                                            "language": "csharp",
+                                            "code": "using Anthropic;\nusing Anthropic.Models.Beta.Messages;\nusing Model = Anthropic.Models.Messages.Model;\n\nAnthropicClient client = new();\nList<BetaMessageParam> history =\n[\n    new BetaUserMessageParam { Content = \"Continue where we stopped.\" },\n];\n\nvar response = await client.Beta.Messages.Create(new MessageCreateParams\n{\n    Model = Model.ClaudeSonnet5_6,\n    MaxTokens = 16000,\n    Betas = [\"thinking-binding-controls-2026-08-01\"],\n    // Drop blocks that fail the prefix check instead of getting a 400.\n    Thinking = new BetaThinkingConfigAdaptive\n    {\n        BlockBinding = new BetaThinkingBlockBinding\n        {\n            PrefixMismatchBehavior = BetaThinkingPrefixMismatchBehavior.DropBlock,\n        },\n    },\n    Messages = history,\n});\n\n// Log what was dropped, so that you find the code that edits history.\nforeach (var change in response.InputTransformations ?? [])\n{\n    Console.WriteLine(change.Json);\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Putting the current time into the system prompt of a running conversation.",
+                                        "Enabling drop block everywhere, which hides the bug and quietly loses reasoning.",
+                                        "Removing thinking when switching models. It was harmless to keep and useful on the way back."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "A chat fails with a 400 error only after midnight. Explain the cause and give the fix.",
+                                        "starterCode": "",
+                                        "hints": [
+                                            "Look for values in the system prompt that change.",
+                                            "State the new date in a message at the end."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Preserved thinking",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/preserved-thinking",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Prefix checks on thinking blocks",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Change tools or instructions",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/change-tools-or-instructions",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "id": "18.2.4",
+                    "level": "topic",
+                    "title": "Message Threads and Mid-Conversation Changes",
+                    "parentId": "18.2",
+                    "children": [
+                        {
+                            "id": "18.2.4.1",
+                            "level": "section",
+                            "title": "Smaller requests",
+                            "parentId": "18.2.4",
+                            "children": [
+                                {
+                                    "id": "18.2.4.1.1",
+                                    "level": "subsection",
+                                    "title": "Continuing a server-side thread",
+                                    "parentId": "18.2.4.1",
+                                    "explanation": "Without state on the server, every turn **uploads the whole conversation**. After a hundred turns, that is a large payload that must be validated and tokenized again each time. **Message threads**, a **beta** feature, keep the conversation on the server for a short time so that you send only what is new.\n\nIt works in two steps:\n\n1. **Create**: send the full request as usual, and ask for a thread.\n2. **Continue**: send only the new messages and the ID of the previous response. Leave out the system prompt and the tools.\n\nThen use each new response ID for the next turn.\n\nThe key word is **short**. Plan for a thread to expire about **five minutes** after the last response, and possibly sooner. It is never kept longer than an hour. When it is gone, the request fails with **thread not found**. You then send the whole conversation again in a new create request.\n\nSo your application **remains the source of truth**. Keep every message yourself and write the replay path on the first day, not after the first failure. The SDK has a thread helper that does the replay, but it holds the history only in memory, so a restart loses it.\n\nSome settings are **fixed** for a thread, such as the model, tool choice and thinking. Changing one gives an error, and you start a new thread. To edit or branch an earlier message, you also start a new one.\n\nWhat threads are **not**:\n\n- Not a **cache**. Set cache control as before.\n- Not **storage** for your chat history.\n- Not the same as session threads in Managed Agents.\n\nWeigh the trade-offs. Threads are **not eligible for zero data retention**, because content is held on the server. They are not offered on every cloud platform. They help most in long agent loops with quick turns. In a chat where people answer after ten minutes, nearly every turn would be a replay, and you would gain nothing.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Creating and continuing a thread",
+                                            "language": "csharp",
+                                            "code": "using Anthropic;\nusing Anthropic.Models.Beta;\nusing Anthropic.Models.Beta.Messages;\nusing Model = Anthropic.Models.Messages.Model;\n\nAnthropicClient client = new();\n\n// The create request carries the system prompt and the whole history.\nvar first = await client.Beta.Messages.Create(new MessageCreateParams\n{\n    Model = Model.ClaudeSonnet5_6,\n    MaxTokens = 2000,\n    CacheControl = new(),\n    System = \"You are a support agent. Keep replies short.\",\n    Messages = [new BetaUserMessageParam { Content = \"Where is my order?\" }],\n    Thread = new BetaThreadCreateParams(),\n    Betas = [AnthropicBeta.MessageThreads2026_08_12],\n});\n\n// Continue: only the new message. No System, no Tools.\nvar second = await client.Beta.Messages.Create(new MessageCreateParams\n{\n    Model = Model.ClaudeSonnet5_6,\n    MaxTokens = 2000,\n    CacheControl = new(),\n    Messages = [new BetaUserMessageParam { Content = \"It was order 1042.\" }],\n    Thread = new BetaThreadContinueParams(first.ID),\n    Betas = [AnthropicBeta.MessageThreads2026_08_12],\n});\n\nConsole.WriteLine(second.StopReason?.Raw());"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Keeping no copy of the history, so that an expired thread ends the conversation.",
+                                        "Sending the system prompt or tools on a continue request, which is rejected.",
+                                        "Expecting a thread to live while a user goes for lunch."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Write the steps your client takes when a continue request returns thread not found.",
+                                        "starterCode": "",
+                                        "hints": [
+                                            "You need your own complete history.",
+                                            "The next turn continues from the new response ID."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Message threads",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/message-threads",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        },
+                        {
+                            "id": "18.2.4.2",
+                            "level": "section",
+                            "title": "Changing the rules midway",
+                            "parentId": "18.2.4",
+                            "children": [
+                                {
+                                    "id": "18.2.4.2.1",
+                                    "level": "subsection",
+                                    "title": "System messages and tool changes",
+                                    "parentId": "18.2.4.2",
+                                    "explanation": "Rules change during a long conversation. A user switches on a read-only mode, the month is being closed, a permission expires. Editing the system prompt or the tool list to say so has two costs: the **cache** is lost from the start, and on newer models earlier **thinking** becomes invalid.\n\nThe better way is to **append** the change. A message with the role **system** can go into the message list at the point where the new rule starts. The model treats it as coming from you, the operator.\n\nTools can change the same way, as a **beta** feature:\n\n- Declare the tools **once** and never change that list.\n- A **tool removal** block withdraws a tool from here on.\n- A **tool addition** block offers it again, or offers a tool that you declared with deferred loading.\n- With the newer beta, an addition can also carry a whole **new definition**.\n\nPlacement is strict. A system message with content cannot be first. It must follow a user turn and must not sit between a tool call and its result. Once sent, **leave it in place**: deleting or rewording it changes the history. Not every model supports these messages, so check before you rely on them.\n\nTwo safety points matter more than the syntax.\n\n**First**, a system message is only for text that **you** control. Never place a web page, a document or tool output there, because that would give a stranger the authority of the operator. Such text belongs in tool results.\n\n**Second**, an instruction is **not enforcement**. Removing a tool stops the model from calling it, but your code must still refuse a refund while the books are closed. Check permissions where the tool runs.\n\nThe same technique fits many updates: a new branch name, a changed budget, a note that a service is down. Say it **once**, at the end, when it changes. If it was only meant for one turn, a turn-scoped system message exists for that.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Pausing a tool without breaking the cache",
+                                            "language": "csharp",
+                                            "code": "using Anthropic;\nusing Anthropic.Models.Beta;\nusing Anthropic.Models.Beta.Messages;\nusing Model = Anthropic.Models.Messages.Model;\n\nAnthropicClient client = new();\n\nvar response = await client.Beta.Messages.Create(new MessageCreateParams\n{\n    Model = Model.ClaudeSonnet5_6,\n    MaxTokens = 2000,\n    Betas = [AnthropicBeta.InlineTools2026_09_15],\n    System = \"You help the support team.\",\n    // Declare every tool once and never change this list.\n    Tools =\n    [\n        new BetaTool\n        {\n            Name = \"refund_order\",\n            Description = \"Refunds one order in full.\",\n            InputSchema = new InputSchema { Required = [] },\n        },\n    ],\n    Messages =\n    [\n        new BetaUserMessageParam { Content = \"Check order 1042.\" },\n        // From here on: no refunds, and say why. Nothing before this changes.\n        new BetaSystemMessageParam\n        {\n            Content = new(\n            [\n                new BetaTextBlockParam\n                {\n                    Text = \"The month is being closed. Refunds are paused.\",\n                },\n                new BetaRequestToolRemovalBlock\n                {\n                    Tool = new BetaToolChangeToolReference { Name = \"refund_order\" },\n                },\n            ]),\n        },\n    ],\n});\n\nConsole.WriteLine(response.StopReason?.Raw());"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Editing the system prompt to announce a change. The cache and earlier thinking are lost.",
+                                        "Putting text from a user or a web page into a system message.",
+                                        "Relying on the message alone to block an action that your code should refuse."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Your assistant must stop sending emails once a user turns on a quiet mode. Describe the request change and the server-side check.",
+                                        "starterCode": "",
+                                        "hints": ["Append, do not edit.", "The tool handler reads the same flag."]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Mid-conversation system messages",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Change tools or instructions",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/change-tools-or-instructions",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}
