@@ -2,7 +2,7 @@
 
 The app holds several tutorials. `src/app/tutorials.json` lists them for the front page, and each keeps its content in `public/content/<id>/`, with the same files and the same rules. To add a tutorial, add an entry there and a folder with its `curriculum.json`. Until a module's lessons are written, give it a content file with titles and empty subsections and `"outlineOnly": true` in `curriculum.json`; the menu then shows all its levels with a "soon" tag. Remove that line when the lessons are written.
 
-The rest of this guide describes the C# tutorial. The Claude tutorial follows it too, with these differences: facts come from Anthropic's documentation, quiz code and starter code are plain text unless they name a language, and output that Claude would write is marked as an example, since it varies.
+The rest of this guide describes the C# tutorial. The Claude tutorial follows it too, with these differences: facts come from Anthropic's documentation, quiz code and starter code are plain text unless they name a language, and output that Claude would write is marked as an example, since it varies. Every Claude module gives each topic its own quiz and interview questions (see below); its IDs start at 101, so scores saved for the old module quizzes don't attach to new ones.
 
 In the other tutorials every module has two interview-preparation pages, listed in the contents menu after its lessons:
 
