@@ -54,13 +54,15 @@ interface Draft {
     answers: Record<string, number[]>;
     /** IDs of the questions already marked right or wrong. */
     checked: string[];
+    /** Whether the first answer to each question was right. Trying a question again doesn't change it. */
+    firstTry?: Record<string, boolean>;
     result: Result | null;
 }
 
 /**
  * One quiz. A question with one right answer is marked as soon as an option is picked; "choose all that apply" has its
- * own Check answer button. A line at the top keeps the running score, and the best score is saved once every question
- * has been marked.
+ * own Check answer button. A question answered wrongly can be tried again on its own. A line at the top keeps the running
+ * score, and the best score counts first answers only: it is saved once every question has had one.
  *
  * The answers so far are kept with this visit in the browser's history, so Back to the list (or a "Review" link) and
  * then Forward finds the quiz as the reader left it. Starting the quiz again from the list starts it afresh.
@@ -73,12 +75,26 @@ export function QuizRunner({ module, quiz, number, onBack, topicId, restoring }:
     const [answers, setAnswers] = useState<Record<string, number[]>>(draft?.answers ?? {});
     const [checked, setChecked] = useState<string[]>(draft?.checked ?? []);
     const [result, setResult] = useState<Result | null>(draft?.result ?? null);
+
+    const [firstTry, setFirstTry] = useState<Record<string, boolean>>(
+        () =>
+            draft?.firstTry ??
+            // A visit kept before questions could be tried again: every mark in it is a first answer.
+            Object.fromEntries(
+                quiz.questions
+                    .filter((q) => draft?.checked.includes(q.id))
+                    .map((q) => [q.id, isAnsweredCorrectly(q, draft?.answers[q.id])]),
+            ),
+    );
+
     const [attempt, setAttempt] = useState(0);
     const topRef = useRef<HTMLParagraphElement>(null);
     const shownAttempt = useRef(attempt);
     const total = quiz.questions.length;
     const correctSoFar = quiz.questions.filter((q) => checked.includes(q.id) && isAnsweredCorrectly(q, answers[q.id])).length;
-    const started = Object.values(answers).some((chosen) => chosen.length > 0);
+    const tried = Object.keys(firstTry).length;
+    const rightFirstTime = Object.values(firstTry).filter(Boolean).length;
+    const started = tried > 0 || Object.values(answers).some((chosen) => chosen.length > 0);
 
     // After "Try again", go back to the first question; focus follows so screen readers announce the change.
     useEffect(() => {
@@ -93,22 +109,32 @@ export function QuizRunner({ module, quiz, number, onBack, topicId, restoring }:
     }, [attempt, topicId, restoring]);
 
     useEffect(() => {
-        writeVisitData(draftKey, { answers, checked, result } satisfies Draft);
-    }, [draftKey, answers, checked, result]);
+        writeVisitData(draftKey, { answers, checked, firstTry, result } satisfies Draft);
+    }, [draftKey, answers, checked, firstTry, result]);
 
-    /** Marks a question; marking the last one finishes the attempt. */
+    /** Marks a question; the first answer to the last one not yet answered finishes the attempt. */
     function check(question: AssessmentQuestion, chosen: number[]) {
-        const marked = [...checked, question.id];
-        setChecked(marked);
+        setChecked([...checked, question.id]);
 
-        if (marked.length === total) {
-            const all = { ...answers, [question.id]: chosen };
-            const correct = quiz.questions.filter((q) => isAnsweredCorrectly(q, all[q.id])).length;
-            const score = { correct, total };
+        if (question.id in firstTry) {
+            return;
+        }
+
+        const first = { ...firstTry, [question.id]: isAnsweredCorrectly(question, chosen) };
+        setFirstTry(first);
+
+        if (Object.keys(first).length === total) {
+            const score = { correct: Object.values(first).filter(Boolean).length, total };
 
             setResult({ score, previousBest: best });
             dispatch(quizAttempted({ quizId: quiz.id, score }));
         }
+    }
+
+    /** Clears one question's answer and mark, so the reader can answer it again. */
+    function retryQuestion(id: string) {
+        setAnswers((current) => ({ ...current, [id]: [] }));
+        setChecked((current) => current.filter((other) => other !== id));
     }
 
     function choose(question: AssessmentQuestion, index: number) {
@@ -128,6 +154,7 @@ export function QuizRunner({ module, quiz, number, onBack, topicId, restoring }:
     function retry() {
         setAnswers({});
         setChecked([]);
+        setFirstTry({});
         setResult(null);
         setAttempt((current) => current + 1);
     }
@@ -168,11 +195,12 @@ export function QuizRunner({ module, quiz, number, onBack, topicId, restoring }:
                     </strong>{" "}
                     <span className="muted">
                         · {checked.length} of {total} answered
+                        {rightFirstTime !== correctSoFar && ` · ${rightFirstTime} right first time`}
                     </span>
                 </p>
                 {/* Always laid out, so the questions don't move when the first answer is picked. */}
                 <button type="button" className={`button quiz-again${started ? "" : " is-hidden"}`} onClick={retry}>
-                    Try again
+                    Start over
                 </button>
             </div>
 
@@ -190,6 +218,7 @@ export function QuizRunner({ module, quiz, number, onBack, topicId, restoring }:
                         checked={checked.includes(question.id)}
                         onChoose={(index) => choose(question, index)}
                         onCheck={() => check(question, answers[question.id] ?? [])}
+                        onRetry={() => retryQuestion(question.id)}
                     />
                 ))}
             </ol>
@@ -199,11 +228,17 @@ export function QuizRunner({ module, quiz, number, onBack, topicId, restoring }:
                     <p className="quiz-summary-score">
                         <strong>
                             {result.score.correct} of {result.score.total} correct
+                            {correctSoFar !== result.score.correct && " first time"}
                         </strong>{" "}
                         ({percent(result.score)}%){newBest && <span className="quiz-summary-best"> New best score</span>}
                     </p>
+                    {correctSoFar !== result.score.correct && (
+                        <p>
+                            {correctSoFar} of {total} correct now
+                        </p>
+                    )}
                     <button type="button" className="button quiz-again" onClick={retry}>
-                        Try again
+                        Start over
                     </button>
                 </div>
             )}
@@ -222,6 +257,7 @@ interface QuestionProps {
     checked: boolean;
     onChoose: (index: number) => void;
     onCheck: () => void;
+    onRetry: () => void;
 }
 
 function QuestionView({
@@ -235,19 +271,24 @@ function QuestionView({
     checked,
     onChoose,
     onCheck,
+    onRetry,
 }: QuestionProps) {
     const feedbackRef = useRef<HTMLDivElement>(null);
     const wasChecked = useRef(checked);
+    const optionsRef = useRef<HTMLDivElement>(null);
     const content = useAppSelector((state) => state.lessons.byModuleId[module.id]?.content ?? null);
     const from = useAppSelector((state) => state.curriculum.practiceFrom);
     const marked = topicId !== undefined && from !== null && isAbout(question.relatedIds, from);
     const right = isAnsweredCorrectly(question, chosen);
     const inputType = question.kind === "multiple" ? "checkbox" : "radio";
 
-    // Marking disables the options, so focus moves on to the feedback, which also reads it out.
+    // Marking disables the options, so focus moves on to the feedback, which also reads it out. Trying again removes the
+    // feedback and its button, so focus goes back to the first option.
     useEffect(() => {
         if (checked && !wasChecked.current) {
             feedbackRef.current?.focus({ preventScroll: true });
+        } else if (!checked && wasChecked.current) {
+            optionsRef.current?.querySelector("input")?.focus({ preventScroll: true });
         }
         wasChecked.current = checked;
     }, [checked]);
@@ -306,7 +347,7 @@ function QuestionView({
                         example={{ title: "", language: question.language ?? tutorial.codeLanguage, code: question.code }}
                     />
                 )}
-                <div className="quiz-options">
+                <div className="quiz-options" ref={optionsRef}>
                     {question.options.map((option, i) => {
                         const isChosen = chosen.includes(i);
                         const isRight = question.correct.includes(i);
@@ -358,6 +399,12 @@ function QuestionView({
                             </p>
                             {!right && !topicId && <RelatedLinks module={module} ids={question.relatedIds} />}
                         </div>
+                        {!right && (
+                            <button type="button" className="button" onClick={onRetry}>
+                                Try again
+                                <span className="visually-hidden"> question {number}</span>
+                            </button>
+                        )}
                     </div>
                 )}
                 <div className="quiz-discuss">

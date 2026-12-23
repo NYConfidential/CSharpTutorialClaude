@@ -12,7 +12,7 @@ import { assessmentPromptContext } from "./promptContext";
 import { isAbout } from "./related";
 import { RelatedLinks } from "./RelatedLinks";
 import { Sources } from "./Sources";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 interface Props {
     module: CurriculumModule;
@@ -53,7 +53,13 @@ export function InterviewPage({ module, data }: Props) {
     const [revealed, setRevealed] = useState<Record<string, boolean>>(saved?.revealed ?? {});
     const [picked, setPicked] = useState<Filter | null>(saved?.filter ?? null);
     const filter = picked ?? "all";
-    const setFilter = (value: Filter) => setPicked(value);
+    // Trying a question again clears its rating; it stays listed under the filter it was found with.
+    const [retrying, setRetrying] = useState<Record<string, boolean>>({});
+
+    function setFilter(value: Filter) {
+        setRetrying({});
+        setPicked(value);
+    }
 
     useEffect(() => {
         writeVisitData(viewKey, { filter: picked, revealed } satisfies View);
@@ -68,7 +74,7 @@ export function InterviewPage({ module, data }: Props) {
 
     const shown = data.questions.filter((q) => {
         const rating = ratingOf(q);
-        return filter === "all" || (filter === "unrated" ? !rating : rating === filter);
+        return retrying[q.id] || filter === "all" || (filter === "unrated" ? !rating : rating === filter);
     });
 
     const allShownOpen = shown.length > 0 && shown.every((q) => revealed[q.id]);
@@ -115,6 +121,10 @@ export function InterviewPage({ module, data }: Props) {
                             number={data.questions.indexOf(question) + 1}
                             open={Boolean(revealed[question.id])}
                             onToggle={() => setRevealed((current) => ({ ...current, [question.id]: !current[question.id] }))}
+                            onRetry={() => {
+                                setRevealed((current) => ({ ...current, [question.id]: false }));
+                                setRetrying((current) => ({ ...current, [question.id]: true }));
+                            }}
                         />
                     ))}
                 </ol>
@@ -161,6 +171,7 @@ export function TopicInterview({ module, topicId, questions }: TopicProps) {
                         number={i + 1}
                         open={Boolean(revealed[question.id])}
                         onToggle={() => setRevealed((current) => ({ ...current, [question.id]: !current[question.id] }))}
+                        onRetry={() => setRevealed((current) => ({ ...current, [question.id]: false }))}
                     />
                 ))}
             </ol>
@@ -176,9 +187,11 @@ interface CardProps {
     number: number;
     open: boolean;
     onToggle: () => void;
+    /** Hides the answer, for another go at the question. */
+    onRetry: () => void;
 }
 
-function InterviewCard({ module, topicId, question, number, open, onToggle }: CardProps) {
+function InterviewCard({ module, topicId, question, number, open, onToggle, onRetry }: CardProps) {
     const Title = topicId ? "h4" : "h3";
     const Part = topicId ? "h5" : "h4";
     const dispatch = useAppDispatch();
@@ -186,8 +199,22 @@ function InterviewCard({ module, topicId, question, number, open, onToggle }: Ca
     const [openFollowUps, setOpenFollowUps] = useState<Record<number, boolean>>({});
     const content = useAppSelector((state) => state.lessons.byModuleId[module.id]?.content ?? null);
     const answerId = `${question.id}-answer`;
+    const revealRef = useRef<HTMLButtonElement>(null);
     const from = useAppSelector((state) => state.curriculum.practiceFrom);
     const marked = topicId !== undefined && from !== null && isAbout(question.relatedIds, from);
+
+    /** Clears the self-rating, closes the answers and goes back to the question. */
+    function tryAgain() {
+        if (rating) {
+            dispatch(interviewRated({ questionId: question.id, rating }));
+        }
+
+        setOpenFollowUps({});
+        onRetry();
+        // Without the answer the page is much shorter, so bring the question back into view.
+        revealRef.current?.focus({ preventScroll: true });
+        revealRef.current?.closest("li")?.scrollIntoView({ block: "nearest" });
+    }
 
     function buildPrompt(mode: DiscussMode) {
         const context = assessmentPromptContext(module, "interview", content, "", question.relatedIds, topicId);
@@ -208,6 +235,7 @@ function InterviewCard({ module, topicId, question, number, open, onToggle }: Ca
             </div>
             <div className="interview-actions">
                 <button
+                    ref={revealRef}
                     type="button"
                     className="button reveal-button"
                     aria-expanded={open}
@@ -272,6 +300,10 @@ function InterviewCard({ module, topicId, question, number, open, onToggle }: Ca
                                     {RATING_NAMES[value]}
                                 </button>
                             ))}
+                            <button type="button" className="button" onClick={tryAgain}>
+                                Try again
+                                <span className="visually-hidden"> question {number}</span>
+                            </button>
                         </div>
                     </>
                 )}
