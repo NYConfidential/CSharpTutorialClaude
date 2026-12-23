@@ -2,12 +2,12 @@ import { useAppSelector } from "../../app/hooks";
 import type { CodeExample } from "../../types/lesson";
 import { DiscussWithClaude } from "../discuss/DiscussWithClaude";
 import type { BuiltPrompt, DiscussMode } from "../discuss/prompts";
-import { openOverlay } from "../navigation/history";
 import { CodeFullScreen } from "./CodeFullScreen";
-import { useCodeAtWidth, useOptionsCodeWidth } from "./codeWidths";
-import { highlightCode } from "./highlight";
+import { FullScreenButton } from "./FullScreenButton";
 import { useCommentsFit } from "./useCommentsFit";
-import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
+import { useFullScreen } from "./useFullScreen";
+import { useShownCode } from "./useShownCode";
+import { type CSSProperties, useRef } from "react";
 
 interface Props {
     example: CodeExample;
@@ -17,65 +17,30 @@ interface Props {
     anchorId?: string;
     /** Builds the "Discuss with Claude" prompt; without it the box has no such button. */
     discuss?: (mode: DiscussMode) => BuiltPrompt;
+    /** For a box whose full-screen button sits elsewhere, as an exercise's does in its heading. */
+    noFullScreen?: boolean;
 }
 
-export function CodePanel({ example: given, label, anchorId, discuss }: Props) {
-    // Only C# is laid out again for another width, so only a C# box has a width line.
-    const isCSharp = given.language === "csharp" || given.language === "";
-    // The code as formatted for the width chosen in Options > Code; Discuss with Claude still sends it as written.
-    const width = useOptionsCodeWidth();
-    const code = useCodeAtWidth(given.code, width);
-    const example = { ...given, code };
-    const html = useMemo(() => highlightCode(example.code, example.language), [example.code, example.language]);
+export function CodePanel({ example: given, label, anchorId, discuss, noFullScreen }: Props) {
+    const { example, html, guide } = useShownCode(given);
     const fullScreenButton = useAppSelector((state) => state.fontSettings.current.codeFullScreen);
-    const [fullScreen, setFullScreen] = useState(false);
-    const openerRef = useRef<HTMLButtonElement>(null);
-    const overlayRef = useRef<ReturnType<typeof openOverlay> | null>(null);
-
-    // A box that leaves the page with its view open, as on a jump from the browser's history list, lets the step go.
-    useEffect(() => () => overlayRef.current?.release(), []);
-
-    function openFullScreen() {
-        // The view is a step in the browser's history, so Back closes it.
-        overlayRef.current = openOverlay(() => {
-            overlayRef.current = null;
-            setFullScreen(false);
-        });
-        setFullScreen(true);
-    }
-
+    const { open, opener, show: openFullScreen, dismiss } = useFullScreen();
     return (
         <figure className="code-panel" id={anchorId}>
             <figcaption>
                 <span className="code-label">{label}</span>
                 {example.title && <span className="code-title">{example.title}</span>}
                 <span className="code-actions">
-                    {fullScreenButton && (
-                        <button
-                            ref={openerRef}
-                            type="button"
-                            className="code-action-button"
-                            aria-label={`Show ${label} full screen`}
-                            title="Full screen"
-                            onClick={openFullScreen}
-                        >
-                            <ExpandIcon />
-                            <span>Full screen</span>
-                        </button>
+                    {fullScreenButton && !noFullScreen && (
+                        <FullScreenButton label={label} opener={opener} onClick={openFullScreen} />
                     )}
                     {discuss && <DiscussWithClaude build={discuss} kind="example" subject={label} />}
                 </span>
             </figcaption>
-            <CodeBody example={example} html={html} guide={isCSharp ? width : null} />
-            {fullScreen && (
-                <CodeFullScreen
-                    label={label}
-                    title={example.title}
-                    discuss={discuss}
-                    opener={openerRef}
-                    onDismiss={() => overlayRef.current?.dismiss()}
-                >
-                    <CodeBody example={example} html={html} guide={isCSharp ? width : null} />
+            <CodeBody example={example} html={html} guide={guide} />
+            {open && (
+                <CodeFullScreen label={label} title={example.title} discuss={discuss} opener={opener} onDismiss={dismiss}>
+                    <CodeBody example={example} html={html} guide={guide} />
                 </CodeFullScreen>
             )}
         </figure>
@@ -83,7 +48,7 @@ export function CodePanel({ example: given, label, anchorId, discuss }: Props) {
 }
 
 /** The code and, when it has one, its numbered output: in the box on the page and in the full-screen view alike. */
-function CodeBody({
+export function CodeBody({
     example,
     html,
     guide,
@@ -135,21 +100,5 @@ function CodeBody({
                 </div>
             )}
         </>
-    );
-}
-
-/** Four corners pointing out. */
-function ExpandIcon() {
-    return (
-        <svg className="code-action-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-            <path
-                d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-            />
-        </svg>
     );
 }

@@ -9,7 +9,15 @@ export interface QuizScore {
 /** How the reader rated their own answer to an interview question. */
 export type InterviewRating = "known" | "review";
 
+/** The Show box as the reader last left it on one exercise, and the setting's revision at that time. */
+export interface ExerciseChoice {
+    show: boolean;
+    revision: number;
+}
+
 export interface ProgressState {
+    /** Own Show choice per subsection ID. */
+    exerciseChoices: Record<string, ExerciseChoice>;
     /** Best score per quiz ID. */
     quizBest: Record<string, QuizScore>;
     /** Self-rating per interview question ID. */
@@ -19,6 +27,7 @@ export interface ProgressState {
 export const initialProgressState: ProgressState = {
     quizBest: {},
     interviewRatings: {},
+    exerciseChoices: {},
 };
 
 function ratio(score: QuizScore): number {
@@ -48,11 +57,15 @@ const progressSlice = createSlice({
                 state.interviewRatings[questionId] = rating;
             }
         },
+        exerciseShown(state, action: PayloadAction<{ id: string } & ExerciseChoice>) {
+            const { id, show, revision } = action.payload;
+            state.exerciseChoices[id] = { show, revision };
+        },
         progressReset() {
             return initialProgressState;
         },
     },
 });
 
-export const { quizAttempted, interviewRated, progressReset } = progressSlice.actions;
+export const { quizAttempted, interviewRated, exerciseShown, progressReset } = progressSlice.actions;
 export default progressSlice.reducer;

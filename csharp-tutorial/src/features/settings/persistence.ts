@@ -12,7 +12,9 @@ import {
     normaliseCodeLines,
     normaliseCodeWidth,
     normaliseContentWidth,
+    normaliseExercisesRevision,
     normaliseOverrides,
+    normaliseShowExercises,
 } from "./fontSettingsSlice";
 
 /** The defaults, which the app opens with on every visit. */
@@ -31,6 +33,8 @@ type StoredLayers = Partial<Record<"app" | FontGroupId, Partial<FontGroupSetting
     contentWidth?: unknown;
     codeLines?: unknown;
     codeFullScreen?: unknown;
+    showExercises?: unknown;
+    exercisesRevision?: unknown;
     codeWidth?: unknown;
     codeComments?: unknown;
 };
@@ -60,6 +64,8 @@ function parseLayers(raw: StoredLayers | undefined): FontLayers {
         contentWidth: normaliseContentWidth(raw?.contentWidth),
         codeLines: normaliseCodeLines(raw?.codeLines),
         codeFullScreen: normaliseCodeFullScreen(raw?.codeFullScreen),
+        showExercises: normaliseShowExercises(raw?.showExercises),
+        exercisesRevision: normaliseExercisesRevision(raw?.exercisesRevision),
         codeWidth: normaliseCodeWidth(raw?.codeWidth),
         codeComments: normaliseCodeComments(raw?.codeComments),
     };

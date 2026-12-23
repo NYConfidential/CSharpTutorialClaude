@@ -83,6 +83,10 @@ export interface FontLayers {
     codeLines: CodeLines;
     /** The Full screen button on code examples, on the Code tab alone. */
     codeFullScreen: boolean;
+    /** Whether exercises start shown, on the Application tab alone. */
+    showExercises: boolean;
+    /** Counts the changes of showExercises; an exercise's own Show choice holds only until the next one. */
+    exercisesRevision: number;
     /** The width the code is formatted for, on the Code tab alone. */
     codeWidth: number;
     /** Where output comments ("// Output 1: …") show, on the Code tab alone; other comments are always above their line. */
@@ -125,6 +129,8 @@ export const factoryFontLayers: FontLayers = {
     contentWidth: FACTORY_CONTENT_WIDTH,
     codeLines: FACTORY_CODE_LINES,
     codeFullScreen: FACTORY_CODE_FULL_SCREEN,
+    showExercises: false,
+    exercisesRevision: 0,
     codeWidth: FACTORY_CODE_WIDTH,
     codeComments: FACTORY_CODE_COMMENTS,
 };
@@ -172,6 +178,15 @@ export function normaliseCodeWidth(raw: unknown): number {
 
 export function normaliseCodeFullScreen(raw: unknown): boolean {
     return typeof raw === "boolean" ? raw : FACTORY_CODE_FULL_SCREEN;
+}
+
+export function normaliseShowExercises(raw: unknown): boolean {
+    return raw === true;
+}
+
+export function normaliseExercisesRevision(raw: unknown): number {
+    const value = Number(raw);
+    return Number.isInteger(value) && value > 0 ? value : 0;
 }
 
 /** One field made valid, or undefined when the stored value is missing or unusable. */
@@ -238,6 +253,7 @@ export function sameLayers(a: FontLayers, b: FontLayers): boolean {
         a.contentWidth === b.contentWidth &&
         a.codeLines === b.codeLines &&
         a.codeFullScreen === b.codeFullScreen &&
+        a.showExercises === b.showExercises &&
         a.codeWidth === b.codeWidth &&
         a.codeComments === b.codeComments &&
         FONT_SCOPE_IDS.every((scope) => sameSettings(a[scope], b[scope]))
@@ -254,6 +270,8 @@ function copyLayers(layers: FontLayers): FontLayers {
         contentWidth: layers.contentWidth,
         codeLines: layers.codeLines,
         codeFullScreen: layers.codeFullScreen,
+        showExercises: layers.showExercises,
+        exercisesRevision: layers.exercisesRevision,
         codeWidth: layers.codeWidth,
         codeComments: layers.codeComments,
     };
@@ -274,6 +292,14 @@ function setField<F extends FontField>(state: FontSettingsState, scope: FontScop
     if (value !== undefined) {
         // Choosing a value in a part makes that field the part's own, even if it matches the Application.
         (state.current[scope] as FontOverrides)[field] = value;
+    }
+}
+
+/** A change starts a new revision, so every exercise follows the new setting, whatever was ticked on it before. */
+function setShowExercises(state: FontSettingsState, show: boolean) {
+    if (state.current.showExercises !== show) {
+        state.current.showExercises = show;
+        state.current.exercisesRevision = Math.max(state.current.exercisesRevision, state.applied.exercisesRevision) + 1;
     }
 }
 
@@ -299,6 +325,9 @@ const fontSettingsSlice = createSlice({
         },
         codeFullScreenChanged(state, action: PayloadAction<boolean>) {
             state.current.codeFullScreen = action.payload;
+        },
+        showExercisesChanged(state, action: PayloadAction<boolean>) {
+            setShowExercises(state, action.payload);
         },
         codeWidthChanged(state, action: PayloadAction<number>) {
             state.current.codeWidth = normaliseCodeWidth(action.payload);
@@ -326,7 +355,11 @@ const fontSettingsSlice = createSlice({
         },
         /** Shows the factory settings on every tab. Like any change, it waits for Apply; Cancel goes back. */
         factoryRestored(state) {
+            const { showExercises, exercisesRevision } = state.current;
             state.current = copyLayers(factoryFontLayers);
+            state.current.showExercises = showExercises;
+            state.current.exercisesRevision = exercisesRevision;
+            setShowExercises(state, factoryFontLayers.showExercises);
         },
     },
 });
@@ -338,6 +371,7 @@ export const {
     contentWidthChanged,
     codeLinesChanged,
     codeFullScreenChanged,
+    showExercisesChanged,
     codeWidthChanged,
     codeCommentsChanged,
     fieldInherited,

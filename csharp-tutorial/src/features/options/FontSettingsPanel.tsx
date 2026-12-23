@@ -46,6 +46,7 @@ import {
     resolveGroup,
     sameLayers,
     scaleChanged,
+    showExercisesChanged,
     weightChanged,
 } from "../settings/fontSettingsSlice";
 import { InstructionsPanel } from "./InstructionsPanel";
@@ -188,6 +189,7 @@ function AppFields() {
     return (
         <>
             <ScopeHeading scope="app" />
+            <ExercisesField />
             <FontFields
                 scope="app"
                 values={layers.app}
@@ -441,7 +443,7 @@ const CODE_LINES_LABELS: Record<CodeLines, { label: string; hint: string }> = {
 };
 
 /**
- * What long code lines do, and whether examples have a Full screen button. Only the Code tab has them, so they have no
+ * What long code lines do, and whether examples and exercises have a Full screen button. Only the Code tab has them, so they have no
  * "Same as Application" switch; Reset to defaults on the Application tab sets them back to wrapping on narrow screens and showing the button.
  */
 function CodeLinesFields() {
@@ -482,16 +484,41 @@ function CodeLinesFields() {
                             checked={codeFullScreen}
                             onChange={(e) => dispatch(codeFullScreenChanged(e.target.checked))}
                         />
-                        <span>Full screen button on each example</span>
+                        <span>Full screen button on examples and exercises</span>
                     </label>
                     {codeFullScreen !== FACTORY_CODE_FULL_SCREEN && <span className="field-source custom">Custom</span>}
                 </div>
                 <p className="field-note">
-                    Opens the example and its output over the whole screen, which suits a phone held sideways. Back, Escape or the
-                    × button close it.
+                    Opens the example and its output, or the exercise, over the whole screen, which suits a phone held sideways.
+                    Back, Escape or the × button close it.
                 </p>
             </div>
         </>
+    );
+}
+
+/** Only the Application tab has it: it is about the lessons, not about fonts. */
+function ExercisesField() {
+    const dispatch = useAppDispatch();
+    const showExercises = useAppSelector((state) => state.fontSettings.current.showExercises);
+
+    return (
+        <div className="field">
+            <div className="field-label-row">
+                <label className="choice">
+                    <input
+                        type="checkbox"
+                        checked={showExercises}
+                        onChange={(e) => dispatch(showExercisesChanged(e.target.checked))}
+                    />
+                    <span>Show exercises</span>
+                </label>
+                {showExercises && <span className="field-source custom">Custom</span>}
+            </div>
+            <p className="field-note">
+                Shows or hides every exercise in all tutorials. Each exercise still has its own Show box.
+            </p>
+        </div>
     );
 }
 

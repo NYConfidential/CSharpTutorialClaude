@@ -1,4 +1,3 @@
-import { tutorial } from "../../app/tutorials";
 import type { SubsectionNode } from "../../types/lesson";
 import { useHasTopicPractice } from "../assessments/hasTopicPractice";
 import { SectionPractice } from "../assessments/SectionPractice";
@@ -9,6 +8,7 @@ import { usePromptContext } from "../discuss/usePromptContext";
 import { Quiz } from "../quiz/Quiz";
 import { BackToTop } from "./BackToTop";
 import { CodePanel } from "./CodePanel";
+import { ExerciseSection } from "./ExerciseSection";
 
 interface Props {
     node: SubsectionNode;
@@ -54,22 +54,7 @@ export function SubsectionView({ node }: Props) {
                 </section>
             )}
 
-            {node.exercise.prompt && (
-                <section>
-                    <h5>Exercise</h5>
-                    <p>{node.exercise.prompt}</p>
-                    {node.exercise.starterCode && (
-                        <CodePanel
-                            label="Exercise starter"
-                            example={{
-                                title: "",
-                                language: tutorial.codeLanguage,
-                                code: node.exercise.starterCode,
-                            }}
-                        />
-                    )}
-                </section>
-            )}
+            {node.exercise.prompt && <ExerciseSection id={node.id} exercise={node.exercise} />}
 
             {/* A module with a quiz for each topic has no quick ones under its subsections. */}
             {node.quiz.length > 0 && !practice && <Quiz questions={node.quiz} promptContext={promptContext} />}

@@ -18,6 +18,7 @@ export function loadProgress(): ProgressState {
         return {
             quizBest: parsed.quizBest ?? {},
             interviewRatings: parsed.interviewRatings ?? {},
+            exerciseChoices: parsed.exerciseChoices ?? {},
         };
     } catch {
         return initialProgressState;
