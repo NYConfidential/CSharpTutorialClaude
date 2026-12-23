@@ -97,7 +97,7 @@ A module without them shows the menu entries with a "soon" badge. The TypeScript
     - `multiple`: one or more right options (checkboxes). The reader must pick exactly the right set. Use it for "which of these are true", with 4 or 5 options and at least one wrong one.
     - `trueFalse`: `options` must be exactly `["True", "False"]`. Use it sparingly, for statements a senior might get wrong.
     - `output`: "what does this print?". `code` is required. Options are the exact output (use `\n` for line breaks); one option may be prose, such as "The order varies between runs" or "It throws …".
-- `code` (optional for the other kinds) is plain C# shown in a code box. Use top-level statements with explicit `using` lines when they aren't implicit. Name another language in `language`, such as `"sql"` or `"json"`.
+- `code` (optional for the other kinds) is plain C# shown in a code box. Order it so it reads from top to bottom: `using` lines (when they aren't implicit), then type declarations, then `class Program` with its helper methods and an explicit `Main` that runs the steps. A snippet with no declarations can be plain statements. Keep top-level statements only where the question is about them. The same order applies to code in any language: declarations first, then the steps that run. Name another language in `language`, such as `"sql"` or `"json"`.
 - `correct` holds indices into `options`, counted from 0. Vary the position of the right answer.
 - `relatedIds` lists one or two lesson, topic, section or subsection IDs of the same module. Wrong answers show them as "Review" links.
 - Aim for a mix in each quiz: some `output` questions, one or two `multiple`, at most one or two `trueFalse`, and the rest `single` scenario questions.
