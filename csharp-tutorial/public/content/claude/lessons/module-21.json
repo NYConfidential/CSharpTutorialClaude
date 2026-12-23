@@ -1,0 +1,1026 @@
+{
+    "id": "21",
+    "level": "module",
+    "title": "The Claude Agent SDK",
+    "parentId": null,
+    "children": [
+        {
+            "id": "21.1",
+            "level": "lesson",
+            "title": "The SDK Agent Loop",
+            "goal": "Run Claude Code's agent loop inside your own program.",
+            "parentId": "21",
+            "children": [
+                {
+                    "id": "21.1.1",
+                    "level": "topic",
+                    "title": "Starting an Agent",
+                    "parentId": "21.1",
+                    "children": [
+                        {
+                            "id": "21.1.1.1",
+                            "level": "section",
+                            "title": "First program",
+                            "parentId": "21.1.1",
+                            "children": [
+                                {
+                                    "id": "21.1.1.1.1",
+                                    "level": "subsection",
+                                    "title": "query and options",
+                                    "parentId": "21.1.1.1",
+                                    "explanation": "The **Agent SDK** is a library for TypeScript and Python that runs the Claude Code agent loop inside your own program. It is not a thin wrapper over the Messages API. With the client SDK you write the tool loop yourself. Here you hand over a task, and the loop, the built-in tools, permissions, sessions and context management are already there.\n\nThe entry point is **query()**. It takes a prompt and an **options** object, and returns an async stream of messages. Each option is optional.\n\nThe options you will set most often:\n\n- **model**: an alias or a full model name. Without it the session uses Claude Code's default, which can change under you, so pin it in production.\n- **cwd**: the working directory. It decides which project settings and skills load, and which project a stored session belongs to.\n- **allowedTools**: tools that run without asking. Tools you leave out still exist.\n- **maxTurns** and **maxBudgetUsd**: caps on the loop. Both are off by default.\n- **fallbackModel**: a backup model for when the primary is overloaded or unavailable.\n\nSome Messages API parameters have no field here: **temperature**, **top_p** and **max_tokens**. If you need them, call the Messages API directly. For depth of reasoning there is the **effort** option.\n\nUnder the hood the SDK starts a **Claude Code process** and talks to it over standard input and output. The package bundles the binary for most installs. That design explains several things you meet later: the **env** option configures that process, sessions are files on its disk, and hosting is about processes rather than stateless requests.\n\nIn TypeScript, **env replaces** the process environment, so spread process.env into it, or the agent loses PATH and the API key. In Python, env is merged over the inherited environment.\n\nA practical example: a nightly job that summarizes open TODOs in a repository needs only read tools, a turn cap and a pinned model. Without the cap, a vague prompt on a large repository can run for a long time and cost accordingly.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A first bounded agent",
+                                            "language": "typescript",
+                                            "code": "import { query } from \"@anthropic-ai/claude-agent-sdk\";\n\nfor await (const message of query({\n    prompt: \"Summarize the open TODOs in this repo\",\n    options: {\n        model: \"claude-sonnet-5\",\n        cwd: \"/path/to/repo\",\n        allowedTools: [\"Read\", \"Glob\", \"Grep\"],\n        maxTurns: 8,\n    },\n})) {\n    if (message.type === \"result\" && message.subtype === \"success\" && !message.is_error) {\n        console.log(message.result);\n    }\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Thinking allowedTools limits what the agent can use. It only pre-approves; unlisted tools remain available and go to the permission mode.",
+                                        "Setting env in TypeScript without spreading process.env, which removes PATH and ANTHROPIC_API_KEY from the agent process.",
+                                        "Leaving the model unpinned, so a change of default shifts quality and cost without a code change."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Write options for a read-only agent that reviews the repository in /srv/app, stops after 12 turns and never spends more than 2 dollars.",
+                                        "starterCode": "import { query, type Options } from \"@anthropic-ai/claude-agent-sdk\";\n\nconst options: Options = {\n    // your settings\n};",
+                                        "hints": [
+                                            "Pre-approving read tools does not remove the write tools. Look at the tools and permissionMode options too.",
+                                            "There is one option for turns and another for spend."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Agent SDK overview",
+                                            "url": "https://code.claude.com/docs/en/agent-sdk/overview",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Configure your agent",
+                                            "url": "https://code.claude.com/docs/en/agent-sdk/configuration",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "How the agent loop works",
+                                            "url": "https://code.claude.com/docs/en/agent-sdk/agent-loop",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "21.1.1.1.2",
+                                    "level": "subsection",
+                                    "title": "Messages the loop yields",
+                                    "parentId": "21.1.1.1",
+                                    "explanation": "The stream from query() is how your program sees the loop. Claude looks at the prompt, asks for tools, the SDK runs them, the results go back, and this repeats until a response has no tool calls. One such pass with tool calls is a **turn**.\n\nFive message types carry the lifecycle:\n\n- **system** with subtype init: session ID, available tools, MCP server status and loaded plugins.\n- **assistant**: Claude's output. Each message carries **one content block**, a text block or a tool call. Blocks from one response share a message ID.\n- **user**: tool results going back to Claude.\n- **stream_event**: raw streaming events, only when you ask for partial messages.\n- **result**: the end of a run, with status, text, usage, cost and session ID.\n\nIn TypeScript the assistant and user messages wrap the API message, so the content is at message.message.content.\n\n**Read the result carefully.** The subtype says why the loop ended:\n\n1. success\n2. error_max_turns\n3. error_max_budget_usd\n4. error_during_execution\n5. error_max_structured_output_retries\n\nOnly success has a result text. But success does not mean the task worked: a failed API request, such as a rate limit, can end with subtype success and **is_error true**. Check both fields. The stop_reason tells you whether the model ended normally, ran out of output tokens or refused.\n\nA second surprise: a single-shot query() yields an error result and **then throws**. If your code must continue after hitting a turn cap, wrap the loop in try and catch, and record what you need, such as the session ID and cost, inside the loop.\n\nAlso read the stream to its end. A few trailing system events can follow the result, so breaking out on the first result can skip them.\n\nParallel work matters here too. Read-only tools such as Read and Grep can run at the same time, while tools that change state run one after another. So do not assume that results arrive in the order you would execute them by hand.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Handling every outcome",
+                                            "language": "typescript",
+                                            "code": "import { query } from \"@anthropic-ai/claude-agent-sdk\";\n\nlet sessionId: string | undefined;\n\ntry {\n    for await (const message of query({ prompt: \"Fix the failing test\", options: { maxTurns: 30 } })) {\n        if (message.type === \"assistant\") {\n            for (const block of message.message.content) {\n                if (block.type === \"tool_use\") console.log(\"tool:\", block.name);\n            }\n        }\n        if (message.type === \"result\") {\n            sessionId = message.session_id;\n            if (message.subtype === \"success\" && !message.is_error) console.log(message.result);\n            else console.log(\"stopped:\", message.subtype);\n            console.log(\"estimated cost:\", message.total_cost_usd);\n        }\n    }\n} catch (error) {\n    console.error(\"query ended with an error\", error, \"resume with\", sessionId);\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Treating subtype success as a successful task. An API error can arrive as success with is_error true.",
+                                        "Reading message.content instead of message.message.content in TypeScript.",
+                                        "Letting the throw after an error result crash a job that only needed to resume with a higher cap."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Extend a message loop so that it logs every tool name, returns the result text on real success, and returns the subtype and session ID otherwise.",
+                                        "starterCode": "async function run(prompt: string): Promise<{ ok: boolean; text: string; sessionId?: string }> {\n    // your loop\n    return { ok: false, text: \"\" };\n}",
+                                        "hints": [
+                                            "Both success results and error results carry session_id.",
+                                            "Put try and catch around the loop, not inside it."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "How the agent loop works",
+                                            "url": "https://code.claude.com/docs/en/agent-sdk/agent-loop",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Stream responses in real-time",
+                                            "url": "https://code.claude.com/docs/en/agent-sdk/streaming-output",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "21.1.1.1.3",
+                                    "level": "subsection",
+                                    "title": "Claude Code features and system prompts",
+                                    "parentId": "21.1.1.1",
+                                    "explanation": "Because the SDK runs Claude Code, it can use the same files a developer uses: CLAUDE.md, rules, skills, hooks and settings. The **settingSources** option chooses which of them load.\n\n- **project**: .claude/settings.json and hooks, CLAUDE.md, rules, project skills and subagents.\n- **user**: the same kinds from ~/.claude/.\n- **local**: CLAUDE.local.md and .claude/settings.local.json.\n\n**Omitting the option loads all three.** That surprises people who expect a library to start clean. Passing an empty array disables them, but not everything: managed policy settings, the ~/.claude.json file and **auto memory** are still read. For a server that handles several customers, that is not enough isolation.\n\nThe **system prompt** is a separate choice:\n\n- **No systemPrompt**: a minimal prompt with tool-calling support only.\n- **A custom string**: only what you write. You take over tool guidance and safety instructions.\n- **The claude_code preset**: the prompt Claude Code uses.\n- **The preset with append**: the same, plus your rules. Nothing is removed, so it is the lowest-risk change.\n\nUse the preset when your product is like Claude Code: an agent working in a repository while a person watches. Write your own for a support bot, an analyst or anything with another identity or permission model, because the coding guidance then competes with your instructions.\n\nCLAUDE.md does not depend on the preset. It is injected into the **conversation**, not the system prompt, whenever its setting source is on. Put lasting rules there: after compaction, instructions given only in the first prompt can be lost, while CLAUDE.md content is sent again with every request.\n\nFor fleets there is one more setting. The preset embeds per-machine details such as the memory directory, which breaks **prompt cache** sharing across machines. The preset's **excludeDynamicSections** flag moves them into the first user message. The trade-off is that text in a user message carries slightly less weight.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Preset plus your own rules",
+                                            "language": "typescript",
+                                            "code": "import { query } from \"@anthropic-ai/claude-agent-sdk\";\n\nfor await (const message of query({\n    prompt: \"Triage the open issues in this repo\",\n    options: {\n        settingSources: [\"project\"],\n        systemPrompt: {\n            type: \"preset\",\n            preset: \"claude_code\",\n            append: \"Label issues by component and severity.\",\n            excludeDynamicSections: true,\n        },\n    },\n})) {\n    if (message.type === \"result\") console.log(message.subtype);\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Assuming a library call ignores the developer's machine. With no settingSources, user settings and CLAUDE.md files load.",
+                                        "Using settingSources [] as tenant isolation. Auto memory and managed policy still load.",
+                                        "Replacing the system prompt with one line and losing the tool guidance and safety rules the agent relied on."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "A product team builds a customer support agent on the SDK and reports that it behaves like a coding assistant. List the two options you would check and change.",
+                                        "starterCode": "",
+                                        "hints": ["One option picks the instructions, the other picks which files are read."]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Use Claude Code features in the SDK",
+                                            "url": "https://code.claude.com/docs/en/agent-sdk/claude-code-features",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Modifying system prompts",
+                                            "url": "https://code.claude.com/docs/en/agent-sdk/modifying-system-prompts",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "id": "21.1.2",
+                    "level": "topic",
+                    "title": "Streaming and Structured Output",
+                    "parentId": "21.1",
+                    "children": [
+                        {
+                            "id": "21.1.2.1",
+                            "level": "section",
+                            "title": "Interaction",
+                            "parentId": "21.1.2",
+                            "children": [
+                                {
+                                    "id": "21.1.2.1.1",
+                                    "level": "subsection",
+                                    "title": "Streaming input and output",
+                                    "parentId": "21.1.2.1",
+                                    "explanation": "There are two ways to feed an agent. In **single-shot** mode you pass a string, and the call ends after Claude has answered it. In **streaming input** mode you pass an async generator of user messages, and the session stays open while the generator has more to give.\n\nChoose streaming input when your application holds a conversation. It is needed to:\n\n- send follow-up messages into the same session\n- attach images to a message\n- **interrupt** a response and redirect Claude\n- switch the model or permission mode while the session runs\n\nIn TypeScript, the generator yields objects of type user with a message inside. Have it **wait** between yields, usually on a promise that your loop resolves when a result message arrives. Each response ends with its own result.\n\nTiming matters. A message sent while tools are running reaches Claude after those calls finish, and one response can then answer both. If you need one answer per question, send the next message only after the result.\n\nCalling **interrupt()** ends the current response with an error_during_execution result and keeps the session open. Messages already sent but not yet read still reach Claude afterwards.\n\n**Streaming output** is a different switch. By default you get a complete message for each content block. With **includePartialMessages** you also get stream_event messages holding raw API events, from which you collect text_delta pieces yourself.\n\nTwo limits to design around:\n\n1. Token deltas are only emitted for the **main agent**, not for subagents. Use complete messages with parent_tool_use_id to show subagent work.\n2. A stream can be cut off by an interrupt or a dropped connection, and some stop events may be missing. A tool call whose block never closed has incomplete input, so do not act on it.\n\nIn a chat interface, the usual design is a queue: the input handler pushes messages, the generator pulls them, and closing the chat ends the generator.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "One session, two questions",
+                                            "language": "typescript",
+                                            "code": "import { query, type SDKUserMessage } from \"@anthropic-ai/claude-agent-sdk\";\n\nlet firstDone!: () => void;\nconst first = new Promise<void>((resolve) => (firstDone = resolve));\n\nconst user = (text: string): SDKUserMessage => ({\n    type: \"user\",\n    message: { role: \"user\", content: text },\n    parent_tool_use_id: null,\n});\n\nasync function* prompts(): AsyncGenerator<SDKUserMessage> {\n    yield user(\"What does this project do?\");\n    await first;\n    yield user(\"Which part would you test first?\");\n}\n\nfor await (const message of query({ prompt: prompts(), options: { includePartialMessages: true } })) {\n    if (message.type === \"stream_event\") {\n        const event = message.event;\n        if (event.type === \"content_block_delta\" && event.delta.type === \"text_delta\") {\n            process.stdout.write(event.delta.text);\n        }\n    } else if (message.type === \"result\") {\n        firstDone();\n    }\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Yielding all messages at once and expecting one answer each. Claude may answer several in one response.",
+                                        "Forgetting that the loop only ends when the generator returns, which leaves a process running per abandoned chat.",
+                                        "Rendering only stream events and expecting subagent text to appear in them."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Sketch the queue that connects a web chat's input handler to the prompt generator, including what happens when the user closes the tab.",
+                                        "starterCode": "const pending: string[] = [];\n// pushMessage, closeInput and the generator",
+                                        "hints": [
+                                            "The generator needs a way to sleep until something is pushed.",
+                                            "Returning from the generator ends the session."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Send messages to a running agent",
+                                            "url": "https://code.claude.com/docs/en/agent-sdk/streaming-vs-single-mode",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Stream responses in real-time",
+                                            "url": "https://code.claude.com/docs/en/agent-sdk/streaming-output",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "21.1.2.1.2",
+                                    "level": "subsection",
+                                    "title": "Structured results",
+                                    "parentId": "21.1.2.1",
+                                    "explanation": "Agents answer in prose by default. When code consumes the answer, ask for **structured output**: pass **outputFormat** with type json_schema and a schema, and read **structured_output** from the result message.\n\nThe difference from the Messages API feature (M15) is that the agent can first use any number of tools, such as searching files and running git, and then return one validated object.\n\nHow it works inside:\n\n1. Claude Code adds a tool named **StructuredOutput** to the session.\n2. The agent calls it with its answer.\n3. The SDK validates the input against your schema and, on a mismatch, the agent tries again.\n4. After repeated failures the run ends with **error_max_structured_output_retries**.\n\nSo your message stream contains a tool call you never defined. Hide it from user-facing activity logs, and read the data from the result, not from that call.\n\nValidation uses **JSON Schema draft-07**. Schemas that declare a newer version are rejected. Zod targets a newer draft by default, so convert with target draft-7. The format keyword is accepted but not enforced, so check email addresses and dates yourself.\n\n**A success is not enough.** Treat the run as failed if is_error is true, for example after a refusal or an API error, or if structured_output is missing.\n\nDesign advice:\n\n- Keep schemas flat and focused. Deep nesting with many required fields is harder to satisfy.\n- Make fields **optional** when the information may not exist. A required author field on a file without git history pushes the agent to invent one.\n- Say clearly in the prompt what each field should hold.\n\nValidation proves the shape, not the truth. A file path can be well-formed and wrong. Verify anything you will act on, such as checking that the file exists before editing it from your own code. For a single request with no tools, the API feature is simpler and cheaper than starting an agent.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Typed result with Zod",
+                                            "language": "typescript",
+                                            "code": "import { query } from \"@anthropic-ai/claude-agent-sdk\";\nimport { z } from \"zod\";\n\nconst Todos = z.object({\n    todos: z.array(z.object({ file: z.string(), line: z.number(), author: z.string().optional() })),\n});\nconst schema = z.toJSONSchema(Todos, { target: \"draft-7\" });\n\nfor await (const message of query({\n    prompt: \"Find all TODO comments and who added them\",\n    options: { outputFormat: { type: \"json_schema\", schema }, maxTurns: 20 },\n})) {\n    if (message.type !== \"result\") continue;\n    if (message.subtype === \"success\" && !message.is_error && message.structured_output) {\n        const parsed = Todos.safeParse(message.structured_output);\n        if (parsed.success) console.log(parsed.data.todos.length);\n    } else {\n        console.error(\"no structured output:\", message.subtype);\n    }\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Passing a Zod schema converted with the default target. The SDK rejects schemas newer than draft-07.",
+                                        "Marking every field required, which invites the agent to fill unknown values with guesses.",
+                                        "Trusting validated output as correct data. The schema checks the shape only."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Design a schema for an agent that reports flaky tests, where the owner of a test is not always known.",
+                                        "starterCode": "const FlakyReport = z.object({\n    // your fields\n});",
+                                        "hints": [
+                                            "Decide which fields the agent can always determine.",
+                                            "An enum is easier to act on than free text."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Get structured output from agents",
+                                            "url": "https://code.claude.com/docs/en/agent-sdk/structured-outputs",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "id": "21.2",
+            "level": "lesson",
+            "title": "Sessions and Control",
+            "goal": "Keep state across runs and decide what the agent may do.",
+            "parentId": "21",
+            "children": [
+                {
+                    "id": "21.2.1",
+                    "level": "topic",
+                    "title": "Sessions",
+                    "parentId": "21.2",
+                    "children": [
+                        {
+                            "id": "21.2.1.1",
+                            "level": "section",
+                            "title": "State",
+                            "parentId": "21.2.1",
+                            "children": [
+                                {
+                                    "id": "21.2.1.1.1",
+                                    "level": "subsection",
+                                    "title": "Resuming and forking",
+                                    "parentId": "21.2.1.1",
+                                    "explanation": "A **session** is the conversation the SDK builds up: your prompts, every tool call and result, and every response. It is written to disk as a JSONL file under ~/.claude/projects/, in a folder named after the working directory. It records the **conversation, not the files**.\n\nThree options bring a session back:\n\n- **continue**: picks up the most recent session in the current directory. You track nothing. It fits a tool with one conversation at a time.\n- **resume**: takes a session ID. You store the ID yourself. It fits any service with several users or tasks.\n- **forkSession**: together with resume, creates a new session that starts with a copy of the history. The original stays unchanged.\n\nRead the ID from **session_id** on the result message, which carries it on success and on errors. In TypeScript it is also on the init message, so you have it before the run ends.\n\nTypical reasons to resume:\n\n1. Act on an analysis without reading the files again.\n2. Continue after a turn or budget cap with a higher limit.\n3. Restore a conversation after your process restarts.\n\n**Do not use continue in a multi-user server.** The most recent session in the directory may belong to another user, and their history then becomes this user's context.\n\nForking is for exploring an alternative: ask for an OAuth design in a fork while the original keeps following the token design. But a fork branches the history only. If the forked agent edits files, the edits are real and every session in that directory sees them.\n\nSession files are **local to one machine**. On serverless workers or autoscaled containers, a resume finds nothing unless you move the transcript or use a session store. Sometimes the better design is not to resume at all: save the decisions and results you care about as your own data, and put them into a fresh session's prompt. That survives format changes, costs fewer tokens than a long history, and lets you choose what the agent remembers.\n\nFor jobs that should leave no transcript, TypeScript has **persistSession false**.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Capture, resume and fork",
+                                            "language": "typescript",
+                                            "code": "import { query } from \"@anthropic-ai/claude-agent-sdk\";\n\nasync function ask(prompt: string, resume?: string, fork = false) {\n    let sessionId: string | undefined;\n    for await (const message of query({\n        prompt,\n        options: { resume, forkSession: fork, allowedTools: [\"Read\", \"Grep\", \"Glob\"] },\n    })) {\n        if (message.type === \"result\") sessionId = message.session_id;\n    }\n    return sessionId;\n}\n\nconst main = await ask(\"Analyze the auth module\");\nconst branch = await ask(\"Outline how OAuth2 would work instead\", main, true);\nconst again = await ask(\"Continue with the token design\", main);\nconsole.log({ main, branch, again });"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Using continue in a service with several users, which can attach one user to another user's history.",
+                                        "Expecting a fork to isolate file changes. It copies the conversation only.",
+                                        "Storing no session ID and discovering after a restart that the conversation cannot be found reliably."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "A web app lets each user keep several agent conversations. Describe what you store in your database and which option each new message uses.",
+                                        "starterCode": "",
+                                        "hints": [
+                                            "Tie the session ID to the user and check ownership before resuming.",
+                                            "The working directory is part of finding a session."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Work with sessions",
+                                            "url": "https://code.claude.com/docs/en/agent-sdk/sessions",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "21.2.1.1.2",
+                                    "level": "subsection",
+                                    "title": "Session storage",
+                                    "parentId": "21.2.1.1",
+                                    "explanation": "A **session store** lets another machine resume a session. You give query() a **sessionStore** object, and the SDK copies the transcript to your backend: an object store, a key-value store or a database.\n\nThe interface is small. Two methods are required:\n\n- **append**: called with each batch of new entries.\n- **load**: called to read a transcript back before a resume. It returns null for an unknown session.\n\nOptional methods add listing, deletion and subagent transcripts. Without **listSubkeys**, a resume restores only the main conversation.\n\nA key holds a **projectKey**, derived from the working directory, the session ID, and a subpath for subagents. So resume from a matching cwd, or the lookup misses.\n\nThe store is a **mirror, not a replacement**. The Claude Code process writes to local disk first and the SDK forwards the batch. Which copy survives depends on the run: after a fresh session the local file remains; after a run resumed from the store, the local copy is deleted and the store holds the only one.\n\nWrites are **best effort**. A failed append is retried, then the batch is dropped, a system message with subtype **mirror_error** appears in the stream, and the run continues. Alert on it, because on a resumed run that data is gone for good. Because retries can deliver entries twice, **deduplicate by entry uuid**.\n\nConstraints to plan for:\n\n1. A store cannot be combined with persistSession false or with file checkpointing.\n2. The SDK never deletes from your store by itself. Retention, encryption and access control are yours.\n3. A conformance suite checks your adapter's contract, and the SDK ships an in-memory store for tests.\n\nTranscripts contain whatever the agent read, including source code and tool output that may hold secrets or personal data. Treat the store like a production database, separated per tenant, with an expiry policy that matches your privacy obligations. The store covers transcripts only; CLAUDE.md files and working files need their own persistence.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A minimal adapter",
+                                            "language": "typescript",
+                                            "code": "import { query, type SessionKey, type SessionStore, type SessionStoreEntry } from \"@anthropic-ai/claude-agent-sdk\";\n\nconst data = new Map<string, SessionStoreEntry[]>();\nconst id = (k: SessionKey) => [k.projectKey, k.sessionId, k.subpath ?? \"\"].join(\"/\");\n\nconst store: SessionStore = {\n    async append(key, entries) {\n        const current = data.get(id(key)) ?? [];\n        const seen = new Set(current.map((e) => e.uuid).filter(Boolean));\n        data.set(id(key), [...current, ...entries.filter((e) => !e.uuid || !seen.has(e.uuid))]);\n    },\n    async load(key) {\n        return data.get(id(key)) ?? null;\n    },\n};\n\nfor await (const message of query({ prompt: \"List the source files\", options: { sessionStore: store } })) {\n    if (message.type === \"system\" && message.subtype === \"mirror_error\") console.error(\"transcript lost\");\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Assuming the store holds a complete record without watching for mirror_error.",
+                                        "Skipping deduplication, so a retried batch leaves repeated entries in the transcript.",
+                                        "Sharing one key space between tenants, so a guessed session ID can load another tenant's history."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Choose a backend for transcripts of a support agent that must delete data after 30 days, and name what your adapter does for retention.",
+                                        "starterCode": "",
+                                        "hints": [
+                                            "The SDK never deletes on its own.",
+                                            "Most object stores and databases have an expiry feature."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Persist sessions to external storage",
+                                            "url": "https://code.claude.com/docs/en/agent-sdk/session-storage",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Hosting the Agent SDK",
+                                            "url": "https://code.claude.com/docs/en/agent-sdk/hosting",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "21.2.1.1.3",
+                                    "level": "subsection",
+                                    "title": "File checkpointing",
+                                    "parentId": "21.2.1.1",
+                                    "explanation": "Sessions remember the talk, not the disk. **File checkpointing** remembers files: with **enableFileCheckpointing**, the SDK backs up each file before the Write, Edit or NotebookEdit tool changes it, and you can rewind.\n\nEach prompt that starts a turn is a **checkpoint**, identified by that user message's UUID. To see those UUIDs in the stream you must also pass the extra argument **replay-user-messages**. User messages that carry tool results have UUIDs too, but they are not restore points.\n\nCalling **rewindFiles(uuid)** deletes files created since the checkpoint and restores modified ones. You can call it while the stream is open. After it has ended, resume the session with an empty prompt, keep checkpointing enabled, and call it from inside the loop. Calling it after the loop has finished fails, because the connection to the process is closed.\n\n**The limits are the important part:**\n\n- Changes made by **Bash commands** are not undone, unless an edit tool had already touched that file in the main conversation. A sed -i, a code generator or a migration stays.\n- **Subagent edits** are not tracked.\n- Creating, moving or deleting **directories** is not undone.\n- Remote files, databases, sent requests and pushed commits are outside it completely.\n- Checkpoints belong to the session that made them, and are written to local disk, so they do not work with a session store.\n- The conversation is **not** rewound. Claude still believes its edits exist, so tell it what you restored.\n\nUse checkpointing for an interactive product with an undo button for the agent's edits. For anything that matters, **git** is the stronger tool: run each task on a branch or in a separate worktree, inspect the diff and discard it if needed. That also covers shell changes and subagents.\n\nA good design combines them: checkpoints for quick undo inside a session, git for review, and a sandbox for effects that no rewind can reverse.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Rewind after a run",
+                                            "language": "typescript",
+                                            "code": "import { query, type Options } from \"@anthropic-ai/claude-agent-sdk\";\n\nconst options: Options = {\n    enableFileCheckpointing: true,\n    permissionMode: \"acceptEdits\",\n    extraArgs: { \"replay-user-messages\": null },\n};\n\nlet checkpoint: string | undefined;\nlet sessionId: string | undefined;\nfor await (const message of query({ prompt: \"Refactor the auth module\", options })) {\n    if (message.type === \"user\" && message.uuid && !checkpoint) checkpoint = message.uuid;\n    if (message.type === \"result\") sessionId = message.session_id;\n}\n\nif (checkpoint && sessionId) {\n    const rewind = query({ prompt: \"\", options: { ...options, resume: sessionId } });\n    for await (const _ of rewind) {\n        await rewind.rewindFiles(checkpoint);\n        break;\n    }\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Expecting a rewind to undo shell commands, subagent edits or external effects.",
+                                        "Calling rewindFiles after the stream has been fully consumed, which fails.",
+                                        "Rewinding the files and continuing the session without telling Claude, which then works from a wrong picture."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "For each change, say whether rewindFiles reverses it: an Edit by the main agent, rm in Bash, a file written by a subagent, a new directory.",
+                                        "starterCode": "",
+                                        "hints": ["Only the file edit tools of the main conversation are tracked."]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Rewind file changes with checkpointing",
+                                            "url": "https://code.claude.com/docs/en/agent-sdk/file-checkpointing",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Persist sessions to external storage",
+                                            "url": "https://code.claude.com/docs/en/agent-sdk/session-storage",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "id": "21.2.2",
+                    "level": "topic",
+                    "title": "Permissions and User Input",
+                    "parentId": "21.2",
+                    "children": [
+                        {
+                            "id": "21.2.2.1",
+                            "level": "section",
+                            "title": "Control",
+                            "parentId": "21.2.2",
+                            "children": [
+                                {
+                                    "id": "21.2.2.1.1",
+                                    "level": "subsection",
+                                    "title": "Permission modes and rules",
+                                    "parentId": "21.2.2.1",
+                                    "explanation": "Every tool call passes through a fixed order of checks. Knowing the order is what lets you reason about what an agent can do.\n\n1. **Hooks** run first and can deny the call.\n2. **Deny rules** from disallowedTools and settings files. They apply even in bypassPermissions mode.\n3. **Ask rules** send the call to your approval callback.\n4. The **permission mode**.\n5. **Allow rules** from allowedTools and settings.\n6. The **canUseTool** callback, if nothing decided yet.\n\nThe modes:\n\n- **default**: calls that need approval and match no rule go to your callback; without one they are denied.\n- **dontAsk**: never asks; anything that would prompt is denied. Good for headless jobs.\n- **acceptEdits**: approves file edits and common file commands inside the working directories.\n- **plan**: the agent explores and plans; edits go to your callback.\n- **auto**: a classifier model reviews actions.\n- **bypassPermissions**: approves what reaches this step. For isolated environments only, and not as root.\n\nTwo facts cause most incidents. First, **allowedTools does not restrict bypassPermissions**: listing Read there while bypassing still lets Bash and Write run. Use disallowedTools to block. Second, a **bare name** in disallowedTools removes the tool from the request, while a scoped rule such as Bash(rm *) keeps the tool and denies matching commands.\n\nScoped Bash rules match the command **as written**, so /bin/rm gets past a rule for rm. Rules are a gate, not a sandbox. Path rules for writing are written as Edit(path), and they cover Write as well; a Write(path) rule matches nothing.\n\nFor a locked-down agent, pair a short allowedTools list with dontAsk. Note that reads inside the working directory and read-only shell commands still run, because they need no approval.\n\nSubagents inherit plan, acceptEdits, auto and bypass modes from the main session, so a permissive parent makes permissive children.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A locked-down reviewer",
+                                            "language": "typescript",
+                                            "code": "import { query } from \"@anthropic-ai/claude-agent-sdk\";\n\nfor await (const message of query({\n    prompt: \"Review the changes and run the unit tests\",\n    options: {\n        permissionMode: \"dontAsk\",\n        allowedTools: [\"Read\", \"Glob\", \"Grep\", \"Bash(npm test *)\"],\n        disallowedTools: [\"WebFetch\", \"WebSearch\", \"Bash(git push *)\"],\n    },\n})) {\n    if (message.type === \"result\") console.log(message.subtype);\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Combining bypassPermissions with allowedTools and believing the list is a limit.",
+                                        "Relying on a Bash deny pattern for safety. Another spelling of the same command can pass it.",
+                                        "Running a headless agent in default mode with no callback and reading the denials as model failures."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Configure a CI agent that may read and edit files and run the test command, and nothing else that would need approval.",
+                                        "starterCode": "const options = {\n    // mode and rules\n};",
+                                        "hints": [
+                                            "One mode denies instead of asking.",
+                                            "Path and command rules go in parentheses after the tool name."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Configure permissions",
+                                            "url": "https://code.claude.com/docs/en/agent-sdk/permissions",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "How the agent loop works",
+                                            "url": "https://code.claude.com/docs/en/agent-sdk/agent-loop",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "21.2.2.1.2",
+                                    "level": "subsection",
+                                    "title": "Approval callbacks and questions",
+                                    "parentId": "21.2.2.1",
+                                    "explanation": "When a call is not decided by hooks, rules or mode, the SDK calls your **canUseTool** callback and **waits**. It receives the tool name, its input, and options that include an abort signal and suggested permission rules.\n\nIt returns one of two things:\n\n- **allow**, with updatedInput. You may change the input first, for example to redirect a path or strip a flag.\n- **deny**, with a message. Claude reads the message and can try another way, so write it as useful feedback.\n\nTo offer an \"always allow\" button, return the suggested rules in **updatedPermissions**. A suggestion for localSettings is saved to the project and skips future prompts, so think before offering it in a shared service.\n\nThe same callback handles **clarifying questions**. When Claude has several reasonable ways forward, it calls **AskUserQuestion** with one to four questions, each with two to four options. You show them, then allow the call with the original questions plus an **answers** object that maps each question text to the chosen label. Subagents cannot ask questions this way. If you restrict the tools list, include AskUserQuestion, or Claude cannot ask at all.\n\n**The callback is not a security boundary for everything.** Calls approved earlier never reach it: allow rules, acceptEdits, bypass mode and reads inside the working directory. To inspect every call, use a PreToolUse hook. The TypeScript SDK even warns when your configuration makes the callback unreachable for a listed tool.\n\nDesign for time. A person may answer in hours, not seconds, and the process is held while you wait. For long waits, a PreToolUse hook can return **defer**: the turn ends, the process can exit, and you resume the session once a decision exists.\n\nShow the person what will really happen. The command or diff is the truth; the description field is written by the model and can be wrong or misleading, above all when the agent has read hostile content.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Approvals and questions",
+                                            "language": "typescript",
+                                            "code": "import type { CanUseTool } from \"@anthropic-ai/claude-agent-sdk\";\n\ndeclare function confirm(text: string): Promise<boolean>;\ndeclare function choose(question: string, labels: string[]): Promise<string>;\n\nexport const canUseTool: CanUseTool = async (toolName, input) => {\n    if (toolName === \"AskUserQuestion\") {\n        const questions = input.questions as { question: string; options: { label: string }[] }[];\n        const answers: Record<string, string> = {};\n        for (const q of questions) {\n            answers[q.question] = await choose(q.question, q.options.map((o) => o.label));\n        }\n        return { behavior: \"allow\", updatedInput: { questions, answers } };\n    }\n    if (await confirm(`${toolName} ${JSON.stringify(input)}`)) {\n        return { behavior: \"allow\", updatedInput: input };\n    }\n    return { behavior: \"deny\", message: \"The user declined. Propose a read-only alternative.\" };\n};"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Putting security checks only in canUseTool, which pre-approved calls never reach.",
+                                        "Denying with an empty message, so Claude retries the same call.",
+                                        "Holding thousands of processes open while waiting for approvals that take hours."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Write a callback that denies any write outside /workspace and asks the user for everything else.",
+                                        "starterCode": "const canUseTool: CanUseTool = async (toolName, input) => {\n    // your checks\n};",
+                                        "hints": [
+                                            "Edit and Write inputs carry file_path.",
+                                            "Resolve the path before comparing, so ../ cannot escape."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Handle approvals and user input",
+                                            "url": "https://code.claude.com/docs/en/agent-sdk/user-input",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Configure permissions",
+                                            "url": "https://code.claude.com/docs/en/agent-sdk/permissions",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "id": "21.2.3",
+                    "level": "topic",
+                    "title": "Hooks in the SDK",
+                    "parentId": "21.2",
+                    "children": [
+                        {
+                            "id": "21.2.3.1",
+                            "level": "section",
+                            "title": "Interception",
+                            "parentId": "21.2.3",
+                            "children": [
+                                {
+                                    "id": "21.2.3.1.1",
+                                    "level": "subsection",
+                                    "title": "Blocking and changing tool calls",
+                                    "parentId": "21.2.3.1",
+                                    "explanation": "**Hooks** are your own functions that run at fixed points in the agent loop. In the SDK you pass them in the **hooks** option, keyed by event name, each with an optional **matcher** and a list of callbacks. They run in your process, so they use none of the agent's context. (Shell hooks in settings files are covered with Claude Code; they run too when their setting source is loaded.)\n\n**PreToolUse** is the control point, because it runs before every matching call, including those that rules or modes would approve. The callback returns a decision in hookSpecificOutput:\n\n- **deny**, with a reason that Claude reads\n- **ask**, to get a person involved\n- **allow**, to skip the prompt, though deny and ask rules still apply\n- **defer**, to end the turn and decide later\n- an empty object for no opinion\n\nWith **updatedInput** you rewrite the call. It **replaces the whole input**, so copy the other fields.\n\nWhen several hooks answer, the most restrictive wins: deny, then defer, ask, allow. Hooks on one event run **in parallel**, so none may depend on another having run first.\n\nA matcher tests the **tool name only**, such as Bash, Write|Edit or ^mcp__. To filter by path or command, read tool_input inside the callback.\n\n**Failure behaviour is the trap.** On most events, if your callback throws, the action **goes ahead** and only a warning appears. A guard that crashes guards nothing. Set **onFailure** to block on such matchers, and let errors propagate rather than catching them and returning an empty object. A PreToolUse hook that times out does block.\n\nHooks can also set **additionalContext** to pass information to the model, or replace a tool's output after it ran.\n\nA hook is strong for policy you can express in code, but it sees the call, not its effect. A script the agent writes and then runs can do what your pattern was meant to stop. Keep the operating system limits underneath.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A guard that fails closed",
+                                            "language": "typescript",
+                                            "code": "import { query, type HookCallback } from \"@anthropic-ai/claude-agent-sdk\";\n\nconst protectEnv: HookCallback = async (input) => {\n    if (input.hook_event_name !== \"PreToolUse\") return {};\n    const { file_path } = input.tool_input as { file_path?: string };\n    if (file_path?.split(\"/\").pop()?.toLowerCase() !== \".env\") return {};\n    return {\n        hookSpecificOutput: {\n            hookEventName: \"PreToolUse\",\n            permissionDecision: \"deny\",\n            permissionDecisionReason: \"Environment files are not editable by the agent\",\n        },\n    };\n};\n\nfor await (const message of query({\n    prompt: \"Set up the local configuration\",\n    options: { hooks: { PreToolUse: [{ matcher: \"Write|Edit\", hooks: [protectEnv], onFailure: \"block\" }] } },\n})) {\n    if (message.type === \"result\") console.log(message.subtype);\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Writing a matcher for a file path. Matchers see tool names, so the hook never runs.",
+                                        "Catching errors inside a guard and returning an empty object, which lets the call proceed.",
+                                        "Blocking the edit tools and forgetting that Bash can write the same file."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Write a PreToolUse hook that rewrites every Bash command to add a 60 second timeout while keeping the other input fields.",
+                                        "starterCode": "const limit: HookCallback = async (input) => {\n    // your code\n    return {};\n};",
+                                        "hints": [
+                                            "updatedInput replaces the whole input, so spread the original.",
+                                            "The Bash input has a timeout field."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Intercept and control agent behavior with hooks",
+                                            "url": "https://code.claude.com/docs/en/agent-sdk/hooks",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Configure permissions",
+                                            "url": "https://code.claude.com/docs/en/agent-sdk/permissions",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "21.2.3.1.2",
+                                    "level": "subsection",
+                                    "title": "Auditing with hooks",
+                                    "parentId": "21.2.3.1",
+                                    "explanation": "Permissions decide what may happen. An **audit trail** records what did happen, and hooks are the natural place to write it, because they see each call with its input and outcome.\n\nThe events to register:\n\n- **PreToolUse**: what was requested.\n- **PostToolUse**: what ran and what came back.\n- **PostToolUseFailure**: what failed.\n- **SubagentStart** and **SubagentStop**: delegation.\n- **UserPromptSubmit**, **Stop**, **PreCompact**: the start, the end, and the moment before history is summarized, which is a good time to archive the transcript.\n\nEach input carries **session_id**, **cwd** and the event name; calls inside a subagent also carry agent_id and agent_type. The **tool use ID** pairs a request with its result. TypeScript offers more events than Python, including SessionStart and SessionEnd.\n\n**Do not make the agent wait for your log server.** For pure side effects, return **async: true**: the loop continues at once. An async hook cannot block or change anything, so never use it for a guard. Handle your own errors there, and pass the abort signal to network calls.\n\nRemember that logs are a second copy of sensitive data. Tool inputs and outputs can contain file contents, tokens printed by a command, or customer records. Redact before writing, limit who can read, and set a retention period.\n\nAlso know what hooks miss. Calls may not fire hooks once a run hits its turn limit, and a process that crashes takes unsent buffered logs with it. For a record the agent process cannot influence, log at the **boundary** too: the egress proxy, the database, the API that the tool calls. Those records are what you trust after an incident.\n\nThe SDK also exports OpenTelemetry events, covered later in this module. Use that for operational monitoring, and hooks when you need your own fields, such as the business request and the approving person.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Non-blocking audit log",
+                                            "language": "typescript",
+                                            "code": "import type { HookCallback, HookJSONOutput, Options } from \"@anthropic-ai/claude-agent-sdk\";\n\ndeclare function ship(record: object): Promise<void>;\n\nconst audit: HookCallback = async (input, toolUseID): Promise<HookJSONOutput> => {\n    if (input.hook_event_name !== \"PostToolUse\" && input.hook_event_name !== \"PreToolUse\") return {};\n    ship({\n        at: new Date().toISOString(),\n        session: input.session_id,\n        agent: input.agent_id ?? \"main\",\n        event: input.hook_event_name,\n        tool: input.tool_name,\n        toolUseID,\n    }).catch(console.error);\n    return { async: true };\n};\n\nexport const options: Options = {\n    hooks: { PreToolUse: [{ hooks: [audit] }], PostToolUse: [{ hooks: [audit] }] },\n};"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Awaiting a slow log call in a hook and adding that delay to every tool call.",
+                                        "Returning async from a hook that was meant to block. The action has already moved on.",
+                                        "Logging raw tool input and output, which copies secrets into a system with wider access."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Define the fields of an audit record that lets you answer who asked for a change, what ran and what it returned, without storing secrets.",
+                                        "starterCode": "type AuditRecord = {\n    // your fields\n};",
+                                        "hints": [
+                                            "The tool use ID pairs the two events.",
+                                            "A hash or size can stand in for sensitive content."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Intercept and control agent behavior with hooks",
+                                            "url": "https://code.claude.com/docs/en/agent-sdk/hooks",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "id": "21.3",
+            "level": "lesson",
+            "title": "Extending the Agent",
+            "goal": "Add your own tools, servers, subagents and skills.",
+            "parentId": "21",
+            "children": [
+                {
+                    "id": "21.3.1",
+                    "level": "topic",
+                    "title": "Custom Tools and MCP",
+                    "parentId": "21.3",
+                    "children": [
+                        {
+                            "id": "21.3.1.1",
+                            "level": "section",
+                            "title": "Tools",
+                            "parentId": "21.3.1",
+                            "children": [
+                                {
+                                    "id": "21.3.1.1.1",
+                                    "level": "subsection",
+                                    "title": "In-process tools",
+                                    "parentId": "21.3.1.1",
+                                    "explanation": "To let the agent call your code, define an **in-process tool**. The **tool()** helper takes a name, a description, a Zod schema and an async handler. **createSdkMcpServer** wraps tools in a server that runs inside your application, and you pass it in **mcpServers**.\n\nThe model sees each tool under a full name: **mcp__server__tool**, where server is your key in mcpServers. That is the name you use in allowedTools, with mcp__server__* for all tools of one server.\n\nThe handler returns **content** blocks: text, images, resources. Two details matter:\n\n- To report a failure, return **isError true** with a message that says what went wrong and what to try. A thrown exception is also turned into an error result, so the loop survives either way, but the raw message is often useless to the model.\n- Return only what the task needs. A full API response costs context on every later turn.\n\n**Annotations** describe behaviour. **readOnlyHint** lets the tool run in parallel with other read-only tools; custom tools run one at a time otherwise. These are hints, not enforcement: a tool marked read-only can still write.\n\nFor dangerous tools, TypeScript lets you set a **permission_policy** of always_ask or always_deny on the server config, so that no allow entry approves it silently.\n\nThe design question is what the tool does, not only how. Your handler runs with **your process's rights**, while the arguments come from a model that may have read hostile text. So:\n\n1. Take narrow arguments, such as an order ID, not raw SQL or a URL.\n2. Take the caller's identity from your own context, never from a tool argument.\n3. Check authorization inside the handler.\n4. Make retries safe, because the agent may call again after a timeout.\n\nThis is also how you keep secrets away from the agent: the handler holds the credential and returns only the data.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A scoped lookup tool",
+                                            "language": "typescript",
+                                            "code": "import { createSdkMcpServer, query, tool } from \"@anthropic-ai/claude-agent-sdk\";\nimport { z } from \"zod\";\n\ndeclare function findOrder(customerId: string, orderId: string): Promise<{ status: string } | null>;\n\nexport async function answer(customerId: string, question: string) {\n    const orderStatus = tool(\n        \"order_status\",\n        \"Get the status of one of the current customer's orders\",\n        { orderId: z.string().describe(\"Order number, such as A-1042\") },\n        async ({ orderId }) => {\n            const order = await findOrder(customerId, orderId);\n            if (!order) {\n                return { content: [{ type: \"text\", text: \"No such order for this customer.\" }], isError: true };\n            }\n            return { content: [{ type: \"text\", text: `Status: ${order.status}` }] };\n        },\n        { annotations: { readOnlyHint: true } },\n    );\n    const shop = createSdkMcpServer({ name: \"shop\", version: \"1.0.0\", tools: [orderStatus] });\n    for await (const message of query({\n        prompt: question,\n        options: { tools: [], mcpServers: { shop }, allowedTools: [\"mcp__shop__order_status\"] },\n    })) {\n        if (message.type === \"result\") console.log(message.subtype);\n    }\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Accepting the customer ID as a tool argument. The model can be talked into passing someone else's.",
+                                        "Trusting readOnlyHint as protection. It only affects how calls are scheduled and judged.",
+                                        "Returning whole records when one field answers the question, which fills the context."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Turn a generic run_sql tool into two narrow tools for a reporting agent, with their schemas.",
+                                        "starterCode": "// tool(\"...\", \"...\", { ... }, handler)",
+                                        "hints": [
+                                            "Name the business question each tool answers.",
+                                            "Bound dates and row counts in the schema."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Give Claude custom tools",
+                                            "url": "https://code.claude.com/docs/en/agent-sdk/custom-tools",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "21.3.1.1.2",
+                                    "level": "subsection",
+                                    "title": "External MCP servers and tool search",
+                                    "parentId": "21.3.1.1",
+                                    "explanation": "Servers that run outside your process connect through **mcpServers** too:\n\n- **stdio**: a local command, with its arguments and environment variables.\n- **http** or **sse**: a remote URL with headers.\n- A **.mcp.json** file, read when the project setting source is on.\n\n(The protocol itself is taught with MCP in Claude Code and in the API; here the point is running servers from your program.)\n\nMCP tools **need permission**. Without an entry in allowedTools or an approval, Claude sees them and cannot call them. acceptEdits does not cover them. Prefer a wildcard for one server over bypassing permissions.\n\n**Check the connection.** A server that fails to start does not throw. The run continues without its tools, and Claude may answer from guesswork or another tool. Read mcp_servers in the init message and treat **failed** or **needs-auth** as an error; **pending** only means it is still connecting.\n\nThe SDK runs **no OAuth flow**. Complete it in your own application and pass the access token in the headers. Handle expiry yourself.\n\nWith many tools, definitions crowd the context and the model picks worse. **Tool search** is on by default: definitions are held back, the agent searches names and descriptions, and loads the few it needs. The **ENABLE_TOOL_SEARCH** variable controls it: true, false, or auto with a percentage of the context window. It costs an extra step, so for a handful of small tools loading everything can be faster. Mark a server **alwaysLoad** when its tools are needed on every task. Good names and descriptions decide whether search finds anything.\n\nAn external server is **code and data you trust**. A stdio server runs with your user's rights; any server's tool descriptions and results enter the context and can carry instructions. Pin versions rather than running whatever a package registry serves today, give each server only the credentials it needs, and restrict writes at the source, for example with a read-only database role.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Remote server with a health check",
+                                            "language": "typescript",
+                                            "code": "import { query } from \"@anthropic-ai/claude-agent-sdk\";\n\nfor await (const message of query({\n    prompt: \"List the three newest open issues in acme/shop\",\n    options: {\n        mcpServers: {\n            github: {\n                type: \"http\",\n                url: \"https://api.githubcopilot.com/mcp/\",\n                headers: { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` },\n            },\n        },\n        allowedTools: [\"mcp__github__list_issues\"],\n        maxTurns: 10,\n    },\n})) {\n    if (message.type === \"system\" && message.subtype === \"init\") {\n        const bad = message.mcp_servers.filter((s) => s.status === \"failed\" || s.status === \"needs-auth\");\n        if (bad.length) throw new Error(`MCP unavailable: ${bad.map((s) => s.name).join(\", \")}`);\n    }\n    if (message.type === \"result\") console.log(message.subtype);\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Not checking server status, so a failed connection becomes a confident answer without data.",
+                                        "Using bypassPermissions only to make MCP tools work.",
+                                        "Running an unpinned package as a stdio server with your full environment."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Your agent connects to five servers with 180 tools. Say what you would configure and how you would check that the right tools are found.",
+                                        "starterCode": "",
+                                        "hints": [
+                                            "Look at tool search and at which tools every task needs.",
+                                            "An evaluation with real tasks shows missed tools."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Connect to external tools with MCP",
+                                            "url": "https://code.claude.com/docs/en/agent-sdk/mcp",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Scale to many tools with tool search",
+                                            "url": "https://code.claude.com/docs/en/agent-sdk/tool-search",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "id": "21.3.2",
+                    "level": "topic",
+                    "title": "Subagents, Skills and Plugins",
+                    "parentId": "21.3",
+                    "children": [
+                        {
+                            "id": "21.3.2.1",
+                            "level": "section",
+                            "title": "Delegation",
+                            "parentId": "21.3.2",
+                            "children": [
+                                {
+                                    "id": "21.3.2.1.1",
+                                    "level": "subsection",
+                                    "title": "Defining subagents",
+                                    "parentId": "21.3.2.1",
+                                    "explanation": "A **subagent** is a second agent that the main one starts, through the **Agent** tool, for a focused job. It has its own context. Only its final report returns, so a search through fifty files costs the parent a summary, not fifty files.\n\nDefine them in the **agents** option, or as files in .claude/agents/. Each definition has:\n\n- **description**: when to use it. This is what Claude matches, so be specific.\n- **prompt**: the subagent's system prompt.\n- **tools** and **disallowedTools**: what it can touch. Without tools it gets everything available to subagents.\n- **model**, **effort**, **maxTurns**: cost and depth.\n- **background**, **skills**, **mcpServers**, **permissionMode**.\n\nA subagent (unless it is a fork) **does not see the parent's conversation**. It gets its own prompt, the delegation message and project CLAUDE.md. Paths, errors and decisions it needs must be in that message.\n\nBy default a subagent runs **in the background**, and its report arrives in a later turn. Claude waits when the next step needs the report.\n\nMessages from inside a subagent carry **parent_tool_use_id**. The tool appears as Agent in tool calls, but as Task in the init tool list, so detection code should allow both names.\n\n**Cost can multiply.** Each subagent makes its own requests, and subagents can start their own. Three limits are enforced by the program rather than the model:\n\n1. Nesting depth, set with CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH.\n2. Concurrency, set with CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS.\n3. Spend, set with maxBudgetUsd.\n\nInstructions such as \"delegate sparingly\" only steer. Models differ in how readily they delegate, so set the limits. Put them in the code that starts every run.\n\nDelegate work that is **independent and noisy**: research, review, test runs. Do not delegate steps that depend on each other's details, because the handover loses exactly those. The parent may also summarize a report, so ask for it verbatim if the wording matters.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A read-only reviewer with limits",
+                                            "language": "typescript",
+                                            "code": "import { query } from \"@anthropic-ai/claude-agent-sdk\";\n\nfor await (const message of query({\n    prompt: \"Use the security-reviewer agent on src/auth and report its findings in full\",\n    options: {\n        allowedTools: [\"Read\", \"Grep\", \"Glob\", \"Agent\"],\n        maxBudgetUsd: 3,\n        env: { ...process.env, CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH: \"1\" },\n        agents: {\n            \"security-reviewer\": {\n                description: \"Reviews authentication and authorization code for security flaws\",\n                prompt: \"You are a security reviewer. Report each flaw with file, line and a concrete attack.\",\n                tools: [\"Read\", \"Grep\", \"Glob\"],\n                model: \"sonnet\",\n                maxTurns: 20,\n            },\n        },\n    },\n})) {\n    if (message.type === \"result\") console.log(message.subtype, message.total_cost_usd);\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Writing a vague description, so Claude never chooses the subagent or chooses it for everything.",
+                                        "Assuming the subagent knows what was discussed. It starts from the delegation message.",
+                                        "Leaving tools unset for a reviewer, which then can edit and run commands."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Split a pull request review into two subagents. Give each a description, a tool list and a model, and say what the parent passes to them.",
+                                        "starterCode": "agents: {\n    // your definitions\n}",
+                                        "hints": [
+                                            "Independent concerns can run in parallel.",
+                                            "The reports are all the parent gets back."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Subagents in the SDK",
+                                            "url": "https://code.claude.com/docs/en/agent-sdk/subagents",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "21.3.2.1.2",
+                                    "level": "subsection",
+                                    "title": "Loading skills and plugins",
+                                    "parentId": "21.3.2.1",
+                                    "explanation": "**Skills** are folders with a SKILL.md file: instructions the agent loads only when a task calls for them. The SDK has **no API to register a skill in code**. It discovers them from the filesystem, through the setting sources: ~/.claude/skills/ for user skills and .claude/skills/ for the project.\n\nThe **skills** option controls what the main agent may invoke:\n\n- omitted: all discovered skills are enabled\n- **\"all\"**: the same, stated explicitly\n- a list of names: only those\n- an empty list: none\n\nIf you also pass a tools list, include **Skill**, or nothing can be invoked. Filtering is not a sandbox: unlisted skill files stay readable on disk, restrictions do not extend to subagents, and sending /name in a prompt still runs a user-invocable skill. So never pass raw user text as a prompt if a command could do harm.\n\nThat slash form also covers built-in commands such as **/compact** and **/clear**.\n\n**Plugins** bundle skills, subagents, hooks and MCP servers. The SDK loads them from **local directories** only:\n\n- Pass plugins with type local and a path.\n- A plugin from a marketplace must be downloaded first.\n- Its skills are namespaced as plugin-name:skill-name.\n- A path that does not exist is **skipped silently**, so check the plugins list in the init message.\n\nFor a service, this gives a clean way to ship agent behaviour: version a plugin with your application, load it by path, and set settingSources so nothing from the host machine leaks in.\n\nTreat both as **code**. A skill can instruct the agent to run commands, a plugin can add hooks that execute on your server, and an MCP server in it runs with your rights. Review them as you review dependencies, pin versions, and do not load plugins from a directory a user can write to, such as a cloned repository.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Versioned behaviour from the app",
+                                            "language": "typescript",
+                                            "code": "import { query } from \"@anthropic-ai/claude-agent-sdk\";\nimport { fileURLToPath } from \"node:url\";\n\nconst pluginPath = fileURLToPath(new URL(\"./plugins/support\", import.meta.url));\n\nfor await (const message of query({\n    prompt: \"A customer reports a double charge on order A-1042\",\n    options: {\n        settingSources: [],\n        plugins: [{ type: \"local\", path: pluginPath }],\n        skills: [\"support:billing\"],\n    },\n})) {\n    if (message.type === \"system\" && message.subtype === \"init\") {\n        if (!message.plugins.some((p) => p.name === \"support\")) throw new Error(\"plugin missing\");\n    }\n    if (message.type === \"result\") console.log(message.subtype);\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Looking for a function that registers a skill from a string. Skills are files.",
+                                        "Passing a tools list without Skill and wondering why no skill runs.",
+                                        "Not checking the init message, so a wrong plugin path goes unnoticed in production."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Lay out the folder of a plugin that gives your agent a release checklist skill and a reviewing subagent.",
+                                        "starterCode": "my-plugin/\n  ...",
+                                        "hints": [
+                                            "Skills and agents have their own top-level folders.",
+                                            "The manifest lives in .claude-plugin."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Extend agents with skills",
+                                            "url": "https://code.claude.com/docs/en/agent-sdk/skills",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Plugins in the SDK",
+                                            "url": "https://code.claude.com/docs/en/agent-sdk/plugins",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "id": "21.4",
+            "level": "lesson",
+            "title": "Running Agents in Production",
+            "goal": "Host SDK agents securely and keep watch on their cost.",
+            "parentId": "21",
+            "children": [
+                {
+                    "id": "21.4.1",
+                    "level": "topic",
+                    "title": "Hosting",
+                    "parentId": "21.4",
+                    "children": [
+                        {
+                            "id": "21.4.1.1",
+                            "level": "section",
+                            "title": "Deployment",
+                            "parentId": "21.4.1",
+                            "children": [
+                                {
+                                    "id": "21.4.1.1.1",
+                                    "level": "subsection",
+                                    "title": "Process and container patterns",
+                                    "parentId": "21.4.1.1",
+                                    "explanation": "Hosting an agent is not like hosting an API wrapper. Each query() starts a **Claude Code subprocess** that owns a shell, a working directory and transcript files. **One session is one process**, long-lived and tied to local disk.\n\nState that disappears with the container:\n\n- session transcripts under ~/.claude/projects/\n- memory files such as CLAUDE.md\n- everything the agent wrote in its working directory\n\nFour patterns cover how long a container lives:\n\n1. **Ephemeral**: one container per task, destroyed afterwards. Bug fixes, document extraction.\n2. **Long-running**: containers that serve continuing work and often hold several processes. Chat bots, mail triage.\n3. **Hybrid**: containers that start on demand, resume from a **session store**, and stop when idle. The store is required here, not optional.\n4. **Multi-agent container**: several agents that share an environment, each with its own working directory.\n\nChoose by how users return and how much isolation a task needs. Ephemeral is the simplest to secure, because nothing survives to leak into the next task. Long-running avoids start-up delay but has to manage memory and idle sessions.\n\nThe image needs the SDK's language runtime (Node 18.14 or Python 3.10 at least). The bundled binary is pinned to the SDK version, so **updating the SDK updates the agent**. Read the changelog first, because patch releases can change behaviour.\n\nThe process does not listen on the network. Your application exposes HTTP or WebSocket, authenticates the caller, and maps requests to sessions. Outbound, the agent needs the API endpoint and whatever its tools reach.\n\nThere is **no built-in session timeout**. Set maxTurns, and put your own deadline around the whole run, or a stuck task holds a container for hours.\n\nTypeScript can **pre-warm** processes with startup() so that the first request does not wait for a launch.\n\nIf you do not want to operate any of this, Managed Agents (module 22) hosts the loop for you.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Ephemeral task entry point",
+                                            "language": "typescript",
+                                            "code": "import { query } from \"@anthropic-ai/claude-agent-sdk\";\n\nconst prompt = process.env.TASK_PROMPT;\nif (!prompt) throw new Error(\"TASK_PROMPT is not set\");\n\nconst abortController = new AbortController();\nconst deadline = setTimeout(() => abortController.abort(), 10 * 60_000);\n\ntry {\n    for await (const message of query({ prompt, options: { maxTurns: 20, abortController } })) {\n        if (message.type === \"result\") console.log(JSON.stringify(message));\n    }\n} catch (error) {\n    console.error(error);\n    process.exitCode = 1;\n} finally {\n    clearTimeout(deadline);\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Deploying the agent behind a serverless function that freezes or times out while the process is working.",
+                                        "Relying on the container disk for conversations users expect to find again.",
+                                        "Upgrading the SDK package without reading what changed in the bundled agent."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Pick a pattern for each: nightly dependency updates, a Slack assistant, a research task that a user returns to after two days.",
+                                        "starterCode": "",
+                                        "hints": ["Ask when state must survive and how long users are away."]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Hosting the Agent SDK",
+                                            "url": "https://code.claude.com/docs/en/agent-sdk/hosting",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "21.4.1.1.2",
+                                    "level": "subsection",
+                                    "title": "Scaling and long-lived sessions",
+                                    "parentId": "21.4.1.1",
+                                    "explanation": "Capacity is bounded by **how many processes fit in memory**. A starting point per agent is 1 GiB of RAM, 5 GiB of disk and one CPU, and memory **grows with session length** and tool use. Do not size from an idle agent:\n\nagents per host = (host RAM - overhead) / (RAM ceiling per session)\n\nMeasure the ceiling by running a representative task to its full length and recording the peak.\n\nFor long-running sessions behind a load balancer, **pin each session to one container**, for example by consistent hashing of the session ID. The live process and its files are there. When a container dies, resume on another from the session store, and expect that uncommitted files are gone unless you persisted them.\n\nRecycle long sessions: cap their length, close idle ones, and resume later. Large parallel subagent fan-outs can also hit **API rate limits**, so smaller batches often finish sooner.\n\n**Multi-tenant** hosts need care, because by default the SDK reads settings and memory from disk:\n\n- settingSources: [] to skip user, project and local settings\n- CLAUDE_CODE_DISABLE_AUTO_MEMORY=1\n- CLAUDE_CONFIG_DIR set per tenant\n- a separate cwd per tenant\n- a separate prefix in the session store\n- separate egress rules and credentials\n\nThese options separate **configuration**, not processes. An agent with a shell can still read another tenant's folder if the operating system allows it. For real separation, give each tenant its own container or virtual machine.\n\nPut a **queue** in front of agents. Requests arrive faster than agents finish, and a queue with a limit is better than a host that runs out of memory and loses every session at once. Show the user that work is waiting, make jobs safe to retry, and record which side effects have already happened so that a retried job does not send an email twice.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Options for one tenant",
+                                            "language": "typescript",
+                                            "code": "import type { Options } from \"@anthropic-ai/claude-agent-sdk\";\n\nexport function tenantOptions(tenantId: string): Options {\n    if (!/^[a-z0-9-]+$/.test(tenantId)) throw new Error(\"bad tenant id\");\n    return {\n        cwd: `/work/${tenantId}`,\n        settingSources: [],\n        maxTurns: 25,\n        maxBudgetUsd: 1,\n        env: {\n            ...process.env,\n            CLAUDE_CONFIG_DIR: `/state/${tenantId}`,\n            CLAUDE_CODE_DISABLE_AUTO_MEMORY: \"1\",\n        },\n    };\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Sizing hosts from the memory of a fresh process.",
+                                        "Treating separate working directories as isolation while one operating system user can read them all.",
+                                        "Retrying a failed job blindly after it had already made changes outside."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "A host has 32 GiB, the system needs 4 GiB, and a session peaks at 1.75 GiB. How many agents fit, and what margin would you keep?",
+                                        "starterCode": "",
+                                        "hints": ["Divide, round down, then leave room for peaks."]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Hosting the Agent SDK",
+                                            "url": "https://code.claude.com/docs/en/agent-sdk/hosting",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "id": "21.4.2",
+                    "level": "topic",
+                    "title": "Secure Deployment",
+                    "parentId": "21.4",
+                    "children": [
+                        {
+                            "id": "21.4.2.1",
+                            "level": "section",
+                            "title": "Hardening",
+                            "parentId": "21.4.2",
+                            "children": [
+                                {
+                                    "id": "21.4.2.1.1",
+                                    "level": "subsection",
+                                    "title": "Isolation and network limits",
+                                    "parentId": "21.4.2.1",
+                                    "explanation": "An agent decides its own actions from what it reads, and some of what it reads may be hostile: a README, a web page, a ticket. This is **prompt injection**. Models resist it, but you should design as if an instruction will get through one day. The question becomes: **what can the agent reach then?**\n\nPermissions and hooks run inside the same system. **Isolation** is what holds when they are wrong:\n\n- **Sandbox runtime**: operating system rules for files and network, little setup.\n- **Containers**: separate namespaces, shared kernel. Harden them: drop capabilities, no new privileges, read-only root, memory and process limits, a non-root user.\n- **gVisor**: intercepts system calls, much smaller kernel attack surface, slower file-heavy work.\n- **Virtual machines**: their own kernel; microVMs such as Firecracker start quickly.\n\n**The network is the important part.** Without outbound access, stolen data has nowhere to go. A strong design gives the agent **no network interface**, only a socket to a **proxy** outside that allows listed hosts and logs every request.\n\nKnow the limits of allow lists. The agent can send data to any **allowed** host, so a permitted service that accepts uploads is an exit. A proxy that filters by host name without decrypting traffic can also be tricked by domain fronting.\n\nFor files: mount code **read-only** unless edits are needed, give a temporary writable area, and never mount home directories with keys. Even a read-only repository can contain .env files and private keys, so copy in only what the task needs.\n\n**Untrusted working directories** are a special case. A session started in a cloned repository can load its settings, **run its hooks** and start its MCP servers, with no trust dialog. Pass settingSources as [\"user\"] or an empty list, and still sandbox, because file contents influence the model anyway. Treat the clone like any other input from a stranger.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A hardened container",
+                                            "language": "bash",
+                                            "code": "docker run \\\n  --cap-drop ALL \\\n  --security-opt no-new-privileges \\\n  --read-only \\\n  --tmpfs /tmp:rw,noexec,nosuid,size=100m \\\n  --tmpfs /home/agent:rw,noexec,nosuid,size=500m \\\n  --network none \\\n  --memory 2g --cpus 2 --pids-limit 600 \\\n  --user 1000:1000 \\\n  -v /path/to/code:/workspace:ro \\\n  -v /var/run/proxy.sock:/var/run/proxy.sock:ro \\\n  agent-image"
+                                        },
+                                        {
+                                            "title": "Skip an untrusted repository's configuration",
+                                            "language": "typescript",
+                                            "code": "import { query } from \"@anthropic-ai/claude-agent-sdk\";\n\nfor await (const message of query({\n    prompt: \"What files are here?\",\n    options: { cwd: \"/work/untrusted-repo\", settingSources: [] },\n})) {\n    if (message.type === \"result\") console.log(message.subtype);\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Running a session in a freshly cloned repository with default setting sources, so its hooks execute on your host.",
+                                        "Allowing a broad host such as a public code hosting site and calling the network closed.",
+                                        "Mounting the home directory for convenience, with cloud keys inside."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Threat-model an agent that fixes issues from public bug reports. Name the hostile input, the assets and two controls.",
+                                        "starterCode": "",
+                                        "hints": [
+                                            "The bug report text itself is input to the model.",
+                                            "Think about tokens, source code and the network."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Securely deploying AI agents",
+                                            "url": "https://code.claude.com/docs/en/agent-sdk/secure-deployment",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "21.4.2.1.2",
+                                    "level": "subsection",
+                                    "title": "Keeping credentials from the agent",
+                                    "parentId": "21.4.2.1",
+                                    "explanation": "The safest credential is one the agent **never sees**. Anything in its environment or filesystem can be printed by a command, read by a tool, or sent out by an injected instruction.\n\nThe pattern is a **proxy outside the security boundary**. The agent sends a request without the key; the proxy adds it, forwards the request, enforces an allow list and logs it. The secret lives in one place.\n\nFor the model API there are two ways:\n\n- **ANTHROPIC_BASE_URL** points the agent at your proxy. It receives the request in plain HTTP, so it can inspect it and add the key.\n- **HTTP_PROXY** and **HTTPS_PROXY** route traffic through a tunnel. For HTTPS the proxy sees only the destination and cannot add headers, unless it terminates TLS with a certificate the agent trusts.\n\nFor other services, prefer a **custom tool or MCP server outside the boundary**. The agent calls \"create pull request\"; your service holds the token, checks the arguments and calls the provider. This needs no TLS interception and lets you authorize each action, not only each host.\n\nSome programs ignore proxy variables. Node's fetch does by default. With network access removed, such calls fail rather than leak, which is why **removing the route** is stronger than setting variables.\n\nFurther rules:\n\n1. Give short-lived, narrow tokens when a credential must enter the sandbox, for example a token for one repository.\n2. Do not pass your whole environment to the agent. In TypeScript, build env from the few variables it needs.\n3. Keep secrets out of prompts, CLAUDE.md and tool results, because all of them are stored in transcripts.\n\nThe proxy does not stop **misuse of the permission itself**. If it adds a token that can delete repositories, the agent can ask for a deletion. Scope the credential and filter methods and paths, not only hosts.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A small environment behind a proxy",
+                                            "language": "typescript",
+                                            "code": "import { query } from \"@anthropic-ai/claude-agent-sdk\";\n\nfor await (const message of query({\n    prompt: \"Run the tests and summarize failures\",\n    options: {\n        env: {\n            PATH: process.env.PATH ?? \"/usr/bin:/bin\",\n            HOME: \"/home/agent\",\n            ANTHROPIC_BASE_URL: \"http://127.0.0.1:8080\",\n            ANTHROPIC_API_KEY: \"placeholder-replaced-by-the-proxy\",\n        },\n    },\n})) {\n    if (message.type === \"result\") console.log(message.subtype);\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Spreading process.env into the agent on a server whose environment holds database passwords and cloud keys.",
+                                        "Expecting HTTPS_PROXY to inject headers into encrypted traffic without TLS termination.",
+                                        "Giving the proxy an administrator token, so hiding it achieves little."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Your agent must push a branch to a git host. Design how it does so without ever holding the token.",
+                                        "starterCode": "",
+                                        "hints": [
+                                            "A service outside the sandbox can perform the push.",
+                                            "Decide what that service refuses, such as pushes to the main branch."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Securely deploying AI agents",
+                                            "url": "https://code.claude.com/docs/en/agent-sdk/secure-deployment",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Hosting the Agent SDK",
+                                            "url": "https://code.claude.com/docs/en/agent-sdk/hosting",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "id": "21.4.3",
+                    "level": "topic",
+                    "title": "Cost and Observability",
+                    "parentId": "21.4",
+                    "children": [
+                        {
+                            "id": "21.4.3.1",
+                            "level": "section",
+                            "title": "Operations",
+                            "parentId": "21.4.3",
+                            "children": [
+                                {
+                                    "id": "21.4.3.1.1",
+                                    "level": "subsection",
+                                    "title": "Tracking cost per run",
+                                    "parentId": "21.4.3.1",
+                                    "explanation": "The result message reports **total_cost_usd** and **modelUsage**. These are **estimates computed on your side** from a price table bundled with the SDK. They can differ from your bill, so do not invoice customers from them; use the Console or usage APIs for billing. Treat the SDK figures as a signal for development, alerts and rough budgets.\n\nThree scopes to keep apart:\n\n- **total_cost_usd**: the whole call, subagents included.\n- **modelUsage**: tokens and cost per model, subagents included.\n- **usage**: the main loop only, and in streaming input only the last turn.\n\nThe summing rules prevent double counting:\n\n1. One call can yield **more than one result**, each with a running total. Keep the last nonzero one; do not add them.\n2. Separate calls with no resume: add each call's last total yourself.\n3. Calls that **resume** a session: the result already includes earlier spend. Take the latest.\n4. After **/clear** the totals start again.\n\nError results carry cost too, so record it for every outcome. A crashed process may report zeros. Per-step usage on assistant messages is good for input and cache tokens, but **output_tokens there is a placeholder**, and parallel tool calls repeat the same message ID, so deduplicate.\n\nThe SDK uses **prompt caching** automatically. Watch cache_read_input_tokens against cache_creation_input_tokens: a low read share means the prefix changes between requests. With an API key the cache lives five minutes by default; **ENABLE_PROMPT_CACHING_1H** asks for an hour, at a higher write price, which pays off when similar short sessions arrive with longer gaps.\n\nThe levers, in rough order of effect: a smaller model or lower effort for simple work, less context (fewer tools, smaller tool results), subagent limits, and maxBudgetUsd as the backstop. Measure cost **per completed task**, not per request. A cheaper model that needs twice the turns or fails more often is not cheaper.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Cost of one run, recorded on every outcome",
+                                            "language": "typescript",
+                                            "code": "import { query } from \"@anthropic-ai/claude-agent-sdk\";\n\ndeclare function record(row: { model: string; estimatedUsd: number; cacheRead: number }): void;\n\nexport async function run(prompt: string): Promise<number> {\n    let total = 0;\n    let models: [string, number, number][] = [];\n    try {\n        for await (const message of query({ prompt, options: { maxBudgetUsd: 2 } })) {\n            if (message.type === \"result\" && message.total_cost_usd > 0) {\n                total = message.total_cost_usd;\n                models = Object.entries(message.modelUsage).map(([m, u]) => [m, u.costUSD, u.cacheReadInputTokens]);\n            }\n        }\n    } catch (error) {\n        console.error(error);\n    }\n    for (const [model, estimatedUsd, cacheRead] of models) record({ model, estimatedUsd, cacheRead });\n    return total;\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Adding up the totals of several results from one call, which counts the same spend again.",
+                                        "Reporting cost from usage, which leaves out every subagent.",
+                                        "Billing customers from the client-side estimate."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "A session is resumed three times and reports totals of 0.20, 0.50 and 0.90. What did the session cost, and why?",
+                                        "starterCode": "",
+                                        "hints": ["Each resumed result includes the earlier spend."]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Track cost and usage",
+                                            "url": "https://code.claude.com/docs/en/agent-sdk/cost-tracking",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "21.4.3.1.2",
+                                    "level": "subsection",
+                                    "title": "Exporting traces",
+                                    "parentId": "21.4.3.1",
+                                    "explanation": "In production you need to know which tools ran, how long each model request took, and where runs fail. The agent process has **OpenTelemetry** built in and sends data to your collector itself. The SDK only passes the configuration through.\n\nYou configure it with environment variables, ideally on the container:\n\n- **CLAUDE_CODE_ENABLE_TELEMETRY=1** turns it on.\n- **OTEL_METRICS_EXPORTER**, **OTEL_LOGS_EXPORTER**, **OTEL_TRACES_EXPORTER** select the three signals.\n- Traces are **beta** and also need CLAUDE_CODE_ENHANCED_TELEMETRY_BETA=1.\n- The usual OTLP variables set protocol, endpoint and headers.\n\n**Do not use the console exporter.** Standard output is the SDK's message channel.\n\nThe traces show an interaction span with child spans for each model request and tool call, including the time spent waiting for permission. Subagent work nests under the tool call that started it. If your application already has an active span when it calls query(), the trace context is passed on, so the agent's work appears **inside your request's trace**.\n\nExports are batched and **fail silently**. A wrong endpoint looks like a healthy agent with no data. Check the collector, or enable CLAUDE_CODE_OTEL_DIAG_STDERR and read stderr. Short jobs can exit before the batch is sent, so shorten the export intervals for them.\n\nName your agents with **OTEL_SERVICE_NAME**, and add your user and tenant as resource attributes, percent-encoded. The built-in identity attributes describe your service's credential, not the end user.\n\nBy default the data is structural: **prompt text and tool inputs are not exported**. Flags can add them, including full API request bodies with the whole conversation. Turn those on only if your observability system is approved to hold that data.\n\nAlert on outcomes that matter: share of runs ending on a cap or error, cost per task, tool failure rate, and denied calls. Review these after every SDK or model upgrade, since both can change behaviour.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Telemetry per agent",
+                                            "language": "typescript",
+                                            "code": "import { query } from \"@anthropic-ai/claude-agent-sdk\";\n\nconst telemetry = {\n    CLAUDE_CODE_ENABLE_TELEMETRY: \"1\",\n    CLAUDE_CODE_ENHANCED_TELEMETRY_BETA: \"1\",\n    OTEL_TRACES_EXPORTER: \"otlp\",\n    OTEL_METRICS_EXPORTER: \"otlp\",\n    OTEL_LOGS_EXPORTER: \"otlp\",\n    OTEL_EXPORTER_OTLP_PROTOCOL: \"http/protobuf\",\n    OTEL_EXPORTER_OTLP_ENDPOINT: \"http://collector.example.com:4318\",\n    OTEL_SERVICE_NAME: \"triage-agent\",\n    OTEL_RESOURCE_ATTRIBUTES: `tenant.id=${encodeURIComponent(\"acme corp\")}`,\n};\n\nfor await (const message of query({\n    prompt: \"Triage the new issues\",\n    options: { env: { ...process.env, ...telemetry } },\n})) {\n    if (message.type === \"result\") console.log(message.subtype);\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Using the console exporter, which corrupts the channel between SDK and agent.",
+                                        "Assuming telemetry works because no error appeared.",
+                                        "Enabling content logging and copying customer data into a system many people can read."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "List four alerts for an agent service and the signal each one is based on.",
+                                        "starterCode": "",
+                                        "hints": ["Think about outcome, cost, latency and safety."]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Observability with OpenTelemetry",
+                                            "url": "https://code.claude.com/docs/en/agent-sdk/observability",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}

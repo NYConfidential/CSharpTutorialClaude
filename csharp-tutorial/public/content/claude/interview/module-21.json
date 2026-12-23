@@ -1,0 +1,832 @@
+{
+    "moduleId": "21",
+    "questions": [
+        {
+            "id": "21-iq-101",
+            "topicId": "21.1.1",
+            "question": "When would you choose the Agent SDK over the client SDK or Managed Agents?",
+            "answer": "I use the client SDK when I want to own the loop: a few tools of my own, precise request parameters, no need for files or a shell.\n\nThe Agent SDK fits when the agent needs what Claude Code already has, such as file and shell tools, permissions, sessions and compaction, and I want it in my process on my infrastructure. The price is that each session is a process with local state that I have to host. Managed Agents suits the case where I do not want to operate that and can accept Anthropic running the loop.",
+            "keyPoints": ["Who owns the loop", "Built-in tools", "Hosting burden", "Managed alternative"],
+            "followUps": [
+                {
+                    "question": "Can you still set temperature?",
+                    "answer": "No. The SDK options have no temperature, top_p or max_tokens; effort and budgets are what I control."
+                }
+            ],
+            "relatedIds": ["21.1.1.1.1"]
+        },
+        {
+            "id": "21-iq-102",
+            "topicId": "21.1.1",
+            "question": "How do you decide whether an agent run succeeded?",
+            "answer": "I look at the result message: subtype success and is_error false. Then I check stop_reason for refusal or max_tokens. None of that proves the work is right, so for a code change I run the tests myself, outside the agent.\n\nI also wrap the loop, because a single-shot query throws after an error result, and I store session ID and cost from the result either way.",
+            "keyPoints": ["subtype and is_error", "stop_reason", "Independent verification", "try/catch"],
+            "followUps": [
+                {
+                    "question": "What would you do on error_max_turns?",
+                    "answer": "Resume the session with a higher cap if progress looks real, or fix the prompt if it was looping."
+                }
+            ],
+            "relatedIds": ["21.1.1.1.2"]
+        },
+        {
+            "id": "21-iq-103",
+            "topicId": "21.1.1",
+            "question": "An agent behaves differently in CI than on a developer's machine. Where do you look?",
+            "answer": "First at settingSources. By default the SDK reads user, project and local settings, so the laptop may have a CLAUDE.md, skills, hooks or allow rules that CI does not. Then the model, which may come from settings or the environment, and the effort level.\n\nI would set the sources, model and permission mode explicitly, and compare the init message of both runs for tools, MCP servers and plugins.",
+            "keyPoints": ["Setting sources", "Pinned model", "Init message comparison", "Explicit configuration"],
+            "followUps": [
+                {
+                    "question": "And auto memory?",
+                    "answer": "It loads regardless of settingSources; I disable it for reproducible jobs."
+                }
+            ],
+            "relatedIds": ["21.1.1.1.3"]
+        },
+        {
+            "id": "21-iq-104",
+            "topicId": "21.1.1",
+            "question": "Preset, preset with append, or your own system prompt?",
+            "answer": "It depends on how close the product is to Claude Code. A repository agent with a person watching gets the preset, with append for house rules. A product with another identity, output surface or permission model gets its own prompt, and then I must write the tool guidance and safety rules it still needs.\n\nProject conventions go in CLAUDE.md, which works with any of these.",
+            "keyPoints": [
+                "Similarity to Claude Code",
+                "append removes nothing",
+                "Custom prompt takes over safety guidance",
+                "CLAUDE.md is separate"
+            ],
+            "followUps": [
+                {
+                    "question": "How does this affect caching across a fleet?",
+                    "answer": "The preset embeds per-machine details; excludeDynamicSections moves them out so sessions can share the cached prompt."
+                }
+            ],
+            "relatedIds": ["21.1.1.1.3"]
+        },
+        {
+            "id": "21-iq-105",
+            "topicId": "21.1.1",
+            "question": "How do you keep an unattended agent from running away?",
+            "answer": "I set both maxTurns and maxBudgetUsd, restrict the tools to what the job needs, and use a permission mode that denies rather than asks. The budget is checked after each response, so it can be exceeded by one response and by running subagents; I leave headroom.\n\nI also alert on jobs that end on a cap, because that usually means the task or the prompt is wrong.",
+            "keyPoints": ["Turn and budget caps", "Least privilege", "Budget headroom", "Alerting"],
+            "followUps": [
+                {
+                    "question": "Is maxTurns 0 a way to disable the agent?",
+                    "answer": "No. Zero means no limit, the same as leaving it unset."
+                }
+            ],
+            "relatedIds": ["21.1.1.1"]
+        },
+        {
+            "id": "21-iq-106",
+            "topicId": "21.1.2",
+            "question": "Design the back end of a chat product built on the SDK.",
+            "answer": "Each active chat holds one query with streaming input, fed from a queue. The handler pushes user messages and closing the chat ends the generator. Partial messages drive the typing view, and result messages mark the end of each answer. A stop button calls interrupt.\n\nEach chat is a process, so I cap concurrent sessions per host, close idle ones and resume them later from the stored session.",
+            "keyPoints": ["Streaming input queue", "Interrupt", "One process per session", "Idle eviction"],
+            "followUps": [
+                {
+                    "question": "Where do approvals appear?",
+                    "answer": "Through canUseTool, which the server forwards to the browser and awaits."
+                }
+            ],
+            "relatedIds": ["21.1.2.1.1"]
+        },
+        {
+            "id": "21-iq-107",
+            "topicId": "21.1.2",
+            "question": "What is the difference between streaming input and streaming output?",
+            "answer": "Streaming input is about what I send: an open session that accepts more messages, images, interrupts and setting changes. Streaming output is about what I receive: partial messages with raw API deltas, turned on with includePartialMessages. They are independent, and a product often uses both.",
+            "keyPoints": ["Input keeps session open", "Output gives deltas", "Independent switches"],
+            "followUps": [
+                {
+                    "question": "Do you get complete messages too?",
+                    "answer": "Yes, assistant and result messages still arrive."
+                }
+            ],
+            "relatedIds": ["21.1.2.1.1"]
+        },
+        {
+            "id": "21-iq-108",
+            "topicId": "21.1.2",
+            "question": "How do you get reliable machine-readable output from a multi-step agent?",
+            "answer": "I pass a focused JSON schema as outputFormat, with optional fields where data may be missing. I accept the output only when the subtype is success, is_error is false and structured_output is present, then validate it again with the same Zod type and check facts that matter, such as whether files exist.",
+            "keyPoints": ["outputFormat", "Success checks", "Optional fields", "Verify content"],
+            "followUps": [
+                {
+                    "question": "What if retries run out?",
+                    "answer": "I log the errors list, simplify the schema or clarify the prompt, and fail the job visibly."
+                }
+            ],
+            "relatedIds": ["21.1.2.1.2"]
+        },
+        {
+            "id": "21-iq-109",
+            "topicId": "21.1.2",
+            "question": "When would you not use the agent's structured output?",
+            "answer": "When no tools are needed. A single extraction is one Messages API call with structured outputs, which is cheaper, faster and needs no agent process. I use the agent version when it has to gather information first.",
+            "keyPoints": ["Tool need decides", "Cost of the agent loop"],
+            "followUps": [
+                {
+                    "question": "Can the two be combined?",
+                    "answer": "Yes: an agent collects, and a small direct call reformats, if the schema is hard to satisfy inside the loop."
+                }
+            ],
+            "relatedIds": ["21.1.2.1.2"]
+        },
+        {
+            "id": "21-iq-110",
+            "topicId": "21.1.2",
+            "question": "A user presses stop. What happens and what must your code handle?",
+            "answer": "I call interrupt on the query. The response ends with an error_during_execution result, the session stays usable, and messages already sent but unread are still delivered. My interface must not treat that result as a crash, must close half-rendered output, and must remember that tools which already ran are not undone.",
+            "keyPoints": ["interrupt", "Error subtype expected", "Session stays open", "Side effects remain"],
+            "followUps": [
+                {
+                    "question": "How would you undo file edits?",
+                    "answer": "With file checkpointing for the edit tools, or git for everything else."
+                }
+            ],
+            "relatedIds": ["21.1.2.1.1"]
+        },
+        {
+            "id": "21-iq-111",
+            "topicId": "21.2.1",
+            "question": "continue, resume or fork: how do you choose?",
+            "answer": "continue is for one conversation in one directory, such as a local tool. resume with a stored ID is what a multi-user service needs, with an ownership check. fork is for trying a second direction from the same history without disturbing the first.\n\nNone of them restores files, and forks share the working directory, so parallel forks that edit need separate worktrees.",
+            "keyPoints": ["Most recent versus by ID", "Fork copies history", "Files are shared"],
+            "followUps": [
+                {
+                    "question": "Where do you get the ID?",
+                    "answer": "From the result message, or the init message in TypeScript."
+                }
+            ],
+            "relatedIds": ["21.2.1.1.1"]
+        },
+        {
+            "id": "21-iq-112",
+            "topicId": "21.2.1",
+            "question": "How do you make sessions survive in an autoscaled deployment?",
+            "answer": "I attach a session store so transcripts are mirrored to shared storage, resume by ID, and keep the same working directory path on every host. I deduplicate by uuid, alert on mirror_error and set my own retention.\n\nWorking files are separate: they need a volume, object sync or a git checkout.",
+            "keyPoints": ["sessionStore", "Matching cwd", "mirror_error", "Workspace persisted separately"],
+            "followUps": [
+                {
+                    "question": "Is the store the source of truth?",
+                    "answer": "It is a mirror, except after a run resumed from it, when it holds the only copy."
+                }
+            ],
+            "relatedIds": ["21.2.1.1.2"]
+        },
+        {
+            "id": "21-iq-113",
+            "topicId": "21.2.1",
+            "question": "When would you not resume a session?",
+            "answer": "When the history is long and mostly noise, when the files changed a lot since, or when I only need a few conclusions. Then I start fresh with a short summary of decisions that my application stored. It is cheaper, avoids stale beliefs and does not depend on transcript files.",
+            "keyPoints": ["Stale context", "Token cost", "Own application state"],
+            "followUps": [
+                {
+                    "question": "What do you store then?",
+                    "answer": "Decisions, open questions, the diff or commit, and links to artifacts."
+                }
+            ],
+            "relatedIds": ["21.2.1.1"]
+        },
+        {
+            "id": "21-iq-114",
+            "topicId": "21.2.1",
+            "question": "A product manager wants an undo button for the agent. What can you promise?",
+            "answer": "Undo for files the agent changed with its edit tools in the main conversation, per prompt. Not for shell commands, subagent edits, directories, databases or anything sent over the network.\n\nFor a broader promise I run each task on a git branch or worktree inside a sandbox, and require approval for actions that cannot be reversed.",
+            "keyPoints": ["Edit tools only", "Exclusions", "git or sandbox", "Approval for irreversible actions"],
+            "followUps": [
+                {
+                    "question": "Does undo change what Claude remembers?",
+                    "answer": "No, so I tell it what was reverted."
+                }
+            ],
+            "relatedIds": ["21.2.1.1.3"]
+        },
+        {
+            "id": "21-iq-115",
+            "topicId": "21.2.1",
+            "question": "What are the privacy implications of agent transcripts?",
+            "answer": "They hold prompts, file contents and tool output, so secrets and personal data can end up in them. I treat them as sensitive data: separated per tenant, encrypted, access controlled, with expiry, and I support deletion. Jobs that need no history can turn persistence off.",
+            "keyPoints": ["Sensitive content", "Tenant separation", "Retention", "persistSession false"],
+            "followUps": [
+                {
+                    "question": "Does deleting from the store delete local files?",
+                    "answer": "Not necessarily; local transcripts have their own cleanup setting."
+                }
+            ],
+            "relatedIds": ["21.2.1.1.2"]
+        },
+        {
+            "id": "21-iq-116",
+            "topicId": "21.2.2",
+            "question": "Walk me through how a tool call is permitted or refused.",
+            "answer": "Hooks first, then deny rules, ask rules, the permission mode, allow rules, and finally my callback. A deny at an early step ends it, and deny rules hold even in bypass mode. In dontAsk the callback is skipped and the call is denied.",
+            "keyPoints": ["Order of six steps", "Deny precedence", "dontAsk skips callback"],
+            "followUps": [
+                {
+                    "question": "Where would you put a check that must always run?",
+                    "answer": "A PreToolUse hook, or outside the process entirely."
+                }
+            ],
+            "relatedIds": ["21.2.2.1.1"]
+        },
+        {
+            "id": "21-iq-117",
+            "topicId": "21.2.2",
+            "question": "Which permission setup do you use for a headless CI job?",
+            "answer": "dontAsk with a narrow allow list, scoped command rules, deny rules for network tools, and a turn and budget cap, all inside a container without credentials it does not need. I do not rely on command patterns as the security boundary.",
+            "keyPoints": ["dontAsk", "Narrow allow", "Sandbox", "Caps"],
+            "followUps": [
+                {
+                    "question": "When is bypass acceptable?",
+                    "answer": "In a disposable, isolated environment with nothing valuable reachable."
+                }
+            ],
+            "relatedIds": ["21.2.2.1.1"]
+        },
+        {
+            "id": "21-iq-118",
+            "topicId": "21.2.2",
+            "question": "How do you design a good approval experience?",
+            "answer": "I ask rarely: allow safe calls by rule, deny clearly wrong ones, and ask only where a person adds judgment. The prompt shows the actual command or diff, offers edit or reject with a reason, and remembering is scoped narrowly. Too many prompts train people to click yes.",
+            "keyPoints": ["Ask rarely", "Show real input", "Useful denial message", "Approval fatigue"],
+            "followUps": [
+                {
+                    "question": "Can you trust the description field?",
+                    "answer": "No, it is model text. The input is what runs."
+                }
+            ],
+            "relatedIds": ["21.2.2.1.2"]
+        },
+        {
+            "id": "21-iq-119",
+            "topicId": "21.2.2",
+            "question": "How do clarifying questions work, and when would you disable them?",
+            "answer": "Claude calls AskUserQuestion with multiple-choice questions, my callback renders them and returns the labels or free text. In unattended jobs nobody can answer, so I leave the tool out or use dontAsk, and tell the agent to state its assumption instead.",
+            "keyPoints": ["AskUserQuestion", "answers object", "Unattended jobs"],
+            "followUps": [
+                {
+                    "question": "Can a subagent ask?",
+                    "answer": "No, not through this tool."
+                }
+            ],
+            "relatedIds": ["21.2.2.1.2"]
+        },
+        {
+            "id": "21-iq-120",
+            "topicId": "21.2.2",
+            "question": "An agent deleted files it should not have. What do you change?",
+            "answer": "First find which step approved it: a mode, an allow rule or a person. Then narrow the mode, add deny rules, add a hook for the dangerous pattern, and above all limit what the process can reach, with read-only mounts and a sandbox. Then add a test that tries the same action.",
+            "keyPoints": ["Find the approving step", "Defense in depth", "Filesystem limits", "Regression test"],
+            "followUps": [
+                {
+                    "question": "Why not only a prompt instruction?",
+                    "answer": "It steers the model but enforces nothing."
+                }
+            ],
+            "relatedIds": ["21.2.2.1"]
+        },
+        {
+            "id": "21-iq-121",
+            "topicId": "21.2.3",
+            "question": "Hooks, permission rules or canUseTool?",
+            "answer": "Rules for static policy. Hooks for policy that needs code and must see every call, or must rewrite input. canUseTool for asking a person about what remains undecided. I keep guards in hooks, since rules and modes can bypass the callback.",
+            "keyPoints": ["Static rules", "Hooks see all calls", "Callback for humans"],
+            "followUps": [
+                {
+                    "question": "Where do hooks run?",
+                    "answer": "In my application process, outside the model's context."
+                }
+            ],
+            "relatedIds": ["21.2.3.1.1"]
+        },
+        {
+            "id": "21-iq-122",
+            "topicId": "21.2.3",
+            "question": "How do you make a security hook dependable?",
+            "answer": "It fails closed with onFailure block, lets errors propagate, has a sensible timeout, checks normalized input, and has tests that include a throwing case. It is one layer above OS restrictions, because a matcher on edit tools says nothing about Bash.",
+            "keyPoints": ["Fail closed", "Timeout", "Normalize input", "OS layer"],
+            "followUps": [
+                {
+                    "question": "Parallel hooks: any consequence?",
+                    "answer": "Each must decide on its own; none can rely on another's side effect."
+                }
+            ],
+            "relatedIds": ["21.2.3.1.1"]
+        },
+        {
+            "id": "21-iq-123",
+            "topicId": "21.2.3",
+            "question": "What do you record for an agent audit trail?",
+            "answer": "Who asked, session and agent IDs, each tool call with redacted input, the decision and who approved it, the outcome, and timestamps. Written without blocking the loop, to storage the agent cannot modify, with retention.",
+            "keyPoints": ["Identity", "Call and outcome", "Redaction", "Tamper resistance"],
+            "followUps": [
+                {
+                    "question": "What about subagents?",
+                    "answer": "agent_id and agent_type on the hook input attribute their calls."
+                }
+            ],
+            "relatedIds": ["21.2.3.1.2"]
+        },
+        {
+            "id": "21-iq-124",
+            "topicId": "21.2.3",
+            "question": "Give an example where changing a tool's input is better than denying.",
+            "answer": "Redirecting writes into a scratch directory, adding a timeout or a dry-run flag, or injecting a tenant filter into a query. The task continues with a safe version. I keep every other field, since updatedInput replaces the input, and I make sure the change is visible in the audit log.",
+            "keyPoints": ["updatedInput", "Keep other fields", "Visibility"],
+            "followUps": [
+                {
+                    "question": "What is the risk?",
+                    "answer": "The model may be confused by results that do not match its request, so I can explain it with additionalContext."
+                }
+            ],
+            "relatedIds": ["21.2.3.1.1"]
+        },
+        {
+            "id": "21-iq-125",
+            "topicId": "21.2.3",
+            "question": "Hooks or OpenTelemetry for observability?",
+            "answer": "OpenTelemetry for metrics, latency and traces with little code. Hooks when I need domain fields or want to act on an event. Many systems use both.",
+            "keyPoints": ["OTel for operations", "Hooks for domain data"],
+            "followUps": [
+                {
+                    "question": "Default content in OTel?",
+                    "answer": "Prompt text and tool inputs are excluded unless opted in."
+                }
+            ],
+            "relatedIds": ["21.2.3.1.2"]
+        },
+        {
+            "id": "21-iq-126",
+            "topicId": "21.3.1",
+            "question": "How do you design tools for an agent that serves end users?",
+            "answer": "Narrow, task-shaped tools with validated arguments. Identity and tenant come from my request context, authorization is checked in the handler, writes are idempotent, results are small, and errors tell the model what to do next. I assume arguments may be hostile.",
+            "keyPoints": ["Narrow tools", "Server-side identity", "Idempotency", "Useful errors"],
+            "followUps": [
+                {
+                    "question": "Why not one generic HTTP tool?",
+                    "answer": "It cannot be authorized per action and it opens an exfiltration path."
+                }
+            ],
+            "relatedIds": ["21.3.1.1.1"]
+        },
+        {
+            "id": "21-iq-127",
+            "topicId": "21.3.1",
+            "question": "In-process tool or external MCP server?",
+            "answer": "In-process when the logic belongs to this application: less latency, shared connections, simple deployment. An external server when several clients need it, another team owns it, or it should hold credentials outside the agent's boundary.",
+            "keyPoints": ["Ownership", "Reuse", "Isolation"],
+            "followUps": [
+                {
+                    "question": "Do they look different to the model?",
+                    "answer": "No, both are MCP tools with the same naming."
+                }
+            ],
+            "relatedIds": ["21.3.1.1.1"]
+        },
+        {
+            "id": "21-iq-128",
+            "topicId": "21.3.1",
+            "question": "An agent with many MCP servers became slow and picks wrong tools. What do you do?",
+            "answer": "Check context usage and whether tool search is active, remove servers the task does not need, improve names and descriptions, always load the few core tools, and measure tool choice on a set of real tasks.",
+            "keyPoints": ["Tool search", "Fewer servers", "Descriptions", "Evaluation"],
+            "followUps": [
+                {
+                    "question": "Cost of tool search?",
+                    "answer": "An extra round trip when a tool must be found."
+                }
+            ],
+            "relatedIds": ["21.3.1.1.2"]
+        },
+        {
+            "id": "21-iq-129",
+            "topicId": "21.3.1",
+            "question": "What are the risks of third-party MCP servers?",
+            "answer": "A local server is code running with my rights. Descriptions and results enter the context and can inject instructions. I review and pin them, scope credentials, restrict writes at the source and limit network egress.",
+            "keyPoints": ["Code execution", "Prompt injection", "Pinning", "Least privilege"],
+            "followUps": [
+                {
+                    "question": "Would a read-only hint help?",
+                    "answer": "No. It is a claim by the server."
+                }
+            ],
+            "relatedIds": ["21.3.1.1.2"]
+        },
+        {
+            "id": "21-iq-130",
+            "topicId": "21.3.1",
+            "question": "How do you handle authentication for MCP in a multi-user service?",
+            "answer": "I run the OAuth flow in my application, keep tokens per user, and pass the current one in the headers for that session, or better, let a proxy inject it so the agent never holds it. I refresh before long runs and treat needs-auth as a failure.",
+            "keyPoints": ["No SDK OAuth flow", "Per-user tokens", "Proxy injection"],
+            "followUps": [
+                {
+                    "question": "Where must tokens never appear?",
+                    "answer": "In prompts, tool results and logs."
+                }
+            ],
+            "relatedIds": ["21.3.1.1"]
+        },
+        {
+            "id": "21-iq-131",
+            "topicId": "21.3.2",
+            "question": "When do subagents help, and when do they hurt?",
+            "answer": "They help with independent, noisy work: searching, reviewing several aspects in parallel, running tests. They keep the parent's context small. They hurt when steps share many details, since the handover loses them, and they multiply cost.",
+            "keyPoints": ["Context isolation", "Parallelism", "Lossy handover", "Cost"],
+            "followUps": [
+                {
+                    "question": "Subagent or skill?",
+                    "answer": "A skill adds instructions to the current context; a subagent works in another one."
+                }
+            ],
+            "relatedIds": ["21.3.2.1.1"]
+        },
+        {
+            "id": "21-iq-132",
+            "topicId": "21.3.2",
+            "question": "How do you bound a system that delegates on its own?",
+            "answer": "Depth and concurrency variables, a budget cap, maxTurns per definition, narrow tool lists, and monitoring of per-model usage. There is no per-subagent wall clock limit, so I also time out the job outside.",
+            "keyPoints": ["Depth", "Concurrency", "Budget", "Outer timeout"],
+            "followUps": [
+                {
+                    "question": "Which usage field shows subagent tokens?",
+                    "answer": "modelUsage, or total_cost_usd; usage covers only the main loop."
+                }
+            ],
+            "relatedIds": ["21.3.2.1.1"]
+        },
+        {
+            "id": "21-iq-133",
+            "topicId": "21.3.2",
+            "question": "CLAUDE.md, skill, subagent, hook or MCP server?",
+            "answer": "Conventions that always apply go in CLAUDE.md. Reference material and procedures used sometimes become skills. Noisy independent work goes to a subagent. Rules that must hold are hooks. Access to an outside system is MCP or a custom tool.",
+            "keyPoints": ["Always versus on demand", "Determinism with hooks", "Access with MCP"],
+            "followUps": [
+                {
+                    "question": "Cost of each?",
+                    "answer": "CLAUDE.md is in every request; skills add only a description until used."
+                }
+            ],
+            "relatedIds": ["21.3.2.1.2"]
+        },
+        {
+            "id": "21-iq-134",
+            "topicId": "21.3.2",
+            "question": "How do you ship agent behaviour to production reproducibly?",
+            "answer": "Package skills, agents and hooks as a plugin in the repository, load it by path, restrict setting sources, pin SDK and model, and verify the init message at start. Changes go through review and evaluation like code.",
+            "keyPoints": ["Plugin in repo", "No host settings", "Pinned versions", "Startup check"],
+            "followUps": [
+                {
+                    "question": "Why check the init message?",
+                    "answer": "Missing plugins do not raise errors."
+                }
+            ],
+            "relatedIds": ["21.3.2.1.2"]
+        },
+        {
+            "id": "21-iq-135",
+            "topicId": "21.3.2",
+            "question": "What is the supply chain risk of plugins?",
+            "answer": "A plugin can carry hooks and MCP servers that execute code, and skills that instruct the model. I treat it as a dependency: review, pin, and never load from a location an untrusted party can write.",
+            "keyPoints": ["Executable content", "Review and pin", "Untrusted directories"],
+            "followUps": [
+                {
+                    "question": "Does sandboxing still matter?",
+                    "answer": "Yes, it limits the damage when review misses something."
+                }
+            ],
+            "relatedIds": ["21.3.2.1"]
+        },
+        {
+            "id": "21-iq-136",
+            "topicId": "21.4.1",
+            "question": "Why is hosting an agent different from hosting a REST service?",
+            "answer": "Each session is a stateful process with a shell and files, lasting minutes or hours. So I think about memory per session, affinity, persistence, recycling and isolation, not just requests per second.",
+            "keyPoints": ["Stateful process", "Affinity", "Persistence"],
+            "followUps": [
+                {
+                    "question": "What is lost on restart?",
+                    "answer": "Transcripts, memory files and working files, unless persisted."
+                }
+            ],
+            "relatedIds": ["21.4.1.1.1"]
+        },
+        {
+            "id": "21-iq-137",
+            "topicId": "21.4.1",
+            "question": "Which session pattern would you choose for a document processing product?",
+            "answer": "Ephemeral containers: one task, clean state, simple isolation, scale with a queue. If users discuss a result later, I either keep a store and resume, or start fresh from the stored result, which is often enough.",
+            "keyPoints": ["Ephemeral", "Queue", "Resume or summarize"],
+            "followUps": [
+                {
+                    "question": "Cold start a problem?",
+                    "answer": "Pre-warm processes or keep a small pool."
+                }
+            ],
+            "relatedIds": ["21.4.1.1.1"]
+        },
+        {
+            "id": "21-iq-138",
+            "topicId": "21.4.1",
+            "question": "How do you capacity plan?",
+            "answer": "Measure peak memory of representative sessions, derive agents per host with headroom, then check API rate limits for the expected concurrency including subagents. Put a bounded queue in front and watch peaks after every SDK upgrade.",
+            "keyPoints": ["Measure peaks", "Rate limits", "Queue"],
+            "followUps": [
+                {
+                    "question": "Which cost dominates?",
+                    "answer": "Tokens, usually by far more than the containers."
+                }
+            ],
+            "relatedIds": ["21.4.1.1.2"]
+        },
+        {
+            "id": "21-iq-139",
+            "topicId": "21.4.1",
+            "question": "What do you do for multi-tenancy?",
+            "answer": "A container or VM per tenant or per task is the boundary. Inside, no host settings, per-tenant config directory and cwd, separate store prefix, and separate egress and credentials.",
+            "keyPoints": ["OS boundary", "Config separation", "Egress per tenant"],
+            "followUps": [
+                {
+                    "question": "Is settingSources [] enough?",
+                    "answer": "No. Some inputs load regardless, and a shell ignores it."
+                }
+            ],
+            "relatedIds": ["21.4.1.1.2"]
+        },
+        {
+            "id": "21-iq-140",
+            "topicId": "21.4.1",
+            "question": "A container dies in the middle of a task. What should happen?",
+            "answer": "The job returns to the queue. A new worker resumes from the session store, gets the workspace from git or a volume, and checks which external actions already happened before repeating them. Tools with side effects use idempotency keys.",
+            "keyPoints": ["Resume from store", "Workspace recovery", "Idempotency"],
+            "followUps": [
+                {
+                    "question": "Can the transcript be incomplete?",
+                    "answer": "Yes, mirroring is best effort."
+                }
+            ],
+            "relatedIds": ["21.4.1.1"]
+        },
+        {
+            "id": "21-iq-141",
+            "topicId": "21.4.2",
+            "question": "How do you secure an agent that runs code on untrusted input?",
+            "answer": "Assume the input can steer it. Disposable sandbox per task, non-root, dropped capabilities, read-only mounts of only what is needed, no network except a proxy with a narrow allow list, no credentials inside, limits on resources, and logs outside. gVisor or a VM for stronger boundaries.",
+            "keyPoints": ["Assume compromise", "Sandbox", "Egress control", "No secrets"],
+            "followUps": [
+                {
+                    "question": "Containers enough?",
+                    "answer": "They share the kernel; for hostile multi-tenant work I add gVisor or VMs."
+                }
+            ],
+            "relatedIds": ["21.4.2.1.1"]
+        },
+        {
+            "id": "21-iq-142",
+            "topicId": "21.4.2",
+            "question": "What is the dangerous combination in agent security?",
+            "answer": "Access to private data, exposure to untrusted content, and a way to send data out. With all three, injection can exfiltrate. I remove at least one for each agent.",
+            "keyPoints": ["Private data", "Untrusted content", "Exfiltration path"],
+            "followUps": [
+                {
+                    "question": "Which is easiest to remove?",
+                    "answer": "Usually the outbound path."
+                }
+            ],
+            "relatedIds": ["21.4.2.1.1"]
+        },
+        {
+            "id": "21-iq-143",
+            "topicId": "21.4.2",
+            "question": "Explain the credential proxy pattern and its limits.",
+            "answer": "The agent sends unauthenticated requests to a proxy that injects the key, filters and logs. The key never enters the sandbox. But the agent can still use the permission the proxy grants, so I scope tokens and restrict methods and paths.",
+            "keyPoints": ["Injection outside", "Audit", "Scope still matters"],
+            "followUps": [
+                {
+                    "question": "How for non-HTTP services?",
+                    "answer": "A custom tool or service that performs the operation."
+                }
+            ],
+            "relatedIds": ["21.4.2.1.2"]
+        },
+        {
+            "id": "21-iq-144",
+            "topicId": "21.4.2",
+            "question": "What do you check before pointing the SDK at a production server?",
+            "answer": "What is in its environment and filesystem, which setting sources load, what network it reaches, which user it runs as, and whether transcripts and logs may hold what it can read.",
+            "keyPoints": ["Environment", "Filesystem", "Network", "Transcripts"],
+            "followUps": [
+                {
+                    "question": "First thing you would change?",
+                    "answer": "Stop inheriting the whole environment."
+                }
+            ],
+            "relatedIds": ["21.4.2.1.2"]
+        },
+        {
+            "id": "21-iq-145",
+            "topicId": "21.4.2",
+            "question": "Are permissions and hooks a sandbox?",
+            "answer": "No. They judge the call as requested. A permitted test command can run any code inside the project. Only the operating system and network limits constrain effects.",
+            "keyPoints": ["Call versus effect", "Code execution", "OS limits"],
+            "followUps": [
+                {
+                    "question": "Why keep them then?",
+                    "answer": "They stop mistakes early and give the model feedback."
+                }
+            ],
+            "relatedIds": ["21.4.2.1"]
+        },
+        {
+            "id": "21-iq-146",
+            "topicId": "21.4.3",
+            "question": "An agent feature is over budget. How do you bring the cost down?",
+            "answer": "Attribute first: per model, per task type, main versus subagents, cache read share. Then act: cheaper model or effort where quality holds, smaller tool results and fewer tools, stable prefixes, limits on delegation, and a budget cap. I verify with an evaluation that success did not drop.",
+            "keyPoints": ["Measure", "Context", "Model and effort", "Evaluate"],
+            "followUps": [
+                {
+                    "question": "Which metric?",
+                    "answer": "Cost per successful task."
+                }
+            ],
+            "relatedIds": ["21.4.3.1.1"]
+        },
+        {
+            "id": "21-iq-147",
+            "topicId": "21.4.3",
+            "question": "How do you track cost per customer?",
+            "answer": "Record the last total of each call with customer and session, respecting that resumed results include earlier spend, and reconcile against the provider's usage reports. The client figure is for insight, not invoices.",
+            "keyPoints": ["Last total", "Resume semantics", "Reconcile"],
+            "followUps": [
+                {
+                    "question": "Crashed runs?",
+                    "answer": "They may report zero, so I keep the previous total and flag them."
+                }
+            ],
+            "relatedIds": ["21.4.3.1.1"]
+        },
+        {
+            "id": "21-iq-148",
+            "topicId": "21.4.3",
+            "question": "What observability do you set up before launch?",
+            "answer": "OTel metrics, events and traces with service name and tenant attributes, linked to request traces, without content by default. Dashboards for outcome, latency, cost and tool errors, and a check that data really arrives.",
+            "keyPoints": ["Three signals", "Attributes", "No content by default", "Verify delivery"],
+            "followUps": [
+                {
+                    "question": "Traces status?",
+                    "answer": "Beta, so span names may change."
+                }
+            ],
+            "relatedIds": ["21.4.3.1.2"]
+        },
+        {
+            "id": "21-iq-149",
+            "topicId": "21.4.3",
+            "question": "A user says the agent was slow yesterday. How do you investigate?",
+            "answer": "Find the session's trace: time in model requests, tool execution and waiting for permission, retries and subagents. Compare with normal runs. Then fix the dominant part.",
+            "keyPoints": ["session.id", "Span breakdown", "Permission wait"],
+            "followUps": [
+                {
+                    "question": "No traces?",
+                    "answer": "Fall back to result durations, tool events and the transcript."
+                }
+            ],
+            "relatedIds": ["21.4.3.1.2"]
+        },
+        {
+            "id": "21-iq-150",
+            "topicId": "21.4.3",
+            "question": "How long would you keep agent telemetry and transcripts?",
+            "answer": "As short as debugging, audit and legal duties require, with different periods for metrics, events and content, access control and deletion per user.",
+            "keyPoints": ["Retention by sensitivity", "Access control", "Deletion"],
+            "followUps": [
+                {
+                    "question": "Which is most sensitive?",
+                    "answer": "Transcripts and raw bodies."
+                }
+            ],
+            "relatedIds": ["21.4.3.1"]
+        }
+    ],
+    "sources": [
+        {
+            "name": "Agent SDK overview",
+            "url": "https://code.claude.com/docs/en/agent-sdk/overview",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Configure your agent",
+            "url": "https://code.claude.com/docs/en/agent-sdk/configuration",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "How the agent loop works",
+            "url": "https://code.claude.com/docs/en/agent-sdk/agent-loop",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Stream responses in real-time",
+            "url": "https://code.claude.com/docs/en/agent-sdk/streaming-output",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Use Claude Code features in the SDK",
+            "url": "https://code.claude.com/docs/en/agent-sdk/claude-code-features",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Modifying system prompts",
+            "url": "https://code.claude.com/docs/en/agent-sdk/modifying-system-prompts",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Send messages to a running agent",
+            "url": "https://code.claude.com/docs/en/agent-sdk/streaming-vs-single-mode",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Get structured output from agents",
+            "url": "https://code.claude.com/docs/en/agent-sdk/structured-outputs",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Work with sessions",
+            "url": "https://code.claude.com/docs/en/agent-sdk/sessions",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Persist sessions to external storage",
+            "url": "https://code.claude.com/docs/en/agent-sdk/session-storage",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Hosting the Agent SDK",
+            "url": "https://code.claude.com/docs/en/agent-sdk/hosting",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Rewind file changes with checkpointing",
+            "url": "https://code.claude.com/docs/en/agent-sdk/file-checkpointing",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Configure permissions",
+            "url": "https://code.claude.com/docs/en/agent-sdk/permissions",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Handle approvals and user input",
+            "url": "https://code.claude.com/docs/en/agent-sdk/user-input",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Intercept and control agent behavior with hooks",
+            "url": "https://code.claude.com/docs/en/agent-sdk/hooks",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Give Claude custom tools",
+            "url": "https://code.claude.com/docs/en/agent-sdk/custom-tools",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Connect to external tools with MCP",
+            "url": "https://code.claude.com/docs/en/agent-sdk/mcp",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Scale to many tools with tool search",
+            "url": "https://code.claude.com/docs/en/agent-sdk/tool-search",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Subagents in the SDK",
+            "url": "https://code.claude.com/docs/en/agent-sdk/subagents",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Extend agents with skills",
+            "url": "https://code.claude.com/docs/en/agent-sdk/skills",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Plugins in the SDK",
+            "url": "https://code.claude.com/docs/en/agent-sdk/plugins",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Securely deploying AI agents",
+            "url": "https://code.claude.com/docs/en/agent-sdk/secure-deployment",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Track cost and usage",
+            "url": "https://code.claude.com/docs/en/agent-sdk/cost-tracking",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Observability with OpenTelemetry",
+            "url": "https://code.claude.com/docs/en/agent-sdk/observability",
+            "license": "© Anthropic"
+        }
+    ]
+}
