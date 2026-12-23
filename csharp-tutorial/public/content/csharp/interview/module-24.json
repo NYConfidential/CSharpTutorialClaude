@@ -1,0 +1,757 @@
+{
+    "moduleId": "24",
+    "questions": [
+        {
+            "id": "24-iq-1",
+            "topicId": "24.1.1",
+            "question": "How would you threat model a new feature that imports customer files?",
+            "answer": "I draw the data flow first: upload, storage, the worker that parses, and the database. Each arrow that crosses into something we control is a trust boundary, and at each I ask what the worst input or caller is, using STRIDE as a checklist.\n\nFor imports the usual findings are a tenant ID taken from the file, unbounded size, and a parser that expands archives or XML. I turn each into a task or an accepted risk with an owner.",
+            "keyPoints": ["Data flow diagram", "Trust boundaries", "STRIDE", "Outcomes tracked"],
+            "followUps": [
+                {
+                    "question": "When do you revisit it?",
+                    "answer": "When a new data flow, caller or dependency appears, not on a calendar alone."
+                }
+            ],
+            "relatedIds": ["24.1.1.1.1"]
+        },
+        {
+            "id": "24-iq-2",
+            "topicId": "24.1.1",
+            "question": "What does it mean to fail closed, and when is it painful?",
+            "answer": "When a security decision cannot be made, the answer is no. An unreachable policy store or key server leads to a refused request, not a skipped check.\n\nThe pain is availability, since a dependency outage now blocks users. I soften it with short-lived caching of positive decisions where the risk allows, and I make that window an explicit choice.",
+            "keyPoints": ["Deny on error", "Availability trade-off", "Bounded caching", "Deliberate decision"],
+            "followUps": [],
+            "relatedIds": ["24.1.1.1.1"]
+        },
+        {
+            "id": "24-iq-3",
+            "topicId": "24.1.1",
+            "question": "Why do you consider calls inside your own network untrusted?",
+            "answer": "Network location is not identity. One compromised pod or a server-side request forgery puts an attacker inside, and then every service that trusts its neighbours is open.\n\nI authenticate service calls with workload identity or mutual TLS and authorize them at the service that owns the data.",
+            "keyPoints": ["Location is not identity", "Lateral movement", "Workload identity", "Authorize at the owner"],
+            "followUps": [],
+            "relatedIds": ["24.1.1.1.1"]
+        },
+        {
+            "id": "24-iq-4",
+            "topicId": "24.1.1",
+            "question": "Give concrete examples of least privilege for a .NET service.",
+            "answer": "A database login that can read and write its own tables but not alter schema, with migrations run by the pipeline under another identity. A managed identity with a role on one container instead of the account. A non-root container. Tokens with one audience and short lifetimes.\n\nI keep the grants in infrastructure as code and compare them with actual usage, because permissions only ever grow by themselves.",
+            "keyPoints": ["Separate migration identity", "Narrow cloud roles", "Non-root", "Review drift"],
+            "followUps": [],
+            "relatedIds": ["24.1.1.1.2"]
+        },
+        {
+            "id": "24-iq-5",
+            "topicId": "24.1.1",
+            "question": "What is defense in depth, and how can it go wrong?",
+            "answer": "Several controls that fail independently, so one mistake is not a breach: parameterized queries, a restricted role and auditing, for example.\n\nIt goes wrong when layers duplicate the same rule, when each team assumes another layer handles it, or when the added complexity causes outages and people switch things off.",
+            "keyPoints": ["Independent layers", "No single point of failure", "Assumed coverage", "Cost of complexity"],
+            "followUps": [],
+            "relatedIds": ["24.1.1.1.2"]
+        },
+        {
+            "id": "24-iq-6",
+            "topicId": "24.1.2",
+            "question": "Allow list or deny list for validating input?",
+            "answer": "Allow list. I can state completely what is valid, but never every way of being hostile. I check type, length, format and business rules, on the canonical form.\n\nDeny lists have a place as an extra signal, such as breached passwords, but not as the only barrier against injection.",
+            "keyPoints": ["Bounded definition", "Canonical form first", "Length limits", "Deny lists as extra only"],
+            "followUps": [],
+            "relatedIds": ["24.1.2.1.1"]
+        },
+        {
+            "id": "24-iq-7",
+            "topicId": "24.1.2",
+            "question": "How do you prevent SQL injection, including where parameters do not work?",
+            "answer": "Values always go as typed parameters. For identifiers and sort direction, which cannot be parameters, I map the user's choice to literals I wrote and reject anything else. I check raw SQL entry points and dynamic SQL in stored procedures in review.\n\nBeneath that the login has minimal rights, so a mistake is limited.",
+            "keyPoints": ["Parameters", "Allow list identifiers", "Dynamic SQL", "Least privilege"],
+            "followUps": [
+                {
+                    "question": "Do ORMs remove the risk?",
+                    "answer": "No. Raw SQL methods fed by concatenated strings are still injectable."
+                }
+            ],
+            "relatedIds": ["24.1.2.2.1"]
+        },
+        {
+            "id": "24-iq-8",
+            "topicId": "24.1.2",
+            "question": "A user can download files by name from a folder. How do you make that safe?",
+            "answer": "Best is not to use their name: store files under generated IDs and look the ID up, checking ownership. If a name must map to a path, I resolve it with Path.GetFullPath and require the result to start with the root plus a separator.\n\nI also consider symbolic links and run the process with access only to that folder.",
+            "keyPoints": ["Server-generated names", "Resolve then check", "Trailing separator", "Links"],
+            "followUps": [],
+            "relatedIds": ["24.1.2.2.2"]
+        },
+        {
+            "id": "24-iq-9",
+            "topicId": "24.1.2",
+            "question": "Your code must call an external tool with user input. What do you do?",
+            "answer": "Start the executable directly, no shell, with each value in ArgumentList. Validate the values against an allow list and use -- so they are not read as options.\n\nThen limit time, output size and the privileges of the child process, and avoid batch files on Windows.",
+            "keyPoints": ["No shell", "ArgumentList", "Argument injection", "Limits on the child"],
+            "followUps": [],
+            "relatedIds": ["24.1.2.2.2"]
+        },
+        {
+            "id": "24-iq-10",
+            "topicId": "24.1.2",
+            "question": "Explain how you defend against cross-site scripting.",
+            "answer": "Encode at output for the exact context, which Razor does by default for HTML. I review the opt-outs such as Html.Raw and MarkupString, check URL schemes, and sanitize with a maintained library if users may write HTML.\n\nA Content Security Policy is the second layer, and HttpOnly cookies reduce what a script can take.",
+            "keyPoints": ["Contextual encoding", "Audit raw output", "Sanitizer for rich text", "CSP"],
+            "followUps": [],
+            "relatedIds": ["24.1.2.2.3"]
+        },
+        {
+            "id": "24-iq-11",
+            "topicId": "24.1.3",
+            "question": "Why is insecure deserialization so severe?",
+            "answer": "If the payload names types, the attacker chooses which constructors, setters and callbacks run, and chains of normal library types can reach process execution. It happens before your validation sees any object.\n\nSo the fix is the format, not a filter: a fixed contract, a closed list of subtypes, and no type names from input.",
+            "keyPoints": ["Attacker-chosen types", "Gadget chains", "Before validation", "Fixed contract"],
+            "followUps": [],
+            "relatedIds": ["24.1.3.1.1"]
+        },
+        {
+            "id": "24-iq-12",
+            "topicId": "24.1.3",
+            "question": "How would you migrate away from BinaryFormatter with data already stored?",
+            "answer": "Read the old payloads with the NRBF decoder, which does not instantiate the types, and write the new format. Readers accept both during the transition and writers switch once every reader is updated.\n\nI would measure how much old data remains and set a date to delete the old path.",
+            "keyPoints": ["System.Formats.Nrbf", "Dual read", "Writers after readers", "Remove old path"],
+            "followUps": [],
+            "relatedIds": ["24.1.3.1.1"]
+        },
+        {
+            "id": "24-iq-13",
+            "topicId": "24.1.3",
+            "question": "What can go wrong with System.Text.Json even though it is safe by default?",
+            "answer": "The types are fixed, but the values are not. Over-posting sets fields a client should not, duplicate properties can be read differently by two services, and unknown fields can hide mistakes.\n\nI use request-specific types, validate after parsing, and turn on the strict options where the producer and consumer are both mine.",
+            "keyPoints": ["Over-posting", "Duplicate properties", "Unknown members", "Compatibility trade-off"],
+            "followUps": [],
+            "relatedIds": ["24.1.3.1.1"]
+        },
+        {
+            "id": "24-iq-14",
+            "topicId": "24.1.3",
+            "question": "How can a tiny request take a service down?",
+            "answer": "By making work grow faster than input: XML entity expansion, a zip bomb, catastrophic regex backtracking, or a collection with millions of items.\n\nI give every input a budget for size, count, depth and time, check it while streaming, and add rate limits per caller.",
+            "keyPoints": ["Amplification", "Budgets", "Stream and stop", "Rate limits"],
+            "followUps": [],
+            "relatedIds": ["24.1.3.1.2"]
+        },
+        {
+            "id": "24-iq-15",
+            "topicId": "24.1.3",
+            "question": "How do you handle user-uploaded archives safely?",
+            "answer": "Cap the entry count and total size, check every destination path, extract into a fresh directory with no links, and run the job with little privilege and a timeout. ExtractToDirectory helps with traversal but is best effort.\n\nFor TAR I also skip link entries.",
+            "keyPoints": ["Entry and size caps", "Path containment", "Fresh directory", "Links"],
+            "followUps": [],
+            "relatedIds": ["24.1.3.1.2"]
+        },
+        {
+            "id": "24-iq-16",
+            "topicId": "24.2.1",
+            "question": "Describe ClaimsPrincipal and the traps you have met.",
+            "answer": "A principal holds identities, each a set of claims from an issuer. The traps are an identity without an authentication type counting as anonymous, role and name claim types not matching the token's names, and stale claims after permissions change.\n\nI identify users by issuer and subject, never email.",
+            "keyPoints": ["Identities and claims", "IsAuthenticated", "Claim type mapping", "Issuer plus subject"],
+            "followUps": [],
+            "relatedIds": ["24.2.1.1.1"]
+        },
+        {
+            "id": "24-iq-17",
+            "topicId": "24.2.1",
+            "question": "Cookies or bearer tokens for a single page application?",
+            "answer": "My default is a backend for frontend: the server does the OAuth flow and keeps tokens, and the browser holds an HttpOnly, Secure, SameSite cookie, with anti-forgery protection. Script cannot steal what it cannot read.\n\nTokens in the browser are workable for some apps, with short lifetimes and rotation, but any XSS can take them.",
+            "keyPoints": ["BFF", "Cookie flags", "CSRF", "XSS exposure"],
+            "followUps": [
+                {
+                    "question": "How do you sign a user out at once?",
+                    "answer": "Keep server-side session state and delete it, or keep access tokens very short and revoke refresh tokens."
+                }
+            ],
+            "relatedIds": ["24.2.1.1.2"]
+        },
+        {
+            "id": "24-iq-18",
+            "topicId": "24.2.1",
+            "question": "Walk me through the authorization code flow with PKCE.",
+            "answer": "The client makes a random verifier, redirects the user with its hash, a state and, for OpenID Connect, a nonce. The user signs in and comes back with a code. The client checks state and exchanges the code with the verifier, receiving an access token, often a refresh token and an ID token, whose nonce and signature it checks.\n\nI use the platform handler or MSAL, not my own code.",
+            "keyPoints": ["Verifier and challenge", "State and nonce", "Back-channel exchange", "Token roles"],
+            "followUps": [],
+            "relatedIds": ["24.2.1.2.1"]
+        },
+        {
+            "id": "24-iq-19",
+            "topicId": "24.2.1",
+            "question": "What exactly do you check in a JWT?",
+            "answer": "Signature with a key from the trusted issuer, an allowed algorithm, issuer, audience, expiry and not-before with a small skew, and the token type where relevant.\n\nThen, separately, whether the scopes and the user permit this action on this data.",
+            "keyPoints": ["Signature and algorithm", "Issuer and audience", "Lifetime", "Authorization is separate"],
+            "followUps": [
+                {
+                    "question": "How do key rotations work?",
+                    "answer": "The handler refreshes the issuer's published keys and picks by kid, so old and new overlap."
+                }
+            ],
+            "relatedIds": ["24.2.1.2.2"]
+        },
+        {
+            "id": "24-iq-20",
+            "topicId": "24.2.1",
+            "question": "Tokens start failing after a key rotation at the identity provider. How do you diagnose it?",
+            "answer": "I look at the validation exception and the kid in the header, then compare with the keys the service has cached and the provider's current JWKS. A hard-coded key, a proxy blocking metadata or a long refresh interval are the usual causes.\n\nThe fix is discovery-based keys with refresh on unknown kid.",
+            "keyPoints": ["Exception type", "kid", "Cached versus published keys", "Discovery"],
+            "followUps": [],
+            "relatedIds": ["24.2.1.2.2"]
+        },
+        {
+            "id": "24-iq-21",
+            "topicId": "24.2.2",
+            "question": "Roles versus policies: how do you design authorization?",
+            "answer": "Code asks for permissions or named policies that describe actions. Roles are bundles of permissions held as data. Rules that need context take user, action and resource.\n\nEverything denies by default, and each rule has tests for who is refused.",
+            "keyPoints": ["Permissions", "Roles as data", "Resource context", "Deny by default"],
+            "followUps": [],
+            "relatedIds": ["24.2.2.1.1"]
+        },
+        {
+            "id": "24-iq-22",
+            "topicId": "24.2.2",
+            "question": "A role was removed but the user can still act. Why, and what do you do?",
+            "answer": "The claim is in a cookie or token issued before the change. It stays until expiry.\n\nI shorten lifetimes, and for high-risk actions look up current permission or keep a revocation or version check. The right window is a business decision.",
+            "keyPoints": ["Claims are a snapshot", "Short lifetimes", "Live check for high risk", "Explicit window"],
+            "followUps": [],
+            "relatedIds": ["24.2.2.1.1"]
+        },
+        {
+            "id": "24-iq-23",
+            "topicId": "24.2.2",
+            "question": "Where in the code should authorization live?",
+            "answer": "Close to the operation, in one place each entry point goes through: the application service or handler, with coarse checks at the edge as well.\n\nThe UI hides actions for usability only. Background jobs need an identity or an explicit system rule.",
+            "keyPoints": ["At the operation", "Edge checks too", "UI is not security", "Jobs"],
+            "followUps": [],
+            "relatedIds": ["24.2.2.1.1"]
+        },
+        {
+            "id": "24-iq-24",
+            "topicId": "24.2.2",
+            "question": "What is broken object level authorization and how do you prevent it at scale?",
+            "answer": "The caller is allowed to use the endpoint but not that particular object, and changes an ID to reach it. I scope queries by owner or tenant, add global filters or row-level security so a forgotten clause is not a breach, and return not found.\n\nTests use two tenants and try every endpoint across them.",
+            "keyPoints": ["Object-level check", "Scoped queries", "Enforced below the query", "Cross-tenant tests"],
+            "followUps": [],
+            "relatedIds": ["24.2.2.1.2"]
+        },
+        {
+            "id": "24-iq-25",
+            "topicId": "24.2.2",
+            "question": "What multi-tenant leaks happen outside the database query?",
+            "answer": "Caches keyed without the tenant, background exports, search indexes, file storage paths and logs. Each is a second copy of the data with its own access path.\n\nI put the tenant in every key and pass it explicitly through jobs and messages.",
+            "keyPoints": ["Cache keys", "Exports and search", "Storage paths", "Explicit tenant context"],
+            "followUps": [],
+            "relatedIds": ["24.2.2.1.2"]
+        },
+        {
+            "id": "24-iq-26",
+            "topicId": "24.3.1",
+            "question": "A secret leaked into a public repository. What do you do?",
+            "answer": "Revoke and issue a new one immediately, then deploy it. Check access logs for use since the commit, and tell whoever must know.\n\nThen remove the cause: push protection, a vault or managed identity, and a rotation procedure that is tested.",
+            "keyPoints": ["Rotate first", "Check for abuse", "Notify", "Prevent"],
+            "followUps": [],
+            "relatedIds": ["24.3.1.1.1"]
+        },
+        {
+            "id": "24-iq-27",
+            "topicId": "24.3.1",
+            "question": "How do secrets leak at run time, and how do you stop it?",
+            "answer": "Logged configuration or records, exception messages with connection strings, dumps, telemetry headers and child processes inheriting environment variables.\n\nI wrap secrets in types that do not print, redact at the logging layer and restrict who can read dumps.",
+            "keyPoints": ["Logs", "Dumps and telemetry", "Environment inheritance", "Redaction"],
+            "followUps": [],
+            "relatedIds": ["24.3.1.1.1"]
+        },
+        {
+            "id": "24-iq-28",
+            "topicId": "24.3.1",
+            "question": "Are environment variables a safe place for secrets?",
+            "answer": "Better than a file in the repository or image, but they are plain text, inherited by child processes and visible to tooling that can inspect the process or container.\n\nFor anything valuable I prefer no secret at all through managed identity, then a vault or mounted secret files.",
+            "keyPoints": ["Plain text", "Inherited and inspectable", "Managed identity", "Vault or files"],
+            "followUps": [],
+            "relatedIds": ["24.3.1.1.1"]
+        },
+        {
+            "id": "24-iq-29",
+            "topicId": "24.3.1",
+            "question": "How does a managed identity work and what does it not solve?",
+            "answer": "The platform gives the workload an identity and hands it short-lived tokens through a local endpoint, so nothing is stored. You grant that identity roles.\n\nIt does not cover third-party API keys, does not limit what the roles allow, and code running in the workload can use it.",
+            "keyPoints": ["No stored credential", "Short-lived tokens", "Role grants", "Limits"],
+            "followUps": [],
+            "relatedIds": ["24.3.1.1.2"]
+        },
+        {
+            "id": "24-iq-30",
+            "topicId": "24.3.1",
+            "question": "Design secret rotation without downtime.",
+            "answer": "Keep two valid credentials. Create the new one, store it as a new version, let instances reload on an interval or on an authentication failure, confirm the old one is unused, then disable it.\n\nThe application must never assume a value is fixed for its lifetime.",
+            "keyPoints": ["Overlap", "Reload", "Verify unused", "Automate"],
+            "followUps": [],
+            "relatedIds": ["24.3.1.1.2"]
+        },
+        {
+            "id": "24-iq-31",
+            "topicId": "24.3.2",
+            "question": "How would you secure a webhook receiver?",
+            "answer": "Verify an HMAC over the raw body plus timestamp with a constant time comparison before parsing. Reject old timestamps and remember message IDs so replays and retries are harmless.\n\nSupport two keys during rotation, and keep TLS, since HMAC does not hide content.",
+            "keyPoints": ["Raw bytes", "Constant time", "Replay protection", "Key rotation"],
+            "followUps": [],
+            "relatedIds": ["24.3.2.1.1"]
+        },
+        {
+            "id": "24-iq-32",
+            "topicId": "24.3.2",
+            "question": "HMAC or digital signature?",
+            "answer": "HMAC when one party creates and checks, or both are equally trusted: it is fast and simple. A signature when verifiers must not be able to create messages, when there are many of them, or when I need evidence of origin.\n\nSignatures cost more and need public key distribution.",
+            "keyPoints": ["Shared key forges", "Public verification", "Cost", "Key distribution"],
+            "followUps": [],
+            "relatedIds": ["24.3.2.1.2"]
+        },
+        {
+            "id": "24-iq-33",
+            "topicId": "24.3.2",
+            "question": "What do you need to get right with AES-GCM?",
+            "answer": "A unique nonce per key, a 16 byte tag, sensible associated data, and a stored key ID. I limit messages per key with random nonces and use envelope encryption so rotation is cheap.\n\nWherever the platform or a data protection library already solves it, I use that.",
+            "keyPoints": ["Nonce uniqueness", "Full tag", "Associated data", "Key IDs and rotation"],
+            "followUps": [],
+            "relatedIds": ["24.3.2.2.1"]
+        },
+        {
+            "id": "24-iq-34",
+            "topicId": "24.3.2",
+            "question": "Explain envelope encryption.",
+            "answer": "A data key encrypts the data, and a key encryption key in a vault or HSM encrypts the data key, which is stored beside the data.\n\nThe master key never leaves the vault, rotation re-wraps small keys, and deleting a data key makes its data unreadable.",
+            "keyPoints": ["Data key", "Key encryption key", "Cheap rotation", "Crypto erase"],
+            "followUps": [],
+            "relatedIds": ["24.3.2.2.1"]
+        },
+        {
+            "id": "24-iq-35",
+            "topicId": "24.3.2",
+            "question": "When is System.Random wrong, and what do you use?",
+            "answer": "Whenever guessing the value gives someone something: tokens, codes, keys, passwords. I use RandomNumberGenerator, with GetInt32 or GetString so there is no modulo bias.\n\nAnd I size by entropy, adding expiry and attempt limits for short codes.",
+            "keyPoints": ["Predictability", "RandomNumberGenerator", "No modulo bias", "Entropy"],
+            "followUps": [],
+            "relatedIds": ["24.3.2.2.2"]
+        },
+        {
+            "id": "24-iq-36",
+            "topicId": "24.3.3",
+            "question": "How should passwords be stored?",
+            "answer": "With a slow password hashing function and a random salt per user: Argon2id preferably, or PBKDF2 where FIPS matters. Store algorithm and parameters with the hash and rehash at sign-in as costs rise.\n\nBetter still, delegate identity to a provider and offer passkeys.",
+            "keyPoints": ["Argon2id or PBKDF2", "Per-user salt", "Upgradeable format", "Delegate"],
+            "followUps": [],
+            "relatedIds": ["24.3.3.1.1"]
+        },
+        {
+            "id": "24-iq-37",
+            "topicId": "24.3.3",
+            "question": "How do you choose the work factor?",
+            "answer": "Measure on production hardware and aim for the highest cost that keeps verification well under a second at peak load, never below current guidance.\n\nSince each attempt costs me CPU too, I rate limit sign-in and cap input length generously.",
+            "keyPoints": ["Benchmark", "Latency budget", "Denial of service", "Guidance as floor"],
+            "followUps": [],
+            "relatedIds": ["24.3.3.1.1"]
+        },
+        {
+            "id": "24-iq-38",
+            "topicId": "24.3.3",
+            "question": "The user table leaked. What now?",
+            "answer": "Assume hashes are being attacked offline, weakest passwords first. Contain the breach, force resets, revoke sessions and tokens, and notify as required.\n\nThe hashing strength sets how much time we have, and a pepper kept elsewhere helps if it did not leak.",
+            "keyPoints": ["Offline guessing", "Reset and revoke", "Notify", "Pepper"],
+            "followUps": [],
+            "relatedIds": ["24.3.3.1.1"]
+        },
+        {
+            "id": "24-iq-39",
+            "topicId": "24.3.3",
+            "question": "How do you move from a legacy SHA-1 password table to Argon2id?",
+            "answer": "Immediately wrap the existing hashes with the slow function, recording that format, so the table is protected at once. On each successful sign-in, replace it with a direct hash of the password.\n\nAccounts that never return can be expired.",
+            "keyPoints": ["Wrap old hashes", "Upgrade at sign-in", "Record the format", "Expire stale"],
+            "followUps": [],
+            "relatedIds": ["24.3.3.1.1"]
+        },
+        {
+            "id": "24-iq-40",
+            "topicId": "24.3.3",
+            "question": "What password policy would you argue for?",
+            "answer": "Long passphrases allowed, a check against breached passwords, no composition rules or scheduled changes, rate limiting and multi-factor authentication.\n\nForced complexity and rotation push people to predictable patterns.",
+            "keyPoints": ["Length", "Breach check", "No forced rotation", "MFA"],
+            "followUps": [],
+            "relatedIds": ["24.3.3.1.1"]
+        },
+        {
+            "id": "24-iq-41",
+            "topicId": "24.4.1",
+            "question": "How do you manage vulnerable dependencies?",
+            "answer": "NuGet audit on every build with transitive packages, high and critical as errors, and a scheduled scan because advisories appear without code changes. Each suppression names the advisory, a reason and a review date.\n\nTriage asks whether the vulnerable path is reachable and how exposed we are.",
+            "keyPoints": ["Audit in CI", "Severity policy", "Scheduled scans", "Tracked suppressions"],
+            "followUps": [],
+            "relatedIds": ["24.4.1.1.1"]
+        },
+        {
+            "id": "24-iq-42",
+            "topicId": "24.4.1",
+            "question": "What is dependency confusion and how do you stop it?",
+            "answer": "A public package takes the name of an internal one and a restore picks it up. I use one controlled set of sources, package source mapping, a reserved prefix on nuget.org and lock files with content hashes.\n\nI also check that build agents do not add extra feeds.",
+            "keyPoints": ["Name collision", "Source mapping", "Prefix reservation", "Lock file"],
+            "followUps": [],
+            "relatedIds": ["24.4.1.1.1"]
+        },
+        {
+            "id": "24-iq-43",
+            "topicId": "24.4.1",
+            "question": "How do you decide whether to add a package?",
+            "answer": "I ask whether the base library already covers it, who maintains it, how it releases and responds to issues, what it drags in, and its licence.\n\nThe cost is every future update and advisory, not the first install.",
+            "keyPoints": ["Need", "Maintenance", "Transitive weight", "Licence"],
+            "followUps": [],
+            "relatedIds": ["24.4.1.1.1"]
+        },
+        {
+            "id": "24-iq-44",
+            "topicId": "24.4.1",
+            "question": "What do package signing and provenance give you?",
+            "answer": "A signature shows who published a package and that it was not altered. Provenance shows which source and workflow built an artifact.\n\nNeither says the code is good. They let me trace and refuse things from unexpected places.",
+            "keyPoints": ["Origin", "Integrity", "Build provenance", "Not a quality claim"],
+            "followUps": [],
+            "relatedIds": ["24.4.1.1.2"]
+        },
+        {
+            "id": "24-iq-45",
+            "topicId": "24.4.1",
+            "question": "How would you harden a release pipeline?",
+            "answer": "Least-privilege workflow permissions, OIDC in place of stored keys, third-party actions pinned to commits, no secrets for untrusted pull requests, review on pipeline changes, and one build promoted through environments with an attestation.",
+            "keyPoints": ["OIDC", "Pinned actions", "Untrusted PRs", "Build once"],
+            "followUps": [],
+            "relatedIds": ["24.4.1.1.2"]
+        }
+    ],
+    "sources": [
+        {
+            "name": "Threat Modeling Cheat Sheet",
+            "url": "https://cheatsheetseries.owasp.org/cheatsheets/Threat_Modeling_Cheat_Sheet.html",
+            "license": "CC BY-SA 4.0"
+        },
+        {
+            "name": "Secure coding guidelines for .NET",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/security/secure-coding-guidelines",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "About AssemblyLoadContext",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/dependency-loading/understanding-assemblyloadcontext",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Best practices for regular expressions in .NET",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/base-types/best-practices-regex",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "String.Normalize",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.string.normalize",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Character classes in regular expressions",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/base-types/character-classes-in-regular-expressions",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "SQL injection",
+            "url": "https://learn.microsoft.com/en-us/sql/relational-databases/security/sql-injection",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Parameters (Microsoft.Data.Sqlite)",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/parameters",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "SQL queries in EF Core",
+            "url": "https://learn.microsoft.com/en-us/ef/core/querying/sql-queries",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "ProcessStartInfo.ArgumentList",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.diagnostics.processstartinfo.argumentlist",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Path.GetFullPath",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.io.path.getfullpath",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Path.Combine",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.io.path.combine",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Cross Site Scripting Prevention Cheat Sheet",
+            "url": "https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html",
+            "license": "CC BY-SA 4.0"
+        },
+        {
+            "name": "Prevent cross-site scripting in ASP.NET Core",
+            "url": "https://learn.microsoft.com/en-us/aspnet/core/security/cross-site-scripting",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Character encoding with System.Text.Json",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/serialization/system-text-json/character-encoding",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "BinaryFormatter removed",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/compatibility/serialization/9.0/binaryformatter-removal",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Polymorphic serialization",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/serialization/system-text-json/polymorphism",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Handle unmapped members",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/serialization/system-text-json/missing-members",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "XmlReaderSettings.DtdProcessing",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.xml.xmlreadersettings.dtdprocessing",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "ZipFile and archive best practices",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/io/zip-tar-best-practices",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "JsonSerializerOptions.MaxDepth",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.text.json.jsonserializeroptions.maxdepth",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "ClaimsPrincipal",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.security.claims.claimsprincipal",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "ClaimsIdentity.IsAuthenticated",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.security.claims.claimsidentity.isauthenticated",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Role-based security",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/security/role-based-security",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Session Management Cheat Sheet",
+            "url": "https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html",
+            "license": "CC BY-SA 4.0"
+        },
+        {
+            "name": "RFC 9700: Best Current Practice for OAuth 2.0 Security",
+            "url": "https://www.rfc-editor.org/rfc/rfc9700.html",
+            "license": "IETF Trust"
+        },
+        {
+            "name": "RFC 6749: The OAuth 2.0 Authorization Framework",
+            "url": "https://www.rfc-editor.org/rfc/rfc6749.html",
+            "license": "IETF Trust"
+        },
+        {
+            "name": "RFC 7636: Proof Key for Code Exchange",
+            "url": "https://www.rfc-editor.org/rfc/rfc7636.html",
+            "license": "IETF Trust"
+        },
+        {
+            "name": "OpenID Connect Core 1.0",
+            "url": "https://openid.net/specs/openid-connect-core-1_0.html",
+            "license": "OpenID Foundation"
+        },
+        {
+            "name": "RFC 8725: JSON Web Token Best Current Practices",
+            "url": "https://www.rfc-editor.org/rfc/rfc8725.html",
+            "license": "IETF Trust"
+        },
+        {
+            "name": "JsonWebTokenHandler source",
+            "url": "https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet",
+            "license": "MIT"
+        },
+        {
+            "name": "JsonWebTokenHandler.ValidateTokenAsync",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/microsoft.identitymodel.jsonwebtokens.jsonwebtokenhandler.validatetokenasync",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Policy-based authorization",
+            "url": "https://learn.microsoft.com/en-us/aspnet/core/security/authorization/policies",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Authorization Cheat Sheet",
+            "url": "https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html",
+            "license": "CC BY-SA 4.0"
+        },
+        {
+            "name": "API1: Broken Object Level Authorization",
+            "url": "https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/",
+            "license": "CC BY-SA 4.0"
+        },
+        {
+            "name": "Resource-based authorization",
+            "url": "https://learn.microsoft.com/en-us/aspnet/core/security/authorization/resourcebased",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Safe storage of app secrets in development",
+            "url": "https://learn.microsoft.com/en-us/aspnet/core/security/app-secrets",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "SecureString",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.security.securestring",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "About push protection",
+            "url": "https://docs.github.com/en/code-security/secret-scanning/introduction/about-push-protection",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Azure Key Vault secrets client library for .NET",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/overview/azure/security.keyvault.secrets-readme",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Managed identities for Azure resources",
+            "url": "https://learn.microsoft.com/en-us/entra/identity/managed-identities-azure-resources/overview",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Credential chains in Azure Identity",
+            "url": "https://learn.microsoft.com/en-us/dotnet/azure/sdk/authentication/credential-chains",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Ensure data integrity with hash codes",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/security/ensuring-data-integrity-with-hash-codes",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "HMACSHA256",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.hmacsha256",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "CryptographicOperations.FixedTimeEquals",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.cryptographicoperations.fixedtimeequals",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Cryptographic signatures",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/security/cryptographic-signatures",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "ECDsa",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.ecdsa",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "What's new in .NET 10 libraries",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/whats-new/dotnet-10/libraries",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "AesGcm",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.aesgcm",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "SYSLIB0053: AesGcm should indicate the required tag size",
+            "url": "https://learn.microsoft.com/en-us/dotnet/fundamentals/syslib-diagnostics/syslib0053",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Cross-platform cryptography",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/security/cross-platform-cryptography",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "RandomNumberGenerator",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.randomnumbergenerator",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "RandomNumberGenerator.GetString",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.randomnumbergenerator.getstring",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Guid.CreateVersion7",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.guid.createversion7",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Password Storage Cheat Sheet",
+            "url": "https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html",
+            "license": "CC BY-SA 4.0"
+        },
+        {
+            "name": "Rfc2898DeriveBytes.Pbkdf2",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.rfc2898derivebytes.pbkdf2",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "PasswordHasher",
+            "url": "https://learn.microsoft.com/en-us/dotnet/api/microsoft.aspnetcore.identity.passwordhasher-1",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Auditing package dependencies",
+            "url": "https://learn.microsoft.com/en-us/nuget/concepts/auditing-packages",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "PackageReference lock files",
+            "url": "https://learn.microsoft.com/en-us/nuget/consume-packages/package-references-in-project-files",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Package Source Mapping",
+            "url": "https://learn.microsoft.com/en-us/nuget/consume-packages/package-source-mapping",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "What's new in the .NET 11 SDK",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/whats-new/dotnet-11/sdk",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Manage package trust boundaries",
+            "url": "https://learn.microsoft.com/en-us/nuget/consume-packages/installing-signed-packages",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Trusted publishing on nuget.org",
+            "url": "https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "dotnet nuget verify",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-nuget-verify",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Artifact attestations",
+            "url": "https://docs.github.com/en/actions/concepts/security/artifact-attestations",
+            "license": "CC BY 4.0"
+        }
+    ]
+}

@@ -28,32 +28,89 @@
                                     "level": "subsection",
                                     "title": "Trust Boundaries",
                                     "parentId": "24.1.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A trust boundary is any point where data or control passes from something you do not control into something you do. The obvious ones are HTTP requests and uploaded files. The ones teams miss are queue messages, webhook callbacks, rows written by another service, configuration files, environment variables on a shared host, and the response from a third-party API. The question to ask at each is not \"do I like this caller?\" but \"what is the worst value that could arrive here, and what would my code do with it?\"\n\nThreat modeling makes that systematic. Draw the data flows, mark the boundaries, and walk each one with STRIDE: spoofing (who is this really?), tampering (can it be changed on the way?), repudiation (can someone deny having done it?), information disclosure, denial of service and elevation of privilege. A one hour session on a new feature usually finds design faults that no scanner can, such as a background job that trusts a tenant ID taken from the message body.\n\nIn code, a good design converts untrusted data into a trusted type exactly once, at the edge. A method that accepts a CustomerId or a FileName that can only be built by a validating factory cannot be handed a raw string by mistake, so the compiler enforces part of the model for you. This is often called parse, don't validate: a validation method returns a bool and leaves the string untouched, while parsing returns a new type that carries the proof. The trade-off is more small types and some mapping code.\n\nBoundaries also exist inside a system. A service on a private network is not trustworthy merely because of its address: one compromised container can call it. Zero trust designs therefore authenticate every call and authorize it again at the service that owns the data.\n\nFinally, fail safely. When a check cannot be completed because the policy store is down or a signature cannot be verified, the answer must be no. A catch block that logs and carries on turns an outage into an open door.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A type that can only hold a checked value",
+                                            "language": "csharp",
+                                            "code": "using System.Buffers;\n\nstring[] incoming = [\"report-07\", \"../../etc/passwd\"];\n\nforeach (var raw in incoming)\n{\n    var message = FileName.TryParse(raw, out var name)\n        ? $\"accepted {name.Value}\"\n        : \"rejected\";\n    Console.WriteLine(message); // Output 1: accepted report-07 | rejected\n}\n\n// Code past the boundary takes FileName, never a raw string.\nsealed record FileName\n{\n    private static readonly SearchValues<char> Allowed = SearchValues.Create(\n        \"abcdefghijklmnopqrstuvwxyz0123456789-\"\n    );\n\n    public string Value { get; }\n\n    private FileName(string value) => Value = value;\n\n    public static bool TryParse(string? raw, out FileName name)\n    {\n        name = null!;\n        if (raw is not { Length: > 0 and <= 40 })\n            return false;\n        if (raw.AsSpan().ContainsAnyExcept(Allowed))\n            return false;\n        name = new FileName(raw);\n        return true;\n    }\n}",
+                                            "expectedOutput": "accepted report-07\nrejected",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Treating internal traffic as trusted, so one compromised service can read or change everything behind it.",
+                                        "Validating a string and then passing the same string on: a later caller can reach the method without validating.",
+                                        "Failing open: an exception in the permission check is swallowed and the request proceeds."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Introduce a TenantId type that can only be created from a positive number, and change the method so that a raw string cannot reach it.",
+                                        "starterCode": "void DeleteInvoices(string tenant)\n{\n    Console.WriteLine($\"delete from tenant {tenant}\");\n}\n\nDeleteInvoices(\"7 or 1=1\");",
+                                        "hints": [
+                                            "Give the type a private constructor and a static TryParse.",
+                                            "Use int.TryParse with NumberStyles.None and CultureInfo.InvariantCulture."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Threat Modeling Cheat Sheet",
+                                            "url": "https://cheatsheetseries.owasp.org/cheatsheets/Threat_Modeling_Cheat_Sheet.html",
+                                            "license": "CC BY-SA 4.0"
+                                        },
+                                        {
+                                            "name": "Secure coding guidelines for .NET",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/security/secure-coding-guidelines",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "24.1.1.1.2",
                                     "level": "subsection",
                                     "title": "Least Privilege and Defense in Depth",
                                     "parentId": "24.1.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Least privilege means each identity, process and token gets only the rights it needs, for only as long as it needs them. Defense in depth means no single control is the only thing between an attacker and the data. The two work together: depth assumes some layer will fail, and least privilege limits what that failure is worth.\n\nIn a .NET service the choices are concrete. The database login used by the application should not own the schema: migrations run under a different identity in the pipeline, so an injection bug cannot drop tables. A service that only reads a blob container gets a reader role on that container, not on the storage account. The container runs as the non-root app user that the official .NET images provide, with a read-only file system where possible. An access token names one audience and a few scopes and expires in minutes.\n\nDepth has a cost. Each layer adds configuration, latency, and new ways to fail at three in the morning, and two layers that check the same thing the same way are not really two. Prefer layers that fail independently: parameterized queries stop injection, a restricted database role limits damage if a query is built badly anyway, and auditing tells you it happened.\n\nTime is part of privilege. A standing administrator account is a permanent target, while just-in-time elevation that expires after an hour is usable only in that window. The same goes for secrets: a credential that rotates daily is worth little a week after it leaks.\n\nLeast privilege also erodes. Someone grants Contributor to unblock a release and nobody removes it. Keep grants in infrastructure as code so they show up in review, and periodically compare what an identity has with what the logs show it used.\n\nOne thing .NET does not give you is a sandbox inside the process. Code Access Security from .NET Framework was removed, and an AssemblyLoadContext isolates loading, not permissions. To run code you do not trust, use a separate process or container with its own restricted identity.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Hand a component only the capability it needs",
+                                            "language": "csharp",
+                                            "code": "var store = new InvoiceStore();\nstore.Add(1, 120m);\n\n// The report gets the read-only view, so it cannot delete.\nIInvoiceReader reader = store;\nnew Report(reader).Print(1); // Output 1: Total: 120\n\ninterface IInvoiceReader\n{\n    decimal Total(int customerId);\n}\n\nsealed class InvoiceStore : IInvoiceReader\n{\n    private readonly Dictionary<int, decimal> totals = [];\n\n    public void Add(int customerId, decimal amount) =>\n        totals[customerId] = totals.GetValueOrDefault(customerId) + amount;\n\n    public decimal Total(int customerId) =>\n        totals.GetValueOrDefault(customerId);\n\n    public void DeleteAll() => totals.Clear();\n}\n\nsealed class Report(IInvoiceReader invoices)\n{\n    public void Print(int customerId) =>\n        Console.WriteLine($\"Total: {invoices.Total(customerId)}\");\n}",
+                                            "expectedOutput": "Total: 120",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Running the application with the database owner account because migrations run at startup.",
+                                        "Believing that a narrow interface is a security boundary: code in the same process can cast or use reflection.",
+                                        "Counting two copies of the same check as defense in depth, when one wrong rule defeats both."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Split the class so that the export job can read orders but has no way to change them, and say what still stops a malicious assembly in the same process (hint: nothing in the runtime).",
+                                        "starterCode": "class Orders\n{\n    public List<string> Items { get; } = [];\n}",
+                                        "hints": [
+                                            "Expose IReadOnlyList through an interface.",
+                                            "Return a copy or a read-only wrapper, not the List itself."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Threat Modeling Cheat Sheet",
+                                            "url": "https://cheatsheetseries.owasp.org/cheatsheets/Threat_Modeling_Cheat_Sheet.html",
+                                            "license": "CC BY-SA 4.0"
+                                        },
+                                        {
+                                            "name": "Secure coding guidelines for .NET",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/security/secure-coding-guidelines",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "About AssemblyLoadContext",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/dependency-loading/understanding-assemblyloadcontext",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -76,16 +133,47 @@
                                     "level": "subsection",
                                     "title": "Allow Lists and Canonical Form",
                                     "parentId": "24.1.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Validation has two shapes. A deny list names what is bad and lets everything else through; an allow list names what is good and rejects the rest. Deny lists lose because the attacker needs only one spelling you did not think of: another encoding, another case, a Unicode look-alike, a new operator in the next version of the parser. An allow list is bounded: a product code is 3 to 12 uppercase ASCII letters or digits, a sort column is one of four names, a quantity is between 1 and 500.\n\nCheck the type first, then length, then format, then business rules. Length comes early because it bounds the cost of everything after it.\n\nCanonical form matters because the same resource has many spellings. A path can contain .. segments, a URL can percent-encode characters, and Unicode can write é as one code point or as e followed by a combining accent. Decide on one form, convert to it, and only then validate and use the converted value. Validating first and decoding afterwards is a classic bypass. Path.GetFullPath resolves relative segments, and string.Normalize applies a Unicode normalization form.\n\n.NET has traps here. char.IsDigit and the regex class \\d accept digits from every script, so use [0-9] or char.IsAsciiDigit when you mean ASCII. $ in a regex also matches before a final newline; use \\z. Parsing and case mapping follow the current culture unless you pass CultureInfo.InvariantCulture or use ordinal comparison, and in the Turkish culture \"i\".ToUpper() is not \"I\".\n\nRegular expressions are also an attack surface. A backtracking pattern with nested quantifiers can take seconds on a few dozen characters. Set a match timeout, or use RegexOptions.NonBacktracking, which guarantees linear time at the price of some features such as backreferences and lookarounds.\n\nValidation is not the defense against injection. A surname like O'Brien is valid and must be stored intact. Validation shrinks the input space; parameterization and encoding, covered next, keep data from becoming code.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Where the obvious checks are wrong",
+                                            "language": "csharp",
+                                            "code": "using System.Globalization;\nusing System.Text.RegularExpressions;\n\n// Arabic-Indic digits pass \\d and char.IsDigit.\nvar digits = \"\\u0661\\u0662\\u0663\";\nConsole.WriteLine(Regex.IsMatch(digits, @\"^\\d+$\")); // Output 1: True\nConsole.WriteLine(Regex.IsMatch(digits, @\"^[0-9]+$\")); // Output 2: False\n\n// $ matches before a trailing newline, \\z does not.\nConsole.WriteLine(Regex.IsMatch(\"abc\\n\", \"^[a-z]+$\")); // Output 3: True\nConsole.WriteLine(Regex.IsMatch(\"abc\\n\", @\"^[a-z]+\\z\")); // Output 4: False\n\n// Two spellings of the same word differ until normalized.\nstring composed = \"caf\\u00e9\",\n    decomposed = \"cafe\\u0301\";\nConsole.WriteLine(composed == decomposed); // Output 5: False\nConsole.WriteLine(composed == decomposed.Normalize()); // Output 6: True\n\nvar turkish = CultureInfo.GetCultureInfo(\"tr-TR\");\nConsole.WriteLine(\"i\".ToUpper(turkish) == \"I\"); // Output 7: False",
+                                            "expectedOutput": "True\nFalse\nTrue\nFalse\nFalse\nTrue\nFalse",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Validating the raw input and then decoding or normalizing it, which lets the forbidden characters appear after the check.",
+                                        "Using \\d or char.IsDigit for an account number and accepting digits your database or parser does not understand.",
+                                        "Running a backtracking regex with no timeout on attacker-controlled text."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write a validator for a username of 3 to 20 ASCII letters, digits or underscores that does not start with a digit. Use a generated regex with a timeout.",
+                                        "starterCode": "using System.Text.RegularExpressions;\n\nstring[] names = [\"ada_1\", \"1ada\", \"ada\\n\"];\n// TODO: print True or False for each name",
+                                        "hints": [
+                                            "Put [GeneratedRegex] on a partial method with matchTimeoutMilliseconds.",
+                                            "Anchor with \\A and \\z."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Best practices for regular expressions in .NET",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/base-types/best-practices-regex",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "String.Normalize",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.string.normalize",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Character classes in regular expressions",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/base-types/character-classes-in-regular-expressions",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -100,48 +188,141 @@
                                     "level": "subsection",
                                     "title": "SQL Injection",
                                     "parentId": "24.1.2.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "SQL injection happens when text from outside becomes part of the statement the database parses. The fix is to send the statement and the values separately: the SQL holds placeholders, and each value travels as a typed parameter. The database compiles the statement first and never reads the value as syntax, so there is nothing to escape. Parameters also let the server reuse one plan, and giving them the right type and size avoids implicit conversions that can stop an index being used.\n\nWith ADO.NET you add to command.Parameters. Micro ORMs such as Dapper do it for you when you pass an object. EF Core LINQ is parameterized, and FromSql takes an interpolated string and turns each hole into a parameter, while FromSqlRaw with a concatenated string does not. The two look almost identical in review, which is why the difference is worth knowing. EF itself belongs to the separate ASP.NET Web API tutorial.\n\nThe interpolated form works because a method can receive a FormattableString, or an interpolated string handler, and see the literal parts and the values separately. Assign the interpolation to a string first and that information is gone.\n\nParameters can replace values only, not identifiers or keywords. A table name, a column in ORDER BY, or ASC and DESC cannot be a parameter. Map the user's choice through an allow list to text you wrote yourself. Stored procedures are not automatically safe either: one that builds dynamic SQL by concatenation is injectable, and needs sp_executesql with parameters.\n\nLIKE is a smaller trap. A parameterized pattern cannot break out of the statement, but the user can still type % and match everything. Escape the wildcards when you mean a literal search.\n\nSecond-order injection is the one that survives review: a value is stored safely, then later concatenated into another query by a job that trusts its own database. Parameterize every query, whatever the source. A least-privileged login limits the damage when someone forgets.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Concatenation against parameters",
+                                            "language": "csharp",
+                                            "code": "#:package Microsoft.Data.Sqlite@11.0.1\nusing Microsoft.Data.Sqlite;\n\nusing var db = new SqliteConnection(\"Data Source=:memory:\");\ndb.Open();\nExecute(\n    \"create table users(name text); insert into users values ('ada'), ('bob')\"\n);\n\nvar input = \"x' or '1'='1\";\n\n// Unsafe: the input rewrites the WHERE clause.\nusing var bad = db.CreateCommand();\nbad.CommandText = $\"select count(*) from users where name = '{input}'\";\nConsole.WriteLine(bad.ExecuteScalar()); // Output 1: 2\n\n// Safe: the input is only ever a value.\nusing var good = db.CreateCommand();\ngood.CommandText = \"select count(*) from users where name = $name\";\ngood.Parameters.AddWithValue(\"$name\", input);\nConsole.WriteLine(good.ExecuteScalar()); // Output 2: 0\n\nvoid Execute(string sql)\n{\n    using var command = db.CreateCommand();\n    command.CommandText = sql;\n    command.ExecuteNonQuery();\n}",
+                                            "expectedOutput": "2\n0",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Passing an interpolated string to a raw SQL method such as FromSqlRaw or CommandText, which concatenates before the database sees it.",
+                                        "Trying to parameterize a column name and then falling back to concatenating the user's text.",
+                                        "Trusting values read from your own tables and concatenating them in a later query."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Let the caller choose the sort column and direction without ever putting their text into the SQL.",
+                                        "starterCode": "string column = \"name\";\nstring direction = \"desc\";\n// TODO: build the ORDER BY from an allow list",
+                                        "hints": [
+                                            "Use a switch expression that returns string literals you wrote.",
+                                            "Throw for anything not in the list."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "SQL injection",
+                                            "url": "https://learn.microsoft.com/en-us/sql/relational-databases/security/sql-injection",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Parameters (Microsoft.Data.Sqlite)",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/data/sqlite/parameters",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "SQL queries in EF Core",
+                                            "url": "https://learn.microsoft.com/en-us/ef/core/querying/sql-queries",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "24.1.2.2.2",
                                     "level": "subsection",
                                     "title": "Command and Path Injection",
                                     "parentId": "24.1.2.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Command injection is SQL injection against a shell. If you build one command line and pass it to cmd.exe or /bin/sh, characters such as &, |, ; and $() in the input start new commands. The fix has two parts. Do not use a shell: start the program directly with UseShellExecute left false, which is the default in modern .NET. And do not build an argument string: add each value to ProcessStartInfo.ArgumentList, which handles quoting for you, so a value with spaces or quotes stays one argument. .NET 11 adds helpers such as Process.RunAndCaptureTextAsync that take the arguments as a list in the same way.\n\nThat still leaves argument injection. A file name that begins with a dash may be read as an option by the program you call. Put -- before positional values when the tool supports it, or prefix relative paths with ./. On Windows, running a .bat or .cmd file goes through cmd.exe with its own parsing rules, so avoid passing untrusted values to batch files at all.\n\nPath injection, or traversal, uses .. or an absolute path to leave the folder you meant. Path.Combine does not protect you: if a later argument is rooted, everything before it is silently discarded. Path.Join keeps it, but keeps .. too. The reliable check is to resolve the full path with Path.GetFullPath, then confirm that it starts with the full root followed by a directory separator, using a comparison that matches the file system. Without the separator, /data/files-secret passes a prefix test for /data/files.\n\nEven that does not follow symbolic links. If users can create links inside the folder, resolve them with FileSystemInfo.ResolveLinkTarget, or do not let user content create links at all.\n\nThe simplest design avoids the problem: generate the file name on the server, for example a GUID, and keep the name the user gave as data in a table. Then nothing they type ever reaches the file system API.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Contain a path, and pass arguments as a list",
+                                            "language": "csharp",
+                                            "code": "using System.Diagnostics;\n\nvar root = Path.GetFullPath(\"files\");\n\nConsole.WriteLine(TryResolve(root, \"a.txt\", out _)); // Output 1: True\nConsole.WriteLine(TryResolve(root, \"../secret.txt\", out _)); // Output 2: False\nConsole.WriteLine(TryResolve(root, \"/etc/passwd\", out _)); // Output 3: False\nConsole.WriteLine(TryResolve(root, \"../files-old/a.txt\", out _)); // Output 4: False\n\nvar info = new ProcessStartInfo(\"echo\") { RedirectStandardOutput = true };\ninfo.ArgumentList.Add(\"hello; rm -rf /tmp/x\");\nusing var process = Process.Start(info)!;\nConsole.Write(process.StandardOutput.ReadToEnd()); // Output 5: hello; rm -rf /tmp/x\nprocess.WaitForExit();\n\nstatic bool TryResolve(string root, string name, out string full)\n{\n    full = Path.GetFullPath(Path.Combine(root, name));\n    return full.StartsWith(\n        root + Path.DirectorySeparatorChar,\n        StringComparison.Ordinal\n    );\n}",
+                                            "expectedOutput": "True\nFalse\nFalse\nFalse\nhello; rm -rf /tmp/x",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Assuming Path.Combine keeps the result under the first argument: a rooted second argument replaces it.",
+                                        "Checking StartsWith(root) without a trailing separator, which also accepts sibling folders with the same prefix.",
+                                        "Building ProcessStartInfo.Arguments by concatenating user text instead of using ArgumentList."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write SaveUpload that stores a stream under a server-generated name, keeps only an allow-listed extension, and returns the stored name.",
+                                        "starterCode": "static string SaveUpload(string root, string clientName, Stream content)\n{\n    // TODO\n    return \"\";\n}",
+                                        "hints": [
+                                            "Path.GetExtension of the client name is still untrusted: compare it with a set.",
+                                            "Open with FileMode.CreateNew so nothing is overwritten."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "ProcessStartInfo.ArgumentList",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.diagnostics.processstartinfo.argumentlist",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Path.GetFullPath",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.io.path.getfullpath",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Path.Combine",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.io.path.combine",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "24.1.2.2.3",
                                     "level": "subsection",
                                     "title": "Cross-Site Scripting and Encoding",
                                     "parentId": "24.1.2.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Cross-site scripting happens when data is placed into a page and the browser reads it as markup or script. A script running in your origin can act as the signed-in user, so the impact is close to account takeover even when cookies are HttpOnly.\n\nThe defense is output encoding, applied at the moment you write the value and chosen for the context it lands in. HTML element content, an HTML attribute, a JavaScript string, a URL component and CSS all have different rules. System.Text.Encodings.Web provides HtmlEncoder, JavaScriptEncoder and UrlEncoder. Encoding on the way out, not on the way in, keeps the stored data clean: the same name may go to HTML, JSON, a CSV file and an email, and each needs its own treatment.\n\nRazor encodes by default, which is why most .NET XSS bugs come from opting out: Html.Raw, MarkupString in Blazor, or building markup by concatenation in a helper. Even encoded values are dangerous in some places. An encoder does not make javascript:alert(1) a safe href, because every character in it is legal in an attribute. Check the scheme against an allow list of https and http.\n\nSystem.Text.Json escapes characters such as < by default, so JSON it produces can be embedded more safely than JSON from a relaxed encoder. UnsafeRelaxedJsonEscaping is named that way for a reason: use it only when the output is never placed inside HTML.\n\nIf users are allowed to write rich text, encoding is not an option and you need a sanitizer that parses the HTML and keeps an allow list of elements and attributes. Use a maintained library; regular expressions cannot parse HTML.\n\nA Content Security Policy is the second layer. It tells the browser which script sources may run, so an injection that slips through often does nothing. Setting headers and Razor behaviour belong to the ASP.NET tutorial; the principle of encoding per context applies to any .NET program that produces HTML, including email templates and reports.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "One value, one encoder per context",
+                                            "language": "csharp",
+                                            "code": "using System.Text.Encodings.Web;\n\nvar name = \"<script>x</script>\";\nConsole.WriteLine(HtmlEncoder.Default.Encode(name)); // Output 1: &lt;script&gt;x&lt;/script&gt;\nConsole.WriteLine(UrlEncoder.Default.Encode(\"a b&c=d\")); // Output 2: a%20b%26c%3Dd\n\n// Encoding does not make a dangerous URL scheme safe.\nConsole.WriteLine(HtmlEncoder.Default.Encode(\"javascript:alert(1)\")); // Output 3: javascript:alert(1)\nConsole.WriteLine(IsSafeLink(\"javascript:alert(1)\")); // Output 4: False\nConsole.WriteLine(IsSafeLink(\"https://example.com/\")); // Output 5: True\n\nstatic bool IsSafeLink(string value) =>\n    Uri.TryCreate(value, UriKind.Absolute, out var uri)\n    && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp);",
+                                            "expectedOutput": "&lt;script&gt;x&lt;/script&gt;\na%20b%26c%3Dd\njavascript:alert(1)\nFalse\nTrue",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Encoding input before storing it, which corrupts the data and still leaves other output contexts unprotected.",
+                                        "Using an HTML encoder inside a script block or an event handler attribute.",
+                                        "Switching to UnsafeRelaxedJsonEscaping and then writing the JSON into a page."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Build an HTML anchor from an untrusted title and URL. Reject unsafe schemes and encode both values.",
+                                        "starterCode": "static string Link(string title, string url)\n{\n    return $\"<a href='{url}'>{title}</a>\";\n}",
+                                        "hints": [
+                                            "Validate the scheme with Uri.TryCreate first.",
+                                            "Encode both values with HtmlEncoder.Default."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Cross Site Scripting Prevention Cheat Sheet",
+                                            "url": "https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html",
+                                            "license": "CC BY-SA 4.0"
+                                        },
+                                        {
+                                            "name": "Prevent cross-site scripting in ASP.NET Core",
+                                            "url": "https://learn.microsoft.com/en-us/aspnet/core/security/cross-site-scripting",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Character encoding with System.Text.Json",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/serialization/system-text-json/character-encoding",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -164,32 +345,94 @@
                                     "level": "subsection",
                                     "title": "Dangerous Deserialization",
                                     "parentId": "24.1.3.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Deserialization turns bytes into objects. It becomes dangerous when the data, not your code, chooses which types get created, because constructors, property setters and callbacks then run with arguments the attacker picked. Chains of ordinary framework types, called gadgets, have turned that into remote code execution.\n\nBinaryFormatter is the classic case: its payload names the types to build, and no setting makes it safe for untrusted input. Since .NET 9 the in-box implementation is removed and its methods always throw. There is a compatibility package that restores it, which restores the vulnerability too. Move to a format that describes data rather than types: System.Text.Json, Protocol Buffers or MessagePack with a fixed contract. To read old payloads during migration, System.Formats.Nrbf can decode the binary format without instantiating the types it names.\n\nThe same flaw appears wherever type names come from the payload: Json.NET with TypeNameHandling other than None, or any code that passes a string from a message to Type.GetType and then Activator.CreateInstance.\n\nSystem.Text.Json is safe by design here because you name the target type, and polymorphism is opt-in. With JsonDerivedType you list the allowed subtypes and their discriminator strings, so the payload picks from your closed list and can never name an arbitrary type. A closed hierarchy in C# 15 lets .NET 11 infer that list.\n\nSafe parsing is not the whole job. A well-formed object can still be hostile: a negative quantity, an isAdmin property bound onto your domain entity, or two properties with the same name read differently by two services. Deserialize into a small request type that has only the fields a client may set, then validate it. JsonUnmappedMemberHandling.Disallow rejects unknown fields, and in .NET 10 AllowDuplicateProperties can be set to false, or you can start from JsonSerializerOptions.Strict.\n\nThe trade-off of strictness is compatibility: a consumer that rejects unknown fields breaks when a producer adds one, so choose per boundary.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "The payload can choose only from your list",
+                                            "language": "csharp",
+                                            "code": "// File-based apps turn reflection JSON off unless AOT publishing is off.\n#:property PublishAot=false\nusing System.Text.Json;\nusing System.Text.Json.Serialization;\n\nvar json = \"\"\"[{ \"$type\": \"card\", \"Last4\": \"4242\" }]\"\"\";\nvar payments = JsonSerializer.Deserialize<Payment[]>(json)!;\nConsole.WriteLine(payments[0]); // Output 1: Card { Last4 = 4242 }\n\ntry\n{\n    var hostile = \"\"\"{ \"$type\": \"System.Diagnostics.Process\" }\"\"\";\n    JsonSerializer.Deserialize<Payment>(hostile);\n}\ncatch (JsonException)\n{\n    Console.WriteLine(\"unknown discriminator rejected\"); // Output 2: unknown discriminator rejected\n}\n\nvar strict = new JsonSerializerOptions\n{\n    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,\n};\ntry\n{\n    var extra = \"\"\"{ \"Name\": \"ada\", \"IsAdmin\": true }\"\"\";\n    JsonSerializer.Deserialize<Signup>(extra, strict);\n}\ncatch (JsonException)\n{\n    Console.WriteLine(\"unknown member rejected\"); // Output 3: unknown member rejected\n}\n\n[JsonDerivedType(typeof(Card), \"card\")]\n[JsonDerivedType(typeof(Cash), \"cash\")]\nabstract record Payment;\n\nsealed record Card(string Last4) : Payment;\n\nsealed record Cash : Payment;\n\nsealed record Signup(string Name);",
+                                            "expectedOutput": "Card { Last4 = 4242 }\nunknown discriminator rejected\nunknown member rejected",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Enabling TypeNameHandling in Json.NET to support inheritance, which lets the payload name any loadable type.",
+                                        "Binding a request straight onto an entity, so a client can set fields such as Role or Balance.",
+                                        "Adding the BinaryFormatter compatibility package to silence the exception instead of changing the format."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Model two message types, OrderPlaced and OrderCancelled, so that one consumer can read both from JSON without any type name from the payload.",
+                                        "starterCode": "using System.Text.Json;\n\n// TODO: declare the base record and the two messages",
+                                        "hints": [
+                                            "Put JsonDerivedType attributes on the base record.",
+                                            "Use short, stable discriminator strings."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "BinaryFormatter removed",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/compatibility/serialization/9.0/binaryformatter-removal",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Polymorphic serialization",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/serialization/system-text-json/polymorphism",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Handle unmapped members",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/serialization/system-text-json/missing-members",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "24.1.3.1.2",
                                     "level": "subsection",
                                     "title": "XML, Zip and Size Attacks",
                                     "parentId": "24.1.3.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Some attacks need no code execution. They make your service spend memory, CPU or disk out of all proportion to the bytes sent.\n\nXML has two features that cause trouble. A DTD can define entities that expand into other entities, so a few hundred bytes become gigabytes (the billion laughs attack), and external entities can make the parser read local files or call internal URLs (XXE). In modern .NET XmlReader prohibits DTDs by default and throws, and XmlDocument does not resolve external resources unless you give it a resolver. Keep it that way: DtdProcessing.Parse is a decision to justify in review, and then MaxCharactersFromEntities and MaxCharactersInDocument should be set.\n\nArchives have two problems. A zip bomb declares far more data than its size suggests, and an entry named ../../app.dll writes outside the target folder (zip slip). The ExtractToDirectory methods reject entries that would land outside the destination, a best effort check that a link already inside the target folder can defeat, so extract into a fresh folder. ExtractToFile writes wherever you tell it, so apply the containment check from the previous topic yourself. For bombs, limit the number of entries and the total size. The declared Length comes from the sender: .NET will not give you more than it says, but it can say gigabytes, so check the total before extracting, and counting the bytes you read is a cheap second guard. .NET 11 also validates each entry's CRC32 on read, which catches corruption, not malice.\n\nThe general rule is that every input has a budget. Bound the request size, the string length, the collection count and the nesting depth. System.Text.Json limits depth to 64 by default, but it will happily build an array with millions of elements. Read with a limit instead of ReadToEnd, pass a CancellationToken so slow senders are cut off, and do not allocate a buffer from a length field before checking it.\n\nHash flooding, which fills a dictionary with colliding keys, is mostly covered because string hash codes are randomized per process. A custom comparer with a weak hash brings it back.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Refuse DTDs, and count what you decompress",
+                                            "language": "csharp",
+                                            "code": "using System.IO.Compression;\nusing System.Xml;\n\nvar xml = \"<!DOCTYPE r [<!ENTITY a \\\"aaaa\\\">]><r>&a;</r>\";\ntry\n{\n    using var reader = XmlReader.Create(new StringReader(xml));\n    while (reader.Read()) { }\n}\ncatch (XmlException)\n{\n    Console.WriteLine(\"DTD rejected\"); // Output 1: DTD rejected\n}\n\nvar buffer = new MemoryStream();\nusing (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))\n{\n    using var entry = zip.CreateEntry(\"big.bin\").Open();\n    entry.Write(new byte[1_000_000]);\n}\nConsole.WriteLine(buffer.Length < 2_000); // Output 2: True\n\nusing var read = new ZipArchive(buffer, ZipArchiveMode.Read);\nusing var source = read.Entries[0].Open();\nConsole.WriteLine(Fits(source, limit: 100_000)); // Output 3: False\n\nstatic bool Fits(Stream source, long limit)\n{\n    var chunk = new byte[8192];\n    long total = 0;\n    int count;\n    while ((count = source.Read(chunk)) > 0)\n    {\n        total += count;\n        if (total > limit)\n            return false;\n    }\n    return true;\n}",
+                                            "expectedOutput": "DTD rejected\nTrue\nFalse",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Turning on DtdProcessing.Parse to make one partner's document load, without limits on entity expansion.",
+                                        "Extracting without first limiting the entry count and the total declared size.",
+                                        "Extracting entry by entry with ExtractToFile and a path built from FullName, with no containment check."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Extract an uploaded zip with at most 100 entries and 10 MB in total, rejecting any entry that would leave the target folder.",
+                                        "starterCode": "using System.IO.Compression;\n\nstatic void SafeExtract(ZipArchive zip, string target)\n{\n    // TODO\n}",
+                                        "hints": [
+                                            "Check zip.Entries.Count first.",
+                                            "Resolve each destination with Path.GetFullPath and copy through a counting loop."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "XmlReaderSettings.DtdProcessing",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.xml.xmlreadersettings.dtdprocessing",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "ZipFile and archive best practices",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/io/zip-tar-best-practices",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "JsonSerializerOptions.MaxDepth",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.text.json.jsonserializeroptions.maxdepth",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -221,32 +464,89 @@
                                     "level": "subsection",
                                     "title": "ClaimsPrincipal",
                                     "parentId": "24.2.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": ".NET describes a caller with three types. A Claim is a statement, a type and a value, made by an issuer. A ClaimsIdentity is a set of claims established in one way, such as a cookie or a certificate. A ClaimsPrincipal is the user and may hold several identities. Libraries and frameworks read these types, so your domain code does not need to know how the user signed in.\n\nIsAuthenticated is true only when the identity has a non-empty AuthenticationType. A ClaimsIdentity built with claims and no type is anonymous, a frequent surprise in tests. Claims alone therefore prove nothing: code must first know who produced the principal.\n\nRoles are claims too. IsInRole looks for claims whose type equals the identity's RoleClaimType, and Name reads NameClaimType. Both default to long WS-Federation URIs, while tokens from modern providers use short names such as role or sub. When a role check fails for a user who clearly has the role, this mismatch is the first thing to inspect. Set the claim types when you build the identity, or configure the token handler.\n\nFindFirst returns one claim or null, and FindAll returns several, which matters for multi-valued claims such as groups. Identify a user by the pair of issuer and subject. Email addresses change and get reassigned, and an email from an identity provider that did not verify it lets one person take over another's account.\n\nIn server code pass the principal explicitly, or an abstraction of the current user. Thread.CurrentPrincipal and similar ambient state are easy to get wrong with async code and background work. A queue consumer has no user unless you carry the identity in the message and can verify who wrote it.\n\nClaims are a snapshot taken at sign-in. If an administrator removes a role, a cookie or token issued earlier still says the old thing until it expires or you check again. For high-risk actions, look up the current permission instead of trusting the claim.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Authentication type and claim types change the answers",
+                                            "language": "csharp",
+                                            "code": "using System.Security.Claims;\n\nClaim[] claims = [new(\"sub\", \"42\"), new(\"role\", \"admin\")];\n\nvar anonymous = new ClaimsPrincipal(new ClaimsIdentity(claims));\nConsole.WriteLine(anonymous.Identity!.IsAuthenticated); // Output 1: False\n\nvar signedIn = new ClaimsPrincipal(new ClaimsIdentity(claims, \"token\"));\nConsole.WriteLine(signedIn.Identity!.IsAuthenticated); // Output 2: True\nConsole.WriteLine(signedIn.IsInRole(\"admin\")); // Output 3: False\n\nvar mapped = new ClaimsPrincipal(\n    new ClaimsIdentity(claims, \"token\", nameType: \"sub\", roleType: \"role\")\n);\nConsole.WriteLine(mapped.IsInRole(\"admin\")); // Output 4: True\nConsole.WriteLine(mapped.Identity!.Name); // Output 5: 42\nConsole.WriteLine(mapped.FindFirst(\"sub\")?.Value); // Output 6: 42",
+                                            "expectedOutput": "False\nTrue\nFalse\nTrue\n42\n42",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Assuming a principal with claims is authenticated when no authentication type was given.",
+                                        "Keying accounts on the email claim, so a reassigned or unverified address opens someone else's data.",
+                                        "Using IsInRole while the token uses a different role claim type, then adding a workaround that skips the check."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write an extension that returns the user's issuer and subject as one key, and throws for an anonymous principal.",
+                                        "starterCode": "using System.Security.Claims;\n\nstatic string UserKey(ClaimsPrincipal user)\n{\n    // TODO\n    return \"\";\n}",
+                                        "hints": [
+                                            "Check Identity?.IsAuthenticated first.",
+                                            "Claim.Issuer carries who made the statement."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "ClaimsPrincipal",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.security.claims.claimsprincipal",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "ClaimsIdentity.IsAuthenticated",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.security.claims.claimsidentity.isauthenticated",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Role-based security",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/security/role-based-security",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "24.2.1.1.2",
                                     "level": "subsection",
                                     "title": "Cookies and Tokens",
                                     "parentId": "24.2.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "After sign-in the client needs something to send with each request. The two common answers are a cookie and a bearer token, and they fail in different ways.\n\nA cookie is stored and sent by the browser. Mark it HttpOnly so script cannot read it, Secure so it travels only over HTTPS, and SameSite so other sites cannot make the browser send it with their requests. Because sending is automatic, cookie authentication is exposed to cross-site request forgery: SameSite=Lax blocks the common cases, and anti-forgery tokens cover the rest. A server can keep the cookie as a random session ID that points to server state, which makes sign-out immediate, or as an encrypted and signed ticket holding the claims, which needs no lookup but stays valid until expiry. With several servers, the keys that protect those tickets must be shared, or users are signed out at random.\n\nA bearer token is attached by code in the Authorization header, so it is not sent automatically and classic forgery does not apply. The price is that whoever holds it can use it, and in a browser any script that can read it can steal it. That is why the common recommendation for single page applications is a backend for frontend: the server holds the tokens and the browser holds only a cookie. Sender-constrained tokens, with mutual TLS or DPoP, bind a token to a key so a copy alone is useless.\n\nSelf-contained access tokens cannot easily be revoked. Keep their lifetime short, minutes rather than days, and use a refresh token to get new ones. Refresh tokens are long lived and powerful, so for public clients they must be sender-constrained or rotated on each use, where reuse of an old one revokes the whole family. Opaque tokens checked by introspection give instant revocation at the cost of a call per check.\n\nFor service to service calls inside one cloud, a managed identity obtains tokens without any stored secret, which removes the hardest part.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A random session ID, stored as a hash",
+                                            "language": "csharp",
+                                            "code": "using System.Buffers.Text;\nusing System.Security.Cryptography;\nusing System.Text;\n\nvar sessions = new Dictionary<string, (string User, DateTimeOffset Expires)>();\nvar now = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);\n\nvar token = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));\nsessions[Hash(token)] = (\"ada\", now.AddMinutes(30));\nConsole.WriteLine(token.Length); // Output 1: 43\n\nConsole.WriteLine(Lookup(token, now)); // Output 2: ada\nConsole.WriteLine(Lookup(token, now.AddHours(1))); // Output 3: anonymous\n\n// Signing out removes the server state, so the token is dead at once.\nsessions.Remove(Hash(token));\nConsole.WriteLine(Lookup(token, now)); // Output 4: anonymous\n\nstatic string Hash(string value) =>\n    Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));\n\nstring Lookup(string value, DateTimeOffset at) =>\n    sessions.TryGetValue(Hash(value), out var session) && at < session.Expires\n        ? session.User\n        : \"anonymous\";",
+                                            "expectedOutput": "43\nada\nanonymous\nanonymous",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Storing tokens in localStorage, where any injected script can read and send them elsewhere.",
+                                        "Issuing access tokens that last for days because refresh handling was never built.",
+                                        "Running several instances without a shared key ring, so cookies from one are rejected by another."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Add sliding expiration to the session store, with an absolute maximum lifetime that activity cannot extend.",
+                                        "starterCode": "record Session(string User, DateTimeOffset Created, DateTimeOffset Expires);",
+                                        "hints": [
+                                            "On each use set Expires to the smaller of now plus the idle time and Created plus the maximum.",
+                                            "Take the clock as a TimeProvider so tests can move it."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Session Management Cheat Sheet",
+                                            "url": "https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html",
+                                            "license": "CC BY-SA 4.0"
+                                        },
+                                        {
+                                            "name": "RFC 9700: Best Current Practice for OAuth 2.0 Security",
+                                            "url": "https://www.rfc-editor.org/rfc/rfc9700.html",
+                                            "license": "IETF Trust"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -261,32 +561,99 @@
                                     "level": "subsection",
                                     "title": "OAuth 2.0 and OpenID Connect",
                                     "parentId": "24.2.1.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "OAuth 2.0 is about delegated access: a client obtains an access token that lets it call an API, possibly for a user, without seeing the user's password. It does not tell the client who the user is. OpenID Connect adds that layer: an ID token addressed to the client, a userinfo endpoint and discovery metadata.\n\nKeep the two tokens apart. The ID token is for the client, which validates it and learns who signed in. The access token is for the API, and the client should treat it as opaque even when it looks like a JWT. An API that accepts ID tokens is accepting a token that was never meant to authorize anything.\n\nFor any flow with a user, use the authorization code flow with PKCE. The client creates a random verifier, sends its SHA-256 hash as the code challenge, and later presents the verifier when it exchanges the code. A stolen code is useless without it. The state value ties the response to the browser session that started it, and OpenID Connect's nonce ties the ID token to that request. Redirect URIs must be matched exactly.\n\nRFC 9700, the current security best practice, retires older choices: the implicit flow, which returned tokens in the URL, should not be used, and the resource owner password grant must not be. For machines with no user, use client credentials, preferably with a certificate or federated credential rather than a shared secret. For devices without a browser there is the device code flow, which phishing campaigns abuse, so enable it only where needed.\n\nDo not write an authorization server yourself. Use an identity provider or a maintained server, and in .NET use the standard handlers or MSAL, which implement the checks above, cache tokens and refresh them. Your job is mostly configuration: which scopes, which audiences, which redirect URIs. Scopes describe what the client may do; they do not prove the user owns a particular record, which is still your authorization code's job.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "What PKCE sends and what it keeps",
+                                            "language": "csharp",
+                                            "code": "using System.Buffers.Text;\nusing System.Security.Cryptography;\nusing System.Text;\n\n// The example verifier from RFC 7636, appendix B.\nvar verifier = \"dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk\";\nvar challenge = Challenge(verifier);\nConsole.WriteLine(challenge); // Output 1: E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM\n\n// A real client creates a new random verifier for every sign-in.\nvar fresh = Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));\nConsole.WriteLine(fresh.Length); // Output 2: 43\n\n// The server repeats the hash when the code is exchanged.\nConsole.WriteLine(Challenge(verifier) == challenge); // Output 3: True\nConsole.WriteLine(Challenge(\"stolen-guess\") == challenge); // Output 4: False\n\nstatic string Challenge(string value) =>\n    Base64Url.EncodeToString(SHA256.HashData(Encoding.ASCII.GetBytes(value)));",
+                                            "expectedOutput": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM\n43\nTrue\nFalse",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Sending the ID token to an API as if it were an access token.",
+                                        "Choosing the implicit or password grant because an old tutorial used it.",
+                                        "Allowing wildcard redirect URIs, which lets codes be delivered to an attacker's page."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "List which grant you would use for a web app, a nightly job, a CLI on a developer machine and a TV app, and say what secret each one holds.",
+                                        "starterCode": "// web app: ?\n// nightly job: ?\n// CLI: ?\n// TV app: ?",
+                                        "hints": [
+                                            "A public client cannot keep a secret.",
+                                            "No user means client credentials or a managed identity."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "RFC 6749: The OAuth 2.0 Authorization Framework",
+                                            "url": "https://www.rfc-editor.org/rfc/rfc6749.html",
+                                            "license": "IETF Trust"
+                                        },
+                                        {
+                                            "name": "RFC 7636: Proof Key for Code Exchange",
+                                            "url": "https://www.rfc-editor.org/rfc/rfc7636.html",
+                                            "license": "IETF Trust"
+                                        },
+                                        {
+                                            "name": "RFC 9700: Best Current Practice for OAuth 2.0 Security",
+                                            "url": "https://www.rfc-editor.org/rfc/rfc9700.html",
+                                            "license": "IETF Trust"
+                                        },
+                                        {
+                                            "name": "OpenID Connect Core 1.0",
+                                            "url": "https://openid.net/specs/openid-connect-core-1_0.html",
+                                            "license": "OpenID Foundation"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "24.2.1.2.2",
                                     "level": "subsection",
                                     "title": "Validating a JWT",
                                     "parentId": "24.2.1.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A JSON Web Token is three base64url parts: header, payload and signature. The first two are only encoded, so anyone can read them and anyone can write them. A token means something only after validation, and decoding is not validation. ReadJsonWebToken parses without checking anything.\n\nValidation has a fixed list. The signature must verify with a key from the expected issuer. The issuer must be one you trust. The audience must be your API, or a token issued for another service works against yours. The lifetime must be current, allowing a small clock skew. The algorithm must be one you expect. Historic attacks sent alg none, or changed RS256 to HS256 and used the public key as the HMAC secret, so pin the accepted algorithms and do not let the token's header choose. RFC 8725 collects these rules.\n\nKeys rotate. Real services publish them at a JWKS endpoint found through OpenID discovery, and the header's kid says which one signed the token. The standard handlers cache that metadata and refresh it when an unknown kid appears. Do not fetch keys from a URL named in the token itself, and do not hard-code one key.\n\nIn .NET the current library is Microsoft.IdentityModel.JsonWebTokens. JsonWebTokenHandler.ValidateTokenAsync returns a result with IsValid and an Exception instead of throwing, so code that ignores the result accepts everything. Turning off a check with ValidateAudience = false or ValidateLifetime = false to fix a local problem is a change that often reaches production. The ClockSkew default is five minutes, which surprises people testing expiry.\n\nValidation says the token is genuine, not that the request is allowed. Scopes, roles and ownership of the data are checked next. And because a signed token is readable, put nothing secret in it. In a web API the bearer middleware does this work, and the ASP.NET tutorial covers its setup.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Issue a token, then validate it strictly",
+                                            "language": "csharp",
+                                            "code": "#:package Microsoft.IdentityModel.JsonWebTokens@8.25.0\n// Pins a patched version of a dependency that NuGet audit flags.\n#:package Microsoft.Bcl.Cryptography@11.0.1\nusing System.Security.Cryptography;\nusing Microsoft.IdentityModel.JsonWebTokens;\nusing Microsoft.IdentityModel.Tokens;\n\nvar key = new SymmetricSecurityKey(RandomNumberGenerator.GetBytes(32));\nvar handler = new JsonWebTokenHandler();\nvar token = handler.CreateToken(\n    new SecurityTokenDescriptor\n    {\n        Issuer = \"https://id.example\",\n        Audience = \"orders-api\",\n        Expires = DateTime.UtcNow.AddMinutes(5),\n        SigningCredentials = new SigningCredentials(\n            key,\n            SecurityAlgorithms.HmacSha256\n        ),\n    }\n);\n\nConsole.WriteLine(await Check(\"orders-api\", token)); // Output 1: True\nConsole.WriteLine(await Check(\"billing-api\", token)); // Output 2: False\nConsole.WriteLine(await Check(\"orders-api\", token[..^4] + \"AAAA\")); // Output 3: False\n\nasync Task<bool> Check(string audience, string jwt)\n{\n    var result = await handler.ValidateTokenAsync(\n        jwt,\n        new TokenValidationParameters\n        {\n            ValidIssuer = \"https://id.example\",\n            ValidAudience = audience,\n            IssuerSigningKey = key,\n            ValidAlgorithms = [SecurityAlgorithms.HmacSha256],\n        }\n    );\n    return result.IsValid;\n}",
+                                            "expectedOutput": "True\nFalse\nFalse",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Reading claims from a parsed token without validating it first.",
+                                        "Disabling audience validation, so a token for any API from the same issuer is accepted.",
+                                        "Ignoring TokenValidationResult.IsValid because the method did not throw."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Extend the check so that it reports why a token failed, without returning those details to the caller.",
+                                        "starterCode": "var result = await handler.ValidateTokenAsync(jwt, parameters);\n// TODO: log the reason, answer only \"unauthorized\"",
+                                        "hints": [
+                                            "result.Exception has a specific type such as SecurityTokenExpiredException.",
+                                            "Never log the whole token."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "RFC 8725: JSON Web Token Best Current Practices",
+                                            "url": "https://www.rfc-editor.org/rfc/rfc8725.html",
+                                            "license": "IETF Trust"
+                                        },
+                                        {
+                                            "name": "JsonWebTokenHandler source",
+                                            "url": "https://github.com/AzureAD/azure-activedirectory-identitymodel-extensions-for-dotnet",
+                                            "license": "MIT"
+                                        },
+                                        {
+                                            "name": "JsonWebTokenHandler.ValidateTokenAsync",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/api/microsoft.identitymodel.jsonwebtokens.jsonwebtokenhandler.validatetokenasync",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -309,32 +676,94 @@
                                     "level": "subsection",
                                     "title": "Roles, Claims and Policies",
                                     "parentId": "24.2.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Authentication says who you are. Authorization says what you may do, and it is a separate decision made on the server for every operation.\n\nRole-based checks are the simplest: the user is an Admin or an Editor. They work while there are few roles and they match the organisation. They degrade when every exception becomes a new role, until you have EditorWithoutPublishEurope and nobody knows what it grants. Role checks scattered through the code also make the rules impossible to review.\n\nClaim-based checks ask about attributes: a department, a subscription tier, an age-verified flag. A policy combines such requirements under a name that describes the action, for example CanRefund. Code asks whether the policy is satisfied, and the definition lives in one place, so changing who may refund does not mean editing twenty call sites. Attribute-based access control takes this further by including facts about the resource and the context, such as amount, owner and time of day.\n\nStructure matters more than the model. Deny by default: an operation with no rule should be refused, not open. Put the check where the operation happens, not only in the user interface or the first controller, because a background job or a second endpoint reaches the same code. Make the decision a pure function of user, action and resource where you can, so it can be tested as a table of cases, including the ones that must be refused.\n\nSeparate permissions from roles in your data: roles are bundles of permissions that administrators assign, and code checks permissions. Then a new role needs no deployment.\n\nVery large systems move decisions to a policy engine or a relationship-based service, which gains central auditing at the cost of a network dependency that must fail closed. ASP.NET Core has a policy system with requirements and handlers, covered in the ASP.NET tutorial. The same shape is easy to express in plain C#, as below.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Named policies, denied unless listed",
+                                            "language": "csharp",
+                                            "code": "using System.Security.Claims;\n\nvar policies = new Dictionary<string, Func<ClaimsPrincipal, bool>>\n{\n    [\"CanRefund\"] = u =>\n        u.HasClaim(\"permission\", \"refund\") && u.HasClaim(\"mfa\", \"true\"),\n};\n\nvar clerk = User((\"permission\", \"refund\"));\nvar lead = User((\"permission\", \"refund\"), (\"mfa\", \"true\"));\n\nConsole.WriteLine(Allowed(clerk, \"CanRefund\")); // Output 1: False\nConsole.WriteLine(Allowed(lead, \"CanRefund\")); // Output 2: True\nConsole.WriteLine(Allowed(lead, \"CanDelete\")); // Output 3: False\n\nbool Allowed(ClaimsPrincipal user, string policy) =>\n    policies.TryGetValue(policy, out var rule) && rule(user);\n\nstatic ClaimsPrincipal User(params (string Type, string Value)[] claims) =>\n    new(\n        new ClaimsIdentity(\n            claims.Select(c => new Claim(c.Type, c.Value)),\n            \"test\"\n        )\n    );",
+                                            "expectedOutput": "False\nTrue\nFalse",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Hiding a button in the client and assuming the operation is therefore protected.",
+                                        "Allowing anything that has no explicit rule, so a new endpoint is public by accident.",
+                                        "Creating a role for every exception until no one can say what a role permits."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Express the rule: managers may approve expenses up to 1000, directors any amount, and nobody their own.",
+                                        "starterCode": "record Expense(string SubmittedBy, decimal Amount);\n// TODO: CanApprove(ClaimsPrincipal user, Expense expense)",
+                                        "hints": [
+                                            "Check the deny rule first.",
+                                            "Test the boundary value 1000 and a director approving their own."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Policy-based authorization",
+                                            "url": "https://learn.microsoft.com/en-us/aspnet/core/security/authorization/policies",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Role-based security",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/security/role-based-security",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Authorization Cheat Sheet",
+                                            "url": "https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html",
+                                            "license": "CC BY-SA 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "24.2.2.1.2",
                                     "level": "subsection",
                                     "title": "Resource-Based Checks",
                                     "parentId": "24.2.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Many rules cannot be decided from the user alone. \"Editors may edit documents\" is a role check, but \"editors may edit their own documents\" or \"users may read invoices of their own tenant\" needs the resource. Missing that second step is broken object level authorization, also called an insecure direct object reference, and it sits at the top of the OWASP API risk list. The attacker is a legitimate user who changes /invoices/1001 to /invoices/1002.\n\nUnguessable IDs such as GUIDs slow enumeration down but are not authorization. IDs leak through logs, emails, referrers and shared links.\n\nThe strongest pattern puts ownership into the query: select the invoice where its ID matches and its tenant matches the caller's. A record that is not yours simply does not exist, so you return not found and avoid confirming that it is there. It also costs one round trip and cannot be forgotten after loading. Take the tenant from the validated principal, never from the request body or a header the client controls.\n\nFor multi-tenant systems, enforce it below the individual query too, with a global query filter in the data layer or row-level security in the database, so one forgotten where clause is not a breach. Filters can be switched off, and caches need the tenant in the key, or one tenant gets another's cached result.\n\nWhen the rule is richer than ownership, load the resource and then ask a function that takes user, resource and action. Do the check and the change in the same transaction, or a concurrent change of owner can slip between them.\n\nCheck every route to the object: list and search endpoints, exports, file downloads, bulk operations and nested routes, where the parent ID is checked but the child ID is not. Test with two users who each own data, and assert that each is refused the other's. That single test style finds more real bugs than most scanners.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Ownership is part of the lookup",
+                                            "language": "csharp",
+                                            "code": "Invoice[] invoices = [new(1001, \"acme\", 50m), new(1002, \"globex\", 900m)];\n\n// Unsafe: any signed-in user can ask for any ID.\nvar unsafeResult = invoices.SingleOrDefault(i => i.Id == 1002);\nConsole.WriteLine(unsafeResult?.Tenant); // Output 1: globex\n\nConsole.WriteLine(Find(\"acme\", 1001)?.Total); // Output 2: 50\nConsole.WriteLine(Find(\"acme\", 1002) is null ? \"not found\" : \"found\"); // Output 3: not found\n\n// The tenant comes from the validated identity, not from the request.\nInvoice? Find(string callerTenant, int id) =>\n    invoices.SingleOrDefault(i => i.Id == id && i.Tenant == callerTenant);\n\nrecord Invoice(int Id, string Tenant, decimal Total);",
+                                            "expectedOutput": "globex\n50\nnot found",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Checking that the user is signed in and may read invoices, but not that this invoice is theirs.",
+                                        "Taking the tenant ID from a header or body that the client can edit.",
+                                        "Caching results under a key without the tenant or user in it."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Given an order with lines, make sure a request for /orders/{orderId}/lines/{lineId} cannot return a line that belongs to another order or customer.",
+                                        "starterCode": "record Line(int Id, int OrderId);\n\nrecord Order(int Id, string CustomerId);",
+                                        "hints": [
+                                            "Filter the line by both orderId and lineId.",
+                                            "Filter the order by the caller's customer ID."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "API1: Broken Object Level Authorization",
+                                            "url": "https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/",
+                                            "license": "CC BY-SA 4.0"
+                                        },
+                                        {
+                                            "name": "Authorization Cheat Sheet",
+                                            "url": "https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html",
+                                            "license": "CC BY-SA 4.0"
+                                        },
+                                        {
+                                            "name": "Resource-based authorization",
+                                            "url": "https://learn.microsoft.com/en-us/aspnet/core/security/authorization/resourcebased",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -366,32 +795,99 @@
                                     "level": "subsection",
                                     "title": "Keeping Secrets Out of Code",
                                     "parentId": "24.3.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A secret in source code is shared with everyone who can ever read the repository: colleagues, contractors, CI jobs, anyone who forks it, and anyone who later steals a clone. Deleting it in a new commit does not help, because history keeps it. Treat a committed secret as leaked: revoke and replace it first, then clean up if you want to. Rewriting history without rotating changes nothing for copies already made.\n\nFor local development, the Secret Manager tool stores values in your user profile, outside the project folder. It keeps them out of git, but it does not encrypt them, so it is for development values only. The configuration system from M19.L3 reads them alongside other sources, so code asks for a key and does not care where it came from.\n\nIn deployment, environment variables are better than files in the image but are not a vault. They are inherited by child processes, show up in diagnostics and container inspection, and are easy to dump by mistake. Files mounted by the platform, or a vault reference, are usually better. Never bake secrets into container images or pass them as build arguments, which stay in image metadata or layers; use build secrets instead.\n\nSecrets also leak at run time. Logging a whole configuration or request object, exception messages that include connection strings, crash dumps and telemetry are the usual routes. Wrap sensitive values in a type whose ToString hides them, and be aware that a record prints all its members by default.\n\nDo not reach for SecureString: Microsoft advises against it for new code, because it does not encrypt on most platforms and the value must become plain text to be used. Keeping secrets short-lived is worth far more.\n\nFinally, automate detection. Turn on push protection or a secret scanner so a key is stopped before it reaches the server, and keep a tested rotation procedure: the day you need it is a bad day to learn that changing the password takes an outage.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A record prints its secrets unless you stop it",
+                                            "language": "csharp",
+                                            "code": "var naive = new NaiveOptions(\"db01\", \"hunter2\");\nConsole.WriteLine(naive); // Output 1: NaiveOptions { Host = db01, Password = hunter2 }\n\nvar safe = new Options(\"db01\", new Secret(\"hunter2\"));\nConsole.WriteLine(safe); // Output 2: Options { Host = db01, Password = *** }\nConsole.WriteLine(safe.Password.Reveal().Length); // Output 3: 7\n\nrecord NaiveOptions(string Host, string Password);\n\nrecord Options(string Host, Secret Password);\n\nsealed class Secret(string value)\n{\n    // The only way to get the value, and easy to search for in review.\n    public string Reveal() => value;\n\n    public override string ToString() => \"***\";\n}",
+                                            "expectedOutput": "NaiveOptions { Host = db01, Password = hunter2 }\nOptions { Host = db01, Password = *** }\n7",
+                                            "runnable": true
+                                        },
+                                        {
+                                            "title": "Keep development secrets outside the project",
+                                            "language": "bash",
+                                            "code": "dotnet user-secrets init\n# The value is stored under your user profile, not in the repository.\ndotnet user-secrets set \"Db:Password\" \"local-only-value\"\ndotnet user-secrets list"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Removing a committed key in a later commit and not rotating it.",
+                                        "Believing that user secrets are encrypted and using them on a server.",
+                                        "Logging an options or request record, which includes every property in its text."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Make a configuration dump safe: print every setting, but replace the value of any key that looks sensitive.",
+                                        "starterCode": "var settings = new Dictionary<string, string>\n{\n    [\"Db:Host\"] = \"db01\",\n    [\"Db:Password\"] = \"hunter2\",\n};",
+                                        "hints": [
+                                            "An allow list of keys that may be printed is safer than a deny list of words.",
+                                            "Use StringComparer.OrdinalIgnoreCase."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Safe storage of app secrets in development",
+                                            "url": "https://learn.microsoft.com/en-us/aspnet/core/security/app-secrets",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "SecureString",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.security.securestring",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "About push protection",
+                                            "url": "https://docs.github.com/en/code-security/secret-scanning/introduction/about-push-protection",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "24.3.1.1.2",
                                     "level": "subsection",
                                     "title": "Vaults and Managed Identity",
                                     "parentId": "24.3.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A vault is a service that stores secrets, controls who reads them, records each access and supports rotation. Azure Key Vault, AWS Secrets Manager and HashiCorp Vault all do this. The obvious problem is that the application needs a credential to open the vault, which is just another secret.\n\nManaged identity solves it on a cloud platform. The platform gives your virtual machine, container app or function an identity and hands it short-lived tokens, so there is nothing to store or rotate. You grant that identity a role on exactly the vault or database it needs. Better still, many services accept the identity directly: Azure SQL, Storage and Service Bus can authenticate the token, which means no connection string password exists at all. The equivalent outside the platform, for example GitHub Actions deploying to a cloud, is workload identity federation with OpenID Connect.\n\nIn code, Azure.Identity provides TokenCredential. DefaultAzureCredential tries several sources in order, so the same code uses your developer sign-in locally and the managed identity in Azure. The convenience has a cost: start-up can be slow while sources fail, errors are long, and the chain may pick an identity you did not expect. In production, use the specific credential, such as ManagedIdentityCredential, or restrict the chain. Create one credential and one client and reuse them, so tokens are cached.\n\nDo not fetch a secret on every request: vaults throttle, and you add latency and a dependency. Load at start-up or cache with a refresh interval. Then decide what happens on rotation. The robust pattern keeps two valid versions, adds the new one, lets every instance pick it up, then retires the old one. An application that reads a secret once and holds it until restart turns rotation into an outage.\n\nAlso plan for the vault being unavailable. Cached values should survive a short outage, and a failure at start-up should stop the instance with a clear error rather than run with an empty password.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Read a secret with a managed identity",
+                                            "language": "csharp",
+                                            "code": "#:package Azure.Identity@1.21.0\n#:package Azure.Security.KeyVault.Secrets@4.12.0\nusing Azure.Identity;\nusing Azure.Security.KeyVault.Secrets;\n\nvar vault = Environment.GetEnvironmentVariable(\"VAULT_URI\");\nif (vault is null)\n{\n    Console.WriteLine(\"Set VAULT_URI to run this\"); // Output 1: Set VAULT_URI to run this\n    return;\n}\n\n// In production, name the credential instead of trying a chain.\nvar credential = new ManagedIdentityCredential(\n    ManagedIdentityId.SystemAssigned\n);\nvar client = new SecretClient(new Uri(vault), credential);\n\nKeyVaultSecret secret = await client.GetSecretAsync(\"payment-api-key\");\nConsole.WriteLine($\"Loaded version {secret.Properties.Version}\");",
+                                            "expectedOutput": "Set VAULT_URI to run this",
+                                            "runnable": false
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Storing a client secret for the vault in configuration when the platform offers a managed identity.",
+                                        "Creating a new credential and client per request, which defeats token caching and gets throttled.",
+                                        "Reading a secret once at start-up with no plan for rotation."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write a small cache that reloads a secret after five minutes, keeps the old value if the reload fails, and lets only one caller reload at a time.",
+                                        "starterCode": "sealed class CachedSecret(Func<Task<string>> load, TimeProvider clock)\n{\n    // TODO: ValueTask<string> GetAsync()\n}",
+                                        "hints": [
+                                            "SemaphoreSlim with a count of 1 guards the reload.",
+                                            "Compare clock.GetUtcNow() with the stored expiry."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Azure Key Vault secrets client library for .NET",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/api/overview/azure/security.keyvault.secrets-readme",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Managed identities for Azure resources",
+                                            "url": "https://learn.microsoft.com/en-us/entra/identity/managed-identities-azure-resources/overview",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Credential chains in Azure Identity",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/azure/sdk/authentication/credential-chains",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -414,32 +910,94 @@
                                     "level": "subsection",
                                     "title": "Hashes and HMAC",
                                     "parentId": "24.3.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A cryptographic hash maps any input to a fixed size digest such that you cannot feasibly find an input for a digest, or two inputs with the same one. Use SHA-256, SHA-384, SHA-512 or SHA-3. MD5 and SHA-1 are broken for collisions and belong only in non-security checks, where XxHash from System.IO.Hashing is faster and more honest about its purpose.\n\nA plain hash detects accidents, not attackers. Whoever can change a message can recompute its hash. An HMAC mixes in a secret key, so only holders of the key can produce a valid tag. It is the usual way to sign webhooks, API requests and tamper-proof links. Do not invent your own version by hashing key plus message: with SHA-256 that construction allows length extension, where an attacker appends data and computes a valid digest without knowing the key.\n\nCompare tags in constant time with CryptographicOperations.FixedTimeEquals. An ordinary comparison stops at the first difference, so response timing can reveal how much of a guess was right.\n\nWhat you sign matters as much as how. Sign the exact bytes received, before any parsing, because re-serializing JSON changes spacing and order. Include everything that must not change: method, path, body, and a timestamp. Without a timestamp and an identifier for each message, a captured valid request can be replayed forever. If you concatenate fields, separate them unambiguously, or \"ab\" plus \"c\" signs the same as \"a\" plus \"bc\".\n\nFor large data, hash a stream with the HashDataAsync methods or IncrementalHash instead of loading it all. One-shot static methods such as SHA256.HashData are preferred over creating an instance: they are simpler and safe to call from many threads, while a shared HashAlgorithm instance is not thread safe.\n\nAn HMAC key is shared, so the verifier can also forge. When the verifier must not be able to, use a digital signature.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Verify a webhook the safe way",
+                                            "language": "csharp",
+                                            "code": "using System.Security.Cryptography;\nusing System.Text;\n\nvar key = \"a-32-byte-shared-secret-for-demo\"u8.ToArray();\nvar body = \"{\\\"amount\\\":10}\"u8.ToArray();\n\nvar tag = HMACSHA256.HashData(key, body);\nConsole.WriteLine(tag.Length); // Output 1: 32\nConsole.WriteLine(Verify(body, tag)); // Output 2: True\n\nvar tampered = \"{\\\"amount\\\":90}\"u8.ToArray();\nConsole.WriteLine(Verify(tampered, tag)); // Output 3: False\n\nConsole.WriteLine(Convert.ToHexStringLower(SHA256.HashData(\"abc\"u8))[..16]); // Output 4: ba7816bf8f01cfea\n\nbool Verify(byte[] payload, byte[] received) =>\n    CryptographicOperations.FixedTimeEquals(\n        HMACSHA256.HashData(key, payload),\n        received\n    );",
+                                            "expectedOutput": "32\nTrue\nFalse\nba7816bf8f01cfea",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Using SHA-256(secret + message) as a signature instead of HMAC.",
+                                        "Comparing tags with == on strings or SequenceEqual, which can leak timing.",
+                                        "Accepting a signed request with no timestamp or unique ID, so it can be replayed."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Sign a message together with a Unix timestamp and reject it when it is more than five minutes old.",
+                                        "starterCode": "using System.Security.Cryptography;\n\n// TODO: string Sign(byte[] key, long timestamp, ReadOnlySpan<byte> body)",
+                                        "hints": [
+                                            "Put a separator between the timestamp and the body.",
+                                            "Verify the tag before trusting the timestamp."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Ensure data integrity with hash codes",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/security/ensuring-data-integrity-with-hash-codes",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "HMACSHA256",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.hmacsha256",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "CryptographicOperations.FixedTimeEquals",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.cryptographicoperations.fixedtimeequals",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "24.3.2.1.2",
                                     "level": "subsection",
                                     "title": "Digital Signatures",
                                     "parentId": "24.3.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A digital signature uses a key pair. The private key signs, the public key verifies, and publishing the public key gives nobody the power to sign. That is the difference from HMAC: a verifier cannot forge, and a signature is evidence that the holder of the private key produced it. It is how TLS certificates, packages, software updates and most identity tokens work.\n\nIn .NET the choices are ECDSA and RSA. ECDSA with the P-256 curve gives small keys and signatures and fast signing. RSA needs at least 2048 bits, 3072 for long-lived data, has larger signatures but very fast verification, and is what older systems expect. With RSA prefer RSASignaturePadding.Pss for new protocols; PKCS#1 v1.5 remains for compatibility. .NET 10 also added the post-quantum algorithm ML-DSA as MLDsa, with much larger keys and signatures and a dependency on platform support, so check IsSupported before using it.\n\nSigning hashes the data and then signs the digest, so you name the hash algorithm, and both sides must agree. ECDSA in .NET produces a fixed size r and s concatenation by default, while many other tools expect a DER sequence. Pass DSASignatureFormat when you interoperate, or verification fails although both sides are correct.\n\nKey handling is the hard part. A private key belongs in a vault or hardware module that signs for you and never releases it. Export the public key as SubjectPublicKeyInfo. Give every key an ID and include it with the signature, so you can rotate: verifiers accept old and new keys for a while. The verifier must obtain public keys from a source it trusts, never from the message being verified, or an attacker signs with their own key and ships it along.\n\nA valid signature proves origin and integrity, not freshness or meaning. Check the timestamp, intended audience and purpose inside the signed data too.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Sign with the private key, verify with the public one",
+                                            "language": "csharp",
+                                            "code": "using System.Security.Cryptography;\n\nusing var signer = ECDsa.Create(ECCurve.NamedCurves.nistP256);\nvar publicKey = signer.ExportSubjectPublicKeyInfo();\n\nvar data = \"release 1.4.2\"u8.ToArray();\nvar signature = signer.SignData(data, HashAlgorithmName.SHA256);\nConsole.WriteLine(signature.Length); // Output 1: 64\n\nusing var verifier = ECDsa.Create();\nverifier.ImportSubjectPublicKeyInfo(publicKey, out _);\nConsole.WriteLine(\n    verifier.VerifyData(data, signature, HashAlgorithmName.SHA256)\n); // Output 2: True\nConsole.WriteLine(\n    verifier.VerifyData(\"release 6.6.6\"u8, signature, HashAlgorithmName.SHA256)\n); // Output 3: False\n\nvar der = signer.SignData(\n    data,\n    HashAlgorithmName.SHA256,\n    DSASignatureFormat.Rfc3279DerSequence\n);\nConsole.WriteLine(der[0] == 0x30); // Output 4: True",
+                                            "expectedOutput": "64\nTrue\nFalse\nTrue",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Taking the public key from the same message or file as the signature.",
+                                        "Mixing the DER and fixed size ECDSA formats between systems and concluding the key is wrong.",
+                                        "Shipping one signing key with no key ID, so it cannot be rotated without breaking every verifier."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Sign a small record so that a verifier can tell which of two keys was used, and reject unknown key IDs.",
+                                        "starterCode": "record Signed(string KeyId, byte[] Payload, byte[] Signature);",
+                                        "hints": [
+                                            "Keep a dictionary from key ID to ECDsa public key.",
+                                            "Include the key ID in the signed bytes as well."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Cryptographic signatures",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/security/cryptographic-signatures",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "ECDsa",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.ecdsa",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "What's new in .NET 10 libraries",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/whats-new/dotnet-10/libraries",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -454,32 +1012,94 @@
                                     "level": "subsection",
                                     "title": "Authenticated Encryption With AES-GCM",
                                     "parentId": "24.3.2.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Encryption hides content. It does not by itself stop modification: with older modes such as CBC an attacker can flip bits in the ciphertext to change the plaintext, and error messages about bad padding can leak it byte by byte. Authenticated encryption produces a tag along with the ciphertext, and decryption fails unless both are intact. AES-GCM and ChaCha20-Poly1305 are the standard choices, and .NET exposes them as AesGcm and ChaCha20Poly1305.\n\nAES-GCM needs a key of 128, 192 or 256 bits, a 12 byte nonce and a tag. Specify the tag size in the constructor and use 16 bytes; the constructor without it is obsolete, because shorter tags are easier to forge and the old API accepted whatever length arrived.\n\nThe nonce is the rule you must not break: never use the same nonce twice with the same key. Repeating one reveals the XOR of the two plaintexts and can let an attacker forge messages. It need not be secret, so store it beside the ciphertext. Random 12 byte nonces are fine up to about 2^32 messages per key; beyond that rotate keys or use a counter that can never reset, which is harder than it sounds across restarts and several instances.\n\nAssociated data is authenticated but not encrypted. Put the record's context there, such as tenant ID and column name, so a valid ciphertext copied into another row fails to decrypt.\n\nReal systems use envelope encryption: a fresh data key encrypts the record, and a key in a vault encrypts the data key. Rotating the vault key then means re-wrapping small keys, not re-encrypting all the data. Before writing this yourself, check whether the platform already does it: database and storage encryption, or the ASP.NET Core Data Protection library for short lived payloads. Store a version or key ID with every ciphertext.\n\nDo not derive the key from a password with a plain hash; use a password-based key derivation function.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Encrypt, then fail to decrypt in the wrong context",
+                                            "language": "csharp",
+                                            "code": "using System.Security.Cryptography;\nusing System.Text;\n\nvar key = RandomNumberGenerator.GetBytes(32);\nvar nonce = RandomNumberGenerator.GetBytes(AesGcm.NonceByteSizes.MaxSize);\nvar plain = \"4111 1111 1111 1111\"u8.ToArray();\nvar cipher = new byte[plain.Length];\nvar tag = new byte[16];\n\nusing var aes = new AesGcm(key, tagSizeInBytes: 16);\naes.Encrypt(nonce, plain, cipher, tag, \"tenant:acme\"u8);\n\nvar output = new byte[cipher.Length];\naes.Decrypt(nonce, cipher, tag, output, \"tenant:acme\"u8);\nConsole.WriteLine(Encoding.UTF8.GetString(output)); // Output 1: 4111 1111 1111 1111\n\ntry\n{\n    aes.Decrypt(nonce, cipher, tag, output, \"tenant:globex\"u8);\n}\ncatch (AuthenticationTagMismatchException)\n{\n    Console.WriteLine(\"rejected\"); // Output 2: rejected\n}",
+                                            "expectedOutput": "4111 1111 1111 1111\nrejected",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Reusing a nonce with the same key, for example a fixed nonce or a counter that restarts at zero.",
+                                        "Using CBC without a separate MAC and reporting padding errors to the caller.",
+                                        "Storing ciphertext with no key or version ID, which makes rotation a guessing game."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Pack version, nonce, tag and ciphertext into one byte array, and write the matching unpack that rejects unknown versions.",
+                                        "starterCode": "using System.Security.Cryptography;\n\n// TODO: byte[] Protect(byte[] key, byte[] plain)",
+                                        "hints": [
+                                            "Use one byte for the version, then fixed 12 and 16 byte fields.",
+                                            "Slice with spans to avoid copies."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "AesGcm",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.aesgcm",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "SYSLIB0053: AesGcm should indicate the required tag size",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/fundamentals/syslib-diagnostics/syslib0053",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Cross-platform cryptography",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/security/cross-platform-cryptography",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "24.3.2.2.2",
                                     "level": "subsection",
                                     "title": "Secure Random Values",
                                     "parentId": "24.3.2.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Keys, nonces, session IDs, password reset tokens and one-time codes are only as strong as they are unpredictable. System.Random is a fast statistical generator, not a secure one: with a seed it is fully reproducible, and its output can be predicted from observed values in some configurations. Use RandomNumberGenerator, which reads the operating system's cryptographic generator.\n\nIts static methods cover the common needs. GetBytes returns raw bytes. GetInt32 returns a number in a range without modulo bias. GetString, added in .NET 8, builds a string from an alphabet you give, and GetHexString gives hex text. You do not need to create or dispose an instance, and the methods are thread safe.\n\nModulo bias is what you get from taking a random byte modulo an alphabet whose size does not divide 256: some characters come up more often, which shrinks the search space. GetInt32 and GetString avoid it by rejecting out of range samples.\n\nSize by entropy, not by length. A token of 32 random bytes has 256 bits, far beyond guessing. A six digit code has about 20 bits, a million possibilities, so it is safe only with a short lifetime, very few attempts and rate limiting. The limits are the security, not the digits.\n\nA GUID is a unique identifier, not a secret. Guid.NewGuid gives 122 random bits, but the specification does not promise they are unpredictable, and Guid.CreateVersion7 starts with a timestamp, which reveals creation time and narrows guessing. Use the random generator for anything that grants access.\n\nTreat a random token like a password at rest: store a hash of it, so a database leak does not give working reset links. A plain SHA-256 is enough here, unlike for passwords, because there is no small space to search. Make tokens single use and expiring, and compare hashes in constant time.\n\nWhen tests need repeatable values, inject the generator behind an interface; never seed the production one.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Seeded Random repeats; the secure generator does not",
+                                            "language": "csharp",
+                                            "code": "using System.Security.Cryptography;\n\nvar first = new Random(42);\nvar second = new Random(42);\nConsole.WriteLine(first.Next() == second.Next()); // Output 1: True\n\nvar code = RandomNumberGenerator.GetString(\"0123456789\", 6);\nConsole.WriteLine(code.Length); // Output 2: 6\n\nvar token = RandomNumberGenerator.GetBytes(32);\nConsole.WriteLine(Convert.ToHexString(token).Length); // Output 3: 64\n\nvar roll = RandomNumberGenerator.GetInt32(1, 7);\nConsole.WriteLine(roll is >= 1 and <= 6); // Output 4: True\n\n// Version 7 GUIDs begin with a timestamp.\nConsole.WriteLine(Guid.CreateVersion7().Version); // Output 5: 7",
+                                            "expectedOutput": "True\n6\n64\nTrue\n7",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Generating reset tokens or API keys with System.Random.",
+                                        "Mapping random bytes to characters with modulo, which favors some characters.",
+                                        "Relying on a short numeric code without limiting attempts."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Implement one-time reset tokens: create, store only the hash with an expiry, and consume exactly once.",
+                                        "starterCode": "var store = new Dictionary<string, DateTimeOffset>();\n// TODO: string Issue() and bool Consume(string token)",
+                                        "hints": [
+                                            "Use the hash of the token as the key.",
+                                            "Dictionary.Remove with an out value makes consuming one step."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "RandomNumberGenerator",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.randomnumbergenerator",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "RandomNumberGenerator.GetString",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.randomnumbergenerator.getstring",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Guid.CreateVersion7",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.guid.createversion7",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -502,16 +1122,47 @@
                                     "level": "subsection",
                                     "title": "Password Hashing",
                                     "parentId": "24.3.3.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Passwords are not encrypted, because a service never needs to read them back. It stores a one-way derivation and repeats it at sign-in. The threat is a stolen database: the attacker guesses offline, as fast as their hardware allows. Fast hashes such as SHA-256 are built to be quick, so a graphics card tries billions of guesses per second.\n\nA password hashing function fixes this with two ingredients. A unique random salt per password means equal passwords give different results and precomputed tables are useless. A work factor makes each guess expensive. OWASP's current advice prefers Argon2id, for example 19 MiB of memory, 2 iterations and parallelism 1, then scrypt. Both are memory hard, which hurts attackers with parallel hardware. bcrypt is for legacy systems and only reads the first 72 bytes. PBKDF2 is the choice when FIPS compliance is required, with 600,000 iterations of HMAC-SHA-256.\n\nThe base library has PBKDF2 as Rfc2898DeriveBytes.Pbkdf2. Argon2id is not built in, so it needs a maintained library. ASP.NET Core Identity has a PasswordHasher that wraps PBKDF2 with versioned output; if you use Identity, keep it and raise the iteration count in its options if needed.\n\nStore the algorithm, parameters and salt with each hash. That lets you raise the cost later: when a user signs in successfully with an old format, rehash and save. Tune so that one verification takes a fraction of a second on your servers, and remember that this cost is also a denial of service lever, so rate limit sign-in and cap password length generously.\n\nA pepper is an extra secret kept outside the database, in a vault, so that a database leak alone is not enough. It complicates rotation and is a second layer, not a substitute.\n\nPolicy matters as much as hashing: allow long passphrases, check new passwords against breached lists, avoid forced periodic changes, and offer multi-factor authentication or passkeys.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "PBKDF2 with the parameters stored beside the hash",
+                                            "language": "csharp",
+                                            "code": "using System.Security.Cryptography;\n\nvar stored = Hash(\"correct horse battery staple\");\nConsole.WriteLine(stored.Split('$')[1]); // Output 1: 600000\nConsole.WriteLine(Verify(\"correct horse battery staple\", stored)); // Output 2: True\nConsole.WriteLine(Verify(\"Tr0ub4dor&3\", stored)); // Output 3: False\nConsole.WriteLine(Hash(\"same\") == Hash(\"same\")); // Output 4: False\n\nstatic string Hash(string password, int iterations = 600_000)\n{\n    var salt = RandomNumberGenerator.GetBytes(16);\n    var key = Rfc2898DeriveBytes.Pbkdf2(\n        password,\n        salt,\n        iterations,\n        HashAlgorithmName.SHA256,\n        32\n    );\n    return $\"pbkdf2-sha256${iterations}${Convert.ToBase64String(salt)}${Convert.ToBase64String(key)}\";\n}\n\nstatic bool Verify(string password, string stored)\n{\n    var parts = stored.Split('$');\n    var expected = Convert.FromBase64String(parts[3]);\n    var actual = Rfc2898DeriveBytes.Pbkdf2(\n        password,\n        Convert.FromBase64String(parts[2]),\n        int.Parse(parts[1]),\n        HashAlgorithmName.SHA256,\n        expected.Length\n    );\n    return CryptographicOperations.FixedTimeEquals(actual, expected);\n}",
+                                            "expectedOutput": "600000\nTrue\nFalse\nFalse",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Storing SHA-256 of the password, salted or not, which can be guessed billions of times a second.",
+                                        "Using one salt for all users, so identical passwords are visible and one attack covers everyone.",
+                                        "Hard-coding the iteration count in Verify instead of reading it from the stored value."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Add NeedsRehash, and upgrade a user's hash after a successful sign-in when it uses fewer iterations than the current setting.",
+                                        "starterCode": "static bool NeedsRehash(string stored, int current)\n{\n    // TODO\n    return false;\n}",
+                                        "hints": [
+                                            "Read the iteration count from the stored string.",
+                                            "Rehash only after Verify succeeds, while you still have the password."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Password Storage Cheat Sheet",
+                                            "url": "https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html",
+                                            "license": "CC BY-SA 4.0"
+                                        },
+                                        {
+                                            "name": "Rfc2898DeriveBytes.Pbkdf2",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.rfc2898derivebytes.pbkdf2",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "PasswordHasher",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/api/microsoft.aspnetcore.identity.passwordhasher-1",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -543,32 +1194,110 @@
                                     "level": "subsection",
                                     "title": "Auditing and Locking Packages",
                                     "parentId": "24.4.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Most of the code you ship was written by other people, and a package you never chose, pulled in by one you did, runs with the same rights as yours. Build scripts and analyzers in packages also run on developer machines and build servers, where the valuable credentials are.\n\nNuGet audit checks restored packages against known vulnerability advisories and reports NU1901 to NU1904 by severity. It is on by default, and for projects targeting .NET 10 or later the default mode is all, which includes transitive packages. Decide what fails the build. Making high and critical warnings errors is a common line; making everything an error means a new advisory can block an unrelated hotfix overnight. A suppression should name the advisory, and carry a reason and a date to revisit. Audit finds only what is already known. dotnet list package --vulnerable and dotnet nuget why help find where a bad package comes from.\n\nRestore is normally reproducible only for the versions you name. A lock file, packages.lock.json, records the whole resolved graph with content hashes. Commit it and restore with --locked-mode in CI, so a build fails when the graph would differ, instead of quietly changing. Central Package Management keeps versions in one place; it complements the lock file and does not replace it.\n\nDependency confusion is an attack where someone publishes your internal package name on a public feed. Package source mapping says which source each package ID pattern may come from, and you should reserve your prefix on nuget.org.\n\nNew versions are the other risk: a hijacked maintainer account publishes a malicious release that is found within days. .NET 11 adds minPublishAgeHours on a package source, so commands that pick a version skip very new ones. It does not change the restore of an exact version you already reference, so it is a cooldown, not a gate.\n\nFewer dependencies is still the cheapest control. Before adding one, check who maintains it, how it releases, and whether the base library already does the job.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Fail the build on serious advisories and lock the graph",
+                                            "language": "xml",
+                                            "code": "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <TargetFramework>net10.0</TargetFramework>\n    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>\n    <WarningsAsErrors>$(WarningsAsErrors);NU1903;NU1904</WarningsAsErrors>\n  </PropertyGroup>\n</Project>"
+                                        },
+                                        {
+                                            "title": "Map internal names to the internal feed",
+                                            "language": "xml",
+                                            "code": "<configuration>\n  <packageSources>\n    <clear />\n    <add key=\"nuget.org\" value=\"https://api.nuget.org/v3/index.json\" minPublishAgeHours=\"72\" />\n    <add key=\"internal\" value=\"https://pkgs.example.com/v3/index.json\" />\n  </packageSources>\n  <packageSourceMapping>\n    <packageSource key=\"nuget.org\">\n      <package pattern=\"*\" />\n    </packageSource>\n    <packageSource key=\"internal\">\n      <package pattern=\"Contoso.*\" />\n    </packageSource>\n  </packageSourceMapping>\n</configuration>"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Committing no lock file, so two builds of the same commit can resolve different transitive versions.",
+                                        "Silencing NU1903 with NoWarn for the whole solution to get one release out, and never removing it.",
+                                        "Adding an internal feed without source mapping, which leaves internal names open to dependency confusion."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "In a test project, turn on the lock file, restore, then change a package version and restore with --locked-mode. Explain the error you get.",
+                                        "starterCode": "dotnet restore\n# edit a version in the project file\ndotnet restore --locked-mode",
+                                        "hints": [
+                                            "Locked mode fails instead of rewriting the lock file.",
+                                            "Update the lock file deliberately and review the diff."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Auditing package dependencies",
+                                            "url": "https://learn.microsoft.com/en-us/nuget/concepts/auditing-packages",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "PackageReference lock files",
+                                            "url": "https://learn.microsoft.com/en-us/nuget/consume-packages/package-references-in-project-files",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Package Source Mapping",
+                                            "url": "https://learn.microsoft.com/en-us/nuget/consume-packages/package-source-mapping",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "What's new in the .NET 11 SDK",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/whats-new/dotnet-11/sdk",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "24.4.1.1.2",
                                     "level": "subsection",
                                     "title": "Signing and Provenance",
                                     "parentId": "24.4.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Knowing that a package has no known vulnerability says nothing about whether it is the package you think it is. Signing and provenance answer who produced an artifact and from what.\n\nNuGet packages can carry two signatures. nuget.org adds a repository signature to every package, showing it came from that repository unchanged. An author signature, made with a code signing certificate, shows which publisher produced it. A project can set signatureValidationMode to require and list trustedSigners, after which restore refuses packages from anyone else. That is strong and costs effort: certificates are replaced, and every new dependency needs a trust decision. dotnet nuget verify checks a single package. A signature proves origin and integrity, not good intent: a malicious author can sign their own malware.\n\nWhen you publish, the weak point is usually the API key, a long lived secret sitting in CI. Trusted publishing replaces it: nuget.org accepts an OpenID Connect token from a named repository and workflow and returns a key that lasts one hour. There is nothing to leak between releases.\n\nProvenance records how a build happened: which commit, which workflow, which runner. Build attestations, such as those in GitHub Actions, sign that statement so a consumer can verify an artifact came from your pipeline and not from a laptop. Source Link and deterministic builds let others connect binaries to source. A software bill of materials lists what is inside, which turns \"are we affected?\" from days of searching into a query.\n\nAll of it rests on the pipeline being trustworthy. Pin third party actions and base images to a commit or digest rather than a tag that can move. Give workflows minimum permissions, do not run untrusted pull request code with secrets, and require review for changes to the workflow files. Generate artifacts once and promote the same bytes through environments, so what you tested is what you run.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Publish without a stored API key",
+                                            "language": "yaml",
+                                            "code": "permissions:\n  # Lets the job ask GitHub for an OpenID Connect token.\n  id-token: write\n  contents: read\nsteps:\n  - run: dotnet pack -c Release -o out\n  - uses: NuGet/login@v1\n    id: login\n    with:\n      user: ${{ secrets.NUGET_USER }}\n  - run: >\n      dotnet nuget push out/*.nupkg\n      --api-key ${{ steps.login.outputs.NUGET_API_KEY }}\n      --source https://api.nuget.org/v3/index.json"
+                                        },
+                                        {
+                                            "title": "Check a package's signatures",
+                                            "language": "bash",
+                                            "code": "# Fails when the package is tampered with or a signature is invalid.\ndotnet nuget verify ./Contoso.Billing.1.4.2.nupkg"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Treating a valid signature as proof that the code is safe.",
+                                        "Keeping a long lived, broadly scoped NuGet API key in CI secrets.",
+                                        "Referencing third party actions or base images by a tag that the owner can move."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write down the chain for one of your releases: who can change the source, the workflow and the published artifact, and what would show that one of them did.",
+                                        "starterCode": "# source: ?\n# workflow: ?\n# artifact: ?",
+                                        "hints": [
+                                            "Look for people who can push without review.",
+                                            "Check whether the deployed artifact can be traced to a commit."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Manage package trust boundaries",
+                                            "url": "https://learn.microsoft.com/en-us/nuget/consume-packages/installing-signed-packages",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Trusted publishing on nuget.org",
+                                            "url": "https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "dotnet nuget verify",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-nuget-verify",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Artifact attestations",
+                                            "url": "https://docs.github.com/en/actions/concepts/security/artifact-attestations",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
