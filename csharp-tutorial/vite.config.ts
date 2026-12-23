@@ -35,7 +35,11 @@ function versionFile(): Plugin {
         name: "version-file",
         apply: "build",
         generateBundle() {
-            this.emitFile({ type: "asset", fileName: "version.json", source: JSON.stringify({ version: appVersion }) });
+            this.emitFile({
+                type: "asset",
+                fileName: "version.json",
+                source: JSON.stringify({ build: `${appVersion} ${buildTime}` }),
+            });
         },
     };
 }

@@ -1,43 +1,96 @@
-/** How often an open page asks whether a newer version has been deployed. */
-const CHECK_EVERY_MS = 5 * 60 * 1000;
+/** How long a connection must have lasted for a drop to be answered by reconnecting straight away. */
+const SETTLED_MS = 60 * 1000;
 
 const MARKER = " (update pending)";
-
-/** The version the site serves now, from the version.json the build writes. */
-async function deployedVersion(): Promise<string | undefined> {
-    const response = await fetch(`${import.meta.env.BASE_URL}version.json`, { cache: "no-store" });
-
-    if (!response.ok) return undefined;
-
-    const { version } = (await response.json()) as { version?: string };
-    return version;
-}
 
 /**
  * Marks the tab's title once the site has been deployed again since this page loaded, so the reader knows that a
  * refresh shows the latest changes. It never reloads the page itself; the refresh loads the plain title again.
+ *
+ * The deploy workflow sends a message over a WebSocket. Only a visible page holds a connection, since the free service
+ * allows 20 at once; a hidden one closes it and looks for a new version when it's shown again. Nothing runs on a timer.
  */
 export function watchForUpdate(): void {
     let pending = false;
+    let connecting = false;
+    let socket: WebSocket | undefined;
+
+    const disconnect = () => {
+        const open = socket;
+        socket = undefined;
+        open?.close();
+    };
 
     const check = async () => {
-        if (pending || document.hidden) return;
+        if (pending) return;
 
         try {
-            const version = await deployedVersion();
+            const response = await fetch(`${import.meta.env.BASE_URL}version.json`, { cache: "no-store" });
+            if (!response.ok) return;
+
+            const { build } = (await response.json()) as { build?: string };
 
             // Another check may have marked the title while this one was waiting.
-            if (!pending && version && version !== __APP_VERSION__) {
+            if (!pending && build && build !== `${__APP_VERSION__} ${__BUILD_TIME__}`) {
                 pending = true;
                 document.title += MARKER;
+                disconnect();
             }
         } catch {
-            // Offline, or no version.json (as on the development server): the next check tries again.
+            // Offline, or no version.json (as on the development server).
         }
     };
 
+    const connect = async () => {
+        if (pending || connecting || socket || document.hidden) return;
+        connecting = true;
+
+        try {
+            const response = await fetch("/api/negotiate", { cache: "no-store" });
+            if (!response.ok) return;
+
+            const { url } = (await response.json()) as { url: string };
+            // The page may have been hidden or marked while the address was on its way.
+            if (pending || document.hidden) return;
+
+            const opened = new WebSocket(url);
+            let openedAt = 0;
+
+            opened.addEventListener("open", () => {
+                openedAt = Date.now();
+                // A deploy may have gone out while there was no connection.
+                void check();
+            });
+            // The message only says to look: version.json decides.
+            opened.addEventListener("message", () => void check());
+            opened.addEventListener("close", () => {
+                // Not for a connection this page closed itself.
+                if (socket !== opened) return;
+
+                socket = undefined;
+                if (openedAt && Date.now() - openedAt > SETTLED_MS) void connect();
+            });
+            socket = opened;
+        } catch {
+            // Offline, or no API (as on the development server).
+        } finally {
+            connecting = false;
+        }
+    };
+
+    const look = () => {
+        if (document.hidden) {
+            disconnect();
+            return;
+        }
+
+        void check();
+        void connect();
+    };
+
     void check();
-    window.setInterval(() => void check(), CHECK_EVERY_MS);
-    window.addEventListener("focus", () => void check());
-    document.addEventListener("visibilitychange", () => void check());
+    void connect();
+    window.addEventListener("focus", look);
+    window.addEventListener("online", look);
+    document.addEventListener("visibilitychange", look);
 }
