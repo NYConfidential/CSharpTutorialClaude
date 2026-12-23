@@ -29,7 +29,18 @@ export function SubsectionView({ node }: Props) {
                 <SectionPractice id={node.id} />
             </header>
 
-            {hasContent ? <p className="explanation">{node.explanation}</p> : <p className="muted">Content coming soon.</p>}
+            {hasContent ? (
+                <div className="explanation">
+                    {node.explanation
+                        .trim()
+                        .split(/\n{2,}/)
+                        .map((paragraph, i) => (
+                            <p key={i}>{paragraph}</p>
+                        ))}
+                </div>
+            ) : (
+                <p className="muted">Content coming soon.</p>
+            )}
 
             {node.codeExamples.map((example, i) => {
                 return (
