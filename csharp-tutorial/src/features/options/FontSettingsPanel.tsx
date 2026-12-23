@@ -1,5 +1,6 @@
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import { LevelLabel } from "../curriculum/LevelLabel";
+import { canSpeak } from "../narration/speech";
 import { findFont, resolveWeight, strongWeight, WEIGHT_NAMES, WEIGHT_STEPS } from "../settings/fonts";
 import {
     changesApplied,
@@ -26,6 +27,7 @@ import {
     FACTORY_CODE_LINES,
     FACTORY_CODE_WIDTH,
     FACTORY_CONTENT_WIDTH,
+    FACTORY_SPEECH_RATE,
     factoryFontLayers,
     factoryRestored,
     fieldCustomised,
@@ -48,6 +50,10 @@ import {
     scaleChanged,
     showExamplesChanged,
     showExercisesChanged,
+    SPEECH_RATE_MAX,
+    SPEECH_RATE_MIN,
+    SPEECH_RATE_STEP,
+    speechRateChanged,
     weightChanged,
 } from "../settings/fontSettingsSlice";
 import { InstructionsPanel } from "./InstructionsPanel";
@@ -191,6 +197,7 @@ function AppFields() {
         <>
             <ScopeHeading scope="app" />
             <ShowFields />
+            {canSpeak && <SpeechRateField />}
             <FontFields
                 scope="app"
                 values={layers.app}
@@ -522,6 +529,54 @@ function ShowFields() {
             <p className="field-note">
                 Shows or hides every example or exercise in all tutorials. Each one still has its own Show box.
             </p>
+        </div>
+    );
+}
+
+/** How fast the Listen button reads. Only the Application tab has it: it is about the lessons, like the Show boxes. */
+function SpeechRateField() {
+    const dispatch = useAppDispatch();
+    const rate = useAppSelector((state) => state.fontSettings.current.speechRate);
+    const id = useId();
+    const set = (value: number) => dispatch(speechRateChanged(value));
+    const shown = `${rate.toFixed(2)}\u00d7`;
+
+    return (
+        <div className="field speech-rate-field">
+            <div className="field-label-row">
+                <label htmlFor={`${id}-rate`}>Narration speed</label>
+                {rate !== FACTORY_SPEECH_RATE && <span className="field-source custom">Custom</span>}
+            </div>
+            <div className="size-control">
+                <button
+                    type="button"
+                    aria-label="Slower narration"
+                    disabled={rate <= SPEECH_RATE_MIN}
+                    onClick={() => set(rate - SPEECH_RATE_STEP)}
+                >
+                    <span aria-hidden="true">{"\u2212"}</span>
+                </button>
+                <input
+                    id={`${id}-rate`}
+                    type="range"
+                    min={SPEECH_RATE_MIN}
+                    max={SPEECH_RATE_MAX}
+                    step={SPEECH_RATE_STEP}
+                    value={rate}
+                    aria-valuetext={shown}
+                    onChange={(e) => set(Number(e.target.value))}
+                />
+                <button
+                    type="button"
+                    aria-label="Faster narration"
+                    disabled={rate >= SPEECH_RATE_MAX}
+                    onClick={() => set(rate + SPEECH_RATE_STEP)}
+                >
+                    <span aria-hidden="true">+</span>
+                </button>
+                <output htmlFor={`${id}-rate`}>{shown}</output>
+            </div>
+            <p className="field-note">The speed of the voice behind the Listen button, from the next sentence it reads.</p>
         </div>
     );
 }

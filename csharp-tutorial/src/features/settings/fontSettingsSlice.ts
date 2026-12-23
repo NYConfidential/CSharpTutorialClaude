@@ -40,6 +40,12 @@ export type CodeComments = "fit" | "below" | "beside";
 export const CODE_COMMENTS: readonly CodeComments[] = ["fit", "below", "beside"];
 export const FACTORY_CODE_COMMENTS: CodeComments = "fit";
 
+/** How fast the Listen button reads, as a multiple of the voice's normal speed. */
+export const SPEECH_RATE_MIN = 0.5;
+export const SPEECH_RATE_MAX = 1.5;
+export const SPEECH_RATE_STEP = 0.05;
+export const FACTORY_SPEECH_RATE = 1;
+
 /** Whether each code example has a Full screen button. */
 export const FACTORY_CODE_FULL_SCREEN = true;
 
@@ -95,6 +101,8 @@ export interface FontLayers {
     codeWidth: number;
     /** Where output comments ("// Output 1: …") show, on the Code tab alone; other comments are always above their line. */
     codeComments: CodeComments;
+    /** The reading speed of the Listen button, on the Application tab alone. */
+    speechRate: number;
 }
 
 /**
@@ -139,6 +147,7 @@ export const factoryFontLayers: FontLayers = {
     exercisesRevision: 0,
     codeWidth: FACTORY_CODE_WIDTH,
     codeComments: FACTORY_CODE_COMMENTS,
+    speechRate: FACTORY_SPEECH_RATE,
 };
 
 export const initialFontSettings: FontSettingsState = {
@@ -180,6 +189,18 @@ export function normaliseCodeWidth(raw: unknown): number {
     }
     const stepped = Math.round(value / CODE_WIDTH_STEP) * CODE_WIDTH_STEP;
     return Math.min(CODE_WIDTH_MAX, Math.max(CODE_WIDTH_MIN, stepped));
+}
+
+/** A stored reading speed made valid; a missing or unusable one is the voice's normal speed. */
+export function normaliseSpeechRate(raw: unknown): number {
+    const value = Number(raw);
+    if (raw === undefined || raw === null || !Number.isFinite(value)) {
+        return FACTORY_SPEECH_RATE;
+    }
+    // Counted in whole steps, so that sums such as 1.05 + 0.05 don't gather rounding errors.
+    const perUnit = Math.round(1 / SPEECH_RATE_STEP);
+    const stepped = Math.round(value * perUnit) / perUnit;
+    return Math.min(SPEECH_RATE_MAX, Math.max(SPEECH_RATE_MIN, stepped));
 }
 
 export function normaliseCodeFullScreen(raw: unknown): boolean {
@@ -264,6 +285,7 @@ export function sameLayers(a: FontLayers, b: FontLayers): boolean {
         a.showExercises === b.showExercises &&
         a.codeWidth === b.codeWidth &&
         a.codeComments === b.codeComments &&
+        a.speechRate === b.speechRate &&
         FONT_SCOPE_IDS.every((scope) => sameSettings(a[scope], b[scope]))
     );
 }
@@ -284,6 +306,7 @@ function copyLayers(layers: FontLayers): FontLayers {
         exercisesRevision: layers.exercisesRevision,
         codeWidth: layers.codeWidth,
         codeComments: layers.codeComments,
+        speechRate: layers.speechRate,
     };
 }
 
@@ -354,6 +377,9 @@ const fontSettingsSlice = createSlice({
         codeCommentsChanged(state, action: PayloadAction<CodeComments>) {
             state.current.codeComments = normaliseCodeComments(action.payload);
         },
+        speechRateChanged(state, action: PayloadAction<number>) {
+            state.current.speechRate = normaliseSpeechRate(action.payload);
+        },
         /** Makes one field of a part follow the Application again. */
         fieldInherited(state, action: PayloadAction<FieldPayload>) {
             delete state.current[action.payload.group][action.payload.field];
@@ -394,6 +420,7 @@ export const {
     showExercisesChanged,
     codeWidthChanged,
     codeCommentsChanged,
+    speechRateChanged,
     fieldInherited,
     fieldCustomised,
     changesApplied,

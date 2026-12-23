@@ -8,8 +8,10 @@ export const canSpeak = typeof window !== "undefined" && "speechSynthesis" in wi
 let speakingId: string | null = null;
 /** Goes up on every start and stop, so late events from a cancelled reading are ignored. */
 let run = 0;
+/** Taken up by each sentence as it starts, so a change is heard from the next one. */
+let rate = 1;
 /** Chrome can drop the events of an utterance nothing refers to. */
-let queued: SpeechSynthesisUtterance[] = [];
+const held: SpeechSynthesisUtterance[] = [];
 const listeners = new Set<() => void>();
 
 function setSpeaking(id: string | null) {
@@ -24,10 +26,14 @@ export function subscribe(listener: () => void) {
 
 export const getSpeakingId = () => speakingId;
 
+export function setSpeechRate(value: number) {
+    rate = value;
+}
+
 export function stopSpeaking() {
     if (speakingId !== null) {
         run += 1;
-        queued = [];
+        held.length = 0;
         window.speechSynthesis.cancel();
         setSpeaking(null);
     }
@@ -50,23 +56,33 @@ export function speak(id: string, chunks: string[]) {
         }
     };
 
-    queued = chunks.map((text) => {
-        const utterance = new SpeechSynthesisUtterance(text);
+    // One sentence is handed over at a time, so each takes the speed chosen by then.
+    const speakFrom = (index: number) => {
+        const utterance = new SpeechSynthesisUtterance(chunks[index]);
         // The tutorials are in English, whatever the device's own language.
         utterance.lang = "en-US";
+        utterance.rate = rate;
         utterance.onerror = finish;
-        return utterance;
-    });
+        utterance.onend = () => {
+            if (mine !== run) {
+                return;
+            }
+            if (index + 1 < chunks.length) {
+                speakFrom(index + 1);
+            } else {
+                finish();
+            }
+        };
+        held.splice(0, held.length, utterance);
+        window.speechSynthesis.speak(utterance);
+    };
 
-    const last = queued.at(-1);
-
-    if (!last) {
+    if (chunks.length === 0) {
         return;
     }
 
-    last.onend = finish;
     setSpeaking(id);
-    queued.forEach((utterance) => window.speechSynthesis.speak(utterance));
+    speakFrom(0);
 }
 
 // Some browsers go on speaking after the page is left or reloaded. Back and Forward leave the place being read too.
