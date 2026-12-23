@@ -6,8 +6,8 @@ import { LevelLabel } from "../curriculum/LevelLabel";
 import { exampleAnchorId } from "../discuss/deepLinks";
 import { buildExamplePrompt, buildExercisePrompt } from "../discuss/prompts";
 import { usePromptContext } from "../discuss/usePromptContext";
-import { hasListen } from "../narration/hasListen";
 import { ListenButton } from "../narration/ListenButton";
+import { canSpeak } from "../narration/speech";
 import { Quiz } from "../quiz/Quiz";
 import { BackToTop } from "./BackToTop";
 import { CodePanel } from "./CodePanel";
@@ -19,6 +19,7 @@ interface Props {
 
 export function SubsectionView({ node }: Props) {
     const hasContent = node.explanation.trim().length > 0;
+    const listen = hasContent && canSpeak;
     const practice = useHasTopicPractice(node.id);
     const promptContext = usePromptContext(node.id);
 
@@ -28,15 +29,13 @@ export function SubsectionView({ node }: Props) {
                 <h4>
                     <LevelLabel id={node.id} reveal /> {node.title}
                 </h4>
-                {node.basic && <span className="skip-tag">Skip if you know this</span>}
-                {hasContent && hasListen(node.id) ? (
-                    <div className="part-actions">
-                        <SectionPractice id={node.id} />
-                        <ListenButton node={node} />
+                {(node.basic || listen) && (
+                    <div className="subsection-tags">
+                        {node.basic && <span className="skip-tag">Skip if you know this</span>}
+                        {listen && <ListenButton node={node} />}
                     </div>
-                ) : (
-                    <SectionPractice id={node.id} />
                 )}
+                <SectionPractice id={node.id} />
             </header>
 
             {hasContent ? (

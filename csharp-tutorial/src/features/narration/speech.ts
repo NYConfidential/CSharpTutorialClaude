@@ -45,8 +45,17 @@ export function stopIfSpeaking(id: string) {
     }
 }
 
-/** Call from a tap or key press: iOS only starts speech from one. */
-export function speak(id: string, chunks: string[]) {
+/** What is read under one name. */
+export interface Reading {
+    id: string;
+    chunks: string[];
+}
+
+/**
+ * Call from a tap or key press: iOS only starts speech from one. When a reading ends by itself, `after` names the one
+ * to go on with, or null to stop there.
+ */
+export function speak(first: Reading, after: (id: string) => Reading | null) {
     const mine = ++run;
     window.speechSynthesis.cancel();
 
@@ -57,8 +66,8 @@ export function speak(id: string, chunks: string[]) {
     };
 
     // One sentence is handed over at a time, so each takes the speed chosen by then.
-    const speakFrom = (index: number) => {
-        const utterance = new SpeechSynthesisUtterance(chunks[index]);
+    const speakFrom = (reading: Reading, index: number) => {
+        const utterance = new SpeechSynthesisUtterance(reading.chunks[index]);
         // The tutorials are in English, whatever the device's own language.
         utterance.lang = "en-US";
         utterance.rate = rate;
@@ -67,8 +76,15 @@ export function speak(id: string, chunks: string[]) {
             if (mine !== run) {
                 return;
             }
-            if (index + 1 < chunks.length) {
-                speakFrom(index + 1);
+            if (index + 1 < reading.chunks.length) {
+                speakFrom(reading, index + 1);
+                return;
+            }
+            const next = after(reading.id);
+
+            if (next) {
+                setSpeaking(next.id);
+                speakFrom(next, 0);
             } else {
                 finish();
             }
@@ -77,12 +93,8 @@ export function speak(id: string, chunks: string[]) {
         window.speechSynthesis.speak(utterance);
     };
 
-    if (chunks.length === 0) {
-        return;
-    }
-
-    setSpeaking(id);
-    speakFrom(0);
+    setSpeaking(first.id);
+    speakFrom(first, 0);
 }
 
 // Some browsers go on speaking after the page is left or reloaded. Back and Forward leave the place being read too.

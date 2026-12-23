@@ -1,4 +1,4 @@
-import type { SubsectionNode } from "../../types/lesson";
+import { type ContentNode, isSubsection, type SubsectionNode } from "../../types/lesson";
 import { toBlocks } from "../lessons/richTextBlocks";
 
 /** Long utterances are cut off by some voices, so the text is read a sentence or so at a time. */
@@ -6,7 +6,7 @@ const MAX_LENGTH = 200;
 
 /** Drops bold markers and words the symbols that voices skip or read badly. */
 function speakable(text: string): string {
-    let spoken = text.replace(/\*\*/g, "");
+    let spoken = text.replace(/\*\*|`/g, "");
 
     // List<Shape> is read "List of Shape"; the loop reaches nested ones.
     for (let previous = ""; previous !== spoken;) {
@@ -15,6 +15,9 @@ function speakable(text: string): string {
     }
 
     return spoken
+        .replace(/<\/?([A-Za-z][\w.]*)\s*\/?>/g, "$1")
+        .replace(/===/g, " triple equals ")
+        .replace(/!==/g, " not triple equals ")
         .replace(/=>/g, " arrow ")
         .replace(/==/g, " equals equals ")
         .replace(/!=/g, " not equals ")
@@ -60,4 +63,13 @@ export function subsectionSpeech(node: SubsectionNode): string[] {
     const pitfalls = node.pitfalls.length > 0 ? ["Pitfalls.", ...node.pitfalls.map(sentence)] : [];
 
     return [sentence(node.title), ...explanation, ...pitfalls].flatMap((text) => chunks(speakable(text)));
+}
+
+/** The subsections under a topic that have something to read, in page order. */
+export function readableSubsections(node: ContentNode): SubsectionNode[] {
+    if (isSubsection(node)) {
+        return node.explanation.trim() ? [node] : [];
+    }
+
+    return node.children.flatMap(readableSubsections);
 }
