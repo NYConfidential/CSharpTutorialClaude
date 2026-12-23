@@ -13,6 +13,7 @@ import { BackToTop } from "./BackToTop";
 import { CodePanel } from "./CodePanel";
 import { RichText } from "./RichText";
 import { SkipButton } from "./SkipButton";
+import { useHeaderHeight } from "./useHeaderHeight";
 
 interface Props {
     node: SubsectionNode;
@@ -25,21 +26,27 @@ export function SubsectionView({ node, onPick }: Props) {
     const listen = hasContent && canSpeak;
     const practice = useHasTopicPractice(node.id);
     const promptContext = usePromptContext(node.id);
+    const { ref, headerRef } = useHeaderHeight();
 
     return (
-        <article className="subsection" id={node.id}>
-            <header>
+        <article className="subsection" id={node.id} ref={ref}>
+            {/* Stays at the top of the view while this subsection is read, so it holds only what is wanted all along. */}
+            <header ref={headerRef}>
                 <h4>
                     <LevelLabel id={node.id} reveal /> {node.title}
                 </h4>
-                {(node.basic || listen) && (
-                    <div className="subsection-tags">
-                        {node.basic && <SkipButton id={node.id} onPick={onPick} />}
-                        {listen && <ListenButton node={node} />}
+                {listen && (
+                    <div className="subsection-controls">
+                        <ListenButton node={node} />
                     </div>
                 )}
-                <SectionPractice id={node.id} />
             </header>
+
+            {node.basic && (
+                <div className="subsection-tags">
+                    <SkipButton id={node.id} onPick={onPick} />
+                </div>
+            )}
 
             {hasContent ? (
                 <div className="explanation">
@@ -100,7 +107,10 @@ export function SubsectionView({ node, onPick }: Props) {
                     ))}
                 </footer>
             )}
-            <BackToTop id={node.id} />
+            <div className="subsection-end">
+                <SectionPractice id={node.id} />
+                <BackToTop id={node.id} />
+            </div>
         </article>
     );
 }
