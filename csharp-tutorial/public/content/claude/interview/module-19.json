@@ -1,0 +1,672 @@
+{
+    "moduleId": "19",
+    "questions": [
+        {
+            "id": "19-iq-101",
+            "topicId": "19.1.1",
+            "question": "How does your code detect and handle a refusal from the Messages API?",
+            "answer": "I check stop_reason before I touch the content, because a refusal is a 200 that no error handler sees. On refusal I drop any partial blocks, run no tool calls from them, and log the category and request ID.\n\nI treat category and explanation as optional and keep a default branch, since new categories can appear.",
+            "keyPoints": [
+                "200 with stop_reason refusal",
+                "Check before reading content or running tools",
+                "Discard partial output",
+                "Category can be null or new"
+            ],
+            "followUps": [
+                {
+                    "question": "How is this different in a stream?",
+                    "answer": "The stop reason arrives at the end in message_delta, so I either retract shown text or buffer."
+                }
+            ],
+            "relatedIds": ["19.1.1.1.1"]
+        },
+        {
+            "id": "19-iq-102",
+            "topicId": "19.1.1",
+            "question": "A customer complains that a legitimate security question was declined. What should the product do?",
+            "answer": "The message should say the request was declined and nothing was done, without accusing them. It should offer to rephrase, start again, or reach a person, and the declined turn must leave the history.\n\nOn our side I would check the category and rate, try a fallback model for the categories where that is suggested, and add the case to our test set.",
+            "keyPoints": ["No accusation", "Offer a path forward", "Remove the declined turn", "Investigate false positives"],
+            "followUps": [
+                {
+                    "question": "Would you add a retry button?",
+                    "answer": "Not one that resends the same conversation, because it usually refuses again."
+                }
+            ],
+            "relatedIds": ["19.1.1.1.2"]
+        },
+        {
+            "id": "19-iq-103",
+            "topicId": "19.1.1",
+            "question": "Are you billed for refusals, and how do you account for it?",
+            "answer": "Sometimes. A refusal partway through is billed. Before any output it depends on the category, and the usage object reports tokens either way, so I cannot treat usage as charges.\n\nFor estimates I derive it from category and whether output started, and I reconcile with the organisation cost report. The rules can change, so I check the pricing page.",
+            "keyPoints": [
+                "Depends on stage and category",
+                "Usage does not say whether billed",
+                "Refusals count against rate limits",
+                "Reconcile with cost data"
+            ],
+            "followUps": [],
+            "relatedIds": ["19.1.1.1.1"]
+        },
+        {
+            "id": "19-iq-104",
+            "topicId": "19.1.1",
+            "question": "Why are refusals a monitoring problem and not an error handling problem?",
+            "answer": "They succeed at the HTTP level, so error rates, retries and alerts stay quiet while users get nothing. I need an explicit metric for stop_reason refusal per feature and configuration version.\n\nA jump after a prompt or model change usually means our change caused it.",
+            "keyPoints": [
+                "Invisible to HTTP monitoring",
+                "Dedicated rate per feature",
+                "Correlate with changes",
+                "Alert on baseline shift"
+            ],
+            "followUps": [
+                {
+                    "question": "What about Claude declining in plain text?",
+                    "answer": "That has no stop reason; only sampling and grading will find it."
+                }
+            ],
+            "relatedIds": ["19.1.1.1.1"]
+        },
+        {
+            "id": "19-iq-105",
+            "topicId": "19.1.1",
+            "question": "How do refusals affect an unattended document pipeline?",
+            "answer": "Each item needs a terminal state that says refused, with category and request ID, and a queue that a person reviews. The pipeline should not write an empty result as if it succeeded or retry the identical request forever.\n\nWith structured output I check the stop reason before parsing, because the text may not match the schema.",
+            "keyPoints": ["Explicit refused state", "Human review queue", "No blind retries", "Check before parsing"],
+            "followUps": [],
+            "relatedIds": ["19.1.1.1.2"]
+        },
+        {
+            "id": "19-iq-106",
+            "topicId": "19.1.2",
+            "question": "Compare server-side and client-side fallback. When do you use each?",
+            "answer": "Server-side is one request: the API retries on another model, with default routing by category or my own list. I prefer it where it is available. Client-side is SDK middleware that does the retry and works on platforms such as Bedrock or Foundry.\n\nI write my own retry only if the choice depends on application logic, and then I must respect permitted fallback models and redeem the credit token.",
+            "keyPoints": [
+                "One round trip server-side",
+                "Platform availability",
+                "Both only react to refusals",
+                "Own retry for custom logic"
+            ],
+            "followUps": [
+                {
+                    "question": "Can you combine the first two?",
+                    "answer": "No, the SDK raises an error."
+                }
+            ],
+            "relatedIds": ["19.1.2.1.1"]
+        },
+        {
+            "id": "19-iq-107",
+            "topicId": "19.1.2",
+            "question": "What changes for cost when a long conversation falls back?",
+            "answer": "The retry is billed at the fallback model's prices, plus the refusal if that category is billed. The bigger effect is caching: the other model has no cache, so it writes the whole history. Fallback credit prices the already cached part as a read.\n\nI would measure fallback share per feature and include it in the unit cost.",
+            "keyPoints": ["Separate charge", "Caches are per model", "Fallback credit", "Measure the share"],
+            "followUps": [],
+            "relatedIds": ["19.1.2.1.2"]
+        },
+        {
+            "id": "19-iq-108",
+            "topicId": "19.1.2",
+            "question": "How do you make sure fallback does not quietly lower quality?",
+            "answer": "I treat the fallback model as a supported configuration: it runs my evaluation set, I log requested and serving model, and I alert on the fallback share.\n\nSticky routing means later turns can use it without a new refusal, so I rely on the model field and usage iterations. For high-risk actions I may prefer showing the refusal.",
+            "keyPoints": ["Evaluate the fallback model", "Log both models", "Watch sticky routing", "Opt out where risk is high"],
+            "followUps": [],
+            "relatedIds": ["19.1.2.1.2"]
+        },
+        {
+            "id": "19-iq-109",
+            "topicId": "19.1.2",
+            "question": "Which failures does fallback not solve, and what do you do about them?",
+            "answer": "It does not cover rate limits, overload, server errors, or batches, and some categories are never retried. Haiku 5.5 has no permitted fallback.\n\nSo I keep backoff and a degraded mode for service errors, resubmit refused batch items myself, and keep refusal handling for the final answer.",
+            "keyPoints": [
+                "Not for 429 or 529",
+                "Not in batches",
+                "Some categories stay refused",
+                "Refusal handling still needed"
+            ],
+            "followUps": [],
+            "relatedIds": ["19.1.2.1.1"]
+        },
+        {
+            "id": "19-iq-110",
+            "topicId": "19.1.2",
+            "question": "A response came from a different model than requested. How do you find out why?",
+            "answer": "I look at the content for fallback blocks, which name from, to and the trigger category, and at usage.iterations. A fallback_message entry without a fallback block means sticky routing after an earlier refusal in the conversation.\n\nThe request ID lets me find the earlier turn in our logs.",
+            "keyPoints": ["model field", "fallback content block", "usage.iterations", "Sticky routing"],
+            "followUps": [],
+            "relatedIds": ["19.1.2.1.2"]
+        },
+        {
+            "id": "19-iq-111",
+            "topicId": "19.2.1",
+            "question": "Where do your prompts live and how are changes reviewed?",
+            "answer": "In the repository beside the code that fills and parses them, as part of a configuration object with model, settings and tools. A change goes through a pull request that includes evaluation results for old and new on the same cases.\n\nEvery response is logged with the configuration version.",
+            "keyPoints": [
+                "Repository with the code",
+                "Version the whole call",
+                "Evaluation results in review",
+                "Version in logs"
+            ],
+            "followUps": [
+                {
+                    "question": "When would you use an external prompt store?",
+                    "answer": "When non-engineers edit text, provided it keeps versions, review and validation."
+                }
+            ],
+            "relatedIds": ["19.2.1.1.1"]
+        },
+        {
+            "id": "19-iq-112",
+            "topicId": "19.2.1",
+            "question": "How would you roll out a risky prompt change?",
+            "answer": "Offline evaluation first, then shadow traffic without side effects, then a small canary assigned by user or conversation, then ramp up. The flag makes rollback immediate.\n\nBefore starting I fix the stop conditions: refusals, truncation, parse failures, cost, latency and a graded sample.",
+            "keyPoints": ["Staged rollout", "Flag-based rollback", "Sticky assignment", "Stop conditions set up front"],
+            "followUps": [
+                {
+                    "question": "What limits shadow testing?",
+                    "answer": "It costs extra calls and is unsafe if tools can write."
+                }
+            ],
+            "relatedIds": ["19.2.1.1.2"]
+        },
+        {
+            "id": "19-iq-113",
+            "topicId": "19.2.1",
+            "question": "What can go wrong with a rollback?",
+            "answer": "Data written by the new version stays, conversations started under it carry its style in their history, and new code paths may depend on it.\n\nSo I record the version on stored output, keep the old path alive until the new one is proven, and know how to regenerate.",
+            "keyPoints": ["Persisted output", "Ongoing conversations", "Code and prompt coupling", "Recorded version"],
+            "followUps": [],
+            "relatedIds": ["19.2.1.1.2"]
+        },
+        {
+            "id": "19-iq-114",
+            "topicId": "19.2.1",
+            "question": "Does pinning a prompt and model make behaviour reproducible?",
+            "answer": "It fixes the configuration, not the output. Calls can still differ, so I compare distributions over several runs, not single strings.\n\nTests of exact text are fragile; I assert properties such as valid format or the chosen category.",
+            "keyPoints": ["Configuration pinned", "Output still varies", "Assert properties", "Repeat runs"],
+            "followUps": [],
+            "relatedIds": ["19.2.1.1.1"]
+        },
+        {
+            "id": "19-iq-115",
+            "topicId": "19.2.1",
+            "question": "How do prompt design and caching interact?",
+            "answer": "Caching reuses an identical prefix, so stable instructions and tools go first and changing values last. A timestamp or request ID at the start destroys the hit rate.\n\nI watch cache read share after every prompt release.",
+            "keyPoints": ["Stable prefix first", "Volatile values last", "Monitor hit share"],
+            "followUps": [],
+            "relatedIds": ["19.2.1.1.1"]
+        },
+        {
+            "id": "19-iq-116",
+            "topicId": "19.2.2",
+            "question": "A model you use is deprecated. Walk me through your plan.",
+            "answer": "I find every caller through configuration and the usage export by key and model, read the migration guide, and send each distinct request shape to the replacement to catch 400 errors. Then I run the quality comparison, adjust prompts and effort, and roll out in stages well before the date.\n\nPartner platforms have their own dates, so I check each.",
+            "keyPoints": ["Inventory callers", "Migration guide", "Request and quality tests", "Staged rollout before the date"],
+            "followUps": [
+                {
+                    "question": "How much notice do you get?",
+                    "answer": "At least 60 days for publicly released models."
+                }
+            ],
+            "relatedIds": ["19.2.2.1.1"]
+        },
+        {
+            "id": "19-iq-117",
+            "topicId": "19.2.2",
+            "question": "What silent changes can a model upgrade bring?",
+            "answer": "A different default effort, so cost and depth shift; thinking blocks at the start of content; different token counts, so budgets and max_tokens behave differently; and changed refusal behaviour.\n\nNone of these fails loudly, so I compare tokens, latency and stop reasons as well as quality.",
+            "keyPoints": ["Default effort", "Response shape", "Token counts", "Safeguard differences"],
+            "followUps": [],
+            "relatedIds": ["19.2.2.1.1"]
+        },
+        {
+            "id": "19-iq-118",
+            "topicId": "19.2.2",
+            "question": "How do you decide whether a new model is better for your product?",
+            "answer": "Same cases, each model with suitable settings, several runs where variance matters, blind grading, and a report of quality, failures, cost per task and latency. I read the pass-to-fail cases one by one.\n\nThe ship criteria are written before the runs.",
+            "keyPoints": ["Representative set", "Fair settings", "Regressions reviewed", "Criteria fixed in advance"],
+            "followUps": [
+                {
+                    "question": "Your set has 40 cases. Is a 3 point gain real?",
+                    "answer": "Probably not; it is about one case. I need more cases or repeated runs."
+                }
+            ],
+            "relatedIds": ["19.2.2.1.2"]
+        },
+        {
+            "id": "19-iq-119",
+            "topicId": "19.2.2",
+            "question": "How do you build a test set for model comparisons?",
+            "answer": "From real requests with personal data handled by policy, plus past failures, edge cases, and inputs that should be refused or answered with I don't know. It is versioned and kept stable during a comparison.\n\nNew production failures are added afterwards.",
+            "keyPoints": ["Real traffic", "Past failures", "Negative cases", "Versioned"],
+            "followUps": [],
+            "relatedIds": ["19.2.2.1.2"]
+        },
+        {
+            "id": "19-iq-120",
+            "topicId": "19.2.2",
+            "question": "How do you design code so the next upgrade is cheap?",
+            "answer": "Model ID and settings in configuration, one client wrapper, response handling that iterates over content blocks and checks stop reasons, and an evaluation command anyone can run.\n\nI avoid depending on exact wording of output.",
+            "keyPoints": ["Configuration", "Single wrapper", "Robust response parsing", "Runnable evaluation"],
+            "followUps": [],
+            "relatedIds": ["19.2.2.1.1"]
+        },
+        {
+            "id": "19-iq-121",
+            "topicId": "19.3.1",
+            "question": "What do you log for every model call?",
+            "answer": "Request ID, feature and user action, requested and serving model, configuration version, the usage fields including cache tokens, stop reason, retries, time to first token and total time.\n\nPrompts and answers only under a deliberate data policy.",
+            "keyPoints": ["Request ID", "All usage fields", "Stop reason and model", "Privacy of content"],
+            "followUps": [
+                {
+                    "question": "Why the request ID?",
+                    "answer": "Support can find the request, and it ties our log to theirs."
+                }
+            ],
+            "relatedIds": ["19.3.1.1.1"]
+        },
+        {
+            "id": "19-iq-122",
+            "topicId": "19.3.1",
+            "question": "How would you trace an agent's tool loop?",
+            "answer": "One root span per user action, a span per model call and per tool execution, with the tool_use id, tokens and stop reason, and a final attribute saying why the loop ended. I use OpenTelemetry so it lands in our existing platform.\n\nI sample whole traces and keep content only where needed.",
+            "keyPoints": ["Root and child spans", "tool_use id", "Loop outcome", "Whole-trace sampling"],
+            "followUps": [],
+            "relatedIds": ["19.3.1.1.2"]
+        },
+        {
+            "id": "19-iq-123",
+            "topicId": "19.3.1",
+            "question": "Users say responses are slow. How do you narrow it down?",
+            "answer": "Split time into queueing, time to first token, generation and tools, using percentiles. Check output and thinking tokens, retries and rate limit responses, and whether cache reads dropped.\n\nThe fix differs: stream, lower effort, shorten output, parallelise tools or raise limits.",
+            "keyPoints": ["Break down the time", "Percentiles", "Tokens and retries", "Fix follows the cause"],
+            "followUps": [],
+            "relatedIds": ["19.3.1.1.1"]
+        },
+        {
+            "id": "19-iq-124",
+            "topicId": "19.3.1",
+            "question": "Would you record full prompts and responses in traces?",
+            "answer": "Not by default. They help debugging but make the observability system a store of customer data with broad access.\n\nI record metadata everywhere and content for a redacted or consented sample with short retention, agreed with data protection.",
+            "keyPoints": ["Debugging value", "Data exposure", "Sampling and redaction", "Retention"],
+            "followUps": [],
+            "relatedIds": ["19.3.1.1.1"]
+        },
+        {
+            "id": "19-iq-125",
+            "topicId": "19.3.1",
+            "question": "What does a trace tell you that metrics cannot?",
+            "answer": "The order and causes within one task: repeated identical tool calls, growing input per turn, time in tools versus model, or a loop that stopped at its limit.\n\nMetrics tell me that something is wrong; the trace shows where.",
+            "keyPoints": ["Per-task causality", "Loops and repetition", "Context growth", "Complements metrics"],
+            "followUps": [],
+            "relatedIds": ["19.3.1.1.2"]
+        },
+        {
+            "id": "19-iq-126",
+            "topicId": "19.3.2",
+            "question": "How do you measure quality of a live AI feature?",
+            "answer": "A random sample for an unbiased score plus targeted samples for failures. Code checks on all, a model grader with a written rubric and the evidence, and humans to calibrate it.\n\nResults are stored with versions and sample sizes, and failures go into the offline set.",
+            "keyPoints": ["Random plus targeted", "Layered grading", "Calibrate the grader", "Feed back to tests"],
+            "followUps": [
+                {
+                    "question": "Can the grader be the same model?",
+                    "answer": "Yes, in a separate request with its own rubric, but I still check it against humans."
+                }
+            ],
+            "relatedIds": ["19.3.2.1.1"]
+        },
+        {
+            "id": "19-iq-127",
+            "topicId": "19.3.2",
+            "question": "Which alerts would you set up for a Claude-based service?",
+            "answer": "Cost per feature and task against a baseline, cache read share, 429 and 529 rates including retries, 400 spikes after deploys, refusal and truncation rates, and latency percentiles.\n\nEach has a minimum volume and a named action.",
+            "keyPoints": ["Cost", "Errors by type", "Refusal and truncation", "Actionable"],
+            "followUps": [],
+            "relatedIds": ["19.3.2.1.2"]
+        },
+        {
+            "id": "19-iq-128",
+            "topicId": "19.3.2",
+            "question": "An agent loop went wild overnight and spent a month's budget. What prevents a repeat?",
+            "answer": "Hard limits in code on iterations, tokens and time per task, a workspace spend limit as backstop, and a near-real-time alert from our own usage counters.\n\nDelayed billing reports are for reconciliation, not for alarms.",
+            "keyPoints": ["Per-task limits", "Workspace spend limit", "Own counters", "Reports lag"],
+            "followUps": [],
+            "relatedIds": ["19.3.2.1.2"]
+        },
+        {
+            "id": "19-iq-129",
+            "topicId": "19.3.2",
+            "question": "What are the limits of grading a sample of production output?",
+            "answer": "Rare severe failures can slip through, small samples are noisy, graders have biases, and the data is sensitive.\n\nSo critical rules get code checks on every response, I show sample sizes, and access to samples is controlled.",
+            "keyPoints": ["Rare failures", "Noise", "Grader bias", "Data protection"],
+            "followUps": [],
+            "relatedIds": ["19.3.2.1.1"]
+        },
+        {
+            "id": "19-iq-130",
+            "topicId": "19.3.2",
+            "question": "What should the product do when the API is unavailable or the budget is spent?",
+            "answer": "Degrade on purpose: queue background work, show a clear state, use a simpler non-AI path or turn the feature off with a flag. Nothing essential should block on the model.\n\nI test that path regularly.",
+            "keyPoints": ["Planned degraded mode", "Queue or fallback path", "Feature flag", "Tested"],
+            "followUps": [],
+            "relatedIds": ["19.3.2.1.2"]
+        },
+        {
+            "id": "19-iq-131",
+            "topicId": "19.4.1",
+            "question": "How would you structure workspaces and keys for a company with several products?",
+            "answer": "Workspaces by environment and product, production never in the default one, with spend and rate limits. Service accounts or federation for services, personal keys for people, short expirations and a rotation routine.\n\nAdmin credentials stay with a few people and jobs.",
+            "keyPoints": ["Separation by environment", "Limits for isolation", "Identity per workload", "Guard admin keys"],
+            "followUps": [
+                {
+                    "question": "What happens when you archive a workspace?",
+                    "answer": "Its keys are archived and it cannot be undone."
+                }
+            ],
+            "relatedIds": ["19.4.1.1.1"]
+        },
+        {
+            "id": "19-iq-132",
+            "topicId": "19.4.1",
+            "question": "Finance asks for cost per team and per customer. How do you deliver it?",
+            "answer": "Per team from the Usage and Cost Analytics API, if teams have their own workspaces or keys. Per customer from my own request logs, since the API cannot know our customers.\n\nI reconcile the two and handle data that arrives late.",
+            "keyPoints": ["Design dimensions up front", "API for organisation view", "Own logs per customer", "Reconciliation"],
+            "followUps": [],
+            "relatedIds": ["19.4.1.1.2"]
+        },
+        {
+            "id": "19-iq-133",
+            "topicId": "19.4.1",
+            "question": "Your numbers differ from the invoice by 8%. Where do you look?",
+            "answer": "Time zone boundaries, cache read and write prices, billed refusals, retries, server tool charges, traffic from callers I do not log, and data not yet refreshed.\n\nGrouping the report by key and model usually exposes the source.",
+            "keyPoints": ["UTC buckets", "Cache pricing", "Unlogged callers", "Late data"],
+            "followUps": [],
+            "relatedIds": ["19.4.1.1.2"]
+        },
+        {
+            "id": "19-iq-134",
+            "topicId": "19.4.1",
+            "question": "A key appears in a public repository. What do you do?",
+            "answer": "Revoke it first, then create a replacement and deploy it, check usage for that key for abuse, and remove the cause, ideally by moving to federation.\n\nDeleting the commit is not enough.",
+            "keyPoints": ["Revoke immediately", "Review usage", "Replace safely", "Remove the root cause"],
+            "followUps": [],
+            "relatedIds": ["19.4.1.1.1"]
+        },
+        {
+            "id": "19-iq-135",
+            "topicId": "19.4.1",
+            "question": "Are workspaces enough to isolate your customers from each other?",
+            "answer": "No. They separate resources and limits inside our account, but tenant isolation is the application's job: authorisation, data access and what goes into each prompt.\n\nOn some cloud platforms access control is by the provider's IAM.",
+            "keyPoints": ["Organisational boundary only", "Application enforces tenancy", "Platform IAM differs"],
+            "followUps": [],
+            "relatedIds": ["19.4.1.1.1"]
+        },
+        {
+            "id": "19-iq-136",
+            "topicId": "19.4.2",
+            "question": "Explain Workload Identity Federation to a colleague.",
+            "answer": "The platform already gives a workload a signed identity token. The SDK exchanges it for a short-lived Anthropic token that acts as a service account, according to a rule we define. No key is stored or rotated.\n\nSetup is a service account, an issuer and a rule.",
+            "keyPoints": ["OIDC token exchange", "Short-lived access", "Service account", "Issuer and rule"],
+            "followUps": [
+                {
+                    "question": "Where is the security boundary?",
+                    "answer": "In the rule's match conditions and in the identity provider."
+                }
+            ],
+            "relatedIds": ["19.4.2.1.1"]
+        },
+        {
+            "id": "19-iq-137",
+            "topicId": "19.4.2",
+            "question": "How do you migrate a service from an API key to federation without downtime?",
+            "answer": "Create the three resources, deploy the federation variables, then remove the key variable in one environment, since it would take precedence. Verify in the authentication history, repeat per environment, and delete the key last.\n\nKeep the rollback simple until then.",
+            "keyPoints": ["Key variable takes precedence", "One environment at a time", "Verify before deleting", "Rollback"],
+            "followUps": [],
+            "relatedIds": ["19.4.2.1.1"]
+        },
+        {
+            "id": "19-iq-138",
+            "topicId": "19.4.2",
+            "question": "What would you check in a federation rule during review?",
+            "answer": "The exact issuer and subject or claim conditions, audience, the workspace, the scope and the token lifetime, and who can change the workload that matches.\n\nA wildcard subject on a public issuer is a finding.",
+            "keyPoints": ["Narrow match", "Least scope", "Short lifetime", "Who controls the workload"],
+            "followUps": [],
+            "relatedIds": ["19.4.2.1.1"]
+        },
+        {
+            "id": "19-iq-139",
+            "topicId": "19.4.2",
+            "question": "Which risks remain after you remove the long-lived keys?",
+            "answer": "A compromised workload can still get tokens, the identity provider becomes critical, and rules can drift to be too broad. Short lifetimes limit a stolen token's use.\n\nI audit rules and authentication events.",
+            "keyPoints": ["Compromised workload", "Trust in the provider", "Rule drift", "Audit"],
+            "followUps": [],
+            "relatedIds": ["19.4.2.1.1"]
+        },
+        {
+            "id": "19-iq-140",
+            "topicId": "19.4.2",
+            "question": "Federation fails in production with a missing credentials message. How do you debug it?",
+            "answer": "Check that the rule ID, organization ID and identity token variables are all set and non-empty, that the token file exists and is fresh, and whether the authentication history shows an attempt.\n\nA reused jti or a subject mismatch are common.",
+            "keyPoints": ["Required variables", "Token file", "Authentication history", "Claim mismatch"],
+            "followUps": [],
+            "relatedIds": ["19.4.2.1.1"]
+        },
+        {
+            "id": "19-iq-141",
+            "topicId": "19.5.1",
+            "question": "How do you choose between the Claude API and a cloud platform offering?",
+            "answer": "First the hard constraints: who processes data, where it runs, retention and compliance terms, procurement. Then features and models, identity and network fit, quotas and price.\n\nI record the decision with its date and revisit triggers.",
+            "keyPoints": ["Constraints first", "Feature fit", "Operations and price", "Written decision"],
+            "followUps": [
+                {
+                    "question": "Claude Platform on AWS or Bedrock?",
+                    "answer": "Anthropic operates the first and AWS the second; that decides who processes data and which features you get."
+                }
+            ],
+            "relatedIds": ["19.5.1.1.3"]
+        },
+        {
+            "id": "19-iq-142",
+            "topicId": "19.5.1",
+            "question": "Your app works on the Claude API and must move to Bedrock. What breaks?",
+            "answer": "Model IDs, authentication, and any use of server tools, Files, Batches, server-side fallback or the MCP connector. Limits and logs move to AWS.\n\nI inventory features, replace the missing ones and run smoke tests and evaluations there.",
+            "keyPoints": ["Model IDs and auth", "Missing features", "Quotas", "Test on the target"],
+            "followUps": [],
+            "relatedIds": ["19.5.1.1.2"]
+        },
+        {
+            "id": "19-iq-143",
+            "topicId": "19.5.1",
+            "question": "How do you keep code portable across platforms?",
+            "answer": "Depend on the SDK's client interface, construct the platform client in one place, keep model names in configuration, and express differences as capabilities rather than scattered conditionals.\n\nI still test each platform, because behaviour and limits differ.",
+            "keyPoints": ["One construction point", "Configured model names", "Capability flags", "Per-platform tests"],
+            "followUps": [],
+            "relatedIds": ["19.5.1.1.1"]
+        },
+        {
+            "id": "19-iq-144",
+            "topicId": "19.5.1",
+            "question": "Which credentials would you use for a workload running in AWS or Azure?",
+            "answer": "The workload's role or managed identity, giving short-lived credentials, with a narrow permission for model invocation. Static access keys or resource keys only where nothing else works.\n\nThen audit logs show which workload called.",
+            "keyPoints": ["Role or managed identity", "Least privilege", "No static secrets", "Auditability"],
+            "followUps": [],
+            "relatedIds": ["19.5.1.1.1"]
+        },
+        {
+            "id": "19-iq-145",
+            "topicId": "19.5.1",
+            "question": "Is running on two platforms worth it for resilience?",
+            "answer": "Only if an outage costs more than maintaining two identity systems, feature sets, test suites and caches. Behaviour can differ by route.\n\nIf we do it, we exercise the failover on a schedule.",
+            "keyPoints": ["Cost versus benefit", "Feature differences", "Separate quotas and caches", "Tested failover"],
+            "followUps": [],
+            "relatedIds": ["19.5.1.1.3"]
+        }
+    ],
+    "sources": [
+        {
+            "name": "Refusals and fallback",
+            "url": "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Refusal responses",
+            "url": "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/reference/responses",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Refusal categories",
+            "url": "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/reference/categories",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Refusals and fallback pricing",
+            "url": "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/pricing",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Server-side fallback",
+            "url": "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/server-side-fallback",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Server-side fallback requests",
+            "url": "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/server-side-fallback/requests",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Client-side fallback",
+            "url": "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/client-side-fallback",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Fallback models",
+            "url": "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/reference/fallback-models",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Server-side fallback responses",
+            "url": "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/server-side-fallback/responses",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Fallback credit pricing",
+            "url": "https://platform.claude.com/docs/en/build-with-claude/fallback-credit/pricing",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Model IDs and versioning",
+            "url": "https://platform.claude.com/docs/en/about-claude/models/model-ids-and-versions",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Define success criteria and build evaluations",
+            "url": "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Model deprecations",
+            "url": "https://platform.claude.com/docs/en/about-claude/model-deprecations",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Claude Opus 5.6 migration guide",
+            "url": "https://platform.claude.com/docs/en/models/opus-5-6/migration-guide",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Models overview",
+            "url": "https://platform.claude.com/docs/en/models/overview",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Claude API errors",
+            "url": "https://platform.claude.com/docs/en/api/errors",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "OpenTelemetry tracing for the Claude API",
+            "url": "https://platform.claude.com/docs/en/manage-claude/opentelemetry",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Get Anthropic SDK spans",
+            "url": "https://platform.claude.com/docs/en/manage-claude/opentelemetry/sdk",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Usage and Cost Analytics API",
+            "url": "https://platform.claude.com/docs/en/manage-claude/usage-cost-analytics-api",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Workspaces",
+            "url": "https://platform.claude.com/docs/en/manage-claude/workspaces",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Developer API keys",
+            "url": "https://platform.claude.com/docs/en/manage-claude/api-keys",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Admin API keys and tokens",
+            "url": "https://platform.claude.com/docs/en/manage-claude/admin-api-keys",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Admin API",
+            "url": "https://platform.claude.com/docs/en/manage-claude/admin-api",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Usage and Cost API (legacy)",
+            "url": "https://platform.claude.com/docs/en/manage-claude/usage-cost-api",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Workload Identity Federation",
+            "url": "https://platform.claude.com/docs/en/manage-claude/workload-identity-federation",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "WIF reference",
+            "url": "https://platform.claude.com/docs/en/manage-claude/wif-reference",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Authentication",
+            "url": "https://platform.claude.com/docs/en/manage-claude/authentication",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Claude in Amazon Bedrock",
+            "url": "https://platform.claude.com/docs/en/build-with-claude/claude-in-amazon-bedrock",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Claude Platform on AWS",
+            "url": "https://platform.claude.com/docs/en/build-with-claude/claude-platform-on-aws",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Claude Models on Google Cloud (Anthropic managed)",
+            "url": "https://platform.claude.com/docs/en/build-with-claude/claude-models-on-google-cloud/anthropic-managed",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Claude Models on Google Cloud",
+            "url": "https://platform.claude.com/docs/en/build-with-claude/claude-models-on-google-cloud/overview",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Claude in Microsoft Foundry",
+            "url": "https://platform.claude.com/docs/en/build-with-claude/claude-in-microsoft-foundry",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Features overview",
+            "url": "https://platform.claude.com/docs/en/build-with-claude/overview",
+            "license": "© Anthropic"
+        }
+    ]
+}

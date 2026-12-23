@@ -1,0 +1,1049 @@
+{
+    "id": "19",
+    "level": "module",
+    "title": "Claude in Production",
+    "parentId": null,
+    "children": [
+        {
+            "id": "19.1",
+            "level": "lesson",
+            "title": "Refusals and Fallback",
+            "goal": "Treat a declined request as an outcome your code handles.",
+            "parentId": "19",
+            "children": [
+                {
+                    "id": "19.1.1",
+                    "level": "topic",
+                    "title": "Handling Refusals",
+                    "parentId": "19.1",
+                    "children": [
+                        {
+                            "id": "19.1.1.1",
+                            "level": "section",
+                            "title": "Detecting them",
+                            "parentId": "19.1.1",
+                            "children": [
+                                {
+                                    "id": "19.1.1.1.1",
+                                    "level": "subsection",
+                                    "title": "Stop reasons and refusal categories",
+                                    "parentId": "19.1.1.1",
+                                    "explanation": "A refusal is not an error. Safety classifiers run on requests and responses, and when one declines, you get **HTTP 200** with stop_reason set to **refusal**. Your retry policy, your error dashboard and your catch blocks all see a success.\n\nThe details are in **stop_details**, which is null for every other stop reason:\n\n- **category**: the policy area, such as cyber, cryptanalysis, bio, frontier_llm, reasoning_extraction or general_harms. It can be null, and new values can appear.\n- **explanation**: text for display, which can also be null. Do not parse it.\n\nA refusal can arrive at two moments. **Before any output**, content is empty. **Partway through**, content holds blocks that were produced before the decline, and they are incomplete. Discard them. That includes a finished tool_use block: the refusal replaces the tool_use stop reason, and running that call would act on a request the system has just declined. In a stream, stop_reason arrives at the very end, in the message_delta event, so anything you already showed has to be withdrawn.\n\nSo the order of checks matters:\n\n1. Read stop_reason.\n2. Only then read content, run tools or parse JSON. A refusal takes precedence over a structured output schema, so the text might not match it.\n\nDo not confuse this with two look-alikes. **Claude declining in its own words** is ordinary text with end_turn, and only your evaluations will notice it. **Input or copyright validation** can reject a request with a 400 error.\n\nBilling is uneven. A refusal partway through is billed. One before any output is billed for bio, frontier_llm and reasoning_extraction, and free for cyber, cryptanalysis, general_harms and a null category (as of December 2026). The usage object shows tokens either way, so your cost accounting cannot treat usage as charged. Refused requests also count against rate limits.\n\nFinally, sending the same conversation to the same model again usually refuses again, and so does adding a turn on top of the declined one. Remove or rephrase the declined turn, or move to a fallback model.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Check the stop reason before the content",
+                                            "language": "csharp",
+                                            "code": "using Anthropic;\nusing Anthropic.Models.Messages;\n\nAnthropicClient client = new();\n\nvar response = await client.Messages.Create(new()\n{\n    Model = Model.ClaudeOpus5_6,\n    MaxTokens = 1024,\n    Messages = [new UserMessageParam { Content = \"How do I prevent buffer overflows in C?\" }],\n});\n\nif (response.StopReason == StopReason.Refusal)\n{\n    // Category and explanation can both be null.\n    var details = response.StopDetails;\n    Console.WriteLine($\"Refused: {details?.Category?.Raw() ?? \"uncategorised\"}\");\n    return;\n}\n\nforeach (var block in response.Content)\n{\n    if (block.TryPickText(out var text))\n        Console.WriteLine(text.Text);\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Treating HTTP 200 as success. Refusals then show up to users as empty or half-finished answers.",
+                                        "Running a tool call from a refused response, which performs an action that the request was declined for.",
+                                        "Switching on category without a default branch. A new value or null then falls into the wrong path."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Write a method that classifies a response as answered, refused or cut off, and decide what your tool loop does in each case.",
+                                        "starterCode": "enum Outcome { Answered, Refused, Truncated }\n\nstatic Outcome Classify(Message response) => throw new NotImplementedException();",
+                                        "hints": [
+                                            "Look at StopReason first and never at content length.",
+                                            "MaxTokens is a different outcome from Refusal and needs a different fix."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Refusals and fallback",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Refusal responses",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/reference/responses",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Refusal categories",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/reference/categories",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Refusals and fallback pricing",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/pricing",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "19.1.1.1.2",
+                                    "level": "subsection",
+                                    "title": "What to tell the user",
+                                    "parentId": "19.1.1.1",
+                                    "explanation": "The person at the screen does not care about stop reasons. They need to know that **nothing was done**, whether **trying again can help**, and what to do instead. Design that message as a product state, with the same care as \"payment declined\".\n\n**What to show.** The explanation field is written for display, but it can be null and you do not control its wording. A sensible default is your own message that fits the feature, with the explanation added only where your audience benefits from it, such as an internal developer tool.\n\n**What not to show:**\n\n- the partial text of a response that was declined partway through\n- the category as an accusation. A benign request about server hardening can be declined as cyber\n- a \"Retry\" button that resends the same conversation, which usually fails again\n\n**What to offer.** A refusal ends that turn, so give a path forward:\n\n1. Let the user edit the message, and remove the declined turn from the history you send next.\n2. Offer to start a new conversation.\n3. For benign work that keeps being declined, offer a human route: a support queue or a manual form.\n\n**Streaming** needs a decision in advance. Tokens may already be on screen when the refusal arrives. Either your interface can mark the answer as withdrawn and remove it, or you buffer the answer and show it only after the stop reason, giving up the fast first token. Pick per feature. A chat window can retract; a system that posts to a customer by email must buffer.\n\n**Automated pipelines** have no user to read a message. A document processor should record the item as refused with its category and request ID, move on, and put it in a queue someone reads. Writing an empty summary into a database is the worst outcome, because it looks like data.\n\n**Internally**, log the category, the model, whether output had started and the request ID, without the user's text unless your data policy allows it. A rise in refusals after a prompt change is a bug in your prompt. One case is specific: **reasoning_extraction** is usually triggered by asking the model to write out its reasoning in the answer, and the fix is to change the prompt, not to switch models.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Turn a refusal into a product state",
+                                            "language": "csharp",
+                                            "code": "using Anthropic.Models.Messages;\n\npublic record Reply(string Text, bool Declined, bool CanRephrase);\n\npublic static class Replies\n{\n    public static Reply From(Message response)\n    {\n        if (response.StopReason != StopReason.Refusal)\n        {\n            var parts = new List<string>();\n            foreach (var block in response.Content)\n                if (block.TryPickText(out var text))\n                    parts.Add(text.Text);\n            return new Reply(string.Concat(parts), false, false);\n        }\n\n        // Your own wording; partial content is dropped on purpose.\n        return new Reply(\n            \"I can't help with that request. Nothing was changed. \"\n            + \"You can rephrase it, or send it to our support team.\",\n            Declined: true,\n            CanRephrase: true);\n    }\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Keeping the declined turn in the history. Every later turn is then likely to be declined too.",
+                                        "Saving a partial or empty answer as if it were a result, which silently corrupts downstream data.",
+                                        "Telling the user they broke a rule. Classifiers can decline harmless requests, and the message damages trust."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Specify the user interface states of one of your features for a refusal before output and for a refusal during streaming.",
+                                        "starterCode": "State | What the user sees | What goes into history | What is logged",
+                                        "hints": [
+                                            "Decide whether this feature can retract text it has already shown.",
+                                            "Name the place where a benign but declined request ends up."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Refusals and fallback",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Refusal responses",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/reference/responses",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Refusal categories",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/reference/categories",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "id": "19.1.2",
+                    "level": "topic",
+                    "title": "Fallback Models",
+                    "parentId": "19.1",
+                    "children": [
+                        {
+                            "id": "19.1.2.1",
+                            "level": "section",
+                            "title": "Recovering",
+                            "parentId": "19.1.2",
+                            "children": [
+                                {
+                                    "id": "19.1.2.1.1",
+                                    "level": "subsection",
+                                    "title": "Server-side and client-side fallback",
+                                    "parentId": "19.1.2.1",
+                                    "explanation": "**Fallback** means sending a declined request to another model. Each model has its own safeguards, so another one can often answer. It reacts only to a classifier refusal: rate limits, overload and server errors come back as usual and need your retry handling.\n\nYou have three ways to do it:\n\n1. **Server-side fallback** (beta): add fallbacks to the request. The API retries inside the same call and returns one response. It needs the server-side-fallback-2026-07-01 beta, and it is offered on the Claude API and on Anthropic-managed Claude on Google Cloud.\n2. **Client-side fallback** (beta): a handler in the SDK retries for you. Use it where the API cannot, such as Amazon Bedrock or Microsoft Foundry.\n3. **Your own retry**, when the choice of model depends on application logic.\n\nFor the server side, **fallbacks: \"default\"** lets the API pick a model by refusal category, and Anthropic can change that routing. A list of one to three models gives you control; each entry must be a permitted fallback for the requested model, and the request must be valid for every entry before anything runs.\n\nSome declines do not move. A reasoning_extraction refusal has no recommended model, and on Claude Opus 5.6 and Sonnet 5.6 server-side fallback never retries general_harms or reasoning_extraction. Claude Haiku 5.5 has no permitted fallback models at all. The fallback model can decline too. So a fallback setup still needs the refusal handling from the previous topic.\n\n**Where it does not reach:** the Batches API rejects fallbacks, so refused items in a batch come back as succeeded results with stop_reason refusal, and you resubmit them yourself. Server-side fallback also covers one request only, not model calls made by your tools.\n\nThe response tells you what happened. The top-level **model** is the one that answered, a **fallback** content block marks each handover, and usage.iterations lists every attempt, with a fallback_message entry when a fallback model ran.\n\nThe choice is a trade: server-side is one round trip and no code, client-side works on more platforms, and a hand-written retry gives control at the price of keeping permitted-model rules up to date yourself.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Server-side fallback",
+                                            "language": "csharp",
+                                            "code": "using Anthropic;\nusing Anthropic.Models.Beta.Messages;\nusing Anthropic.Models.Beta;\nusing Anthropic.Models.Messages;\n\nAnthropicClient client = new();\n\nvar response = await client.Beta.Messages.Create(new()\n{\n    Model = Model.ClaudeOpus5_6,\n    MaxTokens = 1024,\n    Fallbacks = new Default(),\n    Messages = [new BetaUserMessageParam { Content = \"How do I harden an SSH server?\" }],\n    Betas = [AnthropicBeta.ServerSideFallback2026_07_01],\n});\n\n// The model that actually answered, not necessarily the one you asked for.\nConsole.WriteLine($\"{response.Model.Raw()} {response.StopReason?.Raw()}\");"
+                                        },
+                                        {
+                                            "title": "Client-side fallback in the SDK",
+                                            "language": "csharp",
+                                            "code": "using Anthropic;\nusing Anthropic.Helpers;\nusing Anthropic.Models.Messages;\n\nAnthropicClient client = new()\n{\n    Handlers =\n    [\n        // Applies to the beta Messages methods of this client.\n        new BetaRefusalFallbackHandler { Fallbacks = [new(Model.ClaudeOpus4_8)] },\n    ],\n};"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Expecting fallback to cover 429 or 529 errors. It only reacts to classifier refusals.",
+                                        "Combining server-side fallbacks with the SDK fallback handler on one client. The SDK raises an error.",
+                                        "Dropping refusal handling because fallback exists, although the last model in the chain can decline."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Choose a fallback design for a service that runs on two platforms and also uses nightly batches.",
+                                        "starterCode": "Path | Platform | Mechanism | What happens to a refusal that remains",
+                                        "hints": [
+                                            "Batches need a separate resubmission step.",
+                                            "Check which mechanism each platform supports."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Refusals and fallback",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Server-side fallback",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/server-side-fallback",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Server-side fallback requests",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/server-side-fallback/requests",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Client-side fallback",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/client-side-fallback",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Fallback models",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/reference/fallback-models",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Server-side fallback responses",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/server-side-fallback/responses",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "19.1.2.1.2",
+                                    "level": "subsection",
+                                    "title": "Cost and behaviour of a switch",
+                                    "parentId": "19.1.2.1",
+                                    "explanation": "A fallback changes **which model serves your user**, and with it cost, latency and behaviour.\n\n**Cost.** A retry is a separate charge at the fallback model's prices, added to the charge for the refusal if that one was billed. **Prompt caches belong to one model**, so the fallback model cannot read what the first model cached. It writes the whole conversation to its own cache, which for a long agent session is the expensive part. **Fallback credit** softens this: the tokens the refused request read from its cache are billed to the retry at the cache read price instead of the write price. Server-side and client-side fallback apply it for you. A hand-written retry must send the credit token from the refusal, promptly, because the credit expires after about five minutes.\n\n**Behaviour.** The fallback model may be less capable, has its own default effort, and may support different settings. It also cannot read the thinking blocks of the model that declined, so it answers without that reasoning. With streaming, a refusal partway through means the first model's partial output is not continued; the fallback starts again.\n\n**Stickiness.** After a server-side fallback, later requests in the same conversation can go straight to the fallback model for about an hour. That saves an attempt that would likely be declined, but it also means turns are served by a different model without any refusal in that turn. A response served this way has a fallback_message entry in usage.iterations and no fallback block.\n\nSo treat the fallback path as a **second supported configuration**:\n\n- run your evaluation set against the fallback model too\n- log the requested and the serving model on every call\n- track the share of traffic that falls back, by feature\n- price the feature with that share included\n\nA useful alarm: a feature whose fallback rate jumps after a model upgrade. A newer model can have different safeguards from the one it replaces, so a prompt that was fine before can now be declined, and users would only notice that answers got slower and different.\n\nWhere the feature cannot tolerate a weaker answer, such as generating a migration script that runs automatically, choose to show the refusal and route to a person over silently switching.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Record which model served a request",
+                                            "language": "csharp",
+                                            "code": "using Anthropic.Models.Beta.Messages;\n\npublic static class ServingModel\n{\n    public static string Describe(string requested, BetaMessage response)\n    {\n        var served = response.Model.Raw();\n        var switched = served != requested;\n        var usage = response.Usage;\n\n        return $\"requested={requested} served={served} fallback={switched} \"\n            + $\"cacheRead={usage.CacheReadInputTokens} \"\n            + $\"cacheWrite={usage.CacheCreationInputTokens}\";\n    }\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Estimating cost from the requested model only. The bill follows the serving model and includes billed refusals.",
+                                        "Testing only the primary model, so the first time the fallback's format differs is in production.",
+                                        "Assuming the prompt cache carries over. A long conversation pays for a new cache on the fallback model."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Estimate the extra monthly cost if 0.5% of requests of a long-context feature fall back.",
+                                        "starterCode": "requests/month:\ncached input tokens per request:\nfallback share: 0.5%\ncost with credit:\ncost without credit:",
+                                        "hints": [
+                                            "The difference between cache write and cache read price is what the credit saves.",
+                                            "Add the refusal itself only for categories and stages that are billed."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Fallback credit pricing",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/fallback-credit/pricing",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Server-side fallback requests",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/server-side-fallback/requests",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Server-side fallback responses",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/server-side-fallback/responses",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Refusals and fallback pricing",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/pricing",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Fallback models",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback/reference/fallback-models",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "id": "19.2",
+            "level": "lesson",
+            "title": "Changing Models and Prompts",
+            "goal": "Upgrade models and prompts without surprising your users.",
+            "parentId": "19",
+            "children": [
+                {
+                    "id": "19.2.1",
+                    "level": "topic",
+                    "title": "Prompt Versioning",
+                    "parentId": "19.2",
+                    "children": [
+                        {
+                            "id": "19.2.1.1",
+                            "level": "section",
+                            "title": "Prompts as code",
+                            "parentId": "19.2.1",
+                            "children": [
+                                {
+                                    "id": "19.2.1.1.1",
+                                    "level": "subsection",
+                                    "title": "Versioning and reviewing prompts",
+                                    "parentId": "19.2.1.1",
+                                    "explanation": "A production prompt is **code that changes behaviour**. It needs the same controls as code: a single source, a history, review and tests. The failure to avoid is the prompt that someone edits in a database field on a Friday, with no diff and no way back.\n\n**Keep prompts in the repository**, next to the code that uses them. A prompt depends on the code: which variables are filled in, which tools exist, which format the parser expects. Changing them in one pull request keeps them consistent. A prompt store outside the repository is reasonable when non-engineers must edit text, but then it needs its own versions, review and a validation step.\n\n**Version the whole call, not only the text.** Behaviour depends on:\n\n- the system prompt and any message templates\n- the model ID\n- effort, max tokens and thinking settings\n- the tool definitions and output schema\n\nPut these in one configuration object with a version, and log that version with every response. When a user reports a strange answer, you can then reproduce it. Model IDs are pinned snapshots, so the ID in your configuration keeps meaning the same model.\n\n**Review** a prompt change like a code change, with one addition: reading a diff tells you little about its effect. A reworded sentence can fix one case and break five. So the review should show **evaluation results** for the old and new version on the same test set, including examples whose output changed.\n\n**Keep the template and the data apart.** Fill variables through one function, with user content in clearly marked sections, never by concatenating it into instructions. This helps against injection and keeps the stable part of the prompt identical across requests, which prompt caching needs. A timestamp at the top of the system prompt breaks the cache on every call.\n\n**Limits.** A version number does not make output deterministic; the same version can answer differently twice. It tells you which configuration was used, which is what you need to compare distributions of results. Also record the evaluation set's version, or two scores cannot be compared.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "One object for everything that shapes a call",
+                                            "language": "csharp",
+                                            "code": "using System.Security.Cryptography;\nusing System.Text;\n\nvar config = new PromptConfig(\n    Name: \"ticket-triage\",\n    Model: \"claude-sonnet-5-6\",\n    MaxTokens: 1024,\n    System: \"You classify support tickets. Answer with one category name.\");\n\n// Log this value with every response.\nConsole.WriteLine($\"{config.Name}@{config.Version}\");\n\npublic record PromptConfig(string Name, string Model, int MaxTokens, string System)\n{\n    public string Version =>\n        Convert.ToHexString(SHA256.HashData(\n            Encoding.UTF8.GetBytes($\"{Model}|{MaxTokens}|{System}\")))[..12];\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Versioning the prompt text but not the model and settings, so a logged version cannot reproduce the behaviour.",
+                                        "Approving a prompt change from the diff alone, without results on a test set.",
+                                        "Building the system prompt with timestamps or IDs at the start, which defeats prompt caching."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Turn one inline prompt of your project into a versioned configuration and add its version to your logs.",
+                                        "starterCode": "public record PromptConfig(string Name, string Model, int MaxTokens, string System);",
+                                        "hints": [
+                                            "Include tool definitions in the hash if the call uses tools.",
+                                            "A content hash cannot be forgotten, unlike a hand-bumped number."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Model IDs and versioning",
+                                            "url": "https://platform.claude.com/docs/en/about-claude/models/model-ids-and-versions",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Define success criteria and build evaluations",
+                                            "url": "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "19.2.1.1.2",
+                                    "level": "subsection",
+                                    "title": "Rolling out and rolling back",
+                                    "parentId": "19.2.1.1",
+                                    "explanation": "Offline evaluations reduce risk, but real users send things your test set does not contain. A prompt change should therefore reach production **in steps**, and be reversible in seconds.\n\n**Separate release from deployment.** Ship both the old and the new configuration in the application and select one with a flag. Rolling back is then a flag change, not a build. This also works when the new prompt needs new code: keep the old path until the new one has proved itself.\n\nA typical rollout:\n\n1. **Shadow**: run the new configuration on a copy of real requests without showing the result. You pay for the extra calls, and it is only safe if the calls have no side effects, so disable tools that write.\n2. **Canary**: serve a small share of users and compare.\n3. **Ramp**: widen while the numbers hold.\n4. **Clean up**: remove the old version after a set period.\n\n**Assign by user or conversation, not by request.** A conversation that switches prompts halfway has a history produced under other instructions, and it also starts a new prompt cache. Hash a stable ID into a bucket, so the same person stays on the same side.\n\n**Decide the stop conditions before you start.** Useful signals are the refusal rate, stop_reason max_tokens, parse or schema failures, tool errors, tokens and latency per request, and a graded sample of answers. Behavioural measures such as how often users rephrase or give up are slower but closer to what matters. Small canaries see common failures; a problem that hits one request in a thousand needs volume or targeted cases in your test set.\n\n**Watch for state that outlives the rollback.** If the new prompt wrote summaries into a database, those remain after you flip the flag. Record the configuration version on stored output, so you can find and regenerate it.\n\nThe trade-off is operational weight. For an internal tool with ten users, a reviewed change and a quick revert is enough. For a feature that answers customers, the extra machinery is cheaper than one bad afternoon.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Stable assignment to a rollout bucket",
+                                            "language": "csharp",
+                                            "code": "using System.Security.Cryptography;\nusing System.Text;\n\n// Read the percentage from a flag store so it can change without a deploy.\nint newPromptPercent = 5;\n\nConsole.WriteLine(Pick(\"customer-4711\", newPromptPercent));\n\nstatic string Pick(string stableId, int percent)\n{\n    var hash = SHA256.HashData(Encoding.UTF8.GetBytes(\"triage-v2:\" + stableId));\n    var bucket = BitConverter.ToUInt32(hash) % 100;\n    return bucket < percent ? \"triage@v2\" : \"triage@v1\";\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Using string.GetHashCode for buckets. It differs between processes in .NET, so users flip between versions.",
+                                        "Shadowing calls that can use write tools, which duplicates real actions.",
+                                        "Rolling back the prompt but leaving the stored output it produced."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Write a rollout plan for a prompt change with stop conditions and the rollback step.",
+                                        "starterCode": "Stage | Share | Duration | Stop if",
+                                        "hints": [
+                                            "Name the metric, the threshold and who looks at it.",
+                                            "Say what happens to data written by the new version."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Define success criteria and build evaluations",
+                                            "url": "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Model IDs and versioning",
+                                            "url": "https://platform.claude.com/docs/en/about-claude/models/model-ids-and-versions",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "id": "19.2.2",
+                    "level": "topic",
+                    "title": "Model Upgrades",
+                    "parentId": "19.2",
+                    "children": [
+                        {
+                            "id": "19.2.2.1",
+                            "level": "section",
+                            "title": "Migration",
+                            "parentId": "19.2.2",
+                            "children": [
+                                {
+                                    "id": "19.2.2.1.1",
+                                    "level": "subsection",
+                                    "title": "Deprecations and migration guides",
+                                    "parentId": "19.2.2.1",
+                                    "explanation": "Models have a **lifecycle**, and an application that ignores it will one day stop working. Anthropic uses four states:\n\n- **Active**: fully supported and recommended.\n- **Legacy**: no more updates, and may be deprecated later.\n- **Deprecated**: still works, has a recommended replacement and a retirement date.\n- **Retired**: requests fail. On the Claude API the Messages API returns 404 not_found_error.\n\nFor publicly released models you get **at least 60 days of notice** before retirement, by email to customers with active deployments on the Claude API and on the deprecations page. Partner-operated platforms, such as Amazon Bedrock and Google-managed Claude on Google Cloud, set **their own dates**. Sixty days is not long if the upgrade needs code changes, evaluation and a staged rollout, so treat a new release as the start of your work, not the deprecation notice.\n\n**Know what you use.** Keep model IDs in configuration, not scattered through code, and check the Console's usage export, which breaks usage down by API key and model. It finds the forgotten cron job that your search of the main repository will miss.\n\n**A new model is not a drop-in replacement.** Read the migration guide for your source and target. Moving to Claude Opus 5.6 shows the kind of change to expect: requests that worked before can return **400 errors**.\n\n- thinking cannot be disabled, and thinking budgets are rejected\n- forced tool use is not supported\n- sampling parameters and prefilled answers are rejected\n- editing earlier turns of a conversation returns an error by default\n\nOther changes are silent and therefore more dangerous: a different **default effort**, responses that can start with thinking blocks, so code that reads content[0] as text breaks, and different token counts for the same text, which affects budgets and max_tokens.\n\nBecause failures can be loud or silent, test both: a request-shape test that sends every distinct call your application makes to the new model, then a quality comparison, which the next subsection covers.\n\nAlso check non-technical conditions. Some newer models have data retention requirements that an organization with a zero data retention arrangement must meet first.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Fail fast on a model that is no longer available",
+                                            "language": "bash",
+                                            "code": "# Run in a scheduled job against every model ID in your configuration.\nfor model in claude-sonnet-5-6 claude-haiku-5-5; do\n  # A retired or misspelled ID answers 404.\n  curl -s -o /dev/null -w \"$model %{http_code}\\n\" \\\n    https://api.anthropic.com/v1/models/$model \\\n    -H \"x-api-key: $ANTHROPIC_API_KEY\" \\\n    -H \"anthropic-version: 2026-10-21\"\ndone"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Waiting for the deprecation email before testing the successor, which leaves little room for code changes.",
+                                        "Reading content[0] as the answer. A response can begin with a thinking block.",
+                                        "Assuming partner platforms retire models on the same day as the Claude API."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Make an inventory of every place your organisation calls a model, with its ID, owner and platform.",
+                                        "starterCode": "Service | Model ID | Platform | Parameters that may break | Owner",
+                                        "hints": [
+                                            "Include scripts, scheduled jobs and notebooks.",
+                                            "Note tool_choice, thinking and sampling settings."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Model deprecations",
+                                            "url": "https://platform.claude.com/docs/en/about-claude/model-deprecations",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Claude Opus 5.6 migration guide",
+                                            "url": "https://platform.claude.com/docs/en/models/opus-5-6/migration-guide",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Model IDs and versioning",
+                                            "url": "https://platform.claude.com/docs/en/about-claude/models/model-ids-and-versions",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "19.2.2.1.2",
+                                    "level": "subsection",
+                                    "title": "Comparing old and new on your test set",
+                                    "parentId": "19.2.2.1",
+                                    "explanation": "\"The new model is better\" is a claim about averages. Your question is whether it is better **on your tasks, with your prompts, at your budget**. The only way to know is to run both on the same inputs and compare.\n\n**Build the set from reality.** Sample real requests, add the hard cases you have fixed before, and include inputs that should be declined or should get \"I don't know\". Remove personal data as your policy requires. Keep the set stable while you compare, or the scores mean nothing.\n\n**Compare configurations, not only model IDs.** A fair test lets the new model use settings that suit it. Start with your current prompt to see what breaks, then adjust. Prompts often carry workarounds for an old model's weaknesses, and they can make a newer model worse. Try more than one **effort** level, since defaults differ and effort trades quality for tokens and latency.\n\n**Measure several things at once:**\n\n- quality, by code checks where possible and a model grader where not\n- failures: refusals, truncation, invalid output, wrong tool calls\n- input and output tokens, and therefore cost per task\n- latency, including time to first token\n\n**Look at the pairs, not only the totals.** Two models can both score 90% and fail on different cases. List the cases that went from pass to fail, and read them. These regressions decide whether you can ship.\n\n**Handle noise.** Output varies between runs. Run important cases several times, and do not read a two-point difference on fifty cases as progress.\n\n**Grade blind.** A grader, human or model, should not know which answer came from which model, and the order should be randomised. Check a model grader against human judgments before you rely on it.\n\nFor large sets the **Batches API** halves the price when you do not need answers immediately. Keep the results with the model ID, configuration version and set version, so the next upgrade starts from a baseline instead of from nothing.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Find the regressions between two runs",
+                                            "language": "csharp",
+                                            "code": "var before = new Dictionary<string, bool> { [\"refund\"] = true, [\"sso\"] = false, [\"pdf\"] = true };\nvar after = new Dictionary<string, bool> { [\"refund\"] = false, [\"sso\"] = true, [\"pdf\"] = true };\n\nvar regressions = before.Keys.Where(k => before[k] && !after[k]).ToList();\nvar fixes = before.Keys.Where(k => !before[k] && after[k]).ToList();\n\n// Equal totals can hide a change in which cases fail.\nConsole.WriteLine($\"passed: {before.Values.Count(v => v)} -> {after.Values.Count(v => v)}\");\nConsole.WriteLine($\"regressed: {string.Join(\", \", regressions)}\");\nConsole.WriteLine($\"fixed: {string.Join(\", \", fixes)}\");"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Comparing only average scores, which hides new failures that matter more than the gains.",
+                                        "Judging the new model with a prompt full of workarounds for the old one.",
+                                        "Letting the grader see which model wrote each answer."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Design the comparison for your next model upgrade, including the ship criteria.",
+                                        "starterCode": "Cases:\nMetrics:\nRuns per case:\nShip if:",
+                                        "hints": [
+                                            "Write the criteria before you see any results.",
+                                            "Include cost and latency limits, not only quality."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Define success criteria and build evaluations",
+                                            "url": "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Claude Opus 5.6 migration guide",
+                                            "url": "https://platform.claude.com/docs/en/models/opus-5-6/migration-guide",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Models overview",
+                                            "url": "https://platform.claude.com/docs/en/models/overview",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "id": "19.3",
+            "level": "lesson",
+            "title": "Observability",
+            "goal": "See what every model call did, cost and why it failed.",
+            "parentId": "19",
+            "children": [
+                {
+                    "id": "19.3.1",
+                    "level": "topic",
+                    "title": "Tracing Model Calls",
+                    "parentId": "19.3",
+                    "children": [
+                        {
+                            "id": "19.3.1.1",
+                            "level": "section",
+                            "title": "What to record",
+                            "parentId": "19.3.1",
+                            "children": [
+                                {
+                                    "id": "19.3.1.1.1",
+                                    "level": "subsection",
+                                    "title": "Request IDs, usage and latency",
+                                    "parentId": "19.3.1.1",
+                                    "explanation": "When a user says \"the assistant was slow and wrong yesterday at three\", you need a record that answers: which request, which model, what it cost, why it stopped and how long it took.\n\n**Request ID.** Every API response has a **request-id** header, and error bodies carry request_id. Support needs it, so log it on success and on failure. In C# you read it from a successful call through WithRawResponse.\n\n**Usage.** The usage object is the billing view of a call:\n\n- input_tokens: input that was not read from or written to the cache\n- cache_creation_input_tokens: input written to the cache\n- cache_read_input_tokens: input read from the cache\n- output_tokens: everything generated, including thinking\n\nSo input_tokens alone understates the prompt when caching is on. The full prompt is the sum of the three input fields.\n\n**Outcome.** Log stop_reason, the requested and the serving model, the refusal category, the number of retries, and your prompt configuration version.\n\n**Latency** needs more than one number. For streaming, measure **time to first token**, which users feel, and **total time**, which holds resources. Total time grows with output tokens, so compare it per feature, and report percentiles such as p95 instead of averages. Measure in your application too, because queueing, retries and your own tools are invisible to the API.\n\n**Tracing** standardises this. The .NET SDK can emit **OpenTelemetry** spans, using the GenAI semantic conventions, into the observability platform you already run. By default spans hold metadata only; prompts and responses are recorded only if you turn content mode on. The API can also send its own spans, which show what happened inside a request, such as each server tool run.\n\n**Privacy is the main trade-off.** Full prompts make debugging easy and turn your log system into a store of customer data, with wider access and longer retention than the application. A common compromise is metadata for everything and content for a small, consented or redacted sample with a short lifetime. Decide this with whoever owns data protection, not during an incident.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Log request ID, usage and latency",
+                                            "language": "csharp",
+                                            "code": "using System.Diagnostics;\nusing Anthropic;\nusing Anthropic.Models.Messages;\n\nAnthropicClient client = new();\nvar watch = Stopwatch.StartNew();\n\nusing var raw = await client.WithRawResponse.Messages.Create(new MessageCreateParams\n{\n    Model = Model.ClaudeSonnet5_6,\n    MaxTokens = 512,\n    Messages = [new UserMessageParam { Content = \"Summarise our retry policy.\" }],\n});\nvar message = await raw.Deserialize();\n\nvar u = message.Usage;\nvar prompt = u.InputTokens + (u.CacheCreationInputTokens ?? 0) + (u.CacheReadInputTokens ?? 0);\nConsole.WriteLine(\n    $\"id={raw.RequestID} model={message.Model.Raw()} stop={message.StopReason?.Raw()} \"\n    + $\"prompt={prompt} output={u.OutputTokens} ms={watch.ElapsedMilliseconds}\");"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Reading input_tokens as the prompt size while caching is on, which hides most of the tokens.",
+                                        "Logging full prompts by default, which copies customer data into systems with weaker controls.",
+                                        "Reporting average latency, which hides the slow tail that users complain about."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Define the log record your service writes for each model call.",
+                                        "starterCode": "request_id, feature, model_requested, model_served, config_version, ...",
+                                        "hints": [
+                                            "Include a field that links the call to the user action.",
+                                            "Say which fields may contain personal data."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Claude API errors",
+                                            "url": "https://platform.claude.com/docs/en/api/errors",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "OpenTelemetry tracing for the Claude API",
+                                            "url": "https://platform.claude.com/docs/en/manage-claude/opentelemetry",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Get Anthropic SDK spans",
+                                            "url": "https://platform.claude.com/docs/en/manage-claude/opentelemetry/sdk",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "19.3.1.1.2",
+                                    "level": "subsection",
+                                    "title": "Traces across a tool loop",
+                                    "parentId": "19.3.1.1",
+                                    "explanation": "One user action is rarely one model call. A tool loop may call the model six times, run eight tools and retry one of them. A list of unrelated requests cannot tell you why the whole thing took forty seconds. You need a **trace**: one tree per user action, with a **span** for each step.\n\nA useful shape:\n\n- a root span for the task, with feature, user-action ID and final outcome\n- a child span for each model request, with model, tokens, stop_reason and request ID\n- a child span for each tool execution, with tool name, duration, success and the **tool_use id**\n\nThe tool_use id links the model's request to your execution and to the tool_result you send back.\n\nIn .NET this fits **ActivitySource**: start an activity around the loop, and the SDK's spans and your tool spans nest inside it. The SDK traces tools run by its tool runner; tools you execute in a hand-written loop are yours to instrument. Across services, propagate the trace context so a tool that calls another service stays in the same trace. A conversation ID links several traces of one chat.\n\n**What a trace reveals** that counters do not:\n\n- a loop that calls the same tool with the same arguments, which means the result did not tell the model what it needed\n- input tokens that grow with every turn, because large tool results stay in the history\n- time spent in your tools rather than in the model\n- a cache read that drops to zero after a change to tools or system prompt\n\n**Record the limits too**: iteration count, and whether the loop ended on end_turn, your step limit, a timeout, a refusal or a budget. \"Stopped at 20 steps\" must be distinguishable from success.\n\n**Cost of tracing.** Agent traces are large. Keep metadata for all of them, and keep content for errors and a sample. Sample whole traces, never single spans, or you get trees with holes. Treat arguments and results as sensitive: a tool result can contain a whole customer record.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Spans around a hand-written tool loop",
+                                            "language": "csharp",
+                                            "code": "using System.Diagnostics;\n\nvar source = new ActivitySource(\"Shop.Assistant\");\nusing var listener = new ActivityListener\n{\n    ShouldListenTo = _ => true,\n    Sample = (ref ActivityCreationOptions<ActivityContext> _) =>\n        ActivitySamplingResult.AllData,\n};\nActivitySource.AddActivityListener(listener);\n\nusing var task = source.StartActivity(\"answer_order_question\");\n\nusing (var tool = source.StartActivity(\"execute_tool get_order\"))\n{\n    tool?.SetTag(\"gen_ai.tool.name\", \"get_order\");\n    tool?.SetTag(\"gen_ai.tool.call.id\", \"toolu_01Example\");\n    // Run the tool here; record failure, not the customer data.\n    tool?.SetStatus(ActivityStatusCode.Ok);\n}\n\ntask?.SetTag(\"agent.iterations\", 2);\ntask?.SetTag(\"agent.ended\", \"end_turn\");\nConsole.WriteLine(task?.TraceId);"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Logging each model call on its own, so nobody can reconstruct why one task was slow or expensive.",
+                                        "Not recording how the loop ended, so hitting the step limit looks like success.",
+                                        "Sampling individual spans, which leaves traces with missing steps."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Sketch the span tree for a task with two model calls and three tools, with the attributes of each span.",
+                                        "starterCode": "task\n  model call 1\n  tool ...\n  model call 2",
+                                        "hints": [
+                                            "Decide which attribute connects a tool span to the model's request.",
+                                            "Mark which attributes may hold sensitive data."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "OpenTelemetry tracing for the Claude API",
+                                            "url": "https://platform.claude.com/docs/en/manage-claude/opentelemetry",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Get Anthropic SDK spans",
+                                            "url": "https://platform.claude.com/docs/en/manage-claude/opentelemetry/sdk",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "id": "19.3.2",
+                    "level": "topic",
+                    "title": "Quality and Cost Monitoring",
+                    "parentId": "19.3",
+                    "children": [
+                        {
+                            "id": "19.3.2.1",
+                            "level": "section",
+                            "title": "In production",
+                            "parentId": "19.3.2",
+                            "children": [
+                                {
+                                    "id": "19.3.2.1.1",
+                                    "level": "subsection",
+                                    "title": "Sampling and grading live output",
+                                    "parentId": "19.3.2.1",
+                                    "explanation": "A service that returns 200 in two seconds can still be giving wrong answers. Latency and error rate say nothing about **quality**, so you have to read and grade output from production.\n\n**Sampling.** Grading everything is expensive and rarely needed. Combine:\n\n- a **random sample**, which gives an unbiased estimate of quality\n- **targeted samples**: negative feedback, retries, refusals, very long answers, new features\n- a minimum per segment, so a small but important customer group is not invisible\n\nKeep the two kinds apart in your numbers. A score computed on complaints is not the quality of your product.\n\n**Grading.** Use the cheapest method that is trustworthy:\n\n1. **Code checks** on every sample: valid format, cited document exists, no forbidden content.\n2. **A model grader** with a written rubric for judgments such as \"answers the question\" or \"claims are supported by the sources\".\n3. **Humans** for a smaller set, to check the grader and to find problems the rubric does not name.\n\nA model grader is itself a prompt and needs its own testing. Give it the rubric, the input and the evidence the answer should rest on. Without the evidence it rewards confident, fluent text. Ask for a verdict in a fixed format, keep criteria separate instead of one \"quality\" score, and compare its verdicts with human ones regularly. Pin its model and rubric version, or a change in the grader looks like a change in your product.\n\n**Run it off the request path**, asynchronously, so grading adds no latency. The Batches API fits and costs half.\n\n**Close the loop.** Every confirmed failure becomes a case in your offline test set. That is how the set stops reflecting only what you imagined.\n\n**Limits.** Sampling misses rare severe failures; guard those with code checks on every response. Production data is customer data, so grading it must be covered by your data policy, with access control and deletion. And a score without a sample size is noise: show both, and alert on a change only when there is enough data to mean something.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Choose what to grade",
+                                            "language": "csharp",
+                                            "code": "var rng = new Random(42);\n\nvar reason = SampleReason(thumbsDown: false, refused: false, roll: rng.NextDouble());\nConsole.WriteLine(reason ?? \"not sampled\");\n\n// Store the reason so random and targeted scores are reported separately.\nstatic string? SampleReason(bool thumbsDown, bool refused, double roll)\n{\n    if (thumbsDown) return \"feedback\";\n    if (refused) return \"refusal\";\n    return roll < 0.02 ? \"random\" : null;\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Mixing complaints and random samples into one score, which makes the number meaningless.",
+                                        "Giving the grader only the answer, so it cannot tell a supported claim from a confident invention.",
+                                        "Changing the grader's model or rubric without a new baseline."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Write a grading rubric with three separate pass or fail criteria for one feature.",
+                                        "starterCode": "Criterion | Pass when | Evidence the grader receives",
+                                        "hints": [
+                                            "Each criterion should be decidable without taste.",
+                                            "Plan who checks the grader against human judgment."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Define success criteria and build evaluations",
+                                            "url": "https://platform.claude.com/docs/en/test-and-evaluate/develop-tests",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "19.3.2.1.2",
+                                    "level": "subsection",
+                                    "title": "Alerts on cost, errors and refusals",
+                                    "parentId": "19.3.2.1",
+                                    "explanation": "Monitoring that nobody is told about is an archive. Define the few signals that should wake someone, and the ones that only belong on a dashboard.\n\n**Cost.** A runaway agent loop or a prompt change that stops caching can multiply spend within hours. Watch cost per feature and per task, not only the total, and compare with the same time last week. Also watch the **cache hit share**: cache_read tokens divided by all input tokens. A sudden drop usually means something changed near the start of the prompt. Your own counters from the usage field react in seconds. The organisation's usage and cost reports are authoritative but lag, typically by a few hours, so they reconcile; they do not alarm. Workspace spend limits are the backstop.\n\n**Errors.** Separate them, because each needs a different response:\n\n- **429**: your rate or spend limit. Check which; a spend cap does not clear by waiting.\n- **529** and 5xx: service trouble. Back off, degrade, fail over.\n- **400**: your bug, often after a deploy or a model change.\n- **401** and 403: a key expired or lost access.\n\nCount final failures and also retries. The SDK retries twice by default, so a service can be in trouble while your error rate still looks fine, only slower.\n\n**Refusals and truncation** never appear as errors. Alert on the rate of stop_reason refusal and max_tokens per feature. Also track the share served by a fallback model.\n\n**Making alerts usable:**\n\n1. Alert on rates with a minimum request count, so two failures at night do not page anyone.\n2. Alert on change from a baseline as well as on fixed limits.\n3. Put the feature, model, configuration version and last deploy in the alert.\n4. Give each alert an action: roll back the prompt, disable the feature, raise a limit.\n\nTest the path once by forcing a failure. An alert that has never fired may be wired to nothing.\n\nFinally, decide what the application does when you are over budget or the API is down: queue, use a cheaper path, or switch the feature off cleanly. An alert only tells you; the degraded mode protects the user.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Count outcomes with .NET metrics",
+                                            "language": "csharp",
+                                            "code": "using System.Diagnostics.Metrics;\n\nvar meter = new Meter(\"Shop.Assistant\");\nvar outcomes = meter.CreateCounter<long>(\"llm.requests\");\nvar tokens = meter.CreateCounter<long>(\"llm.tokens\");\n\nRecord(\"search\", \"claude-sonnet-5-6\", \"refusal\", 0);\nConsole.WriteLine(\"recorded\");\n\n// Keep tag values few: no user IDs or request IDs in metrics.\nvoid Record(string feature, string model, string outcome, long cacheRead)\n{\n    KeyValuePair<string, object?>[] tags =\n        [new(\"feature\", feature), new(\"model\", model), new(\"outcome\", outcome)];\n    outcomes.Add(1, tags);\n    tokens.Add(cacheRead, new(\"feature\", feature), new(\"kind\", \"cache_read\"));\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Alerting only on HTTP errors, which misses refusals and truncated answers.",
+                                        "Using delayed billing reports as the only cost alarm.",
+                                        "Putting user or request IDs into metric tags, which explodes the number of time series."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Write five alerts for your service, each with threshold, minimum volume and the action to take.",
+                                        "starterCode": "Signal | Condition | Minimum requests | Action",
+                                        "hints": [
+                                            "One alert should cover cost per task.",
+                                            "Say which alerts page and which only open a ticket."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Claude API errors",
+                                            "url": "https://platform.claude.com/docs/en/api/errors",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Usage and Cost Analytics API",
+                                            "url": "https://platform.claude.com/docs/en/manage-claude/usage-cost-analytics-api",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Workspaces",
+                                            "url": "https://platform.claude.com/docs/en/manage-claude/workspaces",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "id": "19.4",
+            "level": "lesson",
+            "title": "Administering the Platform",
+            "goal": "Separate teams and environments and see who spends what.",
+            "parentId": "19",
+            "children": [
+                {
+                    "id": "19.4.1",
+                    "level": "topic",
+                    "title": "Workspaces and Admin APIs",
+                    "parentId": "19.4",
+                    "children": [
+                        {
+                            "id": "19.4.1.1",
+                            "level": "section",
+                            "title": "Organisation",
+                            "parentId": "19.4.1",
+                            "children": [
+                                {
+                                    "id": "19.4.1.1.1",
+                                    "level": "subsection",
+                                    "title": "Workspaces and keys",
+                                    "parentId": "19.4.1.1",
+                                    "explanation": "An organisation that shares one API key between production, a test system and three developers cannot answer who spent the money, and cannot revoke one user without breaking all. **Workspaces** and well-owned keys fix that.\n\nA **workspace** separates resources, limits and reporting inside one organisation. Typical cuts are by environment (production, staging, development), then by product or team. Each can have:\n\n- its own keys and service accounts\n- **spend limits** and **rate limits** below the organisation's, never above\n- its own usage and cost attribution\n\nEvery organisation has a default workspace that cannot be renamed or archived, and its access follows organisation roles, so keep production out of it. Limits matter for isolation: with a workspace rate limit, a load test in staging cannot consume all the capacity that production needs.\n\n**Key types.** A **personal key** acts as you. A **service account key** acts as a named non-human identity, so it does not stop working when a person leaves. The older **workspace keys** are legacy. A key can be scoped to one workspace or to the organisation; with an organisation scope each request names the workspace in a header. Prefer the narrow scope.\n\nSet an **expiration** when you create a key; it cannot be changed later, and an expired key returns 401. That forces rotation, so rotation must be routine: create the new key, deploy it, confirm traffic moved, delete the old one.\n\n**Admin credentials are different.** An **Admin API key** manages members, workspaces and keys and reads reports, and it cannot call Claude. It is powerful, so keep it out of application servers. Individual accounts cannot create one.\n\n**Archiving a workspace** cannot be undone: its keys are archived within seconds. Treat it like deleting an environment.\n\nWorkspaces are an organisational boundary inside your account, not a substitute for tenant isolation in your application. On some cloud platforms your provider's identity system, not workspace membership, controls who may call.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "List workspaces with an admin credential",
+                                            "language": "bash",
+                                            "code": "# Needs an Admin API key or an org:admin token, never an application key.\ncurl \"https://api.anthropic.com/v1/organizations/workspaces?limit=10\" \\\n  -H \"x-api-key: $ANTHROPIC_ADMIN_KEY\" \\\n  -H \"anthropic-version: 2026-10-21\""
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "One shared key for all environments, which makes attribution and revocation impossible.",
+                                        "Putting an Admin API key on an application server, so one leak exposes the whole organisation.",
+                                        "Archiving a workspace to clean up while a forgotten service still uses one of its keys."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Design the workspaces and keys for two products with production and staging.",
+                                        "starterCode": "Workspace | Who has access | Key type | Spend limit | Rate limit",
+                                        "hints": [
+                                            "Ask what happens to each key when an employee leaves.",
+                                            "Keep production out of the default workspace."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Workspaces",
+                                            "url": "https://platform.claude.com/docs/en/manage-claude/workspaces",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Developer API keys",
+                                            "url": "https://platform.claude.com/docs/en/manage-claude/api-keys",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Admin API keys and tokens",
+                                            "url": "https://platform.claude.com/docs/en/manage-claude/admin-api-keys",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Admin API",
+                                            "url": "https://platform.claude.com/docs/en/manage-claude/admin-api",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "19.4.1.1.2",
+                                    "level": "subsection",
+                                    "title": "Usage and Cost APIs",
+                                    "parentId": "19.4.1.1",
+                                    "explanation": "Your response logs tell you about calls you made. The **usage and cost APIs** tell you what the whole organisation used, including the script a colleague runs on a laptop. Use them for chargeback, budgets and checking your own numbers.\n\nThe current one is the **Usage and Cost Analytics API**, in beta, with two endpoints:\n\n- GET /v1/organizations/analytics/usage: tokens and request counts\n- GET /v1/organizations/analytics/cost: cost in US dollars\n\nBoth take a time range, optional **time buckets** of one minute, hour or day, and **group_by** dimensions such as model, workspace, API key, service tier or **actor**, the identity behind the request. You need an admin credential. The older endpoints under usage_report and cost_report are legacy.\n\n**Mind the freshness.** Each response has **data_refreshed_at**. Usage after that moment is missing or partial. Data typically refreshes within four hours and can take up to 24, so a report that ends \"now\" looks like a drop in usage. Cut your charts at that timestamp, and re-fetch recent days rather than treating the first answer as final. This makes the API unsuitable for minute-level alarms.\n\n**Attribution is designed in advance.** The API can only group by what exists: workspaces, keys and identities. If five features share one key, it cannot split them. Either give features their own keys or workspaces, or compute per-feature cost from your own logs and use the API to **reconcile** the totals. Per-customer cost inside your application always comes from your own records.\n\n**Reconcile deliberately.** Differences come from time zones (buckets are UTC), cache tokens priced differently from plain input, billed refusals, retries, tools with their own charges and traffic you forgot about. A persistent gap is worth an investigation.\n\n**Operationally**, a small scheduled job pulls yesterday and the days before, stores rows keyed by bucket and dimensions, and overwrites on each run, because values can change. That makes it safe to run twice. Availability differs on cloud platforms, so check yours before you build the job.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Daily tokens by model and workspace",
+                                            "language": "bash",
+                                            "code": "curl \"https://api.anthropic.com/v1/organizations/analytics/usage?\\\nstarting_at=2026-12-01T00:00:00Z&ending_at=2026-12-08T00:00:00Z&\\\ntime_bucket_width=1d&group_by[]=model&group_by[]=workspace_id\" \\\n  -H \"x-api-key: $ANTHROPIC_ADMIN_KEY\" \\\n  -H \"anthropic-version: 2026-10-21\" \\\n  -H \"anthropic-beta: analytics-usage-cost-2026-08-24\""
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Charting data past data_refreshed_at, which shows a false drop in usage.",
+                                        "Planning per-feature chargeback while all features share one key.",
+                                        "Appending every fetch to a table, so changed values are counted twice."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Plan a nightly cost report per team, including how you handle late data.",
+                                        "starterCode": "Dimension that identifies a team:\nRange fetched each night:\nRow key:\nReconciliation check:",
+                                        "hints": [
+                                            "Fetch a few past days again and overwrite.",
+                                            "Decide what you do with usage that no team owns."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Usage and Cost Analytics API",
+                                            "url": "https://platform.claude.com/docs/en/manage-claude/usage-cost-analytics-api",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Usage and Cost API (legacy)",
+                                            "url": "https://platform.claude.com/docs/en/manage-claude/usage-cost-api",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Admin API keys and tokens",
+                                            "url": "https://platform.claude.com/docs/en/manage-claude/admin-api-keys",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "id": "19.4.2",
+                    "level": "topic",
+                    "title": "Workload Identity Federation",
+                    "parentId": "19.4",
+                    "children": [
+                        {
+                            "id": "19.4.2.1",
+                            "level": "section",
+                            "title": "Keyless access",
+                            "parentId": "19.4.2",
+                            "children": [
+                                {
+                                    "id": "19.4.2.1.1",
+                                    "level": "subsection",
+                                    "title": "Replacing long-lived keys",
+                                    "parentId": "19.4.2.1",
+                                    "explanation": "A long-lived API key is a **secret that works for anyone who holds it**: from a leaked log, a container image, a laptop backup or a former employee. Rotation reduces the window but does not remove it.\n\n**Workload Identity Federation** removes the stored secret. Your platform already gives a workload a signed identity token (an OIDC JWT): GitHub Actions, Kubernetes, AWS, Google Cloud, Microsoft Entra ID, SPIFFE or Okta. The SDK exchanges that token for a **short-lived Anthropic token** and refreshes it before it expires.\n\nYou configure three things in the Claude Console:\n\n1. A **service account**: the identity the workload acts as, added to the workspaces it needs.\n2. A **federation issuer**: which identity provider you trust.\n3. A **federation rule**: which tokens from that issuer may act as that service account, with what scope and lifetime.\n\nThe **rule is the security boundary**. Match as narrowly as you can, such as one repository and branch, or one Kubernetes service account in one namespace. A rule that accepts any subject from a public issuer like GitHub Actions would let strangers' workflows in. Token lifetime can be 60 to 86,400 seconds, with a default of 3,600.\n\nThe application code needs no key. With the federation environment variables set, the parameterless client works. **A common trap**: ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN wins over federation, so a forgotten variable means you still use the old key while believing you migrated. An empty string can win too, so unset it.\n\nAnother trap: an identity token with a jti claim can be exchanged **only once**. A retry that resends the same JWT fails.\n\n**Migrate in steps**: add federation, remove the key variable in one environment, check the authentication history, then delete the old key. Federation is only as strong as your identity provider and the workload that can read the token file. It does not stop an attacker who controls that workload. On cloud platform endpoints you use the platform's credentials instead.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "GitHub Actions job without a stored key",
+                                            "language": "yaml",
+                                            "code": "jobs:\n  review:\n    runs-on: ubuntu-latest\n    permissions:\n      # Lets the job request its identity token.\n      id-token: write\n      contents: read\n    env:\n      ANTHROPIC_FEDERATION_RULE_ID: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}\n      ANTHROPIC_ORGANIZATION_ID: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}\n      ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}\n      ANTHROPIC_WORKSPACE_ID: ${{ vars.ANTHROPIC_WORKSPACE_ID }}\n      ANTHROPIC_IDENTITY_TOKEN_FILE: /tmp/identity-token\n    steps:\n      - name: Fetch the identity token\n        run: |\n          curl -sH \"Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN\" \\\n            \"$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://api.anthropic.com\" \\\n            | jq -r .value > \"$ANTHROPIC_IDENTITY_TOKEN_FILE\""
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Leaving ANTHROPIC_API_KEY set, so the key keeps being used and federation is never tested.",
+                                        "A rule that matches too broadly, which lets other workloads act as your service account.",
+                                        "Resending the same identity token after a failed exchange, which is rejected as a replay."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Write the match conditions for one CI job and one production pod, and the steps to retire their keys.",
+                                        "starterCode": "Issuer | Subject match | Service account | Workspace | Lifetime",
+                                        "hints": [
+                                            "Restrict the CI rule to a repository and branch.",
+                                            "Check the authentication history before you delete a key."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Workload Identity Federation",
+                                            "url": "https://platform.claude.com/docs/en/manage-claude/workload-identity-federation",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "WIF reference",
+                                            "url": "https://platform.claude.com/docs/en/manage-claude/wif-reference",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Authentication",
+                                            "url": "https://platform.claude.com/docs/en/manage-claude/authentication",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "id": "19.5",
+            "level": "lesson",
+            "title": "Claude on Cloud Platforms",
+            "goal": "Choose where the model runs and know what differs there.",
+            "parentId": "19",
+            "children": [
+                {
+                    "id": "19.5.1",
+                    "level": "topic",
+                    "title": "Bedrock, Google Cloud and Foundry",
+                    "parentId": "19.5",
+                    "children": [
+                        {
+                            "id": "19.5.1.1",
+                            "level": "section",
+                            "title": "Differences",
+                            "parentId": "19.5.1",
+                            "children": [
+                                {
+                                    "id": "19.5.1.1.1",
+                                    "level": "subsection",
+                                    "title": "Authentication and clients",
+                                    "parentId": "19.5.1.1",
+                                    "explanation": "You can reach Claude through Anthropic directly or through your cloud provider. The request looks much the same, but **who authenticates you** is different.\n\n- **Claude API**: an API key, or Workload Identity Federation.\n- **Amazon Bedrock**: AWS identities. Requests are signed with AWS credentials, or use a Bedrock bearer token.\n- **Claude Platform on AWS**: Anthropic operates it; you authenticate with AWS IAM or a platform API key, and each request names a workspace.\n- **Claude on Google Cloud, Anthropic managed**: Google OAuth tokens from Application Default Credentials. There are no API keys.\n- **Claude on Google Cloud, Google managed**: Google credentials against Agent Platform endpoints, where the model goes in the URL.\n- **Microsoft Foundry**: an Azure resource key or a Microsoft Entra ID token.\n\nThe C# SDK has a client class for each, in separate packages: AnthropicBedrockMantleClient, AnthropicAwsClient, AnthropicGoogleCloudClient, AnthropicVertexClient and AnthropicFoundryClient. The Messages calls are the same after construction, so **inject the client** and keep platform choice in one place.\n\nDetails that differ and break naive switching:\n\n- **Model names**: Bedrock uses an anthropic. prefix, its runtime endpoint uses inference profile IDs, and Foundry sends your deployment name.\n- **Request IDs and logs**: Claude Platform on AWS returns both an AWS and an Anthropic request ID.\n- **Rate limits**: managed by AWS or Google on their operated platforms; Foundry omits Anthropic's rate limit headers.\n- **Errors**: a 403 on Google Cloud usually means IAM or a disabled API, not a bad key.\n\n**Why it matters.** With cloud identities you get your existing access policies, audit logs and billing, and no Anthropic secret to store. A workload role on Azure or AWS is often better than any key. The cost is a second system to understand: permissions, quotas and regions are now the cloud's. Prefer short-lived role credentials over a static cloud key, or you have only moved the problem.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "One application, the client chosen in one place",
+                                            "language": "csharp",
+                                            "code": "using Anthropic;\nusing Anthropic.Bedrock;\nusing Anthropic.Foundry;\nusing Azure.Identity;\n\nvar platform = Environment.GetEnvironmentVariable(\"LLM_PLATFORM\") ?? \"anthropic\";\n\nIAnthropicClient client = platform switch\n{\n    \"bedrock\" => new AnthropicBedrockMantleClient(new() { AwsRegion = \"eu-central-1\" }),\n    \"foundry\" => new AnthropicFoundryClient(\n        new AnthropicFoundryIdentityTokenCredentials(\n            new DefaultAzureCredential(), \"example-resource\")),\n    _ => new AnthropicClient(),\n};\n\nConsole.WriteLine(client.GetType().Name);"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Hard-coding first-party model IDs, which fail on platforms with other names.",
+                                        "Storing a long-lived cloud access key to reach the cloud platform, which recreates the secret problem.",
+                                        "Reading Anthropic rate limit headers on a platform that does not send them."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "List what must change in your code and infrastructure to move one service to your company's cloud.",
+                                        "starterCode": "Client class:\nModel name source:\nCredential:\nLogs and request IDs:\nLimits:",
+                                        "hints": [
+                                            "Keep the model name in configuration.",
+                                            "Ask who grants the IAM role and requests quota."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Claude in Amazon Bedrock",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/claude-in-amazon-bedrock",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Claude Platform on AWS",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/claude-platform-on-aws",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Claude Models on Google Cloud (Anthropic managed)",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/claude-models-on-google-cloud/anthropic-managed",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Claude Models on Google Cloud",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/claude-models-on-google-cloud/overview",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Claude in Microsoft Foundry",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/claude-in-microsoft-foundry",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "19.5.1.1.2",
+                                    "level": "subsection",
+                                    "title": "Feature and model availability",
+                                    "parentId": "19.5.1.1",
+                                    "explanation": "\"Claude is on our cloud\" does not mean **every feature** is. New features and models usually appear on the Claude API first, and each platform supports its own subset. Design against the platform you will deploy to, not the documentation examples you read first.\n\nExamples as of December 2026:\n\n- **Amazon Bedrock** (Messages endpoint): no Files API or URL inputs, no server-side tools such as code execution and web search, no Agent Skills or MCP connector, no Batches, Models or Admin APIs, and no server-side fallback. Client tools, prompt caching, citations and structured outputs work.\n- **Microsoft Foundry**: no Admin, Models or Batches APIs and no server-side fallback. Deployments **hosted on Azure** also lack code execution, Agent Skills, the Files API and newer web tool versions, and return 400 for them. Deployments hosted on Anthropic support more.\n- **Claude Platform on AWS**: close to the Claude API, since Anthropic operates it, with named gaps such as fast mode and parts of the Admin API.\n- **Claude on Google Cloud**: the two offerings differ from each other.\n\n**Models differ too.** A model may arrive later, in fewer regions, or need an access request. Retirement dates on partner-operated platforms are their own.\n\nThis affects architecture. If you rely on server-side web search and move to Bedrock, you must run search as your own client tool. If you rely on Batches for nightly work, you need a queue of single requests.\n\n**How to work with it:**\n\n1. List the features and models your application uses.\n2. Check each feature's availability section for your exact platform and endpoint.\n3. Put a **smoke test** per feature into your deployment pipeline for that platform.\n4. Hide platform differences behind your own interface, with a capability flag where behaviour must differ.\n\nA lowest common denominator design is portable but gives up useful features. Using a platform's full set ties you to it. Choose consciously, and write down which features would block a move. Feature lists change often, so record the date you checked and check again before a migration.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Declare what each platform can do",
+                                            "language": "csharp",
+                                            "code": "var bedrock = new Capabilities(Batches: false, ServerWebSearch: false, FilesApi: false);\nvar claudeApi = new Capabilities(Batches: true, ServerWebSearch: true, FilesApi: true);\n\nforeach (var (name, can) in new[] { (\"bedrock\", bedrock), (\"claude-api\", claudeApi) })\n    Console.WriteLine($\"{name}: nightly job via {(can.Batches ? \"batch\" : \"queue\")}\");\n\n// Checked against the platform pages in December 2026.\nrecord Capabilities(bool Batches, bool ServerWebSearch, bool FilesApi);"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Building a prototype on the Claude API with server tools, then finding the production platform lacks them.",
+                                        "Assuming a new model or beta is available on every platform on the same day.",
+                                        "Relying on a feature list checked months ago."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Check the features your application needs against two platforms and record the gaps.",
+                                        "starterCode": "Feature | Platform A | Platform B | Replacement if missing",
+                                        "hints": [
+                                            "Check the endpoint too: Bedrock has two.",
+                                            "Include the model and region you need."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Claude in Amazon Bedrock",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/claude-in-amazon-bedrock",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Claude in Microsoft Foundry",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/claude-in-microsoft-foundry",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Claude Platform on AWS",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/claude-platform-on-aws",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Claude Models on Google Cloud (Anthropic managed)",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/claude-models-on-google-cloud/anthropic-managed",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Features overview",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/overview",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "19.5.1.1.3",
+                                    "level": "subsection",
+                                    "title": "Choosing a platform",
+                                    "parentId": "19.5.1.1",
+                                    "explanation": "The platform decision is mostly about your organisation, not the model. Start from the **hard constraints**, which remove options, and only then compare what remains.\n\n**Hard constraints:**\n\n- **Who may process the data.** On Amazon Bedrock, AWS runs the inference and Anthropic staff have no access to it. On Claude Platform on AWS, Anthropic operates the service and is the data processor, although billing and identity go through AWS. Legal teams treat these differently.\n- **Where it may run.** Check regions, data zones and residency options for your exact model.\n- **Compliance programmes and retention terms.** Some models require data retention that a zero data retention arrangement does not allow without qualification.\n- **Procurement.** Committed cloud spend and an existing contract can decide the question in a week that a new vendor would take months over.\n\n**Then the technical fit:**\n\n- features and models you need, today and soon\n- identity, network and logging integration, such as private connectivity\n- quotas and capacity in your region\n- price, including regional premiums, which some endpoints add over global routing\n- who you call when something fails\n\n**A reasonable default:** if you want the newest features first and have no constraint, use the Claude API. If you must stay inside one cloud's controls and billing, use that cloud's offering and accept the feature delay.\n\n**Multi-platform** setups can add resilience and capacity, because platforms have separate quotas. They are not free: two authentication systems, two feature sets, two test runs, separate prompt caches, and behaviour that depends on which side served the request. Do it when an outage costs more than that, and **test the failover regularly**, since an untested path will fail when needed.\n\nWrite the decision down with its date, the constraints that drove it and what would make you revisit it. Offerings change quickly, and a record lets the next person check whether the reasons still hold, instead of repeating the argument or keeping an outdated choice.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A decision record",
+                                            "language": "markdown",
+                                            "code": "# Claude platform: decision (December 2026)\n\nChosen: Amazon Bedrock, eu-central-1\n\nHard constraints\n- AWS must be the only processor of request content\n- Inference stays in the EU\n\nAccepted costs\n- No server-side tools; web search runs as our own tool\n- No Batches API; nightly work goes through a queue\n\nRevisit if\n- A required model is not offered in our region\n- The constraint on processors changes"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Choosing by price or habit and finding a data processing rule that excludes the choice afterwards.",
+                                        "Adding a second platform for resilience and never testing the failover.",
+                                        "Treating Bedrock and Claude Platform on AWS as the same thing because both bill through AWS."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Write a decision record for your organisation, starting with the constraints that rule options out.",
+                                        "starterCode": "Chosen:\nHard constraints:\nAccepted costs:\nRevisit if:",
+                                        "hints": ["Ask legal who the data processor may be.", "Name one feature you give up."]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Claude Platform on AWS",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/claude-platform-on-aws",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Claude in Amazon Bedrock",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/claude-in-amazon-bedrock",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Claude in Microsoft Foundry",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/claude-in-microsoft-foundry",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Claude Models on Google Cloud",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/claude-models-on-google-cloud/overview",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Features overview",
+                                            "url": "https://platform.claude.com/docs/en/build-with-claude/overview",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}
