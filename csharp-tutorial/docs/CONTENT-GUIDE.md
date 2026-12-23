@@ -13,7 +13,7 @@ Module 13 (`quizzes/module-13.json`, `interview/module-13.json`) is the referenc
 
 ## Basic subsections
 
-A subsection that a senior engineer likely knows carries `"basic": true` beside its `level`, and the page shows a "Skip if you know this" tag under its heading. The topic's quiz is the reader's check.
+A subsection that a senior engineer likely knows carries `"basic": true` beside its `level`. The page shows a "Skip if you know this" button on every subsection, tagged or not; the topic's quiz is the reader's check.
 
 ## Pages and lesson goals
 

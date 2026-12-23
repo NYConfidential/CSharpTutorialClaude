@@ -50,11 +50,7 @@ export function SubsectionView({ node, onPick }: Props) {
                 )}
             </header>
 
-            {node.basic && (
-                <div className="subsection-tags">
-                    <SkipButton id={node.id} onPick={onPick} />
-                </div>
-            )}
+            <SkipButton id={node.id} onPick={onPick} />
 
             {hasContent ? (
                 <div className="explanation">

@@ -56,7 +56,7 @@ export interface Source {
 
 export interface SubsectionNode extends NodeBase {
     level: "subsection";
-    /** A senior engineer likely knows this: the page shows a "Skip if you know this" tag by its heading. */
+    /** A senior engineer likely knows this. The page doesn't show it: every subsection can be skipped. */
     basic?: boolean;
     explanation: string;
     codeExamples: CodeExample[];

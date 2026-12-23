@@ -12,9 +12,9 @@ interface Target {
 }
 
 /**
- * The "Skip if you know this" tag of a subsection, a button to whatever comes next: the next subsection of its section,
+ * The "Skip if you know this" button of every subsection, leading to whatever comes next: the next subsection of its section,
  * else the topic's next section, else the next page, as with the Next button. It names where it goes, e.g. "Ss2", "S2"
- * or "T3". On the tutorial's very last subsection there is nowhere to go, so it stays a plain tag.
+ * or "T3". On the tutorial's very last subsection there is nowhere to go, so there is none.
  */
 export function SkipButton({ id, onPick }: { id: string; onPick: () => void }) {
     const dispatch = useAppDispatch();
@@ -55,23 +55,25 @@ export function SkipButton({ id, onPick }: { id: string; onPick: () => void }) {
     const target = nextTarget();
 
     if (!target) {
-        return <span className="skip-tag">Skip if you know this</span>;
+        return null;
     }
 
     return (
-        <button
-            type="button"
-            className="skip-tag skip-button"
-            title={`Go to ${target.label}: ${target.title}`}
-            aria-label={`Skip if you know this: go to ${target.label}, ${target.title}`}
-            onClick={() => {
-                // The same steps as picking the place in the menu, so Back returns here.
-                leaveMenuStep(target.id);
-                dispatch(nodeSelected(target.id));
-                onPick();
-            }}
-        >
-            Skip if you know this <span aria-hidden="true">→</span> {target.label}
-        </button>
+        <div className="subsection-tags">
+            <button
+                type="button"
+                className="skip-tag skip-button"
+                title={`Go to ${target.label}: ${target.title}`}
+                aria-label={`Skip if you know this: go to ${target.label}, ${target.title}`}
+                onClick={() => {
+                    // The same steps as picking the place in the menu, so Back returns here.
+                    leaveMenuStep(target.id);
+                    dispatch(nodeSelected(target.id));
+                    onPick();
+                }}
+            >
+                Skip if you know this <span aria-hidden="true">→</span> {target.label}
+            </button>
+        </div>
     );
 }
