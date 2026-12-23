@@ -42,13 +42,10 @@ export function setSpeechVoice(value: string) {
     voiceUri = value;
 }
 
-/** The tutorials are in English, so only English voices are offered, unless the device has none. */
 function readVoices(): SpeechSynthesisVoice[] {
     const all = window.speechSynthesis.getVoices?.() ?? [];
-    const english = all.filter((voice) => voice.lang.toLowerCase().startsWith("en"));
-    const offered = english.length > 0 ? english : all;
 
-    return [...new Map(offered.map((voice) => [voice.voiceURI, voice])).values()];
+    return [...new Map(all.map((voice) => [voice.voiceURI, voice])).values()];
 }
 
 let voices: SpeechSynthesisVoice[] = [];
@@ -64,10 +61,23 @@ export function getVoiceList() {
     return voices;
 }
 
+const voiceListeners = new Set<() => void>();
+
 /** Browsers may load their voices after the page. */
 export function subscribeVoices(listener: () => void) {
+    voiceListeners.add(listener);
     window.speechSynthesis.addEventListener?.("voiceschanged", listener);
-    return () => window.speechSynthesis.removeEventListener?.("voiceschanged", listener);
+    return () => {
+        voiceListeners.delete(listener);
+        window.speechSynthesis.removeEventListener?.("voiceschanged", listener);
+    };
+}
+
+/** Asks the browser for its voices again, for one installed since that it did not announce. Returns how many it has. */
+export function refreshVoices(): number {
+    const count = getVoiceList().length;
+    voiceListeners.forEach((listener) => listener());
+    return count;
 }
 
 /** The name a voice sample is read under. */
