@@ -1,0 +1,751 @@
+{
+    "moduleId": "21",
+    "questions": [
+        {
+            "id": "21-iq-101",
+            "topicId": "21.1.1",
+            "question": "Why is creating an HttpClient per request a problem, and why is a single static one not the whole answer?",
+            "answer": "A client that owns its handler owns a connection pool. Disposing it closes connections that then sit in TIME_WAIT, so under load the machine runs out of ephemeral ports.\n\nA single static client reuses connections, but DNS is consulted only when a connection opens. Set PooledConnectionLifetime, or use IHttpClientFactory, so connections are replaced periodically.",
+            "keyPoints": [
+                "TIME_WAIT and port exhaustion",
+                "Pool belongs to the handler",
+                "DNS only on new connections",
+                "PooledConnectionLifetime or factory"
+            ],
+            "followUps": [
+                {
+                    "question": "How would you pick the lifetime?",
+                    "answer": "From how fast address changes must be noticed, balanced against handshake cost. A few minutes is typical."
+                }
+            ],
+            "relatedIds": ["21.1.1.2.1"]
+        },
+        {
+            "id": "21-iq-102",
+            "topicId": "21.1.1",
+            "question": "What does IHttpClientFactory actually pool, and what follows from that?",
+            "answer": "It pools message handlers per client name, not HttpClient objects. Clients are cheap wrappers; handlers are rotated, two minutes by default.\n\nSo long-lived holders of a client defeat rotation, handlers live in their own DI scope, and cookie containers are shared between clients that share a handler.",
+            "keyPoints": ["Handlers are pooled", "Rotation and DNS", "Own DI scope", "Shared cookies"],
+            "followUps": [
+                {
+                    "question": "When would you skip the factory?",
+                    "answer": "In code without dependency injection, or with cookie sessions: a static client with PooledConnectionLifetime works."
+                }
+            ],
+            "relatedIds": ["21.1.1.2.2"]
+        },
+        {
+            "id": "21-iq-103",
+            "topicId": "21.1.1",
+            "question": "How would you add authentication with token refresh to every call to one API?",
+            "answer": "With a DelegatingHandler that attaches the token, calls base.SendAsync and, on 401, refreshes once and resends. The refresh must be shared, for example behind a semaphore, so that many failing requests don't each refresh.\n\nThe handler must dispose the rejected response and make sure the body can be sent again.",
+            "keyPoints": ["DelegatingHandler", "Refresh once, shared", "Dispose the first response", "Replayable content"],
+            "followUps": [
+                {
+                    "question": "Why not set DefaultRequestHeaders?",
+                    "answer": "It is shared mutable state on the client and isn't safe to change during requests."
+                }
+            ],
+            "relatedIds": ["21.1.1.3.1"]
+        },
+        {
+            "id": "21-iq-104",
+            "topicId": "21.1.1",
+            "question": "Describe the timeouts you would configure for an outbound HTTP call.",
+            "answer": "A short ConnectTimeout to detect unreachable hosts, an overall deadline derived from the caller's budget and passed as a CancellationToken, and HttpClient.Timeout as a backstop.\n\nStreaming responses need their own read deadline, since the client timeout stops at the headers there.",
+            "keyPoints": ["ConnectTimeout", "Propagated deadline", "HttpClient.Timeout backstop", "Streaming not covered"],
+            "followUps": [
+                {
+                    "question": "How do you log the outcome?",
+                    "answer": "Separate caller cancellation from timeout by checking the token and the inner exception."
+                }
+            ],
+            "relatedIds": ["21.1.1.3.2"]
+        },
+        {
+            "id": "21-iq-105",
+            "topicId": "21.1.1",
+            "question": "When would you use HttpCompletionOption.ResponseHeadersRead, and what does it cost?",
+            "answer": "For large or endless bodies, and when you want to decide from the status or headers before downloading. Memory stays low.\n\nThe cost is ownership: the connection is busy until the response is disposed, errors can occur mid-body, and the client timeout no longer covers the download.",
+            "keyPoints": ["Large bodies", "Dispose the response", "Mid-stream errors", "Timeout covers headers only"],
+            "followUps": [
+                {
+                    "question": "What is the default behaviour?",
+                    "answer": "The whole body is buffered before the task completes, up to MaxResponseContentBufferSize."
+                }
+            ],
+            "relatedIds": ["21.1.1.1.1"]
+        },
+        {
+            "id": "21-iq-106",
+            "topicId": "21.2.1",
+            "question": "Design a retry policy for calls to a flaky third-party API.",
+            "answer": "Retry only transient failures: connection errors, timeouts, 408, 429 and 502 to 504. Use a few attempts with exponential backoff and jitter, honour Retry-After, and bound the whole thing with a total timeout inside the caller's budget.\n\nRetry at one layer only, and make sure the operation is idempotent.",
+            "keyPoints": ["Classify transient", "Backoff with jitter", "Retry-After", "One layer, bounded"],
+            "followUps": [
+                {
+                    "question": "What is a retry budget?",
+                    "answer": "A cap on retries as a share of normal traffic, so an outage can't multiply load."
+                }
+            ],
+            "relatedIds": ["21.2.1.1.1"]
+        },
+        {
+            "id": "21-iq-107",
+            "topicId": "21.2.1",
+            "question": "How do you make a payment endpoint safe to retry?",
+            "answer": "The client sends an idempotency key created once per logical payment. The server stores the key with the outcome in the same transaction, protected by a unique constraint, and returns the stored result for repeats.\n\nIt must also handle a repeat that arrives while the first is in progress, and expire old keys.",
+            "keyPoints": ["Key per logical operation", "Atomic with the effect", "Concurrent duplicates", "Retention"],
+            "followUps": [
+                {
+                    "question": "Is exactly-once delivery possible?",
+                    "answer": "Not across a network in general. You get at-least-once delivery plus idempotent processing."
+                }
+            ],
+            "relatedIds": ["21.2.1.1.2"]
+        },
+        {
+            "id": "21-iq-108",
+            "topicId": "21.2.1",
+            "question": "What problem does a circuit breaker solve that retries don't?",
+            "answer": "Retries handle short faults. In a longer outage they keep callers waiting and keep hammering the dependency. A breaker stops calling once the failure ratio passes a threshold, so callers fail fast and the dependency gets room to recover.",
+            "keyPoints": ["Fail fast", "Protects the dependency", "Closed, open, half-open", "Tune throughput threshold"],
+            "followUps": [
+                {
+                    "question": "Should all instances share breaker state?",
+                    "answer": "Usually not. Per-process state is simple and avoids a new dependency; sharing adds a failure point."
+                }
+            ],
+            "relatedIds": ["21.2.1.2.1"]
+        },
+        {
+            "id": "21-iq-109",
+            "topicId": "21.2.1",
+            "question": "When is hedging better than retrying?",
+            "answer": "When the problem is slowness, not errors: a second attempt is launched before the first fails, and the fastest wins. It costs extra load, needs idempotency, and the delay should sit around a high latency percentile.",
+            "keyPoints": ["Tail latency", "Concurrent attempts", "Idempotent only", "Delay near p95"],
+            "followUps": [
+                {
+                    "question": "What is the risk during overload?",
+                    "answer": "Every call becomes slow, so every call is hedged and load doubles."
+                }
+            ],
+            "relatedIds": ["21.2.1.2.2"]
+        },
+        {
+            "id": "21-iq-110",
+            "topicId": "21.2.1",
+            "question": "What makes a good fallback?",
+            "answer": "It is cheap, doesn't depend on the thing that failed, and is honest: stale but labelled data, a reduced feature or deferred work, never invented values. It is measured and tested.",
+            "keyPoints": ["Independent of the failure", "Honest result", "Observable", "Tested"],
+            "followUps": [
+                {
+                    "question": "When is failing better?",
+                    "answer": "When a substitute could cause a wrong decision, such as for money or permissions."
+                }
+            ],
+            "relatedIds": ["21.2.1.2.2"]
+        },
+        {
+            "id": "21-iq-111",
+            "topicId": "21.2.2",
+            "question": "Explain how the order of strategies in a resilience pipeline matters.",
+            "answer": "The first strategy added is outermost. A total timeout goes outside retry; an attempt timeout goes inside it. A circuit breaker inside retry counts each attempt and can end the loop early. A fallback goes outermost so that it catches whatever is left.",
+            "keyPoints": ["First added is outermost", "Total versus attempt timeout", "Breaker inside retry", "Fallback outside"],
+            "followUps": [
+                {
+                    "question": "Why must the pipeline be reused?",
+                    "answer": "Breaker and limiter keep state in the instance."
+                }
+            ],
+            "relatedIds": ["21.2.2.1.1"]
+        },
+        {
+            "id": "21-iq-112",
+            "topicId": "21.2.2",
+            "question": "What does the standard HttpClient resilience handler include, and what would you change?",
+            "answer": "A rate limiter, total timeout, retry, circuit breaker and attempt timeout. I would disable retries for unsafe methods, set timeouts from the dependency's latency, lower the breaker's minimum throughput for quiet services and raise the total for large transfers.",
+            "keyPoints": ["Five strategies in order", "Unsafe methods", "Timeouts from data", "Throughput"],
+            "followUps": [
+                {
+                    "question": "And for latency-sensitive reads?",
+                    "answer": "The standard hedging handler, if there are replicas or routes."
+                }
+            ],
+            "relatedIds": ["21.2.2.1.2"]
+        },
+        {
+            "id": "21-iq-113",
+            "topicId": "21.2.2",
+            "question": "How would you test a resilience pipeline?",
+            "answer": "Inject a fake handler or callback that fails in a scripted way, assert the number of attempts and the final outcome, and control delays with a fake TimeProvider or zero delays.",
+            "keyPoints": ["Scripted failures", "Count attempts", "Fake time", "Check non-retried cases"],
+            "followUps": [
+                {
+                    "question": "What would you watch in production?",
+                    "answer": "Retry rate, breaker state changes, timeouts and rejections from the pipeline's telemetry."
+                }
+            ],
+            "relatedIds": ["21.2.2.1.1"]
+        },
+        {
+            "id": "21-iq-114",
+            "topicId": "21.2.2",
+            "question": "What should ShouldHandle include, and why not every exception?",
+            "answer": "Only failures that a repeat could fix for this operation: specific exceptions and result values such as 503. Handling everything retries bugs and validation errors and counts them against the breaker.",
+            "keyPoints": ["Specific failures", "Results as well as exceptions", "Cancellation excluded"],
+            "followUps": [
+                {
+                    "question": "What about TimeoutRejectedException?",
+                    "answer": "Include it explicitly when an inner timeout should cause a retry."
+                }
+            ],
+            "relatedIds": ["21.2.2.1.1"]
+        },
+        {
+            "id": "21-iq-115",
+            "topicId": "21.2.2",
+            "question": "Where should retries live in a system with a gateway, services and a queue?",
+            "answer": "In one place per call path, close to the failing dependency or where safety is known. Queue consumers can rely on redelivery with delays, and upper layers should fail fast.",
+            "keyPoints": ["One layer", "Amplification", "Queue redelivery", "Dead letters"],
+            "followUps": [
+                {
+                    "question": "How do you notice a retry storm?",
+                    "answer": "Traffic to the dependency rises while successful throughput falls."
+                }
+            ],
+            "relatedIds": ["21.2.2.1.2"]
+        },
+        {
+            "id": "21-iq-116",
+            "topicId": "21.2.2",
+            "question": "When would you use Polly directly instead of the HTTP package?",
+            "answer": "For anything that isn't an HttpClient call, such as a database or SDK operation, or when I need strategies or keys the standard handler doesn't offer.",
+            "keyPoints": ["Any delegate", "Named pipelines", "Custom strategies"],
+            "followUps": [
+                {
+                    "question": "How do you share pipelines in DI?",
+                    "answer": "Register them by name and resolve them through ResiliencePipelineProvider."
+                }
+            ],
+            "relatedIds": ["21.2.2.1.1"]
+        },
+        {
+            "id": "21-iq-117",
+            "topicId": "21.3.1",
+            "question": "Why does a protocol over TCP need framing, and how would you do it?",
+            "answer": "TCP is a byte stream: reads don't line up with writes. I'd use a fixed-size length prefix in a stated byte order, read exactly that much, enforce a maximum size and a time limit, and include a type or version field.",
+            "keyPoints": ["Stream, not messages", "Length prefix or delimiter", "Bound the size", "Versioning"],
+            "followUps": [
+                {
+                    "question": "When is a delimiter better?",
+                    "answer": "For text protocols where humans read the traffic and the delimiter can't occur in the data."
+                }
+            ],
+            "relatedIds": ["21.3.1.1.2"]
+        },
+        {
+            "id": "21-iq-118",
+            "topicId": "21.3.1",
+            "question": "How does a server handle many TCP clients without blocking?",
+            "answer": "An accept loop that hands each connection to its own async task, with asynchronous reads, a cap on concurrent connections, idle timeouts and graceful shutdown that stops accepting and drains what is in progress.",
+            "keyPoints": ["Async per connection", "Concurrency cap", "Idle timeout", "Graceful shutdown"],
+            "followUps": [
+                {
+                    "question": "How do you detect a vanished peer?",
+                    "answer": "Heartbeats or read timeouts; TCP alone may never report it."
+                }
+            ],
+            "relatedIds": ["21.3.1.1.1"]
+        },
+        {
+            "id": "21-iq-119",
+            "topicId": "21.3.1",
+            "question": "When would you choose UDP over TCP?",
+            "answer": "When late data is useless and occasional loss is acceptable, such as media, game state or metrics, or for tiny request and reply exchanges. I would add only the reliability I need, keep datagrams small and limit the send rate.",
+            "keyPoints": [
+                "Freshness over completeness",
+                "No head-of-line blocking",
+                "Build your own reliability",
+                "Small datagrams"
+            ],
+            "followUps": [
+                {
+                    "question": "What if you need reliability and streams on UDP?",
+                    "answer": "Use QUIC instead of writing it."
+                }
+            ],
+            "relatedIds": ["21.3.1.2.1"]
+        },
+        {
+            "id": "21-iq-120",
+            "topicId": "21.3.1",
+            "question": "How would you defend a custom TCP protocol against a hostile client?",
+            "answer": "Cap frame size before allocating, time out slow partial frames, limit connections per address, validate every field and close on protocol errors.",
+            "keyPoints": ["Size cap", "Time limit", "Connection limits", "Fail closed"],
+            "followUps": [
+                {
+                    "question": "What is a slowloris style attack?",
+                    "answer": "Sending data very slowly to hold connections and buffers."
+                }
+            ],
+            "relatedIds": ["21.3.1.1.2"]
+        },
+        {
+            "id": "21-iq-121",
+            "topicId": "21.3.1",
+            "question": "What do you have to add to UDP to move a file reliably?",
+            "answer": "Sequence numbers, acknowledgements, retransmission timers, ordering, pacing and integrity checks, which is why I would use TCP or QUIC instead.",
+            "keyPoints": ["Sequencing", "Retransmission", "Congestion control", "Prefer an existing protocol"],
+            "followUps": [],
+            "relatedIds": ["21.3.1.2.1"]
+        },
+        {
+            "id": "21-iq-122",
+            "topicId": "21.3.2",
+            "question": "Compare WebSockets with server-sent events and plain polling.",
+            "answer": "Polling is simple and stateless but wasteful or slow. Server-sent events stream one way over normal HTTP and reconnect automatically in browsers. WebSockets are two-way and binary capable, but need keep-alive, reconnection and sticky, stateful servers.",
+            "keyPoints": ["Direction of data", "Operational cost", "Reconnect and resume", "Scale-out needs a backplane"],
+            "followUps": [
+                {
+                    "question": "How do you scale WebSocket servers?",
+                    "answer": "Connections stay on one instance, so use a message backplane to reach clients held by others."
+                }
+            ],
+            "relatedIds": ["21.3.2.1.1"]
+        },
+        {
+            "id": "21-iq-123",
+            "topicId": "21.3.2",
+            "question": "What changes from HTTP/1.1 to HTTP/2 to HTTP/3?",
+            "answer": "HTTP/2 multiplexes streams on one TCP connection with header compression. HTTP/3 moves to QUIC over UDP, removing TCP head-of-line blocking and shortening the handshake. .NET requests 1.1 unless configured.",
+            "keyPoints": ["Multiplexing", "Head-of-line blocking", "QUIC and UDP", "Version policy"],
+            "followUps": [
+                {
+                    "question": "What can go wrong with HTTP/2 at high load?",
+                    "answer": "Stream limits queue requests; allow multiple connections."
+                }
+            ],
+            "relatedIds": ["21.3.2.1.2"]
+        },
+        {
+            "id": "21-iq-124",
+            "topicId": "21.3.2",
+            "question": "A service fails to call another with a certificate error. How do you approach it?",
+            "answer": "Read the specific policy error: name mismatch, untrusted root, expired, or missing intermediate. Fix the cause, for example install or trust the private root, or correct the host name. Never disable validation.",
+            "keyPoints": ["Name, chain, dates", "Custom root trust", "Full chain sent", "No accept-all callback"],
+            "followUps": [
+                {
+                    "question": "What is mutual TLS?",
+                    "answer": "Both sides present certificates, so the server authenticates the client too."
+                }
+            ],
+            "relatedIds": ["21.3.2.2.1"]
+        },
+        {
+            "id": "21-iq-125",
+            "topicId": "21.3.2",
+            "question": "How do you make a WebSocket client resilient?",
+            "answer": "Keep a pending receive, enable keep-alive with a timeout, reconnect with backoff and jitter, and resume from the last acknowledged message.",
+            "keyPoints": ["Keep-alive timeout", "Backoff with jitter", "Resume position"],
+            "followUps": [
+                {
+                    "question": "Why jitter here?",
+                    "answer": "A server restart disconnects everyone at once."
+                }
+            ],
+            "relatedIds": ["21.3.2.1.1"]
+        },
+        {
+            "id": "21-iq-126",
+            "topicId": "21.3.2",
+            "question": "How would you handle certificate rotation in a long-running service?",
+            "answer": "Load certificates from a store or file that can be reloaded, select the current one per handshake, keep the chain complete and alert before expiry.",
+            "keyPoints": ["Reload without restart", "Overlap old and new", "Expiry alerts"],
+            "followUps": [
+                {
+                    "question": "Why is pinning risky here?",
+                    "answer": "A new key is rejected by clients that pinned the old one."
+                }
+            ],
+            "relatedIds": ["21.3.2.2.1"]
+        },
+        {
+            "id": "21-iq-127",
+            "topicId": "21.4.1",
+            "question": "What problem does System.IO.Pipelines solve?",
+            "answer": "It manages the buffers between a producer and a parser: pooled memory, partial messages, growth and backpressure, without copying. You read, parse, and tell it what you consumed and examined.",
+            "keyPoints": ["Pooled buffers", "Partial messages", "Backpressure", "AdvanceTo contract"],
+            "followUps": [
+                {
+                    "question": "When is it not worth it?",
+                    "answer": "When a library already parses the format, or throughput is modest."
+                }
+            ],
+            "relatedIds": ["21.4.1.1.1"]
+        },
+        {
+            "id": "21-iq-128",
+            "topicId": "21.4.1",
+            "question": "How do you write a parser that works with data arriving in arbitrary chunks?",
+            "answer": "Make it incremental: try to read a whole frame from the buffer, consume only on success, and ask for more otherwise. SequenceReader handles values that cross segments. Separate incomplete input from invalid input.",
+            "keyPoints": ["All or nothing per frame", "SequenceReader", "Reject bad lengths early", "Test byte by byte"],
+            "followUps": [
+                {
+                    "question": "Why keep parsing synchronous?",
+                    "answer": "SequenceReader is a ref struct, and it keeps I/O and parsing separate."
+                }
+            ],
+            "relatedIds": ["21.4.1.1.2"]
+        },
+        {
+            "id": "21-iq-129",
+            "topicId": "21.4.1",
+            "question": "How does backpressure work in a pipe, and why does it matter?",
+            "answer": "The writer's FlushAsync stays incomplete once unread data passes the pause threshold and resumes below the lower one. It stops a fast producer from filling memory. The thresholds must exceed the largest thing the reader needs whole.",
+            "keyPoints": ["Pause and resume thresholds", "Bounded memory", "Large message deadlock"],
+            "followUps": [
+                {
+                    "question": "How do other parts of .NET do this?",
+                    "answer": "A bounded Channel makes writers wait in the same way."
+                }
+            ],
+            "relatedIds": ["21.4.1.1.1"]
+        },
+        {
+            "id": "21-iq-130",
+            "topicId": "21.4.1",
+            "question": "How do you avoid allocations when parsing a high-volume protocol?",
+            "answer": "Parse from the pipe's pooled buffers, slice instead of copying, convert to strings only where needed and pool what must outlive the read.",
+            "keyPoints": ["Pooled buffers", "Slices", "Copy only to retain", "Measure"],
+            "followUps": [
+                {
+                    "question": "What is the danger of slices?",
+                    "answer": "They point at memory that is returned after AdvanceTo."
+                }
+            ],
+            "relatedIds": ["21.4.1.1.2"]
+        },
+        {
+            "id": "21-iq-131",
+            "topicId": "21.4.1",
+            "question": "What bugs do you expect in code that uses PipeReader?",
+            "answer": "Wrong consumed or examined positions that lose data or spin, using the buffer after advancing, not completing the pipe and exiting before processing the last buffer.",
+            "keyPoints": ["AdvanceTo positions", "Use after advance", "Completion", "Final buffer"],
+            "followUps": [
+                {
+                    "question": "How do you test for them?",
+                    "answer": "Feed the input one byte at a time and in one large block."
+                }
+            ],
+            "relatedIds": ["21.4.1.1.1"]
+        },
+        {
+            "id": "21-iq-132",
+            "topicId": "21.4.2",
+            "question": "How would two processes on one machine talk to each other in .NET?",
+            "answer": "Named pipes for request and reply between unrelated processes, anonymous pipes or redirected streams for a child, memory-mapped files for bulk data, and gRPC over pipes or Unix sockets when a typed contract helps.",
+            "keyPoints": ["Named and anonymous pipes", "Security of the endpoint", "Framing", "Memory maps for bulk data"],
+            "followUps": [
+                {
+                    "question": "What differs on Linux?",
+                    "answer": "Named pipes are Unix domain sockets, and named memory maps aren't supported."
+                }
+            ],
+            "relatedIds": ["21.4.2.1.1"]
+        },
+        {
+            "id": "21-iq-133",
+            "topicId": "21.4.2",
+            "question": "When would you use a memory-mapped file, and what are the risks?",
+            "answer": "For random access to very large files or for sharing large data between processes. The risks are missing synchronization, layout compatibility, weak durability and errors that appear as memory access faults.",
+            "keyPoints": ["Random access", "Shared memory", "Synchronization", "Durability"],
+            "followUps": [
+                {
+                    "question": "How is it different from caching the file in an array?",
+                    "answer": "Pages load on demand and are shared by the OS, without a managed copy."
+                }
+            ],
+            "relatedIds": ["21.4.2.1.2"]
+        },
+        {
+            "id": "21-iq-134",
+            "topicId": "21.4.2",
+            "question": "How do you secure a local IPC endpoint?",
+            "answer": "Restrict it to the intended user with CurrentUserOnly or access rules, validate every message and don't trust the caller just because it is local.",
+            "keyPoints": ["Access control", "Server impersonation", "Input validation"],
+            "followUps": [
+                {
+                    "question": "Why could a client be at risk?",
+                    "answer": "Another process may create the pipe name first and pose as the server."
+                }
+            ],
+            "relatedIds": ["21.4.2.1.1"]
+        },
+        {
+            "id": "21-iq-135",
+            "topicId": "21.4.2",
+            "question": "How do you run a child process and capture its output without deadlocking?",
+            "answer": "Read standard output and error concurrently before waiting for exit, or use the run and capture helpers in .NET 11, and apply a timeout.",
+            "keyPoints": ["Drain both streams", "Then wait", "Timeout and kill"],
+            "followUps": [
+                {
+                    "question": "Why can it deadlock?",
+                    "answer": "A full pipe buffer blocks the child while the parent waits for it to exit."
+                }
+            ],
+            "relatedIds": ["21.4.2.1.1"]
+        },
+        {
+            "id": "21-iq-136",
+            "topicId": "21.4.2",
+            "question": "How would you design a ring buffer in shared memory?",
+            "answer": "A fixed layout with a version, head and tail counters updated with correct memory ordering or under a named lock, a way to signal the reader and a plan for a process that dies holding the lock.",
+            "keyPoints": ["Layout and version", "Synchronization", "Signalling", "Crash recovery"],
+            "followUps": [
+                {
+                    "question": "Would you build it?",
+                    "answer": "Only when profiling shows pipes or sockets are too slow."
+                }
+            ],
+            "relatedIds": ["21.4.2.1.2"]
+        },
+        {
+            "id": "21-iq-137",
+            "topicId": "21.5.1",
+            "question": "What can go wrong with IMemoryCache in production?",
+            "answer": "Unbounded growth from keys without a limit, callers mutating shared references, sliding expiration keeping stale data, duplicate loads on a miss, and instances disagreeing with each other.",
+            "keyPoints": ["Size limit is manual", "Shared references", "Expiry choices", "Per-instance state"],
+            "followUps": [
+                {
+                    "question": "Does SizeLimit measure bytes?",
+                    "answer": "No. Units are whatever you assign to Size."
+                }
+            ],
+            "relatedIds": ["21.5.1.1.1"]
+        },
+        {
+            "id": "21-iq-138",
+            "topicId": "21.5.1",
+            "question": "When is a distributed cache worth it?",
+            "answer": "When several instances must share results, or values must survive restarts, and producing them costs more than a network hop plus serialization. It adds a dependency that can fail, so the application must degrade without it.",
+            "keyPoints": ["Shared across instances", "Network and serialization cost", "Failure handling", "Versioned format"],
+            "followUps": [
+                {
+                    "question": "What should happen when Redis is down?",
+                    "answer": "Time out quickly, fall back to the source and protect the source from the surge."
+                }
+            ],
+            "relatedIds": ["21.5.1.2.1"]
+        },
+        {
+            "id": "21-iq-139",
+            "topicId": "21.5.1",
+            "question": "What does HybridCache improve over using IDistributedCache directly?",
+            "answer": "A local and a shared level behind one call, stampede protection within the instance, serialization, and tag invalidation. It doesn't invalidate other instances' local entries.",
+            "keyPoints": ["L1 and L2", "One factory run per key", "Tags", "Local staleness"],
+            "followUps": [
+                {
+                    "question": "How do you limit local staleness?",
+                    "answer": "Use a short LocalCacheExpiration."
+                }
+            ],
+            "relatedIds": ["21.5.1.2.2"]
+        },
+        {
+            "id": "21-iq-140",
+            "topicId": "21.5.1",
+            "question": "When do you choose sliding rather than absolute expiration?",
+            "answer": "Sliding keeps actively used entries, such as sessions. Absolute bounds staleness. Data that changes needs the absolute limit, often both.",
+            "keyPoints": ["Idle versus age", "Staleness bound", "Combine them"],
+            "followUps": [
+                {
+                    "question": "When is an expired entry removed?",
+                    "answer": "On its next access or during a scan triggered by cache activity."
+                }
+            ],
+            "relatedIds": ["21.5.1.1.1"]
+        },
+        {
+            "id": "21-iq-141",
+            "topicId": "21.5.1",
+            "question": "How should cache keys be designed?",
+            "answer": "From every input that changes the result, including tenant and culture, with a version prefix, bounded length and no unchecked user text.",
+            "keyPoints": ["All inputs", "Tenant isolation", "Version", "Bounded"],
+            "followUps": [
+                {
+                    "question": "What happens if the tenant is missing?",
+                    "answer": "One tenant can be served another's data."
+                }
+            ],
+            "relatedIds": ["21.5.1.2.2"]
+        },
+        {
+            "id": "21-iq-142",
+            "topicId": "21.5.2",
+            "question": "How do you keep a cache consistent with the database?",
+            "answer": "You accept bounded staleness: expiry on everything, delete on write after commit, versioned keys where races matter, and events to reach other instances or external writers. Strong consistency usually means not caching.",
+            "keyPoints": ["Bounded staleness", "Delete after commit", "Race with readers", "Events for other writers"],
+            "followUps": [
+                {
+                    "question": "What about data that must never be stale?",
+                    "answer": "Read it from the source, or validate a version on every use."
+                }
+            ],
+            "relatedIds": ["21.5.2.1.1"]
+        },
+        {
+            "id": "21-iq-143",
+            "topicId": "21.5.2",
+            "question": "What is a cache stampede and how do you prevent it?",
+            "answer": "Many callers rebuild the same missing entry at once and overload the source. Use single flight per key, jittered lifetimes, early background refresh or stale-while-revalidate, short negative caching and a concurrency limit on the source.",
+            "keyPoints": ["Concurrent misses", "Single flight", "Jitter and early refresh", "Cold start"],
+            "followUps": [
+                {
+                    "question": "Do you need a distributed lock?",
+                    "answer": "Often not: one load per instance is usually cheap enough."
+                }
+            ],
+            "relatedIds": ["21.5.2.1.2"]
+        },
+        {
+            "id": "21-iq-144",
+            "topicId": "21.5.2",
+            "question": "How do you invalidate a local cache on many instances?",
+            "answer": "Publish an invalidation message that every instance subscribes to, and keep a short expiry because messages can be missed.",
+            "keyPoints": ["Broadcast", "Missed messages", "Expiry as backstop"],
+            "followUps": [
+                {
+                    "question": "Does HybridCache do this for you?",
+                    "answer": "No. Removal affects the calling instance and the distributed level."
+                }
+            ],
+            "relatedIds": ["21.5.2.1.1"]
+        },
+        {
+            "id": "21-iq-145",
+            "topicId": "21.5.2",
+            "question": "The cache cluster restarts and the database falls over. What would you change?",
+            "answer": "Coalesce loads per key, limit concurrency to the database, shed or queue excess requests, warm the hot keys and load test a cold start.",
+            "keyPoints": ["Single flight", "Concurrency limit", "Warm up", "Load shedding"],
+            "followUps": [
+                {
+                    "question": "Why not only scale the database?",
+                    "answer": "Sizing it for a fully cold cache is costly; limiting load is cheaper."
+                }
+            ],
+            "relatedIds": ["21.5.2.1.2"]
+        },
+        {
+            "id": "21-iq-146",
+            "topicId": "21.5.2",
+            "question": "Which data would you refuse to cache?",
+            "answer": "Data where a stale answer is harmful, such as balances used for a decision or revoked permissions, and data that is cheap to read anyway.",
+            "keyPoints": ["Cost of staleness", "Security decisions", "Cheap reads"],
+            "followUps": [
+                {
+                    "question": "Can a short lifetime be enough?",
+                    "answer": "Sometimes, if the business accepts that window explicitly."
+                }
+            ],
+            "relatedIds": ["21.5.2.1.1"]
+        }
+    ],
+    "sources": [
+        {
+            "name": "HttpClient guidelines for .NET",
+            "url": "https://learn.microsoft.com/en-us/dotnet/fundamentals/networking/http/httpclient-guidelines",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "What's new in .NET libraries for .NET 11",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/whats-new/dotnet-11/libraries",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "IHttpClientFactory with .NET",
+            "url": "https://learn.microsoft.com/en-us/dotnet/core/extensions/httpclient-factory",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Polly: retry strategy",
+            "url": "https://github.com/App-vNext/Polly/blob/main/docs/strategies/retry.md",
+            "license": "BSD-3-Clause"
+        },
+        {
+            "name": "Build resilient HTTP apps",
+            "url": "https://learn.microsoft.com/dotnet/core/resilience/http-resilience",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Polly: circuit breaker strategy",
+            "url": "https://github.com/App-vNext/Polly/blob/main/docs/strategies/circuit-breaker.md",
+            "license": "BSD-3-Clause"
+        },
+        {
+            "name": "Polly: resilience strategies",
+            "url": "https://pollydocs.org/strategies",
+            "license": "BSD-3-Clause"
+        },
+        {
+            "name": "Use sockets over TCP",
+            "url": "https://learn.microsoft.com/dotnet/fundamentals/networking/sockets/socket-services",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "TCP classes",
+            "url": "https://learn.microsoft.com/hi-in/dotnet/fundamentals/networking/sockets/tcp-classes",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Work with buffers in .NET",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/io/buffers",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "WebSockets support in .NET",
+            "url": "https://learn.microsoft.com/dotnet/fundamentals/networking/websockets",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "HTTP/3 with HttpClient",
+            "url": "https://learn.microsoft.com/dotnet/core/extensions/httpclient-http3",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "QUIC protocol in .NET",
+            "url": "https://learn.microsoft.com/en-us/dotnet/fundamentals/networking/quic/quic-overview",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "TLS/SSL best practices",
+            "url": "https://learn.microsoft.com/dotnet/core/extensions/sslstream-best-practices",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "System.IO.Pipelines in .NET",
+            "url": "https://learn.microsoft.com/dotnet/standard/io/pipelines",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Use named pipes for interprocess communication",
+            "url": "https://learn.microsoft.com/en-my/dotnet/Standard/io/how-to-use-named-pipes-for-network-interprocess-communication",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Memory-mapped files",
+            "url": "https://learn.microsoft.com/en-us/dotnet/standard/io/memory-mapped-files",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "Caching in .NET",
+            "url": "https://learn.microsoft.com/dotnet/core/extensions/caching",
+            "license": "CC BY 4.0"
+        },
+        {
+            "name": "HybridCache library",
+            "url": "https://learn.microsoft.com/en-us/aspnet/core/performance/caching/hybrid",
+            "license": "CC BY 4.0"
+        }
+    ]
+}
