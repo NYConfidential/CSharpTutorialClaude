@@ -1,0 +1,677 @@
+{
+    "moduleId": "22",
+    "questions": [
+        {
+            "id": "22-iq-101",
+            "topicId": "22.1.1",
+            "question": "How do you roll out a change to an agent's prompt safely?",
+            "answer": "I treat the agent definition as code. It lives in the repository, is reviewed, and a pipeline applies it, which creates a new version.\n\nCallers pin a version from configuration. I run an evaluation set against the new version, move a small share of sessions to it, and roll back by changing the pinned number.",
+            "keyPoints": ["Version pinning", "Evaluation before rollout", "Rollback by configuration"],
+            "followUps": [
+                {
+                    "question": "What if two people edit the agent?",
+                    "answer": "I send the version I read, so the second writer gets a conflict and merges."
+                }
+            ],
+            "relatedIds": ["22.1.1.1.1"]
+        },
+        {
+            "id": "22-iq-102",
+            "topicId": "22.1.1",
+            "question": "What belongs in the agent and what in the session?",
+            "answer": "The agent holds who does the work: model, prompt, tools, MCP servers, skills. The session holds this piece of work: environment, resources, vaults, budget and the messages.\n\nThat split lets one agent serve many users, because credentials and data are chosen per session.",
+            "keyPoints": ["Reusable configuration", "Per-run resources and credentials", "Many users, one agent"],
+            "followUps": [
+                {
+                    "question": "When would you override the agent for one session?",
+                    "answer": "To try another model or grant an extra tool without creating a version."
+                }
+            ],
+            "relatedIds": ["22.1.1.1.1"]
+        },
+        {
+            "id": "22-iq-103",
+            "topicId": "22.1.1",
+            "question": "How do you configure the network for an agent that handles untrusted input?",
+            "answer": "Limited networking with an explicit host list. Package managers stay off unless packages are declared, because they open code hosts that accept uploads.\n\nThen I add approval or automatic evaluation on bash and keep secrets out of the sandbox. A host rule controls where data can go, not what is done there.",
+            "keyPoints": ["Limited networking", "Least privilege hosts", "Exfiltration through allowed hosts"],
+            "followUps": [
+                {
+                    "question": "Why set networking explicitly?",
+                    "answer": "An API request without it gets unrestricted access."
+                }
+            ],
+            "relatedIds": ["22.1.1.1.2"]
+        },
+        {
+            "id": "22-iq-104",
+            "topicId": "22.1.1",
+            "question": "A long task must survive longer than a sandbox. How do you design it?",
+            "answer": "I assume the sandbox is temporary: state is checkpointed but only for 30 days from creation. The agent commits code, writes notes to a memory store and puts deliverables in outputs.\n\nA new session can then continue from those artifacts.",
+            "keyPoints": ["30 day sandbox lifetime", "Externalised state", "Resumable work"],
+            "followUps": [
+                {
+                    "question": "What survives after the window?",
+                    "answer": "The conversation history, not the files."
+                }
+            ],
+            "relatedIds": ["22.1.1.1.2"]
+        },
+        {
+            "id": "22-iq-105",
+            "topicId": "22.1.1",
+            "question": "How do you keep environments reproducible?",
+            "answer": "Environments are not versioned, so I keep their definition in the repository and pin package versions.\n\nI record with each session which definition it used, and test a change in a copy before editing the one in production.",
+            "keyPoints": ["Not versioned", "Pinned packages", "Record what ran"],
+            "followUps": [],
+            "relatedIds": ["22.1.1.1.2"]
+        },
+        {
+            "id": "22-iq-106",
+            "topicId": "22.1.2",
+            "question": "Describe a robust client for a long-running session.",
+            "answer": "I store the session ID as soon as it exists. I open the stream before sending, and on reconnect I open a new stream, list the history and skip seen event IDs.\n\nOn idle I read the stop reason and only treat end_turn as finished.",
+            "keyPoints": ["Stream before send", "Deduplicate by event ID", "Stop reason handling"],
+            "followUps": [
+                {
+                    "question": "What about session errors?",
+                    "answer": "They arrive as session.error events, which I log with the session ID and surface to the user."
+                }
+            ],
+            "relatedIds": ["22.1.2.1.1"]
+        },
+        {
+            "id": "22-iq-107",
+            "topicId": "22.1.2",
+            "question": "Streaming, polling or webhooks: how do you choose?",
+            "answer": "A stream for a person watching one session. Webhooks for background work, with a reconciliation job because delivery is not guaranteed.\n\nPolling only as that safety net, at a low rate, since read limits are shared across the organisation.",
+            "keyPoints": ["Fit to the consumer", "Webhooks are best effort", "Rate limits"],
+            "followUps": [],
+            "relatedIds": ["22.1.2.1.1"]
+        },
+        {
+            "id": "22-iq-108",
+            "topicId": "22.1.2",
+            "question": "A user presses stop. What do you promise them?",
+            "answer": "That the agent is asked to stop, and I show it as stopping until the idle event arrives. Completed actions remain, so I list them.\n\nDanger is prevented earlier, with permission policies, not with the stop button.",
+            "keyPoints": ["Interrupt is queued", "No rollback", "Prevent with policies"],
+            "followUps": [
+                {
+                    "question": "How do you redirect in one step?",
+                    "answer": "I send the interrupt and the new message in one request."
+                }
+            ],
+            "relatedIds": ["22.1.2.1.2"]
+        },
+        {
+            "id": "22-iq-109",
+            "topicId": "22.1.2",
+            "question": "How do you make a webhook consumer reliable?",
+            "answer": "Verify the signature, deduplicate on the event ID, answer quickly and process from a queue. The handler fetches the object and derives state from it, so order does not matter.\n\nA periodic reconciliation covers dropped events and a disabled endpoint.",
+            "keyPoints": ["Signature and timestamp", "Idempotent processing", "Reconciliation"],
+            "followUps": [
+                {
+                    "question": "Why fetch the object?",
+                    "answer": "The payload is thin and retries would otherwise carry stale state."
+                }
+            ],
+            "relatedIds": ["22.1.2.1.3"]
+        },
+        {
+            "id": "22-iq-110",
+            "topicId": "22.1.2",
+            "question": "When would you send a system message instead of a user message?",
+            "answer": "For privileged context that the end user should not be able to fake, such as a new restriction or the current tenant. It applies to the turn and the ones after it.\n\nI check that the model supports it, and remember it does not replace the agent's prompt.",
+            "keyPoints": ["Privileged context", "Appends, does not replace", "Model support"],
+            "followUps": [],
+            "relatedIds": ["22.1.2.1.2"]
+        },
+        {
+            "id": "22-iq-111",
+            "topicId": "22.1.3",
+            "question": "When do you use a custom tool instead of letting the agent use bash?",
+            "answer": "When the action needs my credentials, business rules or audit: payments, writes to my database, anything tenant-specific. The code runs in my process and checks the real user's rights.\n\nBash is for work inside a disposable sandbox.",
+            "keyPoints": ["Credentials stay with you", "Validation and audit", "Sandbox work versus business actions"],
+            "followUps": [],
+            "relatedIds": ["22.1.3.1.1"]
+        },
+        {
+            "id": "22-iq-112",
+            "topicId": "22.1.3",
+            "question": "How do you write a tool that the model uses well?",
+            "answer": "A clear name and a description that says what it does, when not to use it, what each parameter means and what it changes. Results are short and meaningful.\n\nI test it on real tasks and watch for wrong choices.",
+            "keyPoints": ["Detailed description", "Small high-signal results", "Fewer, more capable tools"],
+            "followUps": [],
+            "relatedIds": ["22.1.3.1.1"]
+        },
+        {
+            "id": "22-iq-113",
+            "topicId": "22.1.3",
+            "question": "Compare always_allow, always_ask and auto.",
+            "answer": "always_allow is for harmless tools in a confined sandbox. always_ask is a real human checkpoint. auto lets the server judge each call, which reduces interruptions but is not a person.\n\nFor anything irreversible I use always_ask or remove the tool.",
+            "keyPoints": ["Defaults differ by toolset", "auto is not a checkpoint", "Irreversible actions"],
+            "followUps": [
+                {
+                    "question": "What does auto treat as intent?",
+                    "answer": "Your user messages, so relayed end user text can widen what is allowed."
+                }
+            ],
+            "relatedIds": ["22.1.3.1.2"]
+        },
+        {
+            "id": "22-iq-114",
+            "topicId": "22.1.3",
+            "question": "How would you defend an agent that reads web pages against prompt injection?",
+            "answer": "In layers: only the tools it needs, approval on actions, limited networking, domain lists for web tools, no secrets in the sandbox and read-only memory where possible.\n\nI assume the model can be fooled and ask what it could then do.",
+            "keyPoints": ["Defence in depth", "Limit capability", "Assume compromise"],
+            "followUps": [],
+            "relatedIds": ["22.1.3.1.2"]
+        },
+        {
+            "id": "22-iq-115",
+            "topicId": "22.1.3",
+            "question": "What do you log for tool calls, and why?",
+            "answer": "The tool, arguments, evaluated permission, evaluation type and reason code, who approved, and the result status.\n\nThat answers afterwards why a call ran. I protect the log, because arguments can contain personal data.",
+            "keyPoints": ["Evaluation fields", "Approver identity", "Sensitive data in logs"],
+            "followUps": [],
+            "relatedIds": ["22.1.3.1.2"]
+        },
+        {
+            "id": "22-iq-116",
+            "topicId": "22.2.1",
+            "question": "How would you give an agent memory in a multi-tenant product?",
+            "answer": "One store per tenant, chosen by my server from the authenticated identity, plus a shared read-only store for standards.\n\nI review writes through versions, redact secrets and delete a tenant's stores when they leave.",
+            "keyPoints": ["Tenant isolation", "Read-only shared knowledge", "Audit and deletion"],
+            "followUps": [
+                {
+                    "question": "Why not one store with folders?",
+                    "answer": "Access is set per store, so folders give no isolation."
+                }
+            ],
+            "relatedIds": ["22.2.1.1.1"]
+        },
+        {
+            "id": "22-iq-117",
+            "topicId": "22.2.1",
+            "question": "What can go wrong with agent memory?",
+            "answer": "Wrong facts that are never corrected, planted instructions, leaked secrets, duplicates and unbounded growth.\n\nI keep files small, give the agent rules on what to record, and audit versions.",
+            "keyPoints": ["Poisoning", "Staleness", "Secrets"],
+            "followUps": [],
+            "relatedIds": ["22.2.1.1.1"]
+        },
+        {
+            "id": "22-iq-118",
+            "topicId": "22.2.1",
+            "question": "What is dreaming and would you use it in production?",
+            "answer": "An asynchronous job that reads a store and past sessions and writes a cleaned new store. It is a research preview, so I would not depend on it.\n\nIf used, a person or an automated diff check reviews the output before sessions switch.",
+            "keyPoints": ["New store, input unchanged", "Research preview", "Review before adoption"],
+            "followUps": [],
+            "relatedIds": ["22.2.1.1.2"]
+        },
+        {
+            "id": "22-iq-119",
+            "topicId": "22.2.1",
+            "question": "How do you evaluate whether a consolidated memory is better?",
+            "answer": "I run the same task set with the old and the new store and compare correctness and tokens.\n\nI also diff the content and check removed rules by hand.",
+            "keyPoints": ["A/B on tasks", "Diff review", "Cost"],
+            "followUps": [],
+            "relatedIds": ["22.2.1.1.2"]
+        },
+        {
+            "id": "22-iq-120",
+            "topicId": "22.2.1",
+            "question": "What should an agent not write to memory?",
+            "answer": "Credentials, personal data without a reason, unverified claims from outside content and details that only matter to the current task.\n\nI put that in the store instructions and still check, because instructions are not enforcement.",
+            "keyPoints": ["Secrets and personal data", "Untrusted claims", "Instructions are not a control"],
+            "followUps": [],
+            "relatedIds": ["22.2.1.1.1"]
+        },
+        {
+            "id": "22-iq-121",
+            "topicId": "22.2.2",
+            "question": "How do vaults keep secrets away from the model?",
+            "answer": "MCP tokens are injected on the connection, and environment variable credentials exist in the sandbox only as placeholders that are replaced on the way out to allowed hosts.\n\nThe model cannot reveal the value, but it can still use it, so I scope keys narrowly.",
+            "keyPoints": ["Injection at egress", "Use versus disclosure", "Narrow scope"],
+            "followUps": [
+                {
+                    "question": "Where does this fail?",
+                    "answer": "With request signing, format checks and token exchange."
+                }
+            ],
+            "relatedIds": ["22.2.2.1.1"]
+        },
+        {
+            "id": "22-iq-122",
+            "topicId": "22.2.2",
+            "question": "How do you handle per-user OAuth for an agent?",
+            "answer": "A vault per user with a refresh block, referenced at session creation. I subscribe to the refresh failure webhook and ask the user to reconnect.\n\nOn account deletion I delete the credentials.",
+            "keyPoints": ["Vault per user", "Automatic refresh", "Failure handling"],
+            "followUps": [],
+            "relatedIds": ["22.2.2.1.1"]
+        },
+        {
+            "id": "22-iq-123",
+            "topicId": "22.2.2",
+            "question": "How do you get data into and out of a session?",
+            "answer": "In: uploaded files as read-only copies and repositories as resources. Out: files in the outputs directory, listed with the session scope, or a pull request.\n\nI download before deleting the session.",
+            "keyPoints": ["Resources", "Outputs directory", "Retention"],
+            "followUps": [],
+            "relatedIds": ["22.2.2.1.2"]
+        },
+        {
+            "id": "22-iq-124",
+            "topicId": "22.2.2",
+            "question": "What are the risks of mounting a repository?",
+            "answer": "The content is untrusted input, it can carry skills with instructions, and the token can push.\n\nI use a fine-grained token, protected branches and no unrelated secrets in that session.",
+            "keyPoints": ["Skills from the repository", "Least privilege token", "Branch protection"],
+            "followUps": [],
+            "relatedIds": ["22.2.2.1.2"]
+        },
+        {
+            "id": "22-iq-125",
+            "topicId": "22.2.2",
+            "question": "How do you rotate a credential without stopping running sessions?",
+            "answer": "I update the secret in the vault. Credentials are resolved again periodically, so running sessions pick it up.\n\nI overlap old and new keys at the provider, since the switch is not instant.",
+            "keyPoints": ["Update in place", "Periodic resolution", "Overlap window"],
+            "followUps": [],
+            "relatedIds": ["22.2.2.1.1"]
+        },
+        {
+            "id": "22-iq-126",
+            "topicId": "22.2.3",
+            "question": "How do you write a rubric for an outcome?",
+            "answer": "Separate criteria that can be judged from the artifact: named files, required columns, passing test logs. No adjectives.\n\nI try it on a good and a bad example to see that the grader separates them.",
+            "keyPoints": ["Checkable criteria", "Artifact based", "Calibrate with examples"],
+            "followUps": [],
+            "relatedIds": ["22.2.3.1.1"]
+        },
+        {
+            "id": "22-iq-127",
+            "topicId": "22.2.3",
+            "question": "Would you rely on the grader to accept code changes?",
+            "answer": "No. It is useful for iteration, but it is a model judging. The gate is my pipeline: tests, analysers and review.\n\nI also check that the agent did not weaken the tests.",
+            "keyPoints": ["Model judgement", "Deterministic gates", "Test tampering"],
+            "followUps": [],
+            "relatedIds": ["22.2.3.1.1"]
+        },
+        {
+            "id": "22-iq-128",
+            "topicId": "22.2.3",
+            "question": "How do you control the cost of autonomous agents?",
+            "answer": "A budget on every session, an iteration limit on outcomes, a suitable model and effort, and monitoring of spend per task type.\n\nReaching a budget raises an alert, because it often means a loop.",
+            "keyPoints": ["Hard cap per session", "Iteration limits", "Alerting"],
+            "followUps": [
+                {
+                    "question": "Is the cap exact?",
+                    "answer": "No. The crossing request completes, so I leave margin."
+                }
+            ],
+            "relatedIds": ["22.2.3.1.2"]
+        },
+        {
+            "id": "22-iq-129",
+            "topicId": "22.2.3",
+            "question": "What happens at the budget and how do you recover?",
+            "answer": "The session goes idle with budget_reached and keeps its state. I look at what it did, then raise the cap above the consumed cost, which resumes it.\n\nI do not remove the budget, because it cannot be added back.",
+            "keyPoints": ["Idle, not terminated", "Raise above consumed", "Removal is one-way"],
+            "followUps": [],
+            "relatedIds": ["22.2.3.1.2"]
+        },
+        {
+            "id": "22-iq-130",
+            "topicId": "22.2.3",
+            "question": "A deployment budget: what does it protect against?",
+            "answer": "A single run going wild. It does not limit the total over many runs.\n\nFor that I use workspace spend limits and count runs myself.",
+            "keyPoints": ["Per run", "Not cumulative", "Workspace limits"],
+            "followUps": [],
+            "relatedIds": ["22.2.3.1.2"]
+        },
+        {
+            "id": "22-iq-131",
+            "topicId": "22.3.1",
+            "question": "How do you design a coordinator and its specialists?",
+            "answer": "Few specialists with clear jobs and only the tools they need, listed explicitly with inline agents off. The coordinator's prompt says when to delegate and what every briefing contains.\n\nReports have a fixed form, so they can be checked.",
+            "keyPoints": ["Least privilege", "Briefing quality", "Version pinning"],
+            "followUps": [],
+            "relatedIds": ["22.3.1.1.1"]
+        },
+        {
+            "id": "22-iq-132",
+            "topicId": "22.3.1",
+            "question": "What is shared between agents in a session, and why does it matter?",
+            "answer": "The filesystem and vault credentials are shared, context is not. So two writers can collide, and isolation between agents is weak.\n\nI give writing to one agent and let others report.",
+            "keyPoints": ["Shared filesystem", "Separate context", "Single writer"],
+            "followUps": [],
+            "relatedIds": ["22.3.1.1.1"]
+        },
+        {
+            "id": "22-iq-133",
+            "topicId": "22.3.1",
+            "question": "When would you not use multiple agents?",
+            "answer": "When steps depend on each other, when consistency matters or when the task is small. Handovers lose context and add cost.\n\nI start with one agent and add more only when a measurement shows a gain.",
+            "keyPoints": ["Dependencies", "Context loss", "Measure first"],
+            "followUps": [],
+            "relatedIds": ["22.3.1.1.2"]
+        },
+        {
+            "id": "22-iq-134",
+            "topicId": "22.3.1",
+            "question": "Subagents, workflows or advisor?",
+            "answer": "Subagents when the agent should follow up with specialists. Workflows for large fan-out in phases. An advisor when one agent should keep the context and only needs judgement.\n\nAll spend tokens, so I set a budget.",
+            "keyPoints": ["Fit to task shape", "Cost", "Budget covers all"],
+            "followUps": [],
+            "relatedIds": ["22.3.1.1.2"]
+        },
+        {
+            "id": "22-iq-135",
+            "topicId": "22.3.1",
+            "question": "How do you debug a wrong final answer in a multiagent run?",
+            "answer": "I read the delegation message and the report in the subagent's thread. Usually the briefing lacked a constraint or the report was accepted unchecked.\n\nThen I fix the briefing instructions and add that case to the evaluation set.",
+            "keyPoints": ["Thread histories", "Briefing and report", "Regression case"],
+            "followUps": [],
+            "relatedIds": ["22.3.1.1.1"]
+        },
+        {
+            "id": "22-iq-136",
+            "topicId": "22.3.2",
+            "question": "How would you run a nightly agent reliably?",
+            "answer": "A scheduled deployment with a budget, a time outside the daylight saving window and tools that need no approval. State goes into a memory store or my database.\n\nI alert on pauses, failed runs and on a missing result.",
+            "keyPoints": ["Schedule and budget", "Unattended permissions", "Monitor absence"],
+            "followUps": [],
+            "relatedIds": ["22.3.2.1.1"]
+        },
+        {
+            "id": "22-iq-137",
+            "topicId": "22.3.2",
+            "question": "What does idempotency mean for scheduled agents?",
+            "answer": "Running twice does no extra harm. I give each run a key such as the date, check for an existing result before acting and use operations that can be repeated.\n\nDaylight saving, manual runs and my own retries can all cause a second run.",
+            "keyPoints": ["Run key", "Check before act", "Sources of duplicates"],
+            "followUps": [],
+            "relatedIds": ["22.3.2.1.1"]
+        },
+        {
+            "id": "22-iq-138",
+            "topicId": "22.3.2",
+            "question": "Scheduled deployment or your own scheduler?",
+            "answer": "The built-in one is less to operate and records runs. My own gives retries, dependencies between jobs, calendars and one place for all schedules.\n\nI move to my own when those matter.",
+            "keyPoints": ["Operational effort", "Retries and dependencies", "No backfill"],
+            "followUps": [],
+            "relatedIds": ["22.3.2.1.1"]
+        },
+        {
+            "id": "22-iq-139",
+            "topicId": "22.3.2",
+            "question": "You improved the agent but the nightly report is unchanged. Why?",
+            "answer": "The deployment holds the agent version it was given. I update the deployment to the new version and trigger a manual run to check.\n\nI make that update part of the release pipeline.",
+            "keyPoints": ["Version held by deployment", "Manual run to verify", "Automate the update"],
+            "followUps": [],
+            "relatedIds": ["22.3.2.1.1"]
+        },
+        {
+            "id": "22-iq-140",
+            "topicId": "22.3.2",
+            "question": "A deployment paused itself. What do you do?",
+            "answer": "Read the paused reason and the failed run. Fix the cause, for example an archived environment, vault or agent, or a retired model.\n\nThen I unpause and decide whether to trigger the missed run by hand.",
+            "keyPoints": ["Paused reason", "Fix the dependency", "No backfill"],
+            "followUps": [],
+            "relatedIds": ["22.3.2.1.1"]
+        },
+        {
+            "id": "22-iq-141",
+            "topicId": "22.3.3",
+            "question": "Explain how self-hosted sandboxes work.",
+            "answer": "The environment is a queue. My worker claims sessions, downloads skills and memory, runs the tool calls the model requests and posts results. It only needs outbound HTTPS.\n\nThe model and the loop stay with Anthropic.",
+            "keyPoints": ["Work queue", "Outbound only", "Loop stays hosted"],
+            "followUps": [],
+            "relatedIds": ["22.3.3.1.1"]
+        },
+        {
+            "id": "22-iq-142",
+            "topicId": "22.3.3",
+            "question": "How do you scale and isolate workers?",
+            "answer": "A sandbox per session started by a poller, for example on Kubernetes, with limits and network rules. I scale on queue depth.\n\nI monitor polling workers, because an empty pool shows no error.",
+            "keyPoints": ["Sandbox per session", "Queue depth", "Silent queueing"],
+            "followUps": [],
+            "relatedIds": ["22.3.3.1.1"]
+        },
+        {
+            "id": "22-iq-143",
+            "topicId": "22.3.3",
+            "question": "What does self-hosting protect, and what not?",
+            "answer": "It keeps files and processes in my network and lets tools reach internal systems. Conversation history and tool results still go to the service, and retention rules do not change.\n\nSo I reduce what tools return.",
+            "keyPoints": ["Execution is local", "Tool results leave", "Data minimisation"],
+            "followUps": [],
+            "relatedIds": ["22.3.3.1.2"]
+        },
+        {
+            "id": "22-iq-144",
+            "topicId": "22.3.3",
+            "question": "What is your security checklist for worker hosts?",
+            "answer": "Hardened non-root image, egress rules, environment key in a secret store, one environment per trust boundary, no API key on the host, sensitive custom tools in a separate process and log retention.",
+            "keyPoints": ["Hardening and egress", "Key scope", "Process separation"],
+            "followUps": [],
+            "relatedIds": ["22.3.3.1.2"]
+        },
+        {
+            "id": "22-iq-145",
+            "topicId": "22.3.3",
+            "question": "What must your team provide that a cloud environment provided before?",
+            "answer": "Runtimes and packages, staging of files and repositories, isolation, cleanup and monitoring. Environment variable vault credentials do not work, so I inject secrets through my own proxy.\n\nI count that effort before choosing.",
+            "keyPoints": ["Images and staging", "Missing features", "Operating cost"],
+            "followUps": [],
+            "relatedIds": ["22.3.3.1.1"]
+        },
+        {
+            "id": "22-iq-146",
+            "topicId": "22.3.4",
+            "question": "Agent SDK or Managed Agents for a new product?",
+            "answer": "First the hard constraints: data handling, region, platform. Then whether I need to change the loop, and who runs it.\n\nManaged saves building sessions and sandboxes; the SDK gives control and local data. I pilot both on real tasks.",
+            "keyPoints": ["Constraints first", "Control", "Operating effort"],
+            "followUps": [
+                {
+                    "question": "And the Messages API?",
+                    "answer": "When one request or a short loop is enough, it is the simplest and cheapest to understand."
+                }
+            ],
+            "relatedIds": ["22.3.4.1.1"]
+        },
+        {
+            "id": "22-iq-147",
+            "topicId": "22.3.4",
+            "question": "How do the costs compare?",
+            "answer": "Tokens in both. Managed adds runtime while running; the SDK adds compute and engineering time. Idle time in Managed is free, and batch discounts do not apply.\n\nI compare cost per completed task, not per token.",
+            "keyPoints": ["Runtime charge", "Own operations", "Cost per task"],
+            "followUps": [],
+            "relatedIds": ["22.3.4.1.1"]
+        },
+        {
+            "id": "22-iq-148",
+            "topicId": "22.3.4",
+            "question": "What are the retention implications of Managed Agents?",
+            "answer": "History, sandbox state and outputs are stored until deleted, and it is not ZDR or HIPAA eligible. I delete sessions and files by policy and say so in the data inventory.\n\nI check the current terms before deciding.",
+            "keyPoints": ["Stateful", "No ZDR or HIPAA", "Deletion policy"],
+            "followUps": [],
+            "relatedIds": ["22.3.4.1.1"]
+        },
+        {
+            "id": "22-iq-149",
+            "topicId": "22.3.4",
+            "question": "How do you limit lock-in to a hosted agent service?",
+            "answer": "Prompts, rubrics and tool schemas in my repository, business actions behind my own APIs or MCP servers, and results stored in my systems.\n\nThen a move means rebuilding the runner, not the product.",
+            "keyPoints": ["Portable assets", "Own interfaces", "Own the data"],
+            "followUps": [],
+            "relatedIds": ["22.3.4.1.1"]
+        },
+        {
+            "id": "22-iq-150",
+            "topicId": "22.3.4",
+            "question": "The service is in beta. How do you ship on it responsibly?",
+            "answer": "I pin what can be pinned, keep an evaluation set that runs regularly, handle unknown event types, watch release notes and have a fallback for the critical path.",
+            "keyPoints": ["Behaviour can change", "Tolerant client", "Fallback"],
+            "followUps": [],
+            "relatedIds": ["22.3.4.1.1"]
+        }
+    ],
+    "sources": [
+        {
+            "name": "Define your agent",
+            "url": "https://platform.claude.com/docs/en/managed-agents/agent-setup",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Start a session",
+            "url": "https://platform.claude.com/docs/en/managed-agents/sessions",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Claude Managed Agents overview",
+            "url": "https://platform.claude.com/docs/en/managed-agents/overview",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Cloud environment setup",
+            "url": "https://platform.claude.com/docs/en/managed-agents/environments",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Cloud sandbox reference",
+            "url": "https://platform.claude.com/docs/en/managed-agents/cloud-sandboxes-reference",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Session event stream",
+            "url": "https://platform.claude.com/docs/en/managed-agents/events-and-streaming",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Session operations",
+            "url": "https://platform.claude.com/docs/en/managed-agents/session-operations",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Managed Agents reference",
+            "url": "https://platform.claude.com/docs/en/managed-agents/reference",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Permission policies",
+            "url": "https://platform.claude.com/docs/en/managed-agents/permission-policies",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Subscribe to webhooks",
+            "url": "https://platform.claude.com/docs/en/managed-agents/webhooks",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Tools",
+            "url": "https://platform.claude.com/docs/en/managed-agents/tools",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "MCP connector",
+            "url": "https://platform.claude.com/docs/en/managed-agents/mcp-connector",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Restrict web search and web fetch domains",
+            "url": "https://platform.claude.com/docs/en/managed-agents/tools-web-restrictions",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Using agent memory",
+            "url": "https://platform.claude.com/docs/en/managed-agents/memory",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Dreams",
+            "url": "https://platform.claude.com/docs/en/managed-agents/dreams",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Authenticate with vaults",
+            "url": "https://platform.claude.com/docs/en/managed-agents/vaults",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Adding files",
+            "url": "https://platform.claude.com/docs/en/managed-agents/files",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Accessing GitHub",
+            "url": "https://platform.claude.com/docs/en/managed-agents/github",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Skills",
+            "url": "https://platform.claude.com/docs/en/managed-agents/skills",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Define outcomes",
+            "url": "https://platform.claude.com/docs/en/managed-agents/define-outcomes",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Session budgets",
+            "url": "https://platform.claude.com/docs/en/managed-agents/budgets",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Scheduled deployments",
+            "url": "https://platform.claude.com/docs/en/managed-agents/scheduled-deployments",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Multiagent orchestration",
+            "url": "https://platform.claude.com/docs/en/managed-agents/multiagent-orchestration",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Session threads",
+            "url": "https://platform.claude.com/docs/en/managed-agents/session-threads",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Self-hosted sandboxes",
+            "url": "https://platform.claude.com/docs/en/managed-agents/self-hosted-sandboxes",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Deploy self-hosted workers",
+            "url": "https://platform.claude.com/docs/en/managed-agents/self-hosted-sandboxes-workers",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Choosing an agent environment",
+            "url": "https://platform.claude.com/docs/en/managed-agents/choosing-an-environment",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Self-hosted worker reference",
+            "url": "https://platform.claude.com/docs/en/managed-agents/self-hosted-sandboxes-reference",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Security model",
+            "url": "https://platform.claude.com/docs/en/managed-agents/self-hosted-sandboxes-security",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Self-hosted Claude Managed Agents",
+            "url": "https://platform.claude.com/docs/en/managed-agents/self-hosted",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Pricing",
+            "url": "https://platform.claude.com/docs/en/about-claude/pricing",
+            "license": "© Anthropic"
+        },
+        {
+            "name": "Agent SDK overview",
+            "url": "https://code.claude.com/docs/en/agent-sdk/overview",
+            "license": "© Anthropic"
+        }
+    ]
+}

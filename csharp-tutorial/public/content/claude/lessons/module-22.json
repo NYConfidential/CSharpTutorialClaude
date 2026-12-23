@@ -1,0 +1,981 @@
+{
+    "id": "22",
+    "level": "module",
+    "title": "Claude Managed Agents",
+    "parentId": null,
+    "children": [
+        {
+            "id": "22.1",
+            "level": "lesson",
+            "title": "Agents, Environments and Sessions",
+            "goal": "Run agents on Anthropic's infrastructure and follow their work.",
+            "parentId": "22",
+            "children": [
+                {
+                    "id": "22.1.1",
+                    "level": "topic",
+                    "title": "Defining an Agent",
+                    "parentId": "22.1",
+                    "children": [
+                        {
+                            "id": "22.1.1.1",
+                            "level": "section",
+                            "title": "Configuration",
+                            "parentId": "22.1.1",
+                            "children": [
+                                {
+                                    "id": "22.1.1.1.1",
+                                    "level": "subsection",
+                                    "title": "Agents and versions",
+                                    "parentId": "22.1.1.1",
+                                    "explanation": "Claude Managed Agents is a hosted **agent harness**: Anthropic runs the agent loop, the tool execution and the sandbox, and your application talks to it through events. It is in beta, so every request carries the beta header managed-agents-2026-04-01, which the SDKs add for you.\n\nAn **agent** is a saved, versioned configuration. It holds:\n\n- the model, with optional effort, speed and inference geography\n- the system prompt\n- the tools, MCP servers and skills\n- optional multiagent settings\n\nYou create it once and refer to it by ID. The agent says who does the work. It holds no conversation and no files.\n\n**Versions.** The version starts at 1 and increases each time an update changes something. An update that changes nothing creates no version. If you send the version you last read, the update applies only when the agent is still at that version, and otherwise fails with a 409 conflict. That is **optimistic concurrency**, the same idea as an ETag. Without it, two writers to the same field silently overwrite each other.\n\nThe update rules are uneven, which matters in code review:\n\n- omitted fields are preserved\n- arrays such as tools and mcp_servers are replaced whole\n- metadata is merged key by key\n- a new model object replaces the old one, so an inference geography pin that you leave out is cleared\n\n**Pinning.** A session created with only the agent ID gets the latest version. That is convenient in development and risky in production, because editing a prompt changes every new session at once. Pin the version in your configuration and move it deliberately, so a rollout and a rollback are a one-line change. A session can also override the model, prompt, tools, MCP servers or skills for itself, without creating a version. Overrides replace values in full and never merge.\n\n**A real situation.** A team tightens the system prompt of its review agent on Friday. Scheduled runs keep behaving as before, because a deployment holds the version it was given, while the web application, which passes only the ID, changes immediately. Knowing which caller pins what is part of running agents.\n\n**Archiving** makes an agent read-only and cannot be undone. Running sessions continue, but new sessions cannot use it.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Create an agent and update it safely",
+                                            "language": "csharp",
+                                            "code": "using Anthropic;\nusing Anthropic.Models.Beta.Agents;\n\nvar client = new AnthropicClient();\n\nvar agent = await client.Beta.Agents.Create(new()\n{\n    Name = \"Dependency auditor\",\n    Model = BetaManagedAgentsModel.ClaudeSonnet5_6,\n    System = \"You audit project dependencies and report risks.\",\n    Tools = [new BetaManagedAgentsAgentToolset20260401Params()],\n});\n\n// Applies only if nobody else changed the agent since we read it.\nvar updated = await client.Beta.Agents.Update(agent.ID, new()\n{\n    Version = agent.Version,\n    System = \"You audit project dependencies. Cite the advisory for each risk.\",\n});\n\nConsole.WriteLine($\"{agent.Version} -> {updated.Version}\");"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Passing only the agent ID in production. An edit to the prompt then reaches every new session without a rollout step.",
+                                        "Updating without the version in an interactive tool. The later write wins and nobody is told.",
+                                        "Sending a tools array with only the new tool. The array replaces the stored one, so the other tools disappear."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Your CI job syncs agent definitions from the repository, and people also edit agents in the Console. Decide when the job sends the version, what it does on a conflict and how production picks the version it runs.",
+                                        "starterCode": "Source of truth: \nOn 409: \nProduction pins: ",
+                                        "hints": [
+                                            "A loop that owns the agent can omit the version. Shared ownership cannot.",
+                                            "The pinned number is configuration that you can roll back."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Define your agent",
+                                            "url": "https://platform.claude.com/docs/en/managed-agents/agent-setup",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Start a session",
+                                            "url": "https://platform.claude.com/docs/en/managed-agents/sessions",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Claude Managed Agents overview",
+                                            "url": "https://platform.claude.com/docs/en/managed-agents/overview",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "22.1.1.1.2",
+                                    "level": "subsection",
+                                    "title": "Environments and sandboxes",
+                                    "parentId": "22.1.1.1",
+                                    "explanation": "An **environment** says where the agent's tools run. It is separate from the agent, so one agent can run in a locked-down environment for customer data and a looser one for experiments.\n\nThere are two kinds:\n\n- **cloud**: Anthropic starts an isolated Linux container for each session, with common languages and tools installed\n- **self_hosted**: your own worker runs the tool calls (M22.L3)\n\nSeveral sessions can use one environment, yet each session gets **its own sandbox**. They share no filesystem. Environments are **not versioned**, so if you change one often, keep your own record of what each session ran with.\n\nFor a cloud environment you configure two things.\n\n**Packages** from apt, cargo, gem, go, npm or pip are installed before the agent works. Pin versions, or a session next month may behave differently from one today.\n\n**Networking** is the main security decision:\n\n- **limited** allows only the hosts in allowed_hosts, plus optional switches for MCP servers and package registries\n- **unrestricted** allows almost everything, apart from a safety blocklist\n\nA request that omits networking gets unrestricted, although the Console form starts at limited. Set it explicitly.\n\n**Allow by host, not by action.** An allowed host accepts any request, including uploads. The package manager switch opens code hosts such as github.com, so a **prompt injection** hidden in a repository or a web page could push files out through them. Keep the switch off unless you declare packages (the API requires it then), list the few hosts you need, and give the bash tool an approval policy where input is untrusted (M22.L1.T3).\n\n**State and lifetime.** When a session goes idle, the sandbox is checkpointed, with its files and installed packages. That state lasts only 30 days from the creation of the sandbox, and activity does not extend it. After that, a resumed session starts from a fresh sandbox, although the conversation history remains. Anything you need to keep must leave the sandbox: have the agent write it to the outputs directory, commit it, or store it in your own system.\n\nA typical failure is a week-long migration that keeps notes only in the sandbox, resumes after a long review pause and finds them gone.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A cloud environment with limited networking",
+                                            "language": "csharp",
+                                            "code": "using Anthropic;\nusing Anthropic.Models.Beta.Environments;\n\nvar client = new AnthropicClient();\n\nvar environment = await client.Beta.Environments.Create(new()\n{\n    Name = \"audit-env\",\n    Config = new BetaCloudConfigParams\n    {\n        Packages = new() { Pip = [\"pip-audit\"] },\n        Networking = new BetaLimitedNetworkParams\n        {\n            AllowedHosts = [\"advisories.example.com\"],\n            // Required because packages are declared.\n            AllowPackageManagers = true,\n        },\n    },\n});\n\nConsole.WriteLine(environment.ID);"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Leaving networking out of the create request. The environment is then unrestricted.",
+                                        "Treating allowed_hosts as read-only access. The agent can send data to any host on the list.",
+                                        "Keeping the only copy of a result in the sandbox. It is unrecoverable after the 30 day window."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "An agent reads issue text written by the public and fixes bugs in a private repository. Write the networking settings and say which risk remains.",
+                                        "starterCode": "type: \nallowed_hosts: \nallow_package_managers: \nremaining risk: ",
+                                        "hints": [
+                                            "Ask what the agent can send, not only what it can read.",
+                                            "Network rules do not stop misuse of a host you allowed."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Cloud environment setup",
+                                            "url": "https://platform.claude.com/docs/en/managed-agents/environments",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Cloud sandbox reference",
+                                            "url": "https://platform.claude.com/docs/en/managed-agents/cloud-sandboxes-reference",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Session event stream",
+                                            "url": "https://platform.claude.com/docs/en/managed-agents/events-and-streaming",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "id": "22.1.2",
+                    "level": "topic",
+                    "title": "Sessions and Events",
+                    "parentId": "22.1",
+                    "children": [
+                        {
+                            "id": "22.1.2.1",
+                            "level": "section",
+                            "title": "Running",
+                            "parentId": "22.1.2",
+                            "children": [
+                                {
+                                    "id": "22.1.2.1.1",
+                                    "level": "subsection",
+                                    "title": "Starting a session and streaming events",
+                                    "parentId": "22.1.2.1",
+                                    "explanation": "A **session** is one running instance of an agent in an environment. It keeps the conversation history and the sandbox across many turns. Creating it needs an agent ID and an environment ID.\n\nA session without initial events is created **idle**. It does no work until you send a user event. You can also pass initial_events in the create request, and it starts in one call.\n\nEverything afterwards is **events**:\n\n- you send user events, such as a message, an interrupt or a tool result\n- the session emits agent events (text, tool use), session events (status, errors) and spans\n\nThe statuses are idle, running, rescheduling (a transient error that is retried) and terminated. A session that finishes its work goes **idle**, not terminated.\n\nYou follow a session over **server-sent events**. One rule prevents a subtle bug: a stream delivers only events emitted **after** it opens. So open the stream first, then send your message. In the other order, a quick answer can be missed and your program waits forever.\n\nA dropped connection needs the same care:\n\n1. Open a new stream.\n2. List the event history and remember the IDs.\n3. Read the stream and skip the IDs you have already seen.\n\nThe history lives on the server, so your process can crash and restart without losing the conversation. Store the session ID in your database as soon as you have it.\n\n**Idle is not success.** The idle event carries a stop reason:\n\n- **end_turn**: the agent finished, or you interrupted it\n- **requires_action**: a tool call waits for you\n- **budget_reached**: the spend cap paused it\n\nA client that treats every idle as done reports success while the agent is waiting for an approval.\n\nAgent text arrives as whole messages, after the model finishes each one. For a live typing effect you opt in to event deltas.\n\n**Limits to design for.** Create endpoints allow 300 requests per minute and read endpoints 1,200 (as of December 2026), shared by your organisation. A dashboard that polls a thousand sessions every few seconds will hit them, so prefer streams or webhooks.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Open the stream, then send",
+                                            "language": "csharp",
+                                            "code": "using Anthropic;\nusing Anthropic.Models.Beta.Sessions.Events;\n\nvar client = new AnthropicClient();\nvar session = await client.Beta.Sessions.Create(new()\n{\n    Agent = Environment.GetEnvironmentVariable(\"AGENT_ID\")!,\n    EnvironmentID = Environment.GetEnvironmentVariable(\"ENVIRONMENT_ID\")!,\n});\n\nusing var stream = await client.Beta.Sessions.Events.WithRawResponse.StreamStreaming(session.ID);\nawait client.Beta.Sessions.Events.Send(session.ID, new()\n{\n    Events =\n    [\n        new BetaManagedAgentsUserMessageEventParams\n        {\n            Content = [new BetaManagedAgentsTextBlock { Text = \"List outdated packages.\" }],\n        },\n    ],\n});\n\nawait foreach (var item in stream.Enumerate())\n{\n    if (item.Value is BetaManagedAgentsAgentMessageEvent message)\n    {\n        foreach (var block in message.Content)\n        {\n            if (block.Value is BetaManagedAgentsTextBlock text) Console.Write(text.Text);\n        }\n    }\n    else if (item.Value is BetaManagedAgentsSessionStatusIdleEvent idle)\n    {\n        var done = idle.StopReason?.Value is BetaManagedAgentsSessionEndTurn;\n        Console.WriteLine(done ? \"Done.\" : \"Waiting on us.\");\n        break;\n    }\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Sending the message before opening the stream. Early events never arrive on the stream.",
+                                        "Treating any idle status as finished. A pending approval then looks like success.",
+                                        "Not storing the session ID. After a restart you cannot find the work that you are paying for."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Your web server restarts while ten sessions are running. Describe how each one is picked up again without showing a message twice.",
+                                        "starterCode": "On startup: \nPer session: \nDuplicates are skipped by: ",
+                                        "hints": ["The server keeps the history.", "Event IDs are your deduplication key."]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Start a session",
+                                            "url": "https://platform.claude.com/docs/en/managed-agents/sessions",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Session event stream",
+                                            "url": "https://platform.claude.com/docs/en/managed-agents/events-and-streaming",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Session operations",
+                                            "url": "https://platform.claude.com/docs/en/managed-agents/session-operations",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Managed Agents reference",
+                                            "url": "https://platform.claude.com/docs/en/managed-agents/reference",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "22.1.2.1.2",
+                                    "level": "subsection",
+                                    "title": "Steering and interrupting",
+                                    "parentId": "22.1.2.1",
+                                    "explanation": "A session is not fire-and-forget. You can change its course while it runs.\n\n**Add a message.** A user.message continues the work. A sent event has no processed_at time while it waits behind earlier ones.\n\n**Interrupt.** A user.interrupt stops the agent. Send it together with a new user.message to redirect it, in that order in one request:\n\n1. The interrupt is applied. A model response stops at once, but running tool calls can delay it.\n2. The interrupted turn ends with an idle event.\n3. The new message starts the next turn.\n\nThe call returns when the events are **queued**, not when the agent has stopped. Code that assumes otherwise, for example by editing files at once, races with a command that is still running. An interrupted turn reports the same stop reason, end_turn, as a normal one, so remember in your own state that you interrupted.\n\nInterrupting does not undo anything. A migration that has already run stays run. Treat it as a brake, and prevent dangerous actions with permission policies instead (M22.L1.T3).\n\n**Change the rules.** On models that support mid-conversation system messages, a system.message event adds privileged context, such as new constraints or the user's time zone. It is appended and does not replace the agent's system prompt. While a tool call is waiting, it must travel together with the tool result.\n\n**Change the tools.** The tools and MCP servers of a session, including permission policies, can be updated while the session is idle. The update is local to the session and replaces the whole array, so read it, edit it and send it back. The model, system prompt and skills cannot change after creation.\n\n**Who counts as the user.** Under the automatic permission policy, the text of user.message events counts as your intent and can lead the server to allow a call. If you relay what an end user typed, that end user's words carry that weight. Keep your own instructions and untrusted input apart, and require approval on tools that the end user must not trigger alone.\n\nA support tool shows why this matters: an operator watches the agent head towards a production table, interrupts, and states that only the staging copy may be changed.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Interrupt and redirect in one request",
+                                            "language": "csharp",
+                                            "code": "using Anthropic;\nusing Anthropic.Models.Beta.Sessions.Events;\n\nvar client = new AnthropicClient();\nvar sessionId = Environment.GetEnvironmentVariable(\"SESSION_ID\")!;\n\nawait client.Beta.Sessions.Events.Send(sessionId, new()\n{\n    Events =\n    [\n        new BetaManagedAgentsUserInterruptEventParams(),\n        new BetaManagedAgentsUserMessageEventParams\n        {\n            Content =\n            [\n                new BetaManagedAgentsTextBlock\n                {\n                    Text = \"Stop. Work on the staging copy only and report before writing.\",\n                },\n            ],\n        },\n    ],\n});"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Assuming the agent has stopped when the send call returns. A tool call can still be running.",
+                                        "Relying on interrupt to protect data. It cannot undo a command that already ran.",
+                                        "Passing raw end user text as a user message with automatic approval. It counts as your own intent."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Design the stop button of an agent console. Say what the button sends, what the screen shows until the agent has really stopped and what the user is told about completed actions.",
+                                        "starterCode": "Sends: \nShows until: \nTells the user: ",
+                                        "hints": [
+                                            "Watch for the interrupt event and the idle event.",
+                                            "Say what already happened, not that it was cancelled."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Session event stream",
+                                            "url": "https://platform.claude.com/docs/en/managed-agents/events-and-streaming",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Session operations",
+                                            "url": "https://platform.claude.com/docs/en/managed-agents/session-operations",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Permission policies",
+                                            "url": "https://platform.claude.com/docs/en/managed-agents/permission-policies",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "22.1.2.1.3",
+                                    "level": "subsection",
+                                    "title": "Webhooks",
+                                    "parentId": "22.1.2.1",
+                                    "explanation": "Sessions can run for a long time. A **webhook** lets you stop holding a stream open: Anthropic calls your HTTPS endpoint when something important happens, such as the session going idle, reaching its budget or terminating.\n\nNotice the names. The stream says session.status_idle, while the webhook says session.status_idled, and running is session.status_run_started.\n\nA delivery is deliberately thin: an event ID, a type and the object ID. You then **fetch the object**. A retry therefore never delivers stale content, and you handle one source of truth.\n\nWrite the endpoint like any public endpoint:\n\n- **verify the signature** with the signing secret, using the webhook-id, webhook-timestamp and webhook-signature headers, and reject old timestamps\n- **deduplicate** on the event ID, because a delivery can arrive twice\n- do not rely on **order**, since an idle notice can arrive before the outcome notice that preceded it\n- answer with a 2xx quickly and do the slow work afterwards\n\nThe C# SDK has no built-in unwrap helper, so use the StandardWebhooks.StandardWebhooks package and then parse the body.\n\nThe guarantees are limited, and this is the point an interviewer looks for:\n\n- at most three delivery attempts, after which the event is **dropped** without any signal\n- events emitted while nothing subscribed, or while the endpoint was disabled, are never replayed\n- a redirect disables the endpoint immediately, and so does a URL that resolves to a private address. Sustained failures disable it as well\n\nSo webhooks are a **hint, not a log**. Run a periodic reconciliation that lists sessions and compares their state with your database. It catches the lost notice and the endpoint that was switched off during a deployment.\n\nA common mistake is a finished report that nobody receives because the server was restarting during all three attempts. With reconciliation, it is found a few minutes later.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Verify, deduplicate and fetch",
+                                            "language": "csharp",
+                                            "code": "using System.Collections.Concurrent;\nusing System.Net;\nusing System.Text.Json;\nusing Anthropic;\nusing StandardWebhooks;\n\nvar app = WebApplication.Create(args);\nvar client = new AnthropicClient();\nvar webhook = new Webhook(\n    Environment.GetEnvironmentVariable(\"ANTHROPIC_WEBHOOK_SIGNING_KEY\")!);\nvar seen = new ConcurrentDictionary<string, bool>(); // use a database in production\n\napp.MapPost(\"/claude-webhook\", async (HttpRequest request) =>\n{\n    var body = await new StreamReader(request.Body).ReadToEndAsync();\n    var headers = new WebHeaderCollection();\n    foreach (var header in request.Headers) headers.Add(header.Key, header.Value.ToString());\n\n    try { webhook.Verify(body, headers); }\n    catch (Exception) { return Results.BadRequest(); }\n\n    using var json = JsonDocument.Parse(body);\n    var eventId = json.RootElement.GetProperty(\"id\").GetString()!;\n    var data = json.RootElement.GetProperty(\"data\");\n    if (!seen.TryAdd(eventId, true)) return Results.NoContent();\n\n    if (data.GetProperty(\"type\").GetString() == \"session.status_idled\")\n    {\n        var session = await client.Beta.Sessions.Retrieve(data.GetProperty(\"id\").GetString()!);\n        Console.WriteLine($\"{session.ID} is {session.Status.Raw()}\");\n    }\n    return Results.NoContent();\n});\n\napp.Run();"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Treating webhooks as a durable log. After the last failed attempt the event is gone.",
+                                        "Skipping signature verification. Anyone who learns the URL can fake a finished session.",
+                                        "Moving the endpoint and returning a redirect. The endpoint is disabled on the first attempt."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Design a reconciliation job that makes lost webhooks harmless. Say how often it runs, what it compares and why running it twice is safe.",
+                                        "starterCode": "Runs every: \nCompares: \nSafe to repeat because: ",
+                                        "hints": [
+                                            "Drive state from the fetched session.",
+                                            "Make the handler and the job share one update function."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Subscribe to webhooks",
+                                            "url": "https://platform.claude.com/docs/en/managed-agents/webhooks",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "id": "22.1.3",
+                    "level": "topic",
+                    "title": "Tools and Permissions",
+                    "parentId": "22.1",
+                    "children": [
+                        {
+                            "id": "22.1.3.1",
+                            "level": "section",
+                            "title": "Capabilities",
+                            "parentId": "22.1.3",
+                            "children": [
+                                {
+                                    "id": "22.1.3.1.1",
+                                    "level": "subsection",
+                                    "title": "Built-in and custom tools",
+                                    "parentId": "22.1.3.1",
+                                    "explanation": "The agent gets its abilities from the tools array. There are three sources.\n\n**The agent toolset** (agent_toolset_20260401) provides bash, read, write, edit, glob, grep, web_fetch and web_search. Including it enables all of them. You can disable single tools, or turn the default off and enable only what you need, which is the better habit: an agent that answers from documents does not need a shell.\n\nThe file and shell tools run in the **sandbox**. Web search and fetch run on **Anthropic's servers**, which matters for network rules (M22.L1.T3).\n\nA very large tool output, above about 100,000 characters, is written to a file, and the model receives a preview with the path. So a huge log does not fill the context, but the agent must read the file to see the rest.\n\n**MCP servers** add third-party tools. You declare the server on the agent and switch on its toolset; credentials come from vaults (M22.L2.T2).\n\n**Custom tools** are yours. Claude does not run them. The session emits an agent.custom_tool_use event, your code runs the operation with your own permissions, and you send a user.custom_tool_result with that event ID. This keeps the privileged part, such as a database write, inside your application.\n\nTreat the request as **untrusted input**. Validate the arguments, apply the rights of the real user, and make writes idempotent, because a reconnecting client can see the same call listed more than once. Run each call only once.\n\nIf nothing else is left to do, the session goes idle with requires_action and waits. A custom tool with no running handler therefore means a session that simply never finishes.\n\nTool quality depends mostly on the **description**:\n\n- what the tool does and when not to use it\n- what every parameter means\n- limits and side effects\n- short, meaningful results, not whole records\n\nPrefer a few capable tools with an action parameter over many near-duplicates, so that the model chooses correctly.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A restricted toolset and a custom tool",
+                                            "language": "bash",
+                                            "code": "curl https://api.anthropic.com/v1/agents \\\n  -H \"x-api-key: $ANTHROPIC_API_KEY\" \\\n  -H \"anthropic-version: 2023-06-01\" \\\n  -H \"anthropic-beta: managed-agents-2026-04-01\" \\\n  -H \"content-type: application/json\" \\\n  -d '{\n    \"name\": \"Order support\",\n    \"model\": \"claude-sonnet-5-6\",\n    \"tools\": [\n      {\n        \"type\": \"agent_toolset_20260401\",\n        \"default_config\": { \"enabled\": false },\n        \"configs\": [{ \"name\": \"read\", \"enabled\": true }]\n      },\n      {\n        \"type\": \"custom\",\n        \"name\": \"order_lookup\",\n        \"description\": \"Look up one order of the signed-in customer by order number. Returns status and delivery date. It cannot change the order.\",\n        \"input_schema\": {\n          \"type\": \"object\",\n          \"properties\": { \"order_number\": { \"type\": \"string\" } },\n          \"required\": [\"order_number\"]\n        }\n      }\n    ]\n  }'"
+                                        },
+                                        {
+                                            "title": "Answering the call",
+                                            "language": "csharp",
+                                            "code": "using Anthropic;\nusing Anthropic.Models.Beta.Sessions.Events;\n\nvar client = new AnthropicClient();\nvar sessionId = Environment.GetEnvironmentVariable(\"SESSION_ID\")!;\nvar handled = new HashSet<string>();\n\nawait foreach (var item in client.Beta.Sessions.Events.StreamStreaming(sessionId))\n{\n    if (item.Value is BetaManagedAgentsAgentCustomToolUseEvent call\n        && call.EvaluatedPermission?.Value() == BetaManagedAgentsAgentEvaluatedPermission.Allow\n        && handled.Add(call.ID))\n    {\n        var result = \"Order found: shipped.\"; // your own lookup, with the user's rights\n        await client.Beta.Sessions.Events.Send(sessionId, new()\n        {\n            Events =\n            [\n                new BetaManagedAgentsUserCustomToolResultEventParams\n                {\n                    CustomToolUseID = call.ID,\n                    Content = [new BetaManagedAgentsTextBlock { Text = result }],\n                },\n            ],\n        });\n    }\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Enabling the whole toolset for an agent that needs one tool. Every extra tool is extra reach for a prompt injection.",
+                                        "Trusting the arguments of a custom tool call. The model can be steered into asking for another customer's data.",
+                                        "Deploying an agent with a custom tool and no handler. Sessions stop at requires_action."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Design the custom tools for an agent that handles refunds. Give names, the description of one of them and the checks your code makes before paying.",
+                                        "starterCode": "Tools: \nDescription: \nChecks: ",
+                                        "hints": [
+                                            "Check the amount and the owner in your code.",
+                                            "The same call must never refund twice."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Tools",
+                                            "url": "https://platform.claude.com/docs/en/managed-agents/tools",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Session event stream",
+                                            "url": "https://platform.claude.com/docs/en/managed-agents/events-and-streaming",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "MCP connector",
+                                            "url": "https://platform.claude.com/docs/en/managed-agents/mcp-connector",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "22.1.3.1.2",
+                                    "level": "subsection",
+                                    "title": "Permission policies and web restrictions",
+                                    "parentId": "22.1.3.1",
+                                    "explanation": "A **permission policy** decides when an enabled tool may run:\n\n- **always_allow**: no check\n- **always_ask**: the call waits for your approval\n- **auto**: the server evaluates each call and allows it, denies it, or asks you\n\nIn the API, the agent toolset and custom tools default to always_allow, and MCP toolsets default to always_ask. So a new agent can run any shell command without asking. You set a default for a toolset and override single tools, for example always_ask on bash only.\n\n**auto is not a human checkpoint.** Nobody sees a call that the server allows. A denied call cannot be overridden by your client. It also treats your user.message text as intent, so relayed end user text can widen what is allowed. Use always_ask for anything a person must see.\n\nFor an approval, the tool use event carries evaluated_permission with the value ask. You answer with a user.tool_confirmation, allow or deny, and you can give a deny_message so that the agent can choose another way. Custom tools need special care: your application runs them, so it must check the outcome and skip denied calls. A policy does not stop code on your own host from calling the function directly.\n\n**Web restrictions** are separate. web_search and web_fetch entries take allowed_domains or blocked_domains, never both, with at most 64 entries. A listed domain includes its subdomains. You can also cap fetched content with max_content_tokens.\n\nBecause these tools run on Anthropic's servers, your sandbox firewall does not see them. With a limited cloud environment, allowed_hosts applies to them too, and a tool domain list outside it makes session creation fail. Note that allowed_hosts matches one exact host unless it starts with *., while a tool list entry also covers subdomains.\n\nA defensible setup for untrusted input has layers:\n\n- disable tools you do not need\n- ask before commands and writes\n- limit the network and the web domains\n- record evaluation results for audit\n\nNo single layer is enough, because prompt injection targets whatever is left open.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Ask before shell commands and limit the web",
+                                            "language": "csharp",
+                                            "code": "using Anthropic;\nusing Anthropic.Models.Beta.Agents;\n\nvar client = new AnthropicClient();\n\nvar agent = await client.Beta.Agents.Create(new()\n{\n    Name = \"Researcher\",\n    Model = BetaManagedAgentsModel.ClaudeSonnet5_6,\n    Tools =\n    [\n        new BetaManagedAgentsAgentToolset20260401Params\n        {\n            Configs =\n            [\n                new BetaManagedAgentsBashToolConfigParams\n                {\n                    PermissionPolicy = new BetaManagedAgentsAlwaysAskPolicy(),\n                },\n                new BetaManagedAgentsWebFetchToolConfigParams\n                {\n                    AllowedDomains = [\"learn.microsoft.com\", \"docs.example.com\"],\n                    MaxContentTokens = 20_000,\n                },\n            ],\n        },\n    ],\n});\n\nConsole.WriteLine(agent.ID);"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Keeping the default always_allow for bash while the agent reads web pages or issues.",
+                                        "Using auto where a person must approve. Allowed calls run with no review.",
+                                        "Assuming a sandbox firewall also filters web_fetch. That tool runs on Anthropic's servers."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "An agent reads customer emails, searches internal docs and can open tickets and send replies. Choose a policy for every tool and justify each one in a line.",
+                                        "starterCode": "read: \nbash: \ncreate_ticket: \nsend_reply: ",
+                                        "hints": ["Ask which actions cannot be undone.", "Disable before you gate."]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Permission policies",
+                                            "url": "https://platform.claude.com/docs/en/managed-agents/permission-policies",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Restrict web search and web fetch domains",
+                                            "url": "https://platform.claude.com/docs/en/managed-agents/tools-web-restrictions",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Cloud environment setup",
+                                            "url": "https://platform.claude.com/docs/en/managed-agents/environments",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "id": "22.2",
+            "level": "lesson",
+            "title": "State, Secrets and Goals",
+            "goal": "Give agents memory, credentials and a definition of done.",
+            "parentId": "22",
+            "children": [
+                {
+                    "id": "22.2.1",
+                    "level": "topic",
+                    "title": "Memory and Dreaming",
+                    "parentId": "22.2",
+                    "children": [
+                        {
+                            "id": "22.2.1.1",
+                            "level": "section",
+                            "title": "Memory stores",
+                            "parentId": "22.2.1",
+                            "children": [
+                                {
+                                    "id": "22.2.1.1.1",
+                                    "level": "subsection",
+                                    "title": "Attaching memory",
+                                    "parentId": "22.2.1.1",
+                                    "explanation": "Each session starts with a fresh context. **Memory stores** carry knowledge from one session to the next: user preferences, project conventions, earlier mistakes.\n\nA store is a workspace collection of text documents. Each memory has a path. When you attach a store to a session, it appears as a directory under /mnt/memory/ in the sandbox. The agent uses its ordinary file tools on it, so the agent toolset must be enabled, and a short note about each mount is added to the system prompt. Read the mount_path from the session resource instead of building it yourself.\n\nAttachment happens **only at session creation**. At most 8 stores can be attached. Each has an access mode:\n\n- **read_write**, the default\n- **read_only**, where the filesystem rejects writes\n\nThe default deserves attention. Memory is **persistent input** to future sessions. If an agent reads a web page containing a planted instruction and writes it into memory, later sessions treat it as trusted knowledge. An injection that would have ended with one session now survives. Use read_only for reference material and for every store the agent need not change.\n\nSeveral stores let you separate ownership:\n\n- one shared read-only store with team standards\n- one read-write store per user or project\n\nThis also keeps one customer's notes out of another's session. That separation is your job: you choose which store IDs to attach, so derive them from the authenticated user, never from text in the conversation.\n\n**Sizes.** A memory is limited to 100 kB and a store to 10,000 memories (as of December 2026). Prefer many small, focused files.\n\n**Audit and repair.** Every change creates an immutable **version**, so you can see which session wrote what, restore an earlier text by writing it back, and redact a leaked secret from history. Old versions can be removed after 30 days, so export them if you must keep them.\n\nThe API can also seed a store before the first run, and an update with a content hash precondition avoids overwriting a concurrent write.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Create a store and attach two stores",
+                                            "language": "csharp",
+                                            "code": "using Anthropic;\nusing Anthropic.Models.Beta.Sessions;\n\nvar client = new AnthropicClient();\nvar standardsStoreId = Environment.GetEnvironmentVariable(\"STANDARDS_STORE_ID\")!;\n\nvar projectStore = await client.Beta.MemoryStores.Create(new()\n{\n    Name = \"Project notes\",\n    Description = \"Decisions and lessons for this project.\",\n});\n\nvar session = await client.Beta.Sessions.Create(new()\n{\n    Agent = Environment.GetEnvironmentVariable(\"AGENT_ID\")!,\n    EnvironmentID = Environment.GetEnvironmentVariable(\"ENVIRONMENT_ID\")!,\n    Resources =\n    [\n        new BetaManagedAgentsMemoryStoreResourceParam\n        {\n            MemoryStoreID = standardsStoreId,\n            Access = \"read_only\",\n        },\n        new BetaManagedAgentsMemoryStoreResourceParam\n        {\n            MemoryStoreID = projectStore.ID,\n            Access = \"read_write\",\n            Instructions = \"Check before starting. Record decisions with their reason.\",\n        },\n    ],\n});\n\nConsole.WriteLine(session.ID);"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Leaving every store read_write. A prompt injection can then plant instructions for all later sessions.",
+                                        "One shared writable store for all customers. One customer's data appears in another's session.",
+                                        "Letting one file grow without limit. It reaches the size cap and is costly to read."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Lay out the memory stores for a coding agent that serves three teams. Give the access mode of each and say who reviews what the agent writes.",
+                                        "starterCode": "Stores: \nAccess: \nReview: ",
+                                        "hints": ["Separate by owner and by trust.", "Versions give you a review trail."]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Using agent memory",
+                                            "url": "https://platform.claude.com/docs/en/managed-agents/memory",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "22.2.1.1.2",
+                                    "level": "subsection",
+                                    "title": "Consolidating with dreams",
+                                    "parentId": "22.2.1.1",
+                                    "explanation": "Memory written during work is local and incremental. After many sessions a store collects duplicates, contradictions and stale entries, and the agent spends context reading all of them.\n\nA **dream** is an asynchronous job that cleans a store. It reads an existing memory store together with 1 to 100 past session transcripts and writes a **new** store: duplicates merged, outdated facts replaced, new insights added. The input store is **never modified**, so you review the output and then adopt or discard it. Think of it as a pull request for memory.\n\nDreams are a **research preview** (as of December 2026). You request access, send the beta header dreaming-2026-04-21, and expect the behaviour to change. Do not make a production path depend on it without a fallback.\n\nThe life cycle is pending, running, then completed, failed or canceled. A dream takes minutes to hours. A failed or canceled dream leaves a partial output store behind, which you should delete or inspect. While it runs, do not delete the input store or sessions, or it fails.\n\nOptional **instructions** steer what to focus on. They guide a synthesis and are not an editor: a command such as change line 4 usually does nothing. Make precise edits with the memory API.\n\nCost is billed at ordinary token rates for the chosen model and grows roughly with the number and length of transcripts, so begin with a small batch.\n\n**Review before adoption.** A dream can merge two facts that only look similar, or keep the wrong side of a contradiction. It also reads transcripts that may contain untrusted content, so planted text can be promoted into memory. Practical steps:\n\n1. Diff the output against the input.\n2. Check removed and changed entries, especially rules and permissions.\n3. Point new sessions at the output store.\n4. Keep the old store archived until you are satisfied.\n\nWithout access to dreams, you can schedule your own consolidation agent with a read-only input store and a writable output store.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Start a dream and wait for it",
+                                            "language": "csharp",
+                                            "code": "using Anthropic;\nusing Anthropic.Models.Beta.Dreams;\n\nvar client = new AnthropicClient();\n\nvar dream = await client.Beta.Dreams.Create(new()\n{\n    Inputs =\n    [\n        new BetaDreamMemoryStoreInput { MemoryStoreID = \"memstore_...\" },\n        new BetaDreamSessionsInput { SessionIds = [\"sesn_...\", \"sesn_...\"] },\n    ],\n    Model = \"claude-sonnet-5-6\",\n    Instructions = \"Keep decisions and their reasons. Drop one-off debugging notes.\",\n});\n\nwhile (dream.Status.Value() is BetaDreamStatus.Pending or BetaDreamStatus.Running)\n{\n    await Task.Delay(TimeSpan.FromSeconds(30));\n    dream = await client.Beta.Dreams.Retrieve(dream.ID);\n}\n\nConsole.WriteLine(dream.Status.Raw()); // review the output store before using it"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Switching sessions to the output store without reading it. A wrong merge becomes the new truth.",
+                                        "Using a failed dream's output. It holds only what was written before the failure.",
+                                        "Deleting input sessions while the dream runs. The job fails."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Write a review checklist for adopting a dreamed memory store, including how you would roll back.",
+                                        "starterCode": "1. \n2. \n3. \nRollback: ",
+                                        "hints": ["Removed rules are the dangerous change.", "The input store is your rollback."]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Dreams",
+                                            "url": "https://platform.claude.com/docs/en/managed-agents/dreams",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "id": "22.2.2",
+                    "level": "topic",
+                    "title": "Vaults and Files",
+                    "parentId": "22.2",
+                    "children": [
+                        {
+                            "id": "22.2.2.1",
+                            "level": "section",
+                            "title": "Secrets and data",
+                            "parentId": "22.2.2",
+                            "children": [
+                                {
+                                    "id": "22.2.2.1.1",
+                                    "level": "subsection",
+                                    "title": "Credentials in vaults",
+                                    "parentId": "22.2.2.1",
+                                    "explanation": "Agents need credentials for other services. Pasting a token into a prompt or a file puts it in the transcript and in reach of every injected instruction. A **vault** holds credentials for one end user or service account, and a session refers to it by ID in vault_ids.\n\nThis fits multi-user products: one agent definition serves everyone, and the **session** selects whose access is used. A session can reference several vaults, and the first match wins.\n\nThere are two families.\n\n**MCP credentials** are matched by server URL:\n\n- **mcp_oauth**, with automatic refresh if you supply a refresh block\n- **static_bearer**, for a fixed token\n- workload authorization grants, where the agent authenticates as itself and you store no token\n\n**Environment variable credentials** serve command line tools and SDKs. The sandbox sees only an opaque **placeholder**. The real value is substituted as the request leaves, and only for the hosts you allow. The agent cannot print the secret, because it never has it.\n\nThat has consequences:\n\n- clients that validate the key format, or compute a **signature** from it such as AWS SigV4, will fail\n- if a tool exchanges the secret for a session token, that returned token arrives in the sandbox unprotected\n- body substitution is a wider exposure than headers, so enable only headers when you can\n- the host must be allowed both by the credential and by the environment\n- these credentials are not supported with self-hosted sandboxes\n\nThe protection stops **disclosure**, not **use**. The agent can still do anything the key permits, so scope each key narrowly and gate the dangerous actions.\n\nSecrets are write-only and never returned. They are not validated when stored, so a wrong token appears only as an error during the session. Changes and archiving reach running sessions without a restart. Vaults are **workspace-scoped**: any API key of the workspace can attach them, so keeping user A away from user B's vault is your application's job.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A vault for one user with an MCP token",
+                                            "language": "csharp",
+                                            "code": "using Anthropic;\nusing Anthropic.Models.Beta.Vaults.Credentials;\n\nvar client = new AnthropicClient();\n\nvar vault = await client.Beta.Vaults.Create(new()\n{\n    DisplayName = \"Alice\",\n    Metadata = new Dictionary<string, string> { [\"external_user_id\"] = \"usr_abc123\" },\n});\n\nawait client.Beta.Vaults.Credentials.Create(vault.ID, new()\n{\n    DisplayName = \"Issue tracker token\",\n    Auth = new BetaManagedAgentsStaticBearerCreateParams\n    {\n        McpServerUrl = \"https://mcp.example.com/mcp\",\n        Token = Environment.GetEnvironmentVariable(\"TRACKER_TOKEN\")!,\n    },\n});\n\nvar session = await client.Beta.Sessions.Create(new()\n{\n    Agent = Environment.GetEnvironmentVariable(\"AGENT_ID\")!,\n    EnvironmentID = Environment.GetEnvironmentVariable(\"ENVIRONMENT_ID\")!,\n    VaultIds = [vault.ID],\n});\n\nConsole.WriteLine(session.ID);"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Looking up the vault from something the user typed. One user then acts with another's access.",
+                                        "Giving the agent a broad admin token because it is hidden. Hidden does not mean limited.",
+                                        "Using an environment variable credential with a request-signing client. The signature is built from the placeholder and rejected."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Describe the life cycle of a user's OAuth credential in your product: connect, use, refresh failure and account deletion.",
+                                        "starterCode": "Connect: \nUse: \nRefresh fails: \nDelete: ",
+                                        "hints": [
+                                            "There is a webhook for a failed refresh.",
+                                            "Archive keeps an audit record, delete does not."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Authenticate with vaults",
+                                            "url": "https://platform.claude.com/docs/en/managed-agents/vaults",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Subscribe to webhooks",
+                                            "url": "https://platform.claude.com/docs/en/managed-agents/webhooks",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "22.2.2.1.2",
+                                    "level": "subsection",
+                                    "title": "Files and GitHub repositories",
+                                    "parentId": "22.2.2.1",
+                                    "explanation": "The sandbox starts almost empty. You give it material through session **resources**.\n\n**Files.** Upload with the Files API and mount by file ID. They appear under /mnt/session/uploads/ as **read-only copies**, so the agent writes changed versions elsewhere. A session takes up to 500 files, and files can be added or removed while it runs. Give them clear names, since the agent finds its way by path.\n\n**Results** come back the other way. The agent writes to /mnt/session/outputs/, and you list the files with the session ID as scope_id and download them. A file can appear a few seconds after the session goes idle, so retry briefly before you call it missing. Deleting a session also removes the files it produced, so download first.\n\n**GitHub repositories** are a resource type. You give the HTTPS URL, an optional branch or commit, a mount path under /workspace and optionally a token. Cloned repositories are cached, so later sessions start faster. The token is used to clone and push and is never echoed back.\n\nPoints to decide in advance:\n\n- use a **fine-grained token** limited to the repository and the actions needed\n- pin a commit when a run must be reproducible\n- without a token, a public clone works but the push fails\n- repositories stay attached for the life of the session; you can rotate their token, but not swap them\n- skills in the repository's .claude/skills directory are loaded at session start\n\nThe last point is a trust decision. A repository you mount can bring **instructions**, so mounting an unknown repository is like running its build script.\n\nOpening pull requests usually goes through the GitHub **MCP server**, declared on the agent, with its token in a vault. Cloning access and API access are separate credentials. Protect the default branch in GitHub itself, so that a confused or manipulated agent can propose changes but cannot merge them.\n\nOn a self-hosted environment, file and repository resources are not available. Your worker must stage the material itself.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Mount a file and a repository",
+                                            "language": "csharp",
+                                            "code": "using Anthropic;\nusing Anthropic.Models.Beta.Sessions;\n\nvar client = new AnthropicClient();\n\nawait using var content = File.OpenRead(\"usage.csv\");\nvar file = await client.Files.Upload(new() { File = content });\n\nvar session = await client.Beta.Sessions.Create(new()\n{\n    Agent = Environment.GetEnvironmentVariable(\"AGENT_ID\")!,\n    EnvironmentID = Environment.GetEnvironmentVariable(\"ENVIRONMENT_ID\")!,\n    Resources =\n    [\n        new BetaManagedAgentsFileResourceParams\n        {\n            FileID = file.ID,\n            MountPath = \"/usage.csv\",\n        },\n        new BetaManagedAgentsGitHubRepositoryResourceParams\n        {\n            Url = \"https://github.com/org/billing\",\n            MountPath = \"/workspace/billing\",\n            AuthorizationToken = Environment.GetEnvironmentVariable(\"GITHUB_TOKEN\")!,\n        },\n    ],\n});\n\nConsole.WriteLine(session.ID); // results: /mnt/session/outputs/"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Deleting a session before downloading its outputs. They are deleted with it.",
+                                        "Using a classic personal token with access to every repository.",
+                                        "Mounting an untrusted repository in an agent with secrets. Its skill files can steer the agent."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "A nightly agent updates dependencies and opens a pull request. List the resources and credentials it needs and the GitHub settings that limit the damage.",
+                                        "starterCode": "Resources: \nCredentials: \nBranch protection: ",
+                                        "hints": [
+                                            "Separate clone and pull request access.",
+                                            "The server, not the prompt, should block a direct push."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Adding files",
+                                            "url": "https://platform.claude.com/docs/en/managed-agents/files",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Accessing GitHub",
+                                            "url": "https://platform.claude.com/docs/en/managed-agents/github",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Skills",
+                                            "url": "https://platform.claude.com/docs/en/managed-agents/skills",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "id": "22.2.3",
+                    "level": "topic",
+                    "title": "Outcomes and Budgets",
+                    "parentId": "22.2",
+                    "children": [
+                        {
+                            "id": "22.2.3.1",
+                            "level": "section",
+                            "title": "Done",
+                            "parentId": "22.2.3",
+                            "children": [
+                                {
+                                    "id": "22.2.3.1.1",
+                                    "level": "subsection",
+                                    "title": "Writing a rubric",
+                                    "parentId": "22.2.3.1",
+                                    "explanation": "Normally a session ends its turn when the model decides it is done. An **outcome** replaces that opinion with a test. You send a user.define_outcome event with a description of the result and a **rubric**, a Markdown list of criteria.\n\nThe harness then runs a **grader** in a separate context window, so it is not influenced by how the agent built the result. The grader reports which criteria pass, and the agent revises.\n\nThe loop is bounded by max_iterations, 3 by default and at most 20 (as of December 2026). Each evaluation ends with a result:\n\n- **satisfied**: done, the session goes idle\n- **needs_revision**: another iteration\n- **max_iterations_reached**: it stops, without meeting the rubric\n- **failed**: the rubric does not fit the deliverables, for example because it contradicts the description\n- **interrupted**: you stopped it\n\nYour code must branch on this. An idle session after three failed iterations looks the same as success until you read the result.\n\n**Good criteria** can be checked from the artifact:\n\n- weak: the data looks good\n- strong: the CSV has a price column with numeric values, and no row is empty\n\nThe grader judges each criterion on its own, so vague wording gives noisy results and wasted iterations. Ask for evidence that can be seen, such as a test log in the outputs directory, rather than a claim.\n\nThe grader is a model, not a proof. It can be persuaded by a convincing summary, or pass tests that the agent weakened. Keep **deterministic checks** outside: run the test suite in your own pipeline and treat the outcome as a first filter.\n\nEvery iteration costs model tokens and runtime, for the agent and the grader. Set a budget (next subsection) along with the iteration limit.\n\nOne outcome can be active at a time. After it ends, you can define another, and the history is kept. You can store a rubric as a file and reuse it, which lets you review and version it like code.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Define an outcome and read the verdict",
+                                            "language": "csharp",
+                                            "code": "using Anthropic;\nusing Anthropic.Models.Beta.Sessions.Events;\n\nvar client = new AnthropicClient();\nvar sessionId = Environment.GetEnvironmentVariable(\"SESSION_ID\")!;\n\nconst string rubric = \"\"\"\n    # Release notes\n    - Every merged pull request in pulls.csv appears once\n    - Breaking changes are listed first, each with a migration step\n    - The file /mnt/session/outputs/notes.md exists\n    \"\"\";\n\nawait client.Beta.Sessions.Events.Send(sessionId, new()\n{\n    Events =\n    [\n        new BetaManagedAgentsUserDefineOutcomeEventParams\n        {\n            Description = \"Write release notes from pulls.csv\",\n            Rubric = new BetaManagedAgentsTextRubricParams { Content = rubric },\n            MaxIterations = 4,\n        },\n    ],\n});\n\n// Later, for example when a webhook arrives:\nvar session = await client.Beta.Sessions.Retrieve(sessionId);\nforeach (var outcome in session.OutcomeEvaluations)\n{\n    Console.WriteLine($\"{outcome.OutcomeID}: {outcome.Result}\");\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Treating an idle session as success. The result may be max_iterations_reached.",
+                                        "Vague criteria. The grader's verdicts vary and iterations are spent on wording.",
+                                        "Using the grader as the only check for code. Run real tests where the agent cannot edit them."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Turn the request make the report better into a rubric of four criteria that a grader can check from the file alone.",
+                                        "starterCode": "1. \n2. \n3. \n4. ",
+                                        "hints": ["Name files, columns and sections.", "Each criterion should be true or false."]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Define outcomes",
+                                            "url": "https://platform.claude.com/docs/en/managed-agents/define-outcomes",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "22.2.3.1.2",
+                                    "level": "subsection",
+                                    "title": "Limiting spend",
+                                    "parentId": "22.2.3.1",
+                                    "explanation": "An autonomous loop can spend a lot without anyone watching. A **session budget** is a hard cap that the platform enforces.\n\nYou set it **only at creation**, as max_list_cost in whole US cents written as a string, for example \"500\" for five dollars. The string avoids floating-point rounding. The cap counts **list cost**: model tokens, web searches and session running time (0.08 USD per hour of running, as of December 2026). Your contract price may be lower, but the cap still uses list prices.\n\nThe check happens **between model requests**. The request that crosses the cap still finishes, so the final cost lands a little above it, by at most about one request per thread, plus the tool calls of that response. Size the cap with that margin.\n\nAt the cap the session goes **idle** with budget_reached. It is not terminated, and history and sandbox are kept. It accepts only events that settle pending work, such as tool results and interrupts. A new user message returns a 400 error.\n\nTo continue, update the budget to a value **above the cost already consumed**, and the paused work resumes by itself. Base the new value on usage.list_cost, not on the old cap. Removing the budget also resumes, but it is one-way: you cannot add a budget again, and you cannot add one to a session created without it.\n\nIn a multiagent session one budget covers all threads, so parallel agents drain it together.\n\nA deployment also takes a budget, copied to **each run** rather than shared across runs. A nightly job with a 20 dollar cap can spend about 20 dollars every night. For a total across runs, use workspace spend limits and your own accounting.\n\nGood practice:\n\n- set a budget on every unattended session\n- decide in advance who may raise it\n- treat budget_reached as an alert, because it often means that the task is stuck in a loop",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Cap a session and raise the cap later",
+                                            "language": "csharp",
+                                            "code": "using Anthropic;\nusing Anthropic.Models.Beta.Sessions;\n\nvar client = new AnthropicClient();\n\nvar session = await client.Beta.Sessions.Create(new()\n{\n    Agent = Environment.GetEnvironmentVariable(\"AGENT_ID\")!,\n    EnvironmentID = Environment.GetEnvironmentVariable(\"ENVIRONMENT_ID\")!,\n    Budget = new()\n    {\n        MaxListCost = new() { Amount = \"200\", Currency = \"USD\" },\n    },\n});\n\n// After the session stopped with budget_reached and a person approved more:\nawait client.Beta.Sessions.Update(session.ID, new()\n{\n    Budget = new()\n    {\n        MaxListCost = new() { Amount = \"500\", Currency = \"USD\" },\n    },\n});"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Writing the amount as dollars. \"25.00\" is rejected, and \"25\" means 25 cents.",
+                                        "Removing the budget to unblock a session. You cannot put one back.",
+                                        "Reading a deployment budget as a monthly total. It applies to each run."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "A nightly research agent should cost at most 100 dollars a month. Design the limits and what happens when one is hit.",
+                                        "starterCode": "Per run: \nPer month: \nWhen hit: ",
+                                        "hints": [
+                                            "Per run caps do not add up to a monthly cap by themselves.",
+                                            "Count runs and failures in your own store."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Session budgets",
+                                            "url": "https://platform.claude.com/docs/en/managed-agents/budgets",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Scheduled deployments",
+                                            "url": "https://platform.claude.com/docs/en/managed-agents/scheduled-deployments",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "id": "22.3",
+            "level": "lesson",
+            "title": "Scaling and Operating",
+            "goal": "Coordinate many agents and run them where your data is.",
+            "parentId": "22",
+            "children": [
+                {
+                    "id": "22.3.1",
+                    "level": "topic",
+                    "title": "Multiagent Orchestration",
+                    "parentId": "22.3",
+                    "children": [
+                        {
+                            "id": "22.3.1.1",
+                            "level": "section",
+                            "title": "Coordinators",
+                            "parentId": "22.3.1",
+                            "children": [
+                                {
+                                    "id": "22.3.1.1.1",
+                                    "level": "subsection",
+                                    "title": "Delegating to other agents",
+                                    "parentId": "22.3.1.1",
+                                    "explanation": "One agent has one context window. **Multiagent orchestration** lets the session's agent hand work to others, each with its own context. You switch it on in the agent's multiagent block, type multiagent_20261001. There are three mechanisms:\n\n- **subagents**: the agent delegates a task, reads the report and can send follow-ups\n- **dynamic workflows**: the agent writes a program that runs many agents in phases and combines the results, in the background\n- **advisor**: a stronger model that the primary thread consults while doing the work itself\n\nWith this type, subagents and workflows are **enabled by default**. Disable what you do not want.\n\nA subagent is either **predefined** (an agent you created, with its own prompt, tools and model) or **inline** (defined on the spot, using the caller's model and tools). Inline agents are on by default. For least privilege, turn them off and list the allowed agents.\n\nEach agent works in its own **thread** with a separate history. The primary thread shows a condensed view: tasks sent, reports received and requests that need your approval, which are passed up to you.\n\nContexts are separate, but the **sandbox, filesystem and vault credentials are shared**. Two writers can overwrite each other's files, and a read-only reviewer is read-only only if its own tools say so.\n\nLimits (as of December 2026):\n\n- delegation is one level deep\n- up to 25 child threads at a time, idle ones included, so archive finished threads\n- up to 20 listed agents per list\n\nReferenced agents are **pinned to a version** when the coordinator is saved. Improving the reviewer changes nothing until you update the coordinator.\n\nA subagent knows only what it is told. Write the delegation so that it contains the goal, the files, the constraints and the expected form of the report. You shape this in the coordinator's system prompt.\n\nA good use is a release check: the lead delegates a security review and a test run in parallel to two specialists, then merges their reports into one decision.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A lead that may delegate only to listed agents",
+                                            "language": "csharp",
+                                            "code": "using Anthropic;\nusing Anthropic.Models.Beta.Agents;\n\nvar client = new AnthropicClient();\nvar reviewerId = Environment.GetEnvironmentVariable(\"REVIEWER_AGENT_ID\")!;\n\nvar lead = await client.Beta.Agents.Create(new()\n{\n    Name = \"Release lead\",\n    Model = BetaManagedAgentsModel.ClaudeOpus5_6,\n    System = \"Delegate security review to the reviewer. Give it the files and the report format.\",\n    Tools = [new BetaManagedAgentsAgentToolset20260401Params()],\n    Multiagent = new BetaManagedAgentsMultiagent20261001Params\n    {\n        Subagents = new BetaManagedAgentsMultiagentSubagentsEnabledParams\n        {\n            InlineAgents = new BetaManagedAgentsMultiagentInlineAgentsDisabledParams(),\n            PredefinedAgents = [reviewerId],\n        },\n        Workflows = new BetaManagedAgentsMultiagentWorkflowsDisabledParams(),\n    },\n});\n\nConsole.WriteLine(lead.ID);"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Assuming threads are isolated from each other. They share files and vault credentials.",
+                                        "Updating a specialist and expecting the lead to use it. The lead keeps the pinned version.",
+                                        "Leaving inline agents and workflows on for an agent that must only call one approved reviewer."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Design a coordinator for reviewing a large pull request. Name the agents, their tools and what each delegation message must contain.",
+                                        "starterCode": "Agents: \nTools: \nDelegation message: ",
+                                        "hints": [
+                                            "A reviewer does not need write access.",
+                                            "The receiver has none of your context."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Multiagent orchestration",
+                                            "url": "https://platform.claude.com/docs/en/managed-agents/multiagent-orchestration",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Session threads",
+                                            "url": "https://platform.claude.com/docs/en/managed-agents/session-threads",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "22.3.1.1.2",
+                                    "level": "subsection",
+                                    "title": "When one agent is better",
+                                    "parentId": "22.3.1.1",
+                                    "explanation": "More agents are not automatically better. Every agent reads its own material, so tokens multiply, and results must be merged.\n\n**Multiagent helps when** the work has these properties:\n\n- many **independent** pieces, such as reviewing hundreds of documents\n- parts that need **different** prompts or tools\n- a large search whose raw material should stay out of the main context\n- a check by someone with a fresh view\n\n**One agent is better when:**\n\n- the steps depend on each other and each needs what the last one learned\n- several workers would edit the same files in a shared sandbox\n- the task is small, so briefing a second agent costs more than doing it\n- decisions must be consistent, such as one design across a codebase\n\nThe hidden cost is **context loss**. The coordinator knows the user's intent, the constraints and what was already tried. A subagent knows what the message says. Weak briefings give confident, wrong reports, and the coordinator may accept them without rereading the sources.\n\nAn **advisor** is the middle way. One agent keeps the whole context and does the work, and consults a stronger model at key moments, such as the plan and the final review. Consultations are billed at the advisor's rates.\n\nDynamic workflows suit large fan-out work, but the agent decides when to start a run, and there is no approval step before one starts. A sentence in the prompt asking it to wait is a request, not a control. Set a **session budget**, which covers all threads and runs.\n\n**Decide by measuring.** Run the same set of tasks with one agent and with several, and compare quality, cost and elapsed time. If the result is equal, keep the simpler design, because it is easier to debug: one history instead of several.\n\nA typical example: splitting a small bug fix into planner, coder and tester agents makes it slower and dearer, and the tester does not know why the coder chose that fix. Auditing 400 configuration files in parallel is the opposite case.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "One agent with an advisor, no delegation",
+                                            "language": "bash",
+                                            "code": "curl https://api.anthropic.com/v1/agents \\\n  -H \"x-api-key: $ANTHROPIC_API_KEY\" \\\n  -H \"anthropic-version: 2023-06-01\" \\\n  -H \"anthropic-beta: managed-agents-2026-04-01\" \\\n  -H \"content-type: application/json\" \\\n  -d '{\n    \"name\": \"Backend engineer\",\n    \"model\": \"claude-sonnet-5-6\",\n    \"system\": \"Implement features end to end. Consult the advisor before design decisions.\",\n    \"tools\": [{ \"type\": \"agent_toolset_20260401\" }],\n    \"multiagent\": {\n      \"type\": \"multiagent_20261001\",\n      \"subagents\": { \"type\": \"disabled\" },\n      \"workflows\": { \"type\": \"disabled\" },\n      \"advisor\": { \"type\": \"enabled\", \"model\": \"claude-opus-5-6\" }\n    }\n  }'"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Splitting a sequential task into roles. Each handover loses reasoning.",
+                                        "Relying on a prompt to make the agent ask before a workflow run. Nothing enforces it.",
+                                        "Comparing designs on quality only. The better score may cost several times as much."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "For three tasks, choose one agent, subagents, a workflow or an advisor and give the reason: a schema redesign, licence checks on 300 packages and a two-line bug fix.",
+                                        "starterCode": "Redesign: \nLicences: \nBug fix: ",
+                                        "hints": [
+                                            "Look for independence between pieces.",
+                                            "Consider who needs the whole picture."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Multiagent orchestration",
+                                            "url": "https://platform.claude.com/docs/en/managed-agents/multiagent-orchestration",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "id": "22.3.2",
+                    "level": "topic",
+                    "title": "Scheduled Deployments",
+                    "parentId": "22.3",
+                    "children": [
+                        {
+                            "id": "22.3.2.1",
+                            "level": "section",
+                            "title": "Unattended",
+                            "parentId": "22.3.2",
+                            "children": [
+                                {
+                                    "id": "22.3.2.1.1",
+                                    "level": "subsection",
+                                    "title": "Running on a schedule",
+                                    "parentId": "22.3.2.1",
+                                    "explanation": "A **scheduled deployment** starts sessions on a timetable, without a cron server of your own. You give it the agent, the environment, at least one initial event (a user message or an outcome), a cron expression and an IANA time zone, and optionally files, repositories, memory stores, vaults and a budget.\n\nEach firing creates a new session, so runs do not share a context. Carry state forward in a memory store or in your own system.\n\n**Timing details** that bite:\n\n- actual start times have **jitter** of up to 15 percent of the interval, at least 5 seconds and at most 9 minutes\n- cron matches the local wall clock, so at a daylight saving change a time that does not exist is skipped, and one that occurs twice fires twice\n- schedule outside 1 to 3 in the morning local time, or use UTC, when that matters\n\nEach attempt leaves a **deployment run** record with either a session ID or an error type. A rate limit is recorded and **not retried**. The next chance is the next scheduled time. Unrecoverable problems, such as an archived environment or vault, **pause** the deployment. A paused schedule does not backfill missed runs.\n\nSo monitoring is required. Subscribe to the deployment_run and deployment.paused webhooks, and also alert when **no successful run** appeared in the expected window, since silence is the usual failure.\n\nA successful run record means only that a **session was created**. The work can still fail later or wait for an approval that nobody will give. Avoid always_ask tools in unattended runs, or route the approval to a person with a deadline.\n\nManual runs, through the run endpoint, let you test a deployment before trusting the schedule, and work even while it is paused.\n\nA deployment keeps the **agent version** it was given. After improving the agent, update the deployment.\n\nMake the job **idempotent**. A run that happens twice, or is started again by hand, must not send two emails or open two identical pull requests.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A weekday report with a budget for each run",
+                                            "language": "csharp",
+                                            "code": "using Anthropic;\nusing Anthropic.Models.Beta.Deployments;\nusing Anthropic.Models.Beta.Sessions;\nusing Anthropic.Models.Beta.Sessions.Events;\n\nvar client = new AnthropicClient();\n\nvar deployment = await client.Beta.Deployments.Create(new()\n{\n    Name = \"Morning error report\",\n    Agent = Environment.GetEnvironmentVariable(\"AGENT_ID\")!,\n    EnvironmentID = Environment.GetEnvironmentVariable(\"ENVIRONMENT_ID\")!,\n    InitialEvents =\n    [\n        new BetaManagedAgentsUserMessageEventParams\n        {\n            Content = [new BetaManagedAgentsTextBlock { Text = \"Summarize new errors since the last report.\" }],\n        },\n    ],\n    Schedule = new BetaManagedAgentsScheduleParams\n    {\n        Expression = \"30 6 * * 1-5\",\n        Timezone = \"Europe/Vienna\",\n    },\n    Budget = new()\n    {\n        MaxListCost = new() { Amount = \"300\", Currency = \"USD\" },\n    },\n});\n\n// Test now instead of waiting for tomorrow.\nvar run = await client.Beta.Deployments.Run(deployment.ID);\nConsole.WriteLine(run.SessionID ?? run.Error?.Type.Raw());"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Expecting a missed or rate-limited run to be repeated. It waits for the next scheduled time.",
+                                        "Watching only for failures. A paused deployment produces no failures at all.",
+                                        "Counting a successful run record as a finished task. It only says that a session started."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Write the monitoring rules for a deployment that must deliver a report every weekday by 7 in the morning.",
+                                        "starterCode": "Alert 1: \nAlert 2: \nAlert 3: ",
+                                        "hints": [
+                                            "Alert on the absence of the result.",
+                                            "Remember the jitter when you set the deadline."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Scheduled deployments",
+                                            "url": "https://platform.claude.com/docs/en/managed-agents/scheduled-deployments",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Subscribe to webhooks",
+                                            "url": "https://platform.claude.com/docs/en/managed-agents/webhooks",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "id": "22.3.3",
+                    "level": "topic",
+                    "title": "Self-Hosted Sandboxes",
+                    "parentId": "22.3",
+                    "children": [
+                        {
+                            "id": "22.3.3.1",
+                            "level": "section",
+                            "title": "Your infrastructure",
+                            "parentId": "22.3.3",
+                            "children": [
+                                {
+                                    "id": "22.3.3.1.1",
+                                    "level": "subsection",
+                                    "title": "Workers in your network",
+                                    "parentId": "22.3.3.1",
+                                    "explanation": "With a **self-hosted sandbox**, Anthropic still runs the model and the agent loop, but the tool calls execute on your machines. You create an environment of type self_hosted and run an **environment worker**.\n\nThe environment is a **work queue**:\n\n1. A session for the environment is queued as a work item.\n2. Your worker claims it and downloads the agent's skills and the session's memory stores.\n3. Claude requests tool calls, the worker runs them locally and posts the results back.\n\nThe worker only makes **outbound HTTPS** requests, so you open no inbound port. It authenticates with an **environment key** created in the Console. Keep your API key off that host.\n\nTwo decisions shape the deployment. **How work is claimed:**\n\n- **always-on** polling\n- **webhook-triggered**, waking on session.status_run_started\n\n**Where sessions run:**\n\n- in one process with a shared directory, simple and weakly isolated\n- a **fresh sandbox per session**, with its own filesystem, limits and network rules, for example on Kubernetes with the Helm chart\n\nThe CLI ships a ready worker (ant beta:worker poll), and the Python, TypeScript and Go SDKs include worker classes. The **C# SDK has none**, so a .NET team runs the CLI worker or writes its own against the Work endpoints.\n\nWhat you give up compared with a cloud environment:\n\n- file and GitHub repository resources, which your worker must stage itself\n- environment variable vault credentials\n- the preinstalled runtimes and packages\n\nIf no worker is connected, a session **stays queued** and no error appears. Monitor the queue statistics, such as the number of polling workers, and alert when it drops to zero.\n\nThis option fits when the agent must reach an internal database, a private package feed or a build machine that the public cloud cannot. Note that MCP servers are still contacted by Anthropic, not by your worker, so a private one needs an MCP tunnel (research preview) or must be offered as a custom tool.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Run an always-on worker",
+                                            "language": "bash",
+                                            "code": "export ANTHROPIC_ENVIRONMENT_ID=env_...\n# Read the key from a secret store. Never bake it into the image.\nexport ANTHROPIC_ENVIRONMENT_KEY=...\n\nmkdir -p /workspace\nant beta:worker poll --workdir /workspace --log-format json"
+                                        },
+                                        {
+                                            "title": "Create the environment from C#",
+                                            "language": "csharp",
+                                            "code": "using Anthropic;\nusing Anthropic.Models.Beta.Environments;\n\nvar client = new AnthropicClient();\n\nvar environment = await client.Beta.Environments.Create(new()\n{\n    Name = \"inside-our-network\",\n    Config = new BetaSelfHostedConfigParams(),\n});\n\nConsole.WriteLine(environment.ID); // then generate the environment key in the Console"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Putting the organisation API key on the worker host, where a tool call can read it.",
+                                        "Running all sessions in one shared directory. One session reads another's files.",
+                                        "No monitoring of workers. Sessions wait in the queue and look merely slow."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Choose a worker pattern for an agent that builds code from many teams on Kubernetes. Justify claiming, isolation and scaling.",
+                                        "starterCode": "Claiming: \nIsolation: \nScaling: ",
+                                        "hints": ["Teams should not share a filesystem.", "Queue depth is a scaling signal."]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Self-hosted sandboxes",
+                                            "url": "https://platform.claude.com/docs/en/managed-agents/self-hosted-sandboxes",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Deploy self-hosted workers",
+                                            "url": "https://platform.claude.com/docs/en/managed-agents/self-hosted-sandboxes-workers",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Choosing an agent environment",
+                                            "url": "https://platform.claude.com/docs/en/managed-agents/choosing-an-environment",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Self-hosted worker reference",
+                                            "url": "https://platform.claude.com/docs/en/managed-agents/self-hosted-sandboxes-reference",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "22.3.3.1.2",
+                                    "level": "subsection",
+                                    "title": "Security and data boundaries",
+                                    "parentId": "22.3.3.1",
+                                    "explanation": "Self-hosting moves execution into your network. It does **not** keep data away from Anthropic. Be exact about this with auditors.\n\n**Stays on your machines:** the sandbox's files and processes, and the reach of your network.\n\n**Still goes to the service:** the conversation history, every **tool result**, skills and memory stores. A query result that the agent reads is sent back so that the model can see it. Web search and fetch still run on Anthropic's side. The compliance coverage and retention of the conversation do not change.\n\nSo minimise what tools return: aggregated or masked data, not raw customer rows.\n\n**What you now own** in the shared responsibility model:\n\n- hardening the sandbox image: non-root, read-only root filesystem, few capabilities\n- **egress rules**, since without them a compromised tool call can reach any host\n- storage and rotation of the environment key\n- isolation between sessions and between trust levels\n- retention of logs that contain conversation content\n\nThe **environment key** reaches every session in that environment's queue. For different customers or trust levels, use separate environments, and separate workspaces where needed, so that one leaked key exposes one boundary. Each work item can also carry a per-session secret. Pass it only to the sandbox of that session and never log it.\n\nA permission policy controls the **model's** tool call. It does not stop a shell command on the same host from reading the credentials of your custom tool or calling its code directly. Put a sensitive custom tool in a separate process that the sandbox cannot reach.\n\nRead-only memory stores also need care: uploads are blocked, but a shell command can still change the local copy for that session.\n\nIf even session storage must be yours, **self-hosted Claude Managed Agents** runs the whole service on your infrastructure. Access is by request (as of December 2026), you operate a server and database, and by default model requests still go to Anthropic.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A locked-down worker pod (fragment)",
+                                            "language": "yaml",
+                                            "code": "securityContext:\n  runAsNonRoot: true\n  readOnlyRootFilesystem: true\n  allowPrivilegeEscalation: false\n  capabilities:\n    drop: [\"ALL\"]\nenv:\n  - name: ANTHROPIC_ENVIRONMENT_KEY\n    valueFrom:\n      secretKeyRef:\n        name: claude-worker\n        key: environment-key\nvolumeMounts:\n  - name: workspace\n    # The only writable place for tools.\n    mountPath: /workspace"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Telling a customer that no data leaves the network. Tool results do.",
+                                        "One environment for all tenants. One leaked key reaches everyone's sessions.",
+                                        "Running custom tools with secrets in the same process space as bash."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "A bank wants an agent over its transaction database. Draw the data flow and list what crosses the boundary and how you reduce it.",
+                                        "starterCode": "Crosses the boundary: \nReduced by: \nRemaining risk: ",
+                                        "hints": ["Follow a tool result.", "Return the answer to a question, not the table."]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Security model",
+                                            "url": "https://platform.claude.com/docs/en/managed-agents/self-hosted-sandboxes-security",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Choosing an agent environment",
+                                            "url": "https://platform.claude.com/docs/en/managed-agents/choosing-an-environment",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Self-hosted Claude Managed Agents",
+                                            "url": "https://platform.claude.com/docs/en/managed-agents/self-hosted",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "id": "22.3.4",
+                    "level": "topic",
+                    "title": "Choosing SDK or Managed",
+                    "parentId": "22.3",
+                    "children": [
+                        {
+                            "id": "22.3.4.1",
+                            "level": "section",
+                            "title": "Decision",
+                            "parentId": "22.3.4",
+                            "children": [
+                                {
+                                    "id": "22.3.4.1.1",
+                                    "level": "subsection",
+                                    "title": "Comparing control, cost and retention",
+                                    "parentId": "22.3.4.1",
+                                    "explanation": "You can run a Claude agent with the **Agent SDK** (M21) or with **Managed Agents**. The same model is behind both. The difference is **who operates the loop**.\n\nWith the SDK, your process runs a Claude Code subprocess. With Managed Agents, Anthropic runs the harness, and your application sends events.\n\n**Control.** The SDK gives hooks around tool calls, direct access to the filesystem and process, and freedom to host it where you like. Managed Agents offers permission policies, custom tools, environments and self-hosted sandboxes, but you cannot change the loop itself, and behaviour can change while the service is in beta.\n\n**Effort.** With the SDK you build session storage, sandboxing, scaling, restarts and scheduling. Managed Agents gives sessions, checkpoints, vaults, webhooks, deployments and budgets.\n\n**Cost.** Both pay for tokens. Managed Agents adds runtime per session-hour while running (0.08 USD as of December 2026), and idle time is free. The SDK adds your own compute, plus the engineering time to operate it. Batch discounts do not apply to Managed Agents sessions.\n\n**Retention** is often the deciding point. Managed Agents is stateful: transcripts, sandbox state and outputs are stored until you delete them. It is **not eligible for Zero Data Retention or HIPAA** coverage (self-hosted Managed Agents under legacy ZDR is the exception). With the SDK, transcripts are on your disk and retention follows your API agreement.\n\n**Portability.** An agent defined as configuration on one service is tied to its API. Keep your tools behind your own interfaces and prompts in your repository, so that a change is affordable.\n\nA decision order that works:\n\n1. Check hard constraints: data handling, region, platform availability.\n2. Ask whether you need to change the loop.\n3. Estimate who will operate it at night.\n4. Pilot the same tasks on both and measure quality and cost.\n\nSometimes neither is right: a single request or a short tool loop with the Messages API (M14) is cheaper to understand.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Record the decision",
+                                            "language": "markdown",
+                                            "code": "# ADR: agent runtime for invoice checking\n\n- Hard constraints: customer data, ZDR required: yes\n- Need hooks inside the loop: no\n- Runs: 200 a day, 4 minutes each\n- Decision: Agent SDK on our own hosts\n- Why: ZDR rules out Managed Agents\n- Revisit when: eligibility or constraints change"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Choosing on the demo and discovering the retention rules during the security review.",
+                                        "Comparing only API prices and leaving out the cost of operating your own runtime.",
+                                        "Assuming self-hosted sandboxes make Managed Agents eligible for ZDR. The history is still stored by the service."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Fill in the decision record for two products: an internal code maintenance bot and a tool that summarises medical notes.",
+                                        "starterCode": "Bot: \nMedical notes: ",
+                                        "hints": ["Start with the hard constraints.", "Name what would change your decision."]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Claude Managed Agents overview",
+                                            "url": "https://platform.claude.com/docs/en/managed-agents/overview",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Choosing an agent environment",
+                                            "url": "https://platform.claude.com/docs/en/managed-agents/choosing-an-environment",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Pricing",
+                                            "url": "https://platform.claude.com/docs/en/about-claude/pricing",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Agent SDK overview",
+                                            "url": "https://code.claude.com/docs/en/agent-sdk/overview",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}
