@@ -1,9 +1,11 @@
 import "./discuss.css";
-import { type BuiltPrompt, DISCUSS_MODES, type DiscussMode, type DiscussModeOption } from "./prompts";
-import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { type BuiltPrompt, type CodeDiscussMode, DISCUSS_MODES, type DiscussMode, type DiscussModeOption } from "./prompts";
+import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 const NOTE_KEY = "csharp-tutorial:discuss-note-seen:v1";
 const STATUS_MS = 6000;
+/** How close the open menu may come to the window's left edge. */
+const MENU_EDGE_PX = 8;
 
 function noteSeen(): boolean {
     try {
@@ -21,14 +23,14 @@ function markNoteSeen(): void {
     }
 }
 
-interface Props {
+interface Props<M extends CodeDiscussMode> {
     /** Builds the prompt and claude.ai link for one mode; called when the menu opens. */
-    build: (mode: DiscussMode) => BuiltPrompt;
+    build: (mode: M) => BuiltPrompt;
     kind: "example" | "exercise" | "question";
     /** What is being discussed, for screen readers, e.g. "Example 2" or "Question 1". */
     subject: string;
     /** The menu's items; the code-example and lesson-quiz set by default. */
-    modes?: DiscussModeOption[];
+    modes?: DiscussModeOption<M>[];
 }
 
 /**
@@ -36,13 +38,34 @@ interface Props {
  * in a new tab with the prompt already in the message box, and copies the full prompt to the clipboard as a fallback.
  * The app's own tab stays where it was.
  */
-export function DiscussWithClaude({ build, kind, subject, modes = DISCUSS_MODES }: Props) {
+export function DiscussWithClaude<M extends CodeDiscussMode = DiscussMode>({
+    build,
+    kind,
+    subject,
+    modes = DISCUSS_MODES as DiscussModeOption<M>[],
+}: Props<M>) {
     const [open, setOpen] = useState(false);
     const [status, setStatus] = useState("");
     const [showNote, setShowNote] = useState(() => !noteSeen());
     const rootRef = useRef<HTMLDivElement>(null);
     const buttonRef = useRef<HTMLButtonElement>(null);
+    const menuRef = useRef<HTMLDivElement>(null);
     const menuId = useId();
+
+    // The menu hangs from the button's right edge; on a narrow phone that can push its left side off the screen.
+    useLayoutEffect(() => {
+        const menu = menuRef.current;
+
+        if (!open || !menu) {
+            return;
+        }
+
+        const over = MENU_EDGE_PX - menu.getBoundingClientRect().left;
+
+        if (over > 0) {
+            menu.style.right = `${-over}px`;
+        }
+    }, [open]);
 
     useEffect(() => {
         if (!open) {
@@ -101,9 +124,9 @@ export function DiscussWithClaude({ build, kind, subject, modes = DISCUSS_MODES 
                     setStatus(
                         prompt.shortened
                             ? kind !== "question"
-                                ? `${opened} The code was shortened to fit the link: copied full prompt, paste it there instead.`
+                                ? `${opened} The code was shortened to fit the link: copied ${prompt.codeOnly ? "all of it" : "full prompt"}, paste it there instead.`
                                 : `${opened} The question was too long for the link: copied full prompt, paste it there instead.`
-                            : `${opened} Copied full prompt.`,
+                            : `${opened} ${prompt.codeOnly ? "Copied the code." : "Copied full prompt."}`,
                     ),
                 () => setStatus(opened),
             );
@@ -135,7 +158,7 @@ export function DiscussWithClaude({ build, kind, subject, modes = DISCUSS_MODES 
                 <span className="discuss-caret" aria-hidden="true" />
             </button>
             {open && (
-                <div className="discuss-menu" id={menuId}>
+                <div className="discuss-menu" id={menuId} ref={menuRef}>
                     {showNote && (
                         <p className="discuss-note">
                             Opens Claude in a new tab with this {kind} filled in, and copies the prompt. Only the lesson content

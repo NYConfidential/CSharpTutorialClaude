@@ -1,13 +1,13 @@
 import { useAppSelector } from "../../app/hooks";
 import { DiscussWithClaude } from "../discuss/DiscussWithClaude";
-import type { BuiltPrompt, DiscussMode } from "../discuss/prompts";
+import { type BuiltPrompt, CODE_MODES, type CodeDiscussMode } from "../discuss/prompts";
 import { type CodeLines } from "../settings/fontSettingsSlice";
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 
 interface Props {
     label: string;
     title?: string;
-    discuss?: (mode: DiscussMode) => BuiltPrompt;
+    discuss?: (mode: CodeDiscussMode) => BuiltPrompt;
     /** What the Discuss button says it is about. */
     kind?: "example" | "exercise";
     /** The Full screen button, which gets focus back on close. */
@@ -75,7 +75,7 @@ export function CodeFullScreen({ label, title, discuss, kind = "example", opener
                         <input type="checkbox" checked={wrap} onChange={(e) => setWrap(e.target.checked)} />
                         Wrap lines
                     </label>
-                    {discuss && <DiscussWithClaude build={discuss} kind={kind} subject={label} />}
+                    {discuss && <DiscussWithClaude build={discuss} kind={kind} subject={label} modes={CODE_MODES} />}
                     <button
                         type="button"
                         className="code-action-button code-fullscreen-close"

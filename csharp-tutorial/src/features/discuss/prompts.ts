@@ -12,8 +12,11 @@ import type { CodeExample, Exercise, QuizQuestion } from "../../types/lesson";
 
 export type DiscussMode = "explain" | "tradeoffs" | "quiz";
 
-export interface DiscussModeOption {
-    mode: DiscussMode;
+/** A code box's menu has one more item: the code on its own, for the reader's own question. */
+export type CodeDiscussMode = DiscussMode | "ask";
+
+export interface DiscussModeOption<M extends CodeDiscussMode = DiscussMode> {
+    mode: M;
     label: string;
     hint: string;
 }
@@ -22,6 +25,12 @@ export const DISCUSS_MODES: DiscussModeOption[] = [
     { mode: "explain", label: "Explain", hint: "A senior-level walk-through" },
     { mode: "tradeoffs", label: "Discuss trade-offs", hint: "Alternatives, costs and when to choose each" },
     { mode: "quiz", label: "Quiz me on this", hint: "Interview-style questions, one at a time" },
+];
+
+/** The menu on an example or exercise. */
+export const CODE_MODES: DiscussModeOption<CodeDiscussMode>[] = [
+    { mode: "ask", label: "Ask a Question", hint: "Just the code; type your own question" },
+    ...DISCUSS_MODES,
 ];
 
 /** The menu on a quiz question that hasn't been scored yet: no prompt gives the answer away. */
@@ -153,6 +162,8 @@ export interface BuiltPrompt {
     /** The claude.ai link; its prompt has shortened code when the whole prompt didn't fit. */
     url: string;
     shortened: boolean;
+    /** The prompt is the code alone, with no question of ours. */
+    codeOnly?: boolean;
 }
 
 function chatUrl(prompt: string): string {
@@ -183,11 +194,29 @@ function codePrompt(question: string, code: string, description?: string): Built
     return { full, url, shortened: true };
 }
 
-export function buildExamplePrompt(mode: DiscussMode, example: CodeExample): BuiltPrompt {
+/**
+ * The code and nothing else, so the reader can type their own question under it: the link ends with an empty line for
+ * that, the clipboard holds the code as it is.
+ */
+function askPrompt(code: string): BuiltPrompt {
+    const { url, shortened } = codePrompt("", `${code.trimEnd()}\n\n`);
+    return { full: code, url, shortened, codeOnly: true };
+}
+
+export function buildExamplePrompt(mode: CodeDiscussMode, example: CodeExample): BuiltPrompt {
+    if (mode === "ask") {
+        return askPrompt(example.code);
+    }
+
     return codePrompt(EXAMPLE_QUESTIONS[mode], example.code);
 }
 
-export function buildExercisePrompt(mode: DiscussMode, exercise: Exercise): BuiltPrompt {
+export function buildExercisePrompt(mode: CodeDiscussMode, exercise: Exercise): BuiltPrompt {
+    if (mode === "ask") {
+        // An exercise with no starter code has only its description to ask about.
+        return askPrompt(exercise.starterCode || exercise.prompt);
+    }
+
     return codePrompt(EXERCISE_QUESTIONS[mode], exercise.starterCode, exercise.prompt);
 }
 

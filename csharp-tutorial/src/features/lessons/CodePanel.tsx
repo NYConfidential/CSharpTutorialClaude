@@ -1,7 +1,7 @@
 import { useAppSelector } from "../../app/hooks";
 import type { CodeExample } from "../../types/lesson";
 import { DiscussWithClaude } from "../discuss/DiscussWithClaude";
-import type { BuiltPrompt, DiscussMode } from "../discuss/prompts";
+import { type BuiltPrompt, CODE_MODES, type CodeDiscussMode } from "../discuss/prompts";
 import { CodeFullScreen } from "./CodeFullScreen";
 import { FullScreenButton } from "./FullScreenButton";
 import { useCommentsFit } from "./useCommentsFit";
@@ -17,7 +17,7 @@ interface Props {
     /** Page element id, so a deep link can scroll to this box. */
     anchorId?: string;
     /** Builds the "Discuss with Claude" prompt; without it the box has no such button. */
-    discuss?: (mode: DiscussMode) => BuiltPrompt;
+    discuss?: (mode: CodeDiscussMode) => BuiltPrompt;
     /** Gives the box a Show box; without it the code is always on the page. */
     showBox?: ShowBox;
     /** Text above the code, as an exercise's description is. */
@@ -56,7 +56,7 @@ export function CodePanel({ example: given, label, anchorId, discuss, showBox, d
                             Show
                         </label>
                     )}
-                    {discuss && <DiscussWithClaude build={discuss} kind={kind} subject={label} />}
+                    {discuss && <DiscussWithClaude build={discuss} kind={kind} subject={label} modes={CODE_MODES} />}
                     {fullScreenButton && <FullScreenButton label={label} opener={opener} onClick={openFullScreen} />}
                 </span>
             </figcaption>
