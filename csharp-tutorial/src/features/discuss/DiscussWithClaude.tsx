@@ -24,7 +24,7 @@ function markNoteSeen(): void {
 interface Props {
     /** Builds the prompt and claude.ai link for one mode; called when the menu opens. */
     build: (mode: DiscussMode) => BuiltPrompt;
-    kind: "example" | "question";
+    kind: "example" | "exercise" | "question";
     /** What is being discussed, for screen readers, e.g. "Example 2" or "Question 1". */
     subject: string;
     /** The menu's items; the code-example and lesson-quiz set by default. */
@@ -100,7 +100,7 @@ export function DiscussWithClaude({ build, kind, subject, modes = DISCUSS_MODES 
                 () =>
                     setStatus(
                         prompt.shortened
-                            ? kind === "example"
+                            ? kind !== "question"
                                 ? `${opened} The code was shortened to fit the link: copied full prompt, paste it there instead.`
                                 : `${opened} The question was too long for the link: copied full prompt, paste it there instead.`
                             : `${opened} Copied full prompt.`,
@@ -131,7 +131,7 @@ export function DiscussWithClaude({ build, kind, subject, modes = DISCUSS_MODES 
                     setOpen((o) => !o);
                 }}
             >
-                <span>Discuss with Claude</span>
+                <span>Discuss</span>
                 <span className="discuss-caret" aria-hidden="true" />
             </button>
             {open && (

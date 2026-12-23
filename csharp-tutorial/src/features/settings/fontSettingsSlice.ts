@@ -83,6 +83,10 @@ export interface FontLayers {
     codeLines: CodeLines;
     /** The Full screen button on code examples, on the Code tab alone. */
     codeFullScreen: boolean;
+    /** Whether code examples start shown, on the Application tab alone. */
+    showExamples: boolean;
+    /** Counts the changes of showExamples; an example's own Show choice holds only until the next one. */
+    examplesRevision: number;
     /** Whether exercises start shown, on the Application tab alone. */
     showExercises: boolean;
     /** Counts the changes of showExercises; an exercise's own Show choice holds only until the next one. */
@@ -129,6 +133,8 @@ export const factoryFontLayers: FontLayers = {
     contentWidth: FACTORY_CONTENT_WIDTH,
     codeLines: FACTORY_CODE_LINES,
     codeFullScreen: FACTORY_CODE_FULL_SCREEN,
+    showExamples: false,
+    examplesRevision: 0,
     showExercises: false,
     exercisesRevision: 0,
     codeWidth: FACTORY_CODE_WIDTH,
@@ -180,11 +186,12 @@ export function normaliseCodeFullScreen(raw: unknown): boolean {
     return typeof raw === "boolean" ? raw : FACTORY_CODE_FULL_SCREEN;
 }
 
-export function normaliseShowExercises(raw: unknown): boolean {
+/** A stored Show setting made valid; boxes start hidden unless it was turned on. */
+export function normaliseShow(raw: unknown): boolean {
     return raw === true;
 }
 
-export function normaliseExercisesRevision(raw: unknown): number {
+export function normaliseRevision(raw: unknown): number {
     const value = Number(raw);
     return Number.isInteger(value) && value > 0 ? value : 0;
 }
@@ -253,6 +260,7 @@ export function sameLayers(a: FontLayers, b: FontLayers): boolean {
         a.contentWidth === b.contentWidth &&
         a.codeLines === b.codeLines &&
         a.codeFullScreen === b.codeFullScreen &&
+        a.showExamples === b.showExamples &&
         a.showExercises === b.showExercises &&
         a.codeWidth === b.codeWidth &&
         a.codeComments === b.codeComments &&
@@ -270,6 +278,8 @@ function copyLayers(layers: FontLayers): FontLayers {
         contentWidth: layers.contentWidth,
         codeLines: layers.codeLines,
         codeFullScreen: layers.codeFullScreen,
+        showExamples: layers.showExamples,
+        examplesRevision: layers.examplesRevision,
         showExercises: layers.showExercises,
         exercisesRevision: layers.exercisesRevision,
         codeWidth: layers.codeWidth,
@@ -295,11 +305,17 @@ function setField<F extends FontField>(state: FontSettingsState, scope: FontScop
     }
 }
 
-/** A change starts a new revision, so every exercise follows the new setting, whatever was ticked on it before. */
-function setShowExercises(state: FontSettingsState, show: boolean) {
-    if (state.current.showExercises !== show) {
-        state.current.showExercises = show;
-        state.current.exercisesRevision = Math.max(state.current.exercisesRevision, state.applied.exercisesRevision) + 1;
+const SHOW_KINDS = {
+    example: { show: "showExamples", revision: "examplesRevision" },
+    exercise: { show: "showExercises", revision: "exercisesRevision" },
+} as const;
+
+/** A change starts a new revision, so every box of that kind follows the new setting, whatever was ticked on it before. */
+function setShow(state: FontSettingsState, kind: keyof typeof SHOW_KINDS, show: boolean) {
+    const keys = SHOW_KINDS[kind];
+    if (state.current[keys.show] !== show) {
+        state.current[keys.show] = show;
+        state.current[keys.revision] = Math.max(state.current[keys.revision], state.applied[keys.revision]) + 1;
     }
 }
 
@@ -326,8 +342,11 @@ const fontSettingsSlice = createSlice({
         codeFullScreenChanged(state, action: PayloadAction<boolean>) {
             state.current.codeFullScreen = action.payload;
         },
+        showExamplesChanged(state, action: PayloadAction<boolean>) {
+            setShow(state, "example", action.payload);
+        },
         showExercisesChanged(state, action: PayloadAction<boolean>) {
-            setShowExercises(state, action.payload);
+            setShow(state, "exercise", action.payload);
         },
         codeWidthChanged(state, action: PayloadAction<number>) {
             state.current.codeWidth = normaliseCodeWidth(action.payload);
@@ -355,11 +374,11 @@ const fontSettingsSlice = createSlice({
         },
         /** Shows the factory settings on every tab. Like any change, it waits for Apply; Cancel goes back. */
         factoryRestored(state) {
-            const { showExercises, exercisesRevision } = state.current;
+            const { showExamples, examplesRevision, showExercises, exercisesRevision } = state.current;
             state.current = copyLayers(factoryFontLayers);
-            state.current.showExercises = showExercises;
-            state.current.exercisesRevision = exercisesRevision;
-            setShowExercises(state, factoryFontLayers.showExercises);
+            Object.assign(state.current, { showExamples, examplesRevision, showExercises, exercisesRevision });
+            setShow(state, "example", factoryFontLayers.showExamples);
+            setShow(state, "exercise", factoryFontLayers.showExercises);
         },
     },
 });
@@ -371,6 +390,7 @@ export const {
     contentWidthChanged,
     codeLinesChanged,
     codeFullScreenChanged,
+    showExamplesChanged,
     showExercisesChanged,
     codeWidthChanged,
     codeCommentsChanged,

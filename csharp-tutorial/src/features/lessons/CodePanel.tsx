@@ -6,6 +6,7 @@ import { CodeFullScreen } from "./CodeFullScreen";
 import { FullScreenButton } from "./FullScreenButton";
 import { useCommentsFit } from "./useCommentsFit";
 import { useFullScreen } from "./useFullScreen";
+import { type ShowBox, useShowBox } from "./useShowBox";
 import { useShownCode } from "./useShownCode";
 import { type CSSProperties, useRef } from "react";
 
@@ -17,30 +18,59 @@ interface Props {
     anchorId?: string;
     /** Builds the "Discuss with Claude" prompt; without it the box has no such button. */
     discuss?: (mode: DiscussMode) => BuiltPrompt;
-    /** For a box whose full-screen button sits elsewhere, as an exercise's does in its heading. */
-    noFullScreen?: boolean;
+    /** Gives the box a Show box; without it the code is always on the page. */
+    showBox?: ShowBox;
+    /** Text above the code, as an exercise's description is. */
+    description?: string;
 }
 
-export function CodePanel({ example: given, label, anchorId, discuss, noFullScreen }: Props) {
+/**
+ * A code box. With a Show box, the caption holds the label, Show, Discuss and the full-screen button on one line, and
+ * the title, the description and the code appear when it is ticked. Full screen holds them all either way.
+ */
+export function CodePanel({ example: given, label, anchorId, discuss, showBox, description }: Props) {
     const { example, html, guide } = useShownCode(given);
     const fullScreenButton = useAppSelector((state) => state.fontSettings.current.codeFullScreen);
+    const [shown, setShown] = useShowBox(showBox, anchorId);
     const { open, opener, show: openFullScreen, dismiss } = useFullScreen();
+
+    const kind = showBox?.kind ?? "example";
+
+    // An exercise may have no starter code, only its description.
+    const body = (
+        <>
+            {description && <p className="code-description">{description}</p>}
+            {example.code && <CodeBody example={example} html={html} guide={guide} />}
+        </>
+    );
+
     return (
-        <figure className="code-panel" id={anchorId}>
+        <figure className={`code-panel${showBox ? " code-toggle" : ""}`} id={anchorId}>
             <figcaption>
                 <span className="code-label">{label}</span>
-                {example.title && <span className="code-title">{example.title}</span>}
+                {shown && example.title && <span className="code-title">{example.title}</span>}
                 <span className="code-actions">
-                    {fullScreenButton && !noFullScreen && (
-                        <FullScreenButton label={label} opener={opener} onClick={openFullScreen} />
+                    {showBox && (
+                        <label className="code-show">
+                            <input type="checkbox" checked={shown} onChange={(e) => setShown(e.target.checked)} />
+                            Show
+                        </label>
                     )}
-                    {discuss && <DiscussWithClaude build={discuss} kind="example" subject={label} />}
+                    {discuss && <DiscussWithClaude build={discuss} kind={kind} subject={label} />}
+                    {fullScreenButton && <FullScreenButton label={label} opener={opener} onClick={openFullScreen} />}
                 </span>
             </figcaption>
-            <CodeBody example={example} html={html} guide={guide} />
+            {shown && body}
             {open && (
-                <CodeFullScreen label={label} title={example.title} discuss={discuss} opener={opener} onDismiss={dismiss}>
-                    <CodeBody example={example} html={html} guide={guide} />
+                <CodeFullScreen
+                    label={label}
+                    title={example.title}
+                    discuss={discuss}
+                    kind={kind}
+                    opener={opener}
+                    onDismiss={dismiss}
+                >
+                    {body}
                 </CodeFullScreen>
             )}
         </figure>

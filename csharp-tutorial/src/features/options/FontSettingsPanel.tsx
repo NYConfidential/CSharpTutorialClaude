@@ -46,6 +46,7 @@ import {
     resolveGroup,
     sameLayers,
     scaleChanged,
+    showExamplesChanged,
     showExercisesChanged,
     weightChanged,
 } from "../settings/fontSettingsSlice";
@@ -189,7 +190,7 @@ function AppFields() {
     return (
         <>
             <ScopeHeading scope="app" />
-            <ExercisesField />
+            <ShowFields />
             <FontFields
                 scope="app"
                 values={layers.app}
@@ -497,26 +498,29 @@ function CodeLinesFields() {
     );
 }
 
-/** Only the Application tab has it: it is about the lessons, not about fonts. */
-function ExercisesField() {
+/** Only the Application tab has these: they are about the lessons, not about fonts. */
+function ShowFields() {
     const dispatch = useAppDispatch();
-    const showExercises = useAppSelector((state) => state.fontSettings.current.showExercises);
+    const { showExamples, showExercises } = useAppSelector((state) => state.fontSettings.current);
+
+    const fields = [
+        { label: "Show examples", checked: showExamples, change: showExamplesChanged },
+        { label: "Show exercises", checked: showExercises, change: showExercisesChanged },
+    ];
 
     return (
         <div className="field">
-            <div className="field-label-row">
-                <label className="choice">
-                    <input
-                        type="checkbox"
-                        checked={showExercises}
-                        onChange={(e) => dispatch(showExercisesChanged(e.target.checked))}
-                    />
-                    <span>Show exercises</span>
-                </label>
-                {showExercises && <span className="field-source custom">Custom</span>}
-            </div>
+            {fields.map(({ label, checked, change }) => (
+                <div key={label} className="field-label-row">
+                    <label className="choice">
+                        <input type="checkbox" checked={checked} onChange={(e) => dispatch(change(e.target.checked))} />
+                        <span>{label}</span>
+                    </label>
+                    {checked && <span className="field-source custom">Custom</span>}
+                </div>
+            ))}
             <p className="field-note">
-                Shows or hides every exercise in all tutorials. Each exercise still has its own Show box.
+                Shows or hides every example or exercise in all tutorials. Each one still has its own Show box.
             </p>
         </div>
     );

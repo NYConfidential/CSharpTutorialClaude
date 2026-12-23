@@ -8,6 +8,8 @@ interface Props {
     label: string;
     title?: string;
     discuss?: (mode: DiscussMode) => BuiltPrompt;
+    /** What the Discuss button says it is about. */
+    kind?: "example" | "exercise";
     /** The Full screen button, which gets focus back on close. */
     opener: RefObject<HTMLButtonElement | null>;
     /** Closes the view by going Back, so its step in the browser's history goes too. */
@@ -27,7 +29,7 @@ function wrapsNow(codeLines: CodeLines): boolean {
  * browser's history, so Back closes it, as do the × button and Escape, which go Back too. Wrap lines starts from the
  * Options setting and changes only this view.
  */
-export function CodeFullScreen({ label, title, discuss, opener, onDismiss, children }: Props) {
+export function CodeFullScreen({ label, title, discuss, kind = "example", opener, onDismiss, children }: Props) {
     const ref = useRef<HTMLDialogElement>(null);
     const codeLines = useAppSelector((state) => state.fontSettings.current.codeLines);
     const [wrap, setWrap] = useState(() => wrapsNow(codeLines));
@@ -73,7 +75,7 @@ export function CodeFullScreen({ label, title, discuss, opener, onDismiss, child
                         <input type="checkbox" checked={wrap} onChange={(e) => setWrap(e.target.checked)} />
                         Wrap lines
                     </label>
-                    {discuss && <DiscussWithClaude build={discuss} kind="example" subject={label} />}
+                    {discuss && <DiscussWithClaude build={discuss} kind={kind} subject={label} />}
                     <button
                         type="button"
                         className="code-action-button code-fullscreen-close"

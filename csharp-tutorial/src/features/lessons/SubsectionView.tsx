@@ -1,14 +1,14 @@
+import { tutorial } from "../../app/tutorials";
 import type { SubsectionNode } from "../../types/lesson";
 import { useHasTopicPractice } from "../assessments/hasTopicPractice";
 import { SectionPractice } from "../assessments/SectionPractice";
 import { LevelLabel } from "../curriculum/LevelLabel";
 import { exampleAnchorId } from "../discuss/deepLinks";
-import { buildExamplePrompt } from "../discuss/prompts";
+import { buildExamplePrompt, buildExercisePrompt } from "../discuss/prompts";
 import { usePromptContext } from "../discuss/usePromptContext";
 import { Quiz } from "../quiz/Quiz";
 import { BackToTop } from "./BackToTop";
 import { CodePanel } from "./CodePanel";
-import { ExerciseSection } from "./ExerciseSection";
 
 interface Props {
     node: SubsectionNode;
@@ -38,6 +38,7 @@ export function SubsectionView({ node }: Props) {
                         example={example}
                         label={`Example ${i + 1}`}
                         anchorId={exampleAnchorId(node.id, i + 1)}
+                        showBox={{ id: exampleAnchorId(node.id, i + 1), kind: "example" }}
                         discuss={(mode) => buildExamplePrompt(mode, example)}
                     />
                 );
@@ -54,7 +55,15 @@ export function SubsectionView({ node }: Props) {
                 </section>
             )}
 
-            {node.exercise.prompt && <ExerciseSection id={node.id} exercise={node.exercise} />}
+            {node.exercise.prompt && (
+                <CodePanel
+                    label="Exercise"
+                    example={{ title: "", language: tutorial.codeLanguage, code: node.exercise.starterCode }}
+                    description={node.exercise.prompt}
+                    showBox={{ id: node.id, kind: "exercise" }}
+                    discuss={(mode) => buildExercisePrompt(mode, node.exercise)}
+                />
+            )}
 
             {/* A module with a quiz for each topic has no quick ones under its subsections. */}
             {node.quiz.length > 0 && !practice && <Quiz questions={node.quiz} promptContext={promptContext} />}

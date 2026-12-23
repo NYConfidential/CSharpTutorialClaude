@@ -8,7 +8,7 @@
 
 import { tutorial } from "../../app/tutorials";
 import type { AssessmentQuestion, InterviewQuestion, QuestionKind } from "../../types/assessment";
-import type { CodeExample, QuizQuestion } from "../../types/lesson";
+import type { CodeExample, Exercise, QuizQuestion } from "../../types/lesson";
 
 export type DiscussMode = "explain" | "tradeoffs" | "quiz";
 
@@ -140,10 +140,12 @@ function where(context: PromptContext, item: string): string {
     return [`Where it is: ${context.path}, ${item}`, ...context.trail.map((t) => `- ${t}`)].join("\n");
 }
 
-/** The code goes in as it is, without a Markdown fence, which the message box would show as backticks. */
-function examplePrompt(mode: DiscussMode, code: string): string {
-    return `${EXAMPLE_QUESTIONS[mode]}\n\n${code}`;
-}
+/** For an exercise the reader may not have tried yet, so no prompt asks for the solution. */
+const EXERCISE_QUESTIONS: Record<DiscussMode, string> = {
+    explain: "Help me understand this exercise and how to approach it, without giving me the solution:",
+    tradeoffs: "What approaches could solve this exercise, and what are their trade-offs? Don't write the full solution.",
+    quiz: "Quiz me on the concepts this exercise practises, one question at a time:",
+};
 
 export interface BuiltPrompt {
     /** The whole prompt, for the clipboard. */
@@ -158,26 +160,35 @@ function chatUrl(prompt: string): string {
 }
 
 /**
- * A short question about one code example, then its code. When the link would be too long, code lines are cut from the
- * end until it fits.
+ * A short question, then what it is about and its code. The code goes in as it is, without a Markdown fence, which the
+ * message box would show as backticks. When the link would be too long, code lines are cut from the end until it fits.
  */
-export function buildExamplePrompt(mode: DiscussMode, example: CodeExample): BuiltPrompt {
-    const full = examplePrompt(mode, example.code);
+function codePrompt(question: string, code: string, description?: string): BuiltPrompt {
+    const prompt = (body: string) => [question, description, body].filter(Boolean).join("\n\n");
+    const full = prompt(code);
     let url = chatUrl(full);
 
     if (url.length <= MAX_URL_LENGTH) {
         return { full, url, shortened: false };
     }
 
-    const lines = example.code.split("\n");
+    const lines = code.split("\n");
     let keep = lines.length;
 
     do {
         keep = Math.floor(keep * 0.8);
-        url = chatUrl(examplePrompt(mode, [...lines.slice(0, keep), CODE_SHORTENED].join("\n")));
+        url = chatUrl(prompt([...lines.slice(0, keep), CODE_SHORTENED].join("\n")));
     } while (url.length > MAX_URL_LENGTH && keep > 0);
 
     return { full, url, shortened: true };
+}
+
+export function buildExamplePrompt(mode: DiscussMode, example: CodeExample): BuiltPrompt {
+    return codePrompt(EXAMPLE_QUESTIONS[mode], example.code);
+}
+
+export function buildExercisePrompt(mode: DiscussMode, exercise: Exercise): BuiltPrompt {
+    return codePrompt(EXERCISE_QUESTIONS[mode], exercise.starterCode, exercise.prompt);
 }
 
 function letter(index: number): string {

@@ -18,7 +18,9 @@ export function loadProgress(): ProgressState {
         return {
             quizBest: parsed.quizBest ?? {},
             interviewRatings: parsed.interviewRatings ?? {},
-            exerciseChoices: parsed.exerciseChoices ?? {},
+            // Exercises were the first to have a Show box, and their choices were saved under their own name.
+            showChoices:
+                parsed.showChoices ?? (parsed as { exerciseChoices?: ProgressState["showChoices"] }).exerciseChoices ?? {},
         };
     } catch {
         return initialProgressState;
