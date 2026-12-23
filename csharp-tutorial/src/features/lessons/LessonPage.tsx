@@ -19,9 +19,9 @@ import { useKeepPlace } from "./useKeepPlace";
 import { useScrollSpy } from "./useScrollSpy";
 import { useEffect, useRef } from "react";
 
-function NodeView({ node }: { node: ContentNode }) {
+function NodeView({ node, onPick }: { node: ContentNode; onPick: () => void }) {
     if (node.level === "subsection") {
-        return <SubsectionView node={node} />;
+        return <SubsectionView node={node} onPick={onPick} />;
     }
 
     return (
@@ -30,7 +30,7 @@ function NodeView({ node }: { node: ContentNode }) {
                 <LevelLabel id={node.id} reveal /> {node.title}
             </h3>
             {node.children.map((child) => (
-                <NodeView key={child.id} node={child} />
+                <NodeView key={child.id} node={child} onPick={onPick} />
             ))}
             {node.level === "section" && <BackToTop id={node.id} />}
         </section>
@@ -153,7 +153,7 @@ export function LessonPage({ onPick }: { onPick: () => void }) {
                 <>
                     <SectionPractice id={id} />
                     {node.children.map((child) => (
-                        <NodeView key={child.id} node={child} />
+                        <NodeView key={child.id} node={child} onPick={onPick} />
                     ))}
                     <BackToTop id={id} />
                     {hasTopicPractice(module) && (

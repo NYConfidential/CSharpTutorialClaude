@@ -12,12 +12,15 @@ import { Quiz } from "../quiz/Quiz";
 import { BackToTop } from "./BackToTop";
 import { CodePanel } from "./CodePanel";
 import { RichText } from "./RichText";
+import { SkipButton } from "./SkipButton";
 
 interface Props {
     node: SubsectionNode;
+    /** Called after a pick, as for a pick in the contents menu. */
+    onPick: () => void;
 }
 
-export function SubsectionView({ node }: Props) {
+export function SubsectionView({ node, onPick }: Props) {
     const hasContent = node.explanation.trim().length > 0;
     const listen = hasContent && canSpeak;
     const practice = useHasTopicPractice(node.id);
@@ -31,7 +34,7 @@ export function SubsectionView({ node }: Props) {
                 </h4>
                 {(node.basic || listen) && (
                     <div className="subsection-tags">
-                        {node.basic && <span className="skip-tag">Skip if you know this</span>}
+                        {node.basic && <SkipButton id={node.id} onPick={onPick} />}
                         {listen && <ListenButton node={node} />}
                     </div>
                 )}
