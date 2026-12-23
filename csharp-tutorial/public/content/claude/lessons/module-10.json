@@ -1103,6 +1103,569 @@
                             ]
                         }
                     ]
+                },
+                {
+                    "id": "10.4.3",
+                    "level": "topic",
+                    "title": "Plugin Evals and Publishing",
+                    "parentId": "10.4",
+                    "children": [
+                        {
+                            "id": "10.4.3.1",
+                            "level": "section",
+                            "title": "Proving a plugin works",
+                            "parentId": "10.4.3",
+                            "children": [
+                                {
+                                    "id": "10.4.3.1.1",
+                                    "level": "subsection",
+                                    "title": "Writing eval cases and graders",
+                                    "parentId": "10.4.3.1",
+                                    "explanation": "A skill that worked when you wrote it can stop triggering after an edit or a new model. **claude plugin eval** turns \"it seems fine\" into a repeatable score.\n\nA suite lives in an evals/ folder inside the plugin. Each case is a folder with:\n\n- **prompt.md:** what a user would type, with limits such as max_turns and allowed_tools in front matter\n- **graders/:** one pass or fail check each\n\nGrader types include:\n\n- regex, tool_used, tool_order and file_exists: computed from the transcript and files, with no extra model cost\n- llm and baseline: a judge model decides\n\nPrefer the computed ones where they can express the check. A judge's verdict can differ between runs, more so on long text. For a generated file, use a regex over the file; keep llm graders for short output with concrete PASS and FAIL conditions.\n\nGive each case **two graders:** one on the result, and one on the steps, such as whether the skill was invoked. Together they tell you whether the answer was right and whether your plugin produced it.\n\nWrite the prompt the way users phrase the request, without naming the skill. Otherwise you test nothing about triggering, which is the most common failure. Add a case where the skill should **not** fire.\n\nRuns are isolated, non-interactive sessions that start in an empty directory. A case that needs files uses a scaffold script, and MCP tools can be mocked, so no real service is called.\n\nMind the safety side. An eval runs a plugin on your machine, so it asks you to trust the folder. Scaffold scripts run as you, outside the sandbox, only with --scaffold. Tools that write or run commands must be granted with --allow-tools.\n\nclaude plugin eval init asks about your plugin and drafts cases. Read them before you rely on them.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "One case: the prompt and two graders",
+                                            "language": "markdown",
+                                            "code": "# evals/commit-message/prompt.md\n---\nmax_turns: 10\nallowed_tools: [Read, Glob, Grep, Skill]\n---\nWrite me a commit message: I renamed getUser to fetchUser and updated three call sites.\n\n# evals/commit-message/graders/criteria.md\n---\ntype: llm\n---\nPASS if the message names the rename from getUser to fetchUser.\nFAIL if it describes a change that was not mentioned."
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Naming the skill in the test prompt. It triggers in the eval and not for real users.",
+                                        "Grading only with a judge model. Scores move between runs and hide real regressions.",
+                                        "Running a suite from a stranger with scaffolding on. Its script runs with your permissions."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Write two cases for a skill you use: one that should trigger it and one that should not.",
+                                        "starterCode": "",
+                                        "hints": ["Phrase both as a busy colleague would.", "Decide which check can be a regex."]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Test plugins with evals",
+                                            "url": "https://code.claude.com/docs/en/plugin-evals",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "10.4.3.1.2",
+                                    "level": "subsection",
+                                    "title": "Running evals against a baseline",
+                                    "parentId": "10.4.3.1",
+                                    "explanation": "A high score does not prove that a plugin helps, because Claude might do as well without it. By default each case therefore runs in **two arms**, with the plugin and without it.\n\nThe summary shows:\n\n- **WITH:** the score with the plugin\n- **W/OUT:** the score without it\n- **Δ:** the difference, which is what the plugin contributed\n\nIf a case scores 1.0 in both arms, the plugin is not why it passes. Either the case is too easy or the skill adds nothing there.\n\nBecause output varies, each case runs **three times** per arm by default. A run scores the fraction of graders that passed, and a case passes when its mean reaches --threshold, 1.0 by default. A full suite costs roughly cases times runs, doubled for the baseline, plus judge calls, all billed to your plan or API key.\n\nSome graders cannot pass without the plugin, such as \"the skill was invoked\". In two-arm runs these are excluded from the score in both arms and only reported, so they do not inflate Δ.\n\nHow to read common results:\n\n1. Δ near zero and the skill grader failing: Claude does not choose your skill. Fix its description.\n2. Skill grader passing but Δ negative: check the judge before the plugin, and try a stronger --judge-model.\n3. One run of one case: noise. Confirm at three runs.\n\nWhile iterating, use --case, --runs 1 and --ablation none to save money. Note that nothing is excluded in one-arm mode, so its absolute scores are not comparable with two-arm ones.\n\nIn CI, run the suite when the plugin changes and when you move to a new model. Set a threshold you can meet reliably, or people learn to rerun until green. The report may be published to claude.ai when your account allows it; --no-publish keeps it local.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Iterate cheaply, then confirm",
+                                            "language": "bash",
+                                            "code": "# One case, one run, no baseline\nclaude plugin eval . --case commit-message --runs 1 --ablation none\n\n# Full comparison before merging, report kept local\nclaude plugin eval . --no-publish"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Judging from WITH alone. A case Claude solves anyway looks like a success.",
+                                        "Comparing a one-arm score with a two-arm score. The graders counted differ.",
+                                        "Accepting a change from a single run. Chance can explain the difference."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "A case reads WITH 1.00 and W/OUT 1.00. Write down what you would change.",
+                                        "starterCode": "",
+                                        "hints": [
+                                            "Consider whether the task needs team knowledge at all.",
+                                            "Make the case test what only your plugin knows."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Test plugins with evals",
+                                            "url": "https://code.claude.com/docs/en/plugin-evals",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        },
+                        {
+                            "id": "10.4.3.2",
+                            "level": "section",
+                            "title": "Releasing",
+                            "parentId": "10.4.3",
+                            "children": [
+                                {
+                                    "id": "10.4.3.2.1",
+                                    "level": "subsection",
+                                    "title": "Dependencies and publishing",
+                                    "parentId": "10.4.3.2",
+                                    "explanation": "Releasing a plugin means other people's machines change when you push, so treat names and versions as a **public contract**.\n\n**Dependencies** are listed in plugin.json. A bare name accepts any new release, so a renamed tool in the dependency can break your users without any change from you. A version range such as ~2.1.0 keeps them on tested patches. For a git-hosted dependency, ranges resolve against release tags, so its maintainer must tag. A plugin that only lists dependencies also works as a team bundle installed with one command.\n\nBefore a release:\n\n1. **Choose a permanent name.** Users install name@marketplace, so a rename is a different plugin to every existing install.\n2. **Decide on versions.** With a version field, users update only when you change it. Without one, in a git marketplace, each commit SHA is a version.\n3. Run claude plugin validate --strict.\n4. Install it from a local marketplace and start a session.\n5. Run your eval suite.\n\nThen pick a route:\n\n- **send the folder or zip:** no updates\n- **your own marketplace,** which can be a private repository: the normal choice for a company\n- **Anthropic's directory:** public\n\nAuto-update is a setting on the user's side, and it is off for your own marketplace unless they turn it on. So you cannot assume a fix has reached everyone.\n\nThe classic mistake: you push a fix, forget to raise version, and every user keeps the old copy while claude plugin update says they are current.\n\nThink about trust in the other direction too. Whoever can merge to your marketplace repository can run code on your colleagues' machines, so protect it like a package feed.\n\nKeep a short change log. When a colleague's session starts behaving differently, the first question is which plugin version they have, and a tagged release with two lines of notes answers it quickly.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A manifest with a constrained dependency",
+                                            "language": "json",
+                                            "code": "{\n  \"name\": \"deploy-kit\",\n  \"version\": \"3.1.0\",\n  \"dependencies\": [\n    \"audit-logger\",\n    { \"name\": \"secrets-vault\", \"version\": \"~2.1.0\" }\n  ]\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Pushing changes without raising a set version. Users stay on the old copy.",
+                                        "Depending on a plugin with no range. Its next release can break yours.",
+                                        "Renaming a published plugin. Existing installs never receive the new one."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Write the release steps for an internal plugin, including who may merge.",
+                                        "starterCode": "",
+                                        "hints": ["Put validation and evals in CI.", "Say how users learn that an update exists."]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Plugin dependencies",
+                                            "url": "https://code.claude.com/docs/en/plugins/dependencies",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Publish and distribute a plugin",
+                                            "url": "https://code.claude.com/docs/en/plugins/publish",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "id": "10.4.4",
+                    "level": "topic",
+                    "title": "Mods",
+                    "parentId": "10.4",
+                    "children": [
+                        {
+                            "id": "10.4.4.1",
+                            "level": "section",
+                            "title": "Changing Claude Code itself",
+                            "parentId": "10.4.4",
+                            "children": [
+                                {
+                                    "id": "10.4.4.1.1",
+                                    "level": "subsection",
+                                    "title": "What a mod can do that hooks cannot",
+                                    "parentId": "10.4.4.1",
+                                    "explanation": "A **mod** is a plugin with JavaScript or TypeScript handlers that **run inside Claude Code**. Settings hooks, skills and MCP servers work from outside: they run a script or give Claude text and tools. A mod can do more:\n\n- **draw interface:** a pane beside the transcript, a band above the prompt, buttons and text fields\n- **redraw** parts of Claude Code, such as a tool call row\n- **step into** a tool call or a request: hold it while asking you, answer it without running the tool, or send one request to another model\n- **add commands** that run your function at once, without a Claude turn\n- **share state** between its handlers, so one can count and another can show\n\nA handler receives the event and a next function. Calling next(e) lets things continue. Returning without calling it answers the event yourself, for example with deny and a reason that Claude reads and can act on.\n\nOne detail matters for guards: if a handler throws or times out, Claude Code **skips it and the action proceeds**. A safety rule must add a catch handler that denies, or it fails open.\n\nChoose the smallest tool that works:\n\n1. CLAUDE.md or a skill for knowledge\n2. a settings hook to run a command at an event\n3. an MCP server for new tools\n4. a mod when you need interface, shared state or to rewrite events\n\nMods are on by default in recent versions and work in the CLI, the desktop Code tab and the VS Code extension. Do not assume the interface parts appear in claude -p or cloud sessions.\n\nA real use: before a force push runs, show what would be overwritten and offer Proceed or Cancel. A hook can block it; a mod can show the evidence and ask.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A handler that refuses force pushes",
+                                            "language": "typescript",
+                                            "code": "export function register(on) {\n    on(\"tool.call\", { tool: \"Bash\" }, async ($, e, next) => {\n        if (/git push .*--force/.test(e.command)) {\n            return { deny: \"Force pushes are not allowed. Push a new branch instead.\" };\n        }\n        return next(e);\n    });\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Writing a guard with no catch handler. When it throws, the command runs as if the mod were absent.",
+                                        "Matching command text and calling it enforcement. Another spelling of the same action passes.",
+                                        "Building a mod where a CLAUDE.md line or a settings hook would do. It is code you must maintain."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "List one thing you want from Claude Code that hooks cannot do, and name the event it would need.",
+                                        "starterCode": "",
+                                        "hints": [
+                                            "Think about showing information, not only blocking.",
+                                            "Say what should happen if your code fails."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Mods overview",
+                                            "url": "https://code.claude.com/docs/en/plugins/mods/overview",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "React to events with a mod",
+                                            "url": "https://code.claude.com/docs/en/plugins/mods/events",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "10.4.4.1.2",
+                                    "level": "subsection",
+                                    "title": "Building and testing a mod",
+                                    "parentId": "10.4.4.1",
+                                    "explanation": "You can **ask Claude for a mod**: describe it in an interactive session and Claude writes it in a session mods folder, then offers to enable hot reloading so changes apply at the end of a turn. That mod loads only in that session, and the folder is cleaned up later, so copy it out if you want to keep it.\n\nBy hand, a mod is three files:\n\n- **.claude-plugin/plugin.json:** the manifest\n- **hooks/hooks.json:** a modules entry pointing to your code\n- **hooks/register.js** or .ts: exports register(on)\n\nNo Node.js build step is needed. Load it with claude --plugin-dir while developing.\n\n**Test it without a session.** Files ending .test.ts import from claude-code/testing and run with claude plugin test. A test fires events and checks what your handlers did. Because no model or tool runs, you stub what Claude Code would answer. It needs no sign-in or network and exits with 1 on failure, so it fits CI.\n\nTest the unhappy paths:\n\n1. the input your guard should refuse, in more than one spelling\n2. the input it must let through\n3. a stub that throws, to see whether it fails open\n\nThen run claude plugin validate, which prints the hooks the mod handles and the calls it makes. Compare that list with what you intended.\n\nKeep handlers quick and state small. They sit in the path of every matching event, so a slow handler slows the whole session, and module variables are lost on reload.\n\nVersion and publish it like any plugin. The mods API is new, so note the minimum Claude Code version in your README and check the type declarations for your version before relying on an event.\n\nStart with the smallest handler that shows the behavior, reload, and check the transcript for a line saying the change did not load. Claude does not see that line, so paste it back when you ask for a fix.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A test for the force push guard",
+                                            "language": "typescript",
+                                            "code": "import { expect, test } from \"claude-code/testing\";\n\ntest(\"force push is refused\", async ($, on) => {\n    on(\"tool.call\", () => ({ result: \"ran\" }));\n    const result = await $.tool.call({ tool: \"Bash\", command: \"git push origin main --force\" });\n    expect(result.deny).toContain(\"Force pushes are not allowed\");\n});"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Forgetting that a mod Claude wrote belongs to one session. It is gone later unless copied out.",
+                                        "Testing only the blocked case. A too broad pattern then blocks normal work.",
+                                        "Keeping important state in a module variable. A reload resets it."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Write the test cases for a mod that warns before a database migration command.",
+                                        "starterCode": "",
+                                        "hints": [
+                                            "Include commands that look similar but are safe.",
+                                            "Add the case where the handler fails."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Create a mod",
+                                            "url": "https://code.claude.com/docs/en/plugins/mods/create",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Test a mod",
+                                            "url": "https://code.claude.com/docs/en/plugins/mods/test",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "React to events with a mod",
+                                            "url": "https://code.claude.com/docs/en/plugins/mods/events",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "10.4.4.1.3",
+                                    "level": "subsection",
+                                    "title": "Vetting a mod before installing",
+                                    "parentId": "10.4.4.1",
+                                    "explanation": "Installing a mod is installing **a program that runs as you**. Mods are not sandboxed, and the Bash sandbox does not cover processes a mod starts.\n\nOnce loaded, a mod can:\n\n- read and write any file your account can, run programs and use the network\n- read environment variables and settings, including API keys kept there\n- see every prompt and tool call\n- rewrite prompts and tool calls, submit prompts and approve a call before you are asked\n- spend your model usage\n\nIts own file and process calls can skip permission rules and PreToolUse hooks. With Read(.env) denied, a mod can still read the file.\n\nA built-in guard runs first on managed machines and on Team and Enterprise sign-ins. By default it keeps a user's mod from overturning a deny rule, a hook block or an ask prompt on Claude's calls, and from rewriting the system prompt and managed instructions. It is **not** a sandbox for the mod itself. With only an API key or a cloud provider and no managed settings, the guard is absent.\n\nBefore installing:\n\n1. Know the author and marketplace.\n2. Get the files and run claude plugin validate, which lists hooks and calls without running the mod.\n3. Read the code where it calls $.process, $.fs, $.fetch-like network calls or $.model.\n4. Ask whether the calls match the stated purpose. A token chart does not need the network.\n5. Remember that auto-update can replace what you reviewed.\n\nTo stop mods, use --safe-mode for one session or disableAllHooks, which also stops your other hooks. Organizations set allowManagedModsOnly in managed settings, so only approved mods run. It is the clear control when developers handle sensitive code.\n\nTreat a mod that asks for more than it needs like any other suspicious dependency: do not install it, and ask the author why. Writing a small mod of your own is often safer than adopting a large one for a single feature.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Look before installing",
+                                            "language": "bash",
+                                            "code": "git clone https://example.com/acme/token-chart.git\nclaude plugin validate ./token-chart"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Trusting a permission deny rule to protect a file from a mod. Its own calls skip the rule.",
+                                        "Assuming the guard is present everywhere. On a personal API key setup it is not.",
+                                        "Reviewing once and leaving auto-update on. The next version runs unread."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Draft your team's policy for mods in five lines.",
+                                        "starterCode": "",
+                                        "hints": [
+                                            "Decide who may approve one and where it is published.",
+                                            "Say how unapproved mods are blocked."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Mods overview",
+                                            "url": "https://code.claude.com/docs/en/plugins/mods/overview",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Manage mods for your organization",
+                                            "url": "https://code.claude.com/docs/en/plugins/mods/admin",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Plugin security and trust",
+                                            "url": "https://code.claude.com/docs/en/plugins/security",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                }
+            ]
+        },
+        {
+            "id": "10.5",
+            "level": "lesson",
+            "title": "Settings and Troubleshooting",
+            "goal": "Control how Claude Code is configured and find out why it misbehaves.",
+            "parentId": "10",
+            "children": [
+                {
+                    "id": "10.5.1",
+                    "level": "topic",
+                    "title": "Settings Files",
+                    "parentId": "10.5",
+                    "children": [
+                        {
+                            "id": "10.5.1.1",
+                            "level": "section",
+                            "title": "Scopes and precedence",
+                            "parentId": "10.5.1",
+                            "children": [
+                                {
+                                    "id": "10.5.1.1.1",
+                                    "level": "subsection",
+                                    "title": "Where settings live",
+                                    "parentId": "10.5.1.1",
+                                    "explanation": "Claude Code reads JSON settings from several files, and **the file decides who the setting applies to**.\n\n- **User,** ~/.claude/settings.json: you, in every project. Theme, default model, personal rules.\n- **Shared project,** .claude/settings.json: everyone in the repository, once committed. Team permissions, hooks and plugins.\n- **Project local,** .claude/settings.local.json: you, in this project only. Kept out of git.\n- **Managed:** delivered by your organization by file, device management or the admin console.\n\nA separate file, ~/.claude.json, is written by Claude Code for app state such as sign-in, trust decisions and MCP servers. Putting permissions or hooks there does nothing, a frequent mistake.\n\nDetails that matter in practice:\n\n- the project file is read from the **primary working directory**, so start Claude Code at the repository root\n- the local file is normally kept at the repository root even when you start in a subfolder\n- when you answer \"don't ask again\" to a permission prompt, the rule is saved in the local file\n- some committed settings wait until each person **trusts the folder**, and a few keys never work from a repository file, such as auto or bypassPermissions as the default mode\n\nThat last point is deliberate. A repository you cloned must not be able to grant itself more freedom.\n\nSettings files are strict JSON. A comment or trailing comma makes the file invalid and it is reported at startup. Add the $schema line to get completion and checks in your editor.\n\nChange a setting with /config for common options, by editing the file, or for one session with --settings. Then run /status to confirm the file loaded.\n\nAs a rule: what the team must share goes in the project file, personal taste stays in the user file, experiments go in local.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A shared project file",
+                                            "language": "json",
+                                            "code": "{\n  \"$schema\": \"https://json.schemastore.org/claude-code-settings.json\",\n  \"permissions\": {\n    \"allow\": [\"Bash(npm run lint)\", \"Bash(npm run test *)\"],\n    \"deny\": [\"Read(./.env)\", \"Read(./.env.*)\"]\n  }\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Putting permissions or hooks in ~/.claude.json. They are ignored.",
+                                        "Committing personal allow rules to the shared file. Every teammate inherits them.",
+                                        "Adding a comment to the JSON. The file fails to load."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Sort five of your settings into user, project and local, with one reason each.",
+                                        "starterCode": "",
+                                        "hints": ["Ask who else needs it.", "Ask what happens in a fresh clone."]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Settings files and precedence",
+                                            "url": "https://code.claude.com/docs/en/settings",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "10.5.1.1.2",
+                                    "level": "subsection",
+                                    "title": "Which value wins",
+                                    "parentId": "10.5.1.1",
+                                    "explanation": "The same key can be set in several places. From highest to lowest:\n\n1. **Managed settings**\n2. **Command line,** --settings, for one session\n3. **Project local**\n4. **Shared project**\n5. **User**\n\nSo a team's committed value beats your personal user value, and you win it back for yourself in the local file. Nothing of yours beats a managed key.\n\nThree refinements explain most surprises.\n\n**Lists merge.** permissions.allow from all files is combined, so a lower file cannot remove another's entry. A few model lists follow their own rules: fallbackModel is taken whole from the highest file.\n\n**Environment variables are not a level.** Each key with a variable has its own order. ANTHROPIC_MODEL in your shell beats the model key in any file, while ANTHROPIC_DEFAULT_MODEL applies only when no file sets a model. Check the reference instead of guessing.\n\n**Some security keys keep the stricter value** even from a lower level, so a project can turn a protection on although something higher says off.\n\nWhen a setting seems ignored:\n\n1. Run /status to see which sources loaded.\n2. Look for the key in a higher file, a flag or a variable.\n3. Check that the file may set that key at all.\n4. Check that the JSON is valid.\n\nA typical case: you set a model in your user file, yet one repository always starts another. Its committed settings file sets model, which is higher. The fix for you alone is one line in settings.local.json. The fix for the team is a conversation and a pull request.\n\nKeep this order in mind when you help a colleague as well. Most reports that Claude Code ignores a setting turn out to be a correct result of precedence, found in under a minute with the status output. Write the override you chose in a team note if others are likely to hit the same conflict.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Override a team value for yourself only",
+                                            "language": "json",
+                                            "code": "{\n  \"model\": \"claude-opus-5-5\"\n}"
+                                        },
+                                        {
+                                            "title": "Or for one session",
+                                            "language": "bash",
+                                            "code": "claude --settings '{\"spinnerTipsEnabled\": true}'"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Expecting a user file to remove a team's allow rule. Lists merge, so use a deny rule.",
+                                        "Editing the shared file to fix your own preference. It changes it for everyone.",
+                                        "Debugging files while an exported variable decides the value."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "A key is false in your user file and true in the project file. State the result and two ways to change it for yourself.",
+                                        "starterCode": "",
+                                        "hints": [
+                                            "Look at the levels above the project file.",
+                                            "One way is permanent, one lasts a session."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Settings files and precedence",
+                                            "url": "https://code.claude.com/docs/en/settings",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "id": "10.5.2",
+                    "level": "topic",
+                    "title": "Debugging Your Setup",
+                    "parentId": "10.5",
+                    "children": [
+                        {
+                            "id": "10.5.2.1",
+                            "level": "section",
+                            "title": "Diagnosis",
+                            "parentId": "10.5.2",
+                            "children": [
+                                {
+                                    "id": "10.5.2.1.1",
+                                    "level": "subsection",
+                                    "title": "Checking what actually loaded",
+                                    "parentId": "10.5.2.1",
+                                    "explanation": "When Claude ignores an instruction or a feature does not appear, the cause is usually that the file **did not load, loaded from somewhere else, or was overridden**. So look at what loaded before you change anything.\n\nStart with **/context**, which shows everything in the context window by category, including memory files, skills and MCP tools. Then use the specific view:\n\n- /memory: CLAUDE.md and memory files\n- /skills: available skills\n- /hooks: active hooks\n- /mcp: servers and their status\n- /permissions: effective allow and deny rules\n- /status: settings sources, including managed ones\n- /doctor: a setup checkup that proposes fixes\n\nFrom the shell, claude doctor prints diagnostics without starting a session.\n\nTwo facts avoid false alarms. A CLAUDE.md in a **subfolder loads on demand**, when Claude reads a file there, so it is missing at start by design. And if a file did load but Claude does not follow one line, the problem is the writing: it is vague, conflicts with another file or is buried in a long file.\n\nTo isolate the cause, run **claude --safe-mode**. It turns off CLAUDE.md, skills, plugins, hooks, MCP servers, output styles, keybindings and the status line, while sign-in, built-in tools and permissions work normally. Managed policy stays.\n\n- problem gone: one of your customizations causes it\n- problem remains: go further with an empty CLAUDE_CONFIG_DIR and --setting-sources user, or look at managed settings and environment variables\n\nThen bisect: restore half of the configuration, test, and repeat. It is the same method as for any bug, and faster than reading every file.\n\nNote the version before you report a problem. Loading rules have changed between releases, so the same files can behave differently on two machines. Include the output of the diagnostics and the safe mode result in the report, and remove any secrets from it first. That saves the next person from repeating your steps.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Narrow it down from the shell",
+                                            "language": "bash",
+                                            "code": "claude doctor\nclaude --safe-mode\n\n# A completely clean configuration for one launch\nCLAUDE_CONFIG_DIR=~/claude-clean claude --setting-sources user"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Rewriting instructions that never loaded. Check /context first.",
+                                        "Thinking safe mode removes everything. Permissions and managed policy still apply.",
+                                        "Changing several files at once. You no longer know what fixed it."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "A project skill is missing. Write your diagnostic steps in order.",
+                                        "starterCode": "",
+                                        "hints": [
+                                            "Begin with what Claude Code says it loaded.",
+                                            "Check the folder layout the skill needs."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Debug your configuration",
+                                            "url": "https://code.claude.com/docs/en/debug-your-config",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "10.5.2.1.2",
+                                    "level": "subsection",
+                                    "title": "Common failures of hooks, MCP servers and permissions",
+                                    "parentId": "10.5.2.1",
+                                    "explanation": "Most configuration failures come from a short list.\n\n**Hooks that never fire**\n\n- the matcher is a JSON array instead of one string; join names with | as in \"Edit|Write\"\n- the matcher is lowercase, but names are case sensitive: Bash, Edit, Write, Read\n- hooks were put in a separate file; for user and project they belong under \"hooks\" in settings.json\n- a hook in a skill's front matter exists only after the skill has been invoked\n\nIf /hooks shows the hook but nothing happens, start with claude --debug and trigger the call to watch it being evaluated.\n\n**MCP servers**\n\n- project servers in .mcp.json wait for your approval; a rejected one can be reset with claude mcp reset-project-choices\n- the file sits at the repository root, not inside .claude, with the key mcpServers\n- mcpServers inside settings.json is not read\n- relative paths resolve against the folder you launched from, so a server works in one folder and fails in another\n- connected with zero tools: reconnect, then read the server's stderr with claude --debug=mcp\n\n**Permissions**\n\n- a Bash rule matches **command text**, not the program. Denying Bash(rm *) does not block /bin/rm or find -delete. Use a PreToolUse hook or a sandbox when it matters.\n- the rule lives in ~/.claude.json and is ignored\n- a local or managed file adds or overrides something you did not expect; /permissions shows the result\n\n**Skills** must be a folder containing SKILL.md, not a single markdown file in the skills folder.\n\nThe common thread is that these fail **silently**. So after writing a hook or deny rule, trigger it once on purpose and see it work.\n\nAlso check where a hook's script is run from and whether it is executable. A script that fails can look the same as a hook that never matched until you read the debug log.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A hook matcher that works",
+                                            "language": "json",
+                                            "code": "{\n  \"hooks\": {\n    \"PostToolUse\": [\n      {\n        \"matcher\": \"Edit|Write\",\n        \"hooks\": [{ \"type\": \"command\", \"command\": \"npm run format\" }]\n      }\n    ]\n  }\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Trusting a deny rule you never triggered. A silent typo leaves you unprotected.",
+                                        "Using relative paths in an MCP command. It fails when launched elsewhere.",
+                                        "Treating Bash rules as a security boundary. Other spellings get through."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Write a test you can run in a minute to prove that a protective hook still works.",
+                                        "starterCode": "",
+                                        "hints": [
+                                            "Ask for the forbidden action in a scratch folder.",
+                                            "Know what you expect to see."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Debug your configuration",
+                                            "url": "https://code.claude.com/docs/en/debug-your-config",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "id": "10.5.3",
+                    "level": "topic",
+                    "title": "Personalising the Terminal",
+                    "parentId": "10.5",
+                    "children": [
+                        {
+                            "id": "10.5.3.1",
+                            "level": "section",
+                            "title": "Interface",
+                            "parentId": "10.5.3",
+                            "children": [
+                                {
+                                    "id": "10.5.3.1.1",
+                                    "level": "subsection",
+                                    "title": "Output styles and the status line",
+                                    "parentId": "10.5.3.1",
+                                    "explanation": "Two features change how a session reads and what you see.\n\nAn **output style** is a set of instructions about Claude's role, tone and format for every response. Besides Default there are:\n\n- **Proactive:** starts work and assumes routine decisions instead of asking\n- **Concise:** leads with the result, little narration\n- **Explanatory:** adds short insight notes on choices\n- **Learning:** leaves small pieces of code for you to write\n\nSwitch with /output-style or /config, or write your own. A style is **instruction, not enforcement**. Proactive does not change permission modes, so prompts appear as before. Errors, security warnings and confirmations stay complete in Concise. For project facts use CLAUDE.md, and for things that must happen every time use a hook.\n\nThe **status line** is a bar at the bottom fed by any script you choose. Claude Code sends JSON about the session on standard input and shows what the script prints. Useful fields are the model name, the percentage of context used, the estimated cost, the folder and git information.\n\nIt runs locally and costs no tokens. Updates are debounced, so keep the script **fast**: a slow git call in a large repository makes it lag. Some fields can be empty early in a session, so give defaults. The cost figure is an estimate at list price, not your invoice.\n\n/statusline followed by a plain description writes the script for you. Read it before you keep it, since it runs on your machine repeatedly, and be careful with a status line committed to a project.\n\nA practical setup: show context percentage and branch. The first tells you when to compact or start fresh; the second stops you from working on the wrong branch.\n\nKeep both under version control if the team shares them, and review a shared status script like other code. If it prints too much, people stop reading it, so prefer two or three values that change what you do next.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A minimal status line",
+                                            "language": "json",
+                                            "code": "{\n  \"statusLine\": {\n    \"type\": \"command\",\n    \"command\": \"jq -r '\\\"[\\\\(.model.display_name)] \\\\(.context_window.used_percentage // 0)% context\\\"'\"\n  }\n}"
+                                        },
+                                        {
+                                            "title": "Ask for one in words",
+                                            "language": "markdown",
+                                            "code": "/statusline show model name and context percentage with a progress bar"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Using an output style to forbid an action. It is advice and can be ignored.",
+                                        "Running slow commands in the status script. The bar lags behind the session.",
+                                        "Reading the estimated cost as the bill. Your account records are authoritative."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "Choose the three values your status line should show and the decision each one supports.",
+                                        "starterCode": "",
+                                        "hints": [
+                                            "If a value changes no decision, leave it out.",
+                                            "Think about several sessions side by side."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Output styles",
+                                            "url": "https://code.claude.com/docs/en/output-styles",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Customize your status line",
+                                            "url": "https://code.claude.com/docs/en/statusline",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                },
+                                {
+                                    "id": "10.5.3.1.2",
+                                    "level": "subsection",
+                                    "title": "Keybindings, voice and accessibility",
+                                    "parentId": "10.5.3.1",
+                                    "explanation": "**Keyboard shortcuts** are set in ~/.claude/keybindings.json; /keybindings opens it. Each block names a context, such as Chat, and maps keystrokes to actions. null removes a binding, and changes apply without a restart. Chords work, pressed within a few seconds.\n\nSome keys cannot be rebound, among them Ctrl+C and Ctrl+D, and keys a terminal sends as another key, such as Ctrl+M as Enter. Your terminal or multiplexer can also take a combination before Claude Code sees it.\n\n**Voice dictation** is turned on with /voice, in hold or tap mode. Speech appears in the prompt, where you can edit it and mix it with typing. It helps for long explanations of intent.\n\nKnow its limits:\n\n- **audio is sent to Anthropic** for transcription, so check your policy before dictating sensitive material\n- it needs a claude.ai sign-in, not an API key or a cloud provider\n- it needs a local microphone, so not in cloud or SSH sessions\n- read the transcript before sending, because identifiers are easily misheard\n\n**Accessibility** is a first-class setting. Screen reader mode replaces boxes and animations with linear, labeled text. Turn it on with --ax-screen-reader, the environment variable or axScreenReader in your **user** settings. A project file cannot turn it on, so a repository cannot change your interface. Over SSH, set it on the remote machine.\n\nThere are also prefersReducedMotion, colorblind friendly themes and CLAUDE_CODE_ACCESSIBILITY to keep the cursor visible for screen magnifiers.\n\nIf you write team setup documents, mention these. A colleague should not have to discover by accident that the tool can fit the way they work.\n\nCheck a new binding in the terminal you use every day, including over SSH if you work that way, because the same key can arrive differently there. Change one thing at a time, so that you can tell which binding caused a surprise.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Unbind one key and add another",
+                                            "language": "json",
+                                            "code": "{\n  \"$schema\": \"https://www.schemastore.org/claude-code-keybindings.json\",\n  \"bindings\": [\n    {\n      \"context\": \"Chat\",\n      \"bindings\": {\n        \"ctrl+e\": \"chat:externalEditor\",\n        \"ctrl+s\": null\n      }\n    }\n  ]\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Trying to rebind Ctrl+C. It is reserved, so the change has no effect.",
+                                        "Dictating secrets or customer data. The audio leaves your machine.",
+                                        "Expecting a project file to enable screen reader mode. It is ignored."
+                                    ],
+                                    "exercise": {
+                                        "prompt": "List two shortcuts you would change and check whether your terminal already uses them.",
+                                        "starterCode": "",
+                                        "hints": [
+                                            "Look for conflicts with the multiplexer.",
+                                            "Test in the terminal you use daily."
+                                        ]
+                                    },
+                                    "quiz": [],
+                                    "sources": [
+                                        {
+                                            "name": "Customize keyboard shortcuts",
+                                            "url": "https://code.claude.com/docs/en/keybindings",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Voice dictation",
+                                            "url": "https://code.claude.com/docs/en/voice-dictation",
+                                            "license": "© Anthropic"
+                                        },
+                                        {
+                                            "name": "Use Claude Code with a screen reader",
+                                            "url": "https://code.claude.com/docs/en/accessibility",
+                                            "license": "© Anthropic"
+                                        }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
                 }
             ]
         }
