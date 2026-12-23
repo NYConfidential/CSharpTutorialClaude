@@ -6,6 +6,8 @@ import { LevelLabel } from "../curriculum/LevelLabel";
 import { exampleAnchorId } from "../discuss/deepLinks";
 import { buildExamplePrompt, buildExercisePrompt } from "../discuss/prompts";
 import { usePromptContext } from "../discuss/usePromptContext";
+import { hasListen } from "../narration/hasListen";
+import { ListenButton } from "../narration/ListenButton";
 import { Quiz } from "../quiz/Quiz";
 import { BackToTop } from "./BackToTop";
 import { CodePanel } from "./CodePanel";
@@ -27,7 +29,14 @@ export function SubsectionView({ node }: Props) {
                     <LevelLabel id={node.id} reveal /> {node.title}
                 </h4>
                 {node.basic && <span className="skip-tag">Skip if you know this</span>}
-                <SectionPractice id={node.id} />
+                {hasContent && hasListen(node.id) ? (
+                    <div className="part-actions">
+                        <SectionPractice id={node.id} />
+                        <ListenButton node={node} />
+                    </div>
+                ) : (
+                    <SectionPractice id={node.id} />
+                )}
             </header>
 
             {hasContent ? (
