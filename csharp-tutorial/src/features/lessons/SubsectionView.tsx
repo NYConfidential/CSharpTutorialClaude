@@ -9,6 +9,7 @@ import { usePromptContext } from "../discuss/usePromptContext";
 import { Quiz } from "../quiz/Quiz";
 import { BackToTop } from "./BackToTop";
 import { CodePanel } from "./CodePanel";
+import { RichText } from "./RichText";
 
 interface Props {
     node: SubsectionNode;
@@ -31,12 +32,7 @@ export function SubsectionView({ node }: Props) {
 
             {hasContent ? (
                 <div className="explanation">
-                    {node.explanation
-                        .trim()
-                        .split(/\n{2,}/)
-                        .map((paragraph, i) => (
-                            <p key={i}>{paragraph}</p>
-                        ))}
+                    <RichText text={node.explanation} />
                 </div>
             ) : (
                 <p className="muted">Content coming soon.</p>
