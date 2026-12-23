@@ -28,32 +28,78 @@
                                     "level": "subsection",
                                     "title": "State, Props and this",
                                     "parentId": "15.1.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A class component keeps its data in two places. this.props holds what the parent passed, and this.state holds what the component owns. The constructor (or a class field) creates the initial state, and this.setState schedules a change. The render method reads both and returns JSX.\n\nsetState behaves differently from a state setter in one important way: it shallow-merges the object you pass into the existing state. setState({ query }) leaves the other keys alone, while a useState setter replaces the value. Like the Hook, it does not change this.state immediately, and updates from one event are batched. When the next value depends on the previous one, pass a function: setState((prev) => ({ count: prev.count + 1 })).\n\nThe biggest difference is this. A class has one instance that lives as long as the component, and this.props is replaced on every render. An async callback that reads this.props after an await sees the latest props, not the ones that were current when the user clicked. A function component closes over the props of one render. Neither is always right: a \"follow this user\" request should use the id the user clicked, while a polling loop may want the newest value. When you convert a class, this is where behaviour silently changes.\n\nthis is also why methods need binding. A method passed as onClick is called without a receiver, so this is undefined. The usual fixes are a class field holding an arrow function, or bind in the constructor. A class field creates one function per instance, so its identity is stable. An arrow function written inside render creates a new one on every render, which defeats PureComponent in the child.\n\nPureComponent and shouldComponentUpdate are the class forms of memo. PureComponent compares props and state shallowly, so mutating an array in place and passing it again does not re-render.\n\nIn a real codebase you read classes to fix bugs in them far more often than you write new ones. Start by listing what lives in state, what comes from props, and which instance fields (timers, request ids, DOM refs) carry data between renders without causing one. Those fields become refs in a function component.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A typed class with safe updates",
+                                            "language": "tsx",
+                                            "code": "import { Component } from \"react\";\n\ntype Props = { userId: string };\ntype State = { following: boolean; pending: boolean };\n\nexport class FollowButton extends Component<Props, State> {\n    state: State = { following: false, pending: false };\n\n    // A class field keeps `this` bound and stays the same function\n    handleClick = async () => {\n        // Capture the id now: this.props may change during the await\n        const { userId } = this.props;\n        this.setState({ pending: true });\n        await fetch(`/api/follow/${userId}`, { method: \"POST\" });\n        // Shallow merge: only these two keys change\n        this.setState({ following: true, pending: false });\n    };\n\n    render() {\n        const { following, pending } = this.state;\n        return (\n            <button onClick={this.handleClick} disabled={pending}>\n                {following ? \"Following\" : \"Follow\"}\n            </button>\n        );\n    }\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Reading this.state right after setState and getting the old value, then saving it to the server.",
+                                        "Passing an unbound method as a handler: this is undefined when it runs.",
+                                        "Reading this.props after an await when the request belongs to the earlier props.",
+                                        "Mutating state in place under PureComponent, so the shallow comparison sees no change."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "The counter below adds only 1 when addTwo is clicked. Fix it, and say why a function updater helps.",
+                                        "starterCode": "import { Component } from \"react\";\n\nexport class Counter extends Component<object, { count: number }> {\n    state = { count: 0 };\n\n    addTwo = () => {\n        this.setState({ count: this.state.count + 1 });\n        this.setState({ count: this.state.count + 1 });\n    };\n\n    render() {\n        return <button onClick={this.addTwo}>{this.state.count}</button>;\n    }\n}",
+                                        "hints": [
+                                            "Both calls read the same this.state.",
+                                            "Pass a function of the previous state to setState."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Component (react.dev)",
+                                            "url": "https://react.dev/reference/react/Component",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "15.1.1.1.2",
                                     "level": "subsection",
                                     "title": "Lifecycle Methods and Effects",
                                     "parentId": "15.1.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A class splits work by when it happens: componentDidMount after the first commit, componentDidUpdate after later commits, and componentWillUnmount before removal. An Effect splits work by what it synchronizes. One useEffect holds the setup and the cleanup for one external system, and React runs them again whenever a dependency changes. So a class that subscribes in componentDidMount, resubscribes in componentDidUpdate and unsubscribes in componentWillUnmount becomes a single Effect.\n\nThe classic class bug is in componentDidUpdate. You must compare prevProps and prevState yourself, and if you forget a value that the setup reads, the component keeps using the old one. Without any comparison, a setState inside it loops. The Effect dependency list, checked by the exhaustive-deps lint rule, is a mechanical version of those comparisons.\n\nDo not translate lifecycle methods one by one. componentDidMount is not \"useEffect with an empty array\" in every case. If the mount code reads a prop, an empty array freezes its first value. And work that only derives data belongs in render, not in an Effect.\n\ngetSnapshotBeforeUpdate reads the DOM just before React changes it, and passes the result to componentDidUpdate. The usual use is keeping scroll position in a chat list. There is no Hook with the same timing. A useLayoutEffect runs after the DOM has changed, so you keep the previous measurement in a ref yourself, or leave that component as a class.\n\nThe methods componentWillMount, componentWillReceiveProps and componentWillUpdate were renamed with an UNSAFE_ prefix, because they run during rendering, which may be restarted or thrown away. Side effects there can run more than once or for UI that never appears. You will still find them in old code, and they are the first thing to remove.\n\nError boundaries remain class only: static getDerivedStateFromError switches to a fallback during render, and componentDidCatch logs after commit. A boundary does not catch errors in event handlers, in async callbacks such as setTimeout, during server rendering, or in the boundary itself.\n\nStrictMode mounts, unmounts and mounts again in development, calling componentDidMount, componentWillUnmount, then componentDidMount. A class whose unmount does not undo its mount fails here in the same way an Effect with no cleanup does.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "One external system, three methods",
+                                            "language": "tsx",
+                                            "code": "import { Component } from \"react\";\n\ntype Props = { roomId: string };\n\nexport class Room extends Component<Props> {\n    private socket: WebSocket | null = null;\n\n    componentDidMount() {\n        this.open();\n    }\n\n    componentDidUpdate(prevProps: Props) {\n        // Forget this comparison and the old room stays connected\n        if (prevProps.roomId !== this.props.roomId) {\n            this.close();\n            this.open();\n        }\n    }\n\n    componentWillUnmount() {\n        this.close();\n    }\n\n    private open() {\n        this.socket = new WebSocket(`wss://chat.test/${this.props.roomId}`);\n    }\n\n    private close() {\n        this.socket?.close();\n        this.socket = null;\n    }\n\n    render() {\n        return <p>Room {this.props.roomId}</p>;\n    }\n}"
+                                        },
+                                        {
+                                            "title": "The same thing as one Effect",
+                                            "language": "tsx",
+                                            "code": "import { useEffect } from \"react\";\n\nexport function Room({ roomId }: { roomId: string }) {\n    useEffect(() => {\n        const socket = new WebSocket(`wss://chat.test/${roomId}`);\n        return () => socket.close();\n    }, [roomId]);\n\n    return <p>Room {roomId}</p>;\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Forgetting a prop in the componentDidUpdate comparison, so the component keeps talking to the old resource.",
+                                        "Turning componentDidMount into an empty-array Effect when it reads props that can change.",
+                                        "Starting requests or subscriptions in an UNSAFE_ method, which can run for renders that never commit.",
+                                        "Expecting an error boundary to catch an error thrown in an onClick handler."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Convert this timer class to a function component with one Effect. The interval must follow the delay prop.",
+                                        "starterCode": "import { Component } from \"react\";\n\nexport class Ticker extends Component<{ delay: number }, { ticks: number }> {\n    state = { ticks: 0 };\n    id = 0;\n\n    componentDidMount() {\n        this.id = window.setInterval(() => {\n            this.setState((s) => ({ ticks: s.ticks + 1 }));\n        }, this.props.delay);\n    }\n\n    componentWillUnmount() {\n        window.clearInterval(this.id);\n    }\n\n    render() {\n        return <p>{this.state.ticks}</p>;\n    }\n}",
+                                        "hints": [
+                                            "The class has a bug: it ignores later delay changes.",
+                                            "Put delay in the dependency list and clear the interval in the cleanup.",
+                                            "Use a functional state update so ticks is not a dependency."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Component (react.dev)",
+                                            "url": "https://react.dev/reference/react/Component",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -68,32 +114,81 @@
                                     "level": "subsection",
                                     "title": "From Class to Function",
                                     "parentId": "15.1.1.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Converting a class is a refactor, so the goal is identical behaviour. Start with tests that describe what a user sees, ideally through Testing Library, because tests that call instance methods die with the class and prove nothing afterwards.\n\nThen map the parts. State fields become useState, or useReducer when several change together. Instance fields that do not affect the output (timer ids, latest request id, a previous value) become useRef. createRef becomes useRef. static contextType becomes useContext. Methods become plain functions inside the component. Lifecycle methods are grouped by the external system they manage, one Effect for each. Anything computed from props or state is computed during render, not copied into state.\n\nFour behaviours change quietly. First, a function sees the props of its render, while this.props is always the latest, so async code may now use older values. Usually that is a fix, but check it. Second, useState replaces where setState merged, so an object state needs a spread or separate variables. Third, a state setter given the current value may skip the re-render, while setState on a class always re-renders unless shouldComponentUpdate says no. Code that relied on setState({}) to force a refresh needs a real source of truth, often useSyncExternalStore. Fourth, the setState callback has no Hook equivalent. Move that logic into the event handler if you know the next value, or into an Effect that depends on the state.\n\nCallers can also break. A parent holding a ref to the class could call its methods. With a function, you pass ref as a prop (React 19) and expose a deliberate surface with useImperativeHandle, or better, lift the state so the parent does not need to command the child. Static properties, and defaultProps, must move: default parameters replace defaultProps, which React 19 no longer applies to function components.\n\nDo one component per pull request. Keep the public props identical, convert, run the tests, and only then improve the design. Mixing a conversion with a redesign makes a regression impossible to bisect.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "After conversion: merge and latest values made explicit",
+                                            "language": "tsx",
+                                            "code": "import { useRef, useState } from \"react\";\n\ntype Props = { query: string; search: (q: string) => Promise<string[]> };\n\nexport function Results({ query, search }: Props) {\n    const [state, setState] = useState({ items: [] as string[], busy: false });\n    // Was this.requestId: data that must not cause a render\n    const requestId = useRef(0);\n\n    async function run() {\n        const id = ++requestId.current;\n        // Spread by hand: the setter does not merge\n        setState((s) => ({ ...s, busy: true }));\n        const items = await search(query);\n        if (id === requestId.current) {\n            setState({ items, busy: false });\n        }\n    }\n\n    return (\n        <>\n            <button onClick={run} disabled={state.busy}>\n                Search {query}\n            </button>\n            <ul>\n                {state.items.map((item) => (\n                    <li key={item}>{item}</li>\n                ))}\n            </ul>\n        </>\n    );\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Replacing an object state and losing keys that setState used to merge.",
+                                        "Copying a derived value into state with an Effect instead of computing it in render.",
+                                        "Testing through instance methods, so the safety net disappears with the class.",
+                                        "Keeping defaultProps on the new function component: React 19 ignores it."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "This class forces refreshes by calling setState({}) when a global cache changes. Replace it with useSyncExternalStore.",
+                                        "starterCode": "import { Component } from \"react\";\n\nconst listeners = new Set<() => void>();\nlet total = 0;\n\nexport function add(n: number) {\n    total += n;\n    listeners.forEach((l) => l());\n}\n\nexport class Total extends Component {\n    refresh = () => this.setState({});\n\n    componentDidMount() {\n        listeners.add(this.refresh);\n    }\n\n    componentWillUnmount() {\n        listeners.delete(this.refresh);\n    }\n\n    render() {\n        return <output>{total}</output>;\n    }\n}",
+                                        "hints": [
+                                            "subscribe adds a listener and returns a function that removes it.",
+                                            "getSnapshot returns total, which is a stable primitive."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Component (react.dev)",
+                                            "url": "https://react.dev/reference/react/Component",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "React 19 Upgrade Guide (react.dev)",
+                                            "url": "https://react.dev/blog/2024/04/25/react-19-upgrade-guide",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "15.1.1.2.2",
                                     "level": "subsection",
                                     "title": "When to Leave a Class Alone",
                                     "parentId": "15.1.1.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "React still supports class components, and the documentation does not call for rewriting working ones. New code should use functions, but a conversion costs review time and carries risk, and a stable class that nobody touches earns nothing from it.\n\nJudge by change, not by age. Convert when you must modify the component anyway and the class makes the change harder, when it needs a Hook-based library, when its lifecycle logic is a known source of bugs, or when it blocks an upgrade, for example by using string refs or legacy context. Leave it when it is stable, covered by no tests you trust, and scheduled for deletion.\n\nSome classes have a good reason to stay. Error boundaries still require a class, or a library such as react-error-boundary that wraps one. getSnapshotBeforeUpdate has no Hook with the same timing. A class that wraps an imperative third-party widget with intricate update rules may be clearer as it is than as three interacting Effects.\n\nReact Compiler changes the calculation slightly. It optimizes function components and Hooks, not classes, so a slow class gets nothing from it. That matters only if the profiler shows the class is a hotspot.\n\nMake the decision a team rule so it is not argued per pull request: no new classes except error boundaries, no conversion without tests, and convert opportunistically when a file is already being changed. A lint rule can enforce the first part, and a list of remaining classes with owners makes progress visible.\n\nMixed codebases work well because the two kinds compose freely: a function can render a class and the reverse. The friction is at the edges. A class cannot call Hooks, so sharing new logic with it means a small wrapper function that calls the Hook and passes the result as props. That wrapper is a useful bridge, since it lets the class consume new infrastructure now and be converted later.\n\nIn an interview, avoid both extremes. \"Rewrite everything\" ignores risk and opportunity cost, and \"never touch it\" ignores that knowledge of classes fades as the team changes.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Bridging a Hook into a class",
+                                            "language": "tsx",
+                                            "code": "import { Component, createContext, useContext } from \"react\";\n\nconst FlagsContext = createContext<ReadonlySet<string>>(new Set());\n\nfunction useFlag(name: string) {\n    return useContext(FlagsContext).has(name);\n}\n\nclass LegacyReport extends Component<{ newTotals: boolean }> {\n    render() {\n        return <p>{this.props.newTotals ? \"New totals\" : \"Old totals\"}</p>;\n    }\n}\n\n// The class stays unchanged and still benefits from the new Hook\nexport function Report() {\n    const newTotals = useFlag(\"new-totals\");\n    return <LegacyReport newTotals={newTotals} />;\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Converting a class with no tests as a side task inside an unrelated feature.",
+                                        "Trying to replace an error boundary with try/catch in a function component, which does not catch render errors of children.",
+                                        "Expecting React Compiler to speed up a slow class component."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write a team rule of at most five lines saying when a class may be converted, and apply it to a stable chart wrapper that has no tests.",
+                                        "starterCode": "// Component: LegacyChart (class, imperative chart library)\n// Changes in the last year: 0\n// Tests: none\n// Uses string refs: no\n\n// Decision and reason:",
+                                        "hints": [
+                                            "Weigh how often it changes against the risk of breaking it.",
+                                            "Say what would change your answer."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Component (react.dev)",
+                                            "url": "https://react.dev/reference/react/Component",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Legacy React APIs (react.dev)",
+                                            "url": "https://react.dev/reference/react/legacy",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -116,48 +211,135 @@
                                     "level": "subsection",
                                     "title": "Higher-Order Components and Render Props",
                                     "parentId": "15.1.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Before Hooks, React shared stateful logic with two patterns. A higher-order component (HOC) is a function that takes a component and returns a new one that renders it with extra props: connect from older Redux, withRouter, and many home-grown withAuth wrappers. A render prop is a component that calls a function you give it, usually as children or a render prop, and you decide what to render with its data.\n\nHooks replaced most of both, because a custom Hook shares logic without adding components to the tree or injecting props by name. But the older patterns are still in libraries and codebases, and a few jobs still suit them: wrapping a component with behaviour that must happen around rendering, such as an error boundary (withErrorBoundary), or letting a component decide when and how often to call your function, such as a virtualized list's row renderer.\n\nHOCs have well known traps. Creating one inside render, for example const Enhanced = withAuth(Page) in a component body, gives a new component type every time, so React unmounts and remounts the subtree and its state is lost. Two HOCs can inject the same prop name and silently overwrite each other. Static properties on the wrapped component are not copied. Debug names become anonymous unless you set displayName. In React 19 ref is a normal prop on function components, so it now passes through a HOC that spreads props, but a ref to a class is still the instance and is not in props.\n\nTyping a HOC means saying that it removes the injected props from what callers must pass: take a component of P, return one of Omit<P, keyof Injected>. TypeScript cannot always prove the spread is P again, so a narrowly commented cast at that one line is normal.\n\nRender props are easy to type and explicit about data flow, but the function is new on every render, and calling Hooks inside it breaks the rules of Hooks, since it is a callback and not a component.\n\nWhen migrating, write the Hook first and reimplement the HOC on top of it. Old callers keep working, new code uses the Hook, and you delete the HOC when its last use is gone.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A Hook with a HOC kept for old callers",
+                                            "language": "tsx",
+                                            "code": "import { type ComponentType, useSyncExternalStore } from \"react\";\n\nfunction subscribe(onChange: () => void) {\n    window.addEventListener(\"online\", onChange);\n    window.addEventListener(\"offline\", onChange);\n    return () => {\n        window.removeEventListener(\"online\", onChange);\n        window.removeEventListener(\"offline\", onChange);\n    };\n}\n\nexport function useOnline() {\n    return useSyncExternalStore(\n        subscribe,\n        () => navigator.onLine,\n        () => true,\n    );\n}\n\nexport function withOnline<P extends { online: boolean }>(\n    Wrapped: ComponentType<P>,\n) {\n    function WithOnline(props: Omit<P, \"online\">) {\n        const online = useOnline();\n        // Safe: the omitted prop is added back here\n        const all = { ...props, online } as P;\n        return <Wrapped {...all} />;\n    }\n    WithOnline.displayName = `withOnline(${Wrapped.displayName ?? Wrapped.name})`;\n    return WithOnline;\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Calling a HOC inside a component body, which remounts the subtree on every render.",
+                                        "Letting two HOCs inject the same prop name, so one silently wins.",
+                                        "Calling a Hook inside a render prop function: it is not a component, and the number of calls can change."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Replace this render-prop component with a useToggle Hook, keeping the old component as a thin wrapper over the Hook.",
+                                        "starterCode": "import { type ReactNode, useState } from \"react\";\n\nexport function Toggle(props: {\n    children: (on: boolean, flip: () => void) => ReactNode;\n}) {\n    const [on, setOn] = useState(false);\n    return <>{props.children(on, () => setOn((v) => !v))}</>;\n}",
+                                        "hints": [
+                                            "The Hook returns the value and the function.",
+                                            "Toggle becomes two lines that call the Hook."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Legacy React APIs (react.dev)",
+                                            "url": "https://react.dev/reference/react/legacy",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "React 19 Upgrade Guide (react.dev)",
+                                            "url": "https://react.dev/blog/2024/04/25/react-19-upgrade-guide",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "15.1.2.1.2",
                                     "level": "subsection",
                                     "title": "forwardRef, cloneElement and Children",
                                     "parentId": "15.1.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "forwardRef existed because ref was not a prop: React kept it out of props, so a function component had to be wrapped to receive it. In React 19 a function component receives ref as an ordinary prop, and the docs say forwardRef is no longer necessary and will be deprecated in a future release. Existing forwardRef code still works. New code should take ref in props and type it as Ref<HTMLInputElement>. A library that still supports React 18 must keep forwardRef, which is the usual reason it has not moved yet.\n\nOne related change breaks types: a ref callback may now return a cleanup function, so an arrow with an implicit return, ref={(el) => (node = el)}, is a type error. Use braces.\n\ncloneElement copies an element and overrides props. Parents used it to inject state into children, as in a tab list that clones each child with an active flag. It is fragile because the link is invisible: a child wrapped in another component never receives the prop, a prop of the same name is overwritten, and the types cannot express that the parent will supply it, so callers see it as required or missing. Children.map and Children.toArray have the same weakness. They see only the elements you were given, not what those elements render, and a fragment counts as one child. toArray also rewrites keys.\n\nThe documentation lists all of these as legacy APIs, and suggests other designs: take an array of data and render the items yourself, take a render prop, or share state through context so that a compound component like Tabs and Tab works at any depth. Context is the usual answer for design system components, because wrappers and fragments no longer matter.\n\nThey are not forbidden. A small library primitive that merges props onto a single child, the asChild or slot idea, legitimately uses cloneElement. Know the cost: it has to merge handlers, class names and refs correctly, and with React 19 the child's ref is at element.props.ref, while element.ref is deprecated.\n\nWhen you meet cloneElement in an app, ask what data is flowing. If a parent needs to tell descendants something, use context. If it needs to decide the markup, pass data or a function.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "ref as a prop, with a cleanup",
+                                            "language": "tsx",
+                                            "code": "import { type ComponentProps, useRef } from \"react\";\n\nfunction TextField({ ref, ...rest }: ComponentProps<\"input\">) {\n    return <input ref={ref} {...rest} />;\n}\n\nexport function Search() {\n    const input = useRef<HTMLInputElement>(null);\n\n    return (\n        <>\n            <TextField ref={input} aria-label=\"Search\" />\n            <button onClick={() => input.current?.focus()}>Focus</button>\n            <div\n                ref={(node) => {\n                    const observer = new ResizeObserver(() => {});\n                    if (node) observer.observe(node);\n                    // React 19 calls this on detach\n                    return () => observer.disconnect();\n                }}\n            />\n        </>\n    );\n}"
+                                        },
+                                        {
+                                            "title": "Context instead of cloneElement",
+                                            "language": "tsx",
+                                            "code": "import { createContext, type ReactNode, use, useState } from \"react\";\n\nconst TabsContext = createContext<{\n    active: string;\n    select: (id: string) => void;\n} | null>(null);\n\nexport function Tabs({ children }: { children: ReactNode }) {\n    const [active, select] = useState(\"a\");\n    return <TabsContext value={{ active, select }}>{children}</TabsContext>;\n}\n\nexport function Tab({ id, label }: { id: string; label: string }) {\n    const tabs = use(TabsContext);\n    if (!tabs) throw new Error(\"Tab must be inside Tabs\");\n    return (\n        <button\n            aria-pressed={tabs.active === id}\n            onClick={() => tabs.select(id)}\n        >\n            {label}\n        </button>\n    );\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Removing forwardRef from a library that still supports React 18, where ref would not arrive.",
+                                        "Relying on cloneElement through a wrapper component, so the injected prop never reaches the real child.",
+                                        "Writing an arrow ref callback with an implicit return, which the React 19 types reject."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Rewrite this RadioGroup so that Radio works even when wrapped in a div, without cloneElement.",
+                                        "starterCode": "import { Children, cloneElement, type ReactElement } from \"react\";\n\ntype RadioProps = { value: string; checked?: boolean };\n\nexport function RadioGroup(props: {\n    selected: string;\n    children: ReactElement<RadioProps>[];\n}) {\n    return Children.map(props.children, (child) =>\n        cloneElement(child, { checked: child.props.value === props.selected }),\n    );\n}",
+                                        "hints": [
+                                            "Put the selected value in a context.",
+                                            "Radio reads the context and compares its own value."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "forwardRef (react.dev)",
+                                            "url": "https://react.dev/reference/react/forwardRef",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Legacy React APIs (react.dev)",
+                                            "url": "https://react.dev/reference/react/legacy",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "React 19 Upgrade Guide (react.dev)",
+                                            "url": "https://react.dev/blog/2024/04/25/react-19-upgrade-guide",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "15.1.2.1.3",
                                     "level": "subsection",
                                     "title": "Legacy Context and String Refs",
                                     "parentId": "15.1.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Legacy context and string refs are two APIs that React 19 removed, so a codebase that uses them cannot upgrade until they are gone. React 18.3 warns about them, which is why the upgrade guide tells you to move to 18.3 first.\n\nLegacy context was declared with static childContextTypes and getChildContext on a provider, and static contextTypes on a consumer. Its flaw was propagation: if a component in the middle returned false from shouldComponentUpdate, consumers below never saw the new value. The modern createContext updates every consumer directly, regardless of memoized parents. The replacement is createContext on one side, and static contextType (one context per class) or useContext in functions on the other. Migrate the provider and all consumers of one context together, or provide both APIs for a short period on 18.\n\nString refs looked like <input ref=\"name\" /> and were read as this.refs.name. They depended on the component that was rendering to decide ownership, which broke with render props and cost performance. Replace them with createRef for a single node, or a callback ref when you need to know when a node attaches, for example for a list of items. The codemod react/19/replace-string-ref does the mechanical part.\n\nThe same release removed other old entry points you will meet together with these: ReactDOM.render and hydrate (use createRoot and hydrateRoot), findDOMNode (use a ref), propTypes and defaultProps on function components (use TypeScript and default parameters), and module pattern factories. Class defaultProps still works.\n\nWatch dependencies. Your own code can be clean while an old UI library uses legacy context or findDOMNode, and on React 19 that fails at runtime. Search the dependency tree during the 18.3 stage, where those warnings are printed with the component that caused them, and treat each as an upgrade blocker with an owner.\n\nA good interview answer describes the order: turn on 18.3, collect warnings in development and test runs, fail CI on new ones, fix or replace dependencies, run codemods, then upgrade.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "createContext and createRef in a class",
+                                            "language": "tsx",
+                                            "code": "import { Component, createContext, createRef } from \"react\";\n\nconst Locale = createContext(\"en\");\n\nexport class NameForm extends Component {\n    static contextType = Locale;\n    // Declares the type of this.context without emitting a field\n    declare context: string;\n\n    private input = createRef<HTMLInputElement>();\n\n    focus = () => this.input.current?.focus();\n\n    render() {\n        return (\n            <label>\n                {this.context === \"fr\" ? \"Nom\" : \"Name\"}\n                <input ref={this.input} />\n                <button type=\"button\" onClick={this.focus}>\n                    Edit\n                </button>\n            </label>\n        );\n    }\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Upgrading straight to 19 without the 18.3 step, so removals show up as blank screens instead of warnings.",
+                                        "Checking only your own code: an old dependency using findDOMNode or legacy context breaks just the same.",
+                                        "Declaring this.context as a normal class field, which overwrites the value React assigns when class fields are emitted."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Convert this provider and consumer from legacy context to createContext.",
+                                        "starterCode": "// Legacy code, shown as comments because React 19 no longer runs it:\n// class Theme extends Component {\n//     static childContextTypes = { color: PropTypes.string };\n//     getChildContext() {\n//         return { color: \"teal\" };\n//     }\n// }\n// class Label extends Component {\n//     static contextTypes = { color: PropTypes.string };\n// }\nexport {};",
+                                        "hints": [
+                                            "Create the context outside both components.",
+                                            "Render the provider with a value prop; the consumer uses static contextType or useContext."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "React 19 Upgrade Guide (react.dev)",
+                                            "url": "https://react.dev/blog/2024/04/25/react-19-upgrade-guide",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Legacy React APIs (react.dev)",
+                                            "url": "https://react.dev/reference/react/legacy",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Component (react.dev)",
+                                            "url": "https://react.dev/reference/react/Component",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -189,48 +371,131 @@
                                     "level": "subsection",
                                     "title": "Mixing Both with allowJs",
                                     "parentId": "15.2.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "TypeScript can compile a project that mixes JavaScript and TypeScript, so a migration does not need a freeze or a long-lived branch. allowJs lets .ts files import .js files and includes them in the build. checkJs additionally type-checks those JavaScript files, using what can be inferred and any JSDoc annotations. A single file can opt in with // @ts-check or out with // @ts-nocheck.\n\nThe usual order is: add tsconfig with allowJs and get the build passing unchanged; let the bundler handle .ts alongside .js; add type checking to CI (tsc --noEmit if the bundler does the transpiling, since Vite strips types without checking them); then convert file by file. Rename to .tsx if the file contains JSX.\n\nChoose the order of files on purpose. Converting leaf modules first (utilities, types, API clients) means that the files importing them get real types immediately. Converting the top first leaves them full of any from untyped imports. Also look at change frequency: a file edited every week repays typing sooner than one untouched for years.\n\nTypeScript 6 changed defaults that matter here. strict is now true when you do not set it, and types defaults to an empty list, so global @types packages such as node or jest are no longer picked up unless you list them. baseUrl, the node10 module resolution and target es5 are deprecated. A legacy tsconfig copied from an old project may therefore fail before any of your code is checked. Set strict explicitly to false at the start if you want a gradual path, and say so in a comment.\n\nAvoid two traps. Renaming everything at once and silencing errors with any produces a codebase that claims to be typed and is not, which is worse than JavaScript because people trust it. And mixing renames with logic changes destroys blame history and makes review impossible, so keep a conversion commit mechanical: rename, add types, no behaviour change.\n\nTrack progress with something cheap: the number of .js files and the number of explicit any or ts-expect-error comments, reported in CI so that they can only go down.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A starting tsconfig for a mixed codebase",
+                                            "language": "json",
+                                            "code": "{\n    \"compilerOptions\": {\n        \"target\": \"es2022\",\n        \"module\": \"esnext\",\n        \"moduleResolution\": \"bundler\",\n        \"jsx\": \"react-jsx\",\n        \"noEmit\": true,\n        \"allowJs\": true,\n        \"checkJs\": false,\n        \"strict\": false,\n        \"types\": [\"vite/client\"]\n    },\n    \"include\": [\"src\"]\n}"
+                                        },
+                                        {
+                                            "title": "Opting one JavaScript file in with JSDoc",
+                                            "language": "js",
+                                            "code": "// @ts-check\n\n/**\n * @param {number} cents\n * @param {string} [currency]\n */\nexport function formatPrice(cents, currency = \"USD\") {\n    return new Intl.NumberFormat(\"en-US\", {\n        style: \"currency\",\n        currency,\n    }).format(cents / 100);\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Trusting the bundler to report type errors: most bundlers only strip types.",
+                                        "Copying an old tsconfig into TypeScript 6 and hitting deprecated options or missing global types.",
+                                        "Converting the app shell first, so everything it imports is any.",
+                                        "Changing behaviour in the same commit as the rename."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Plan the first five pull requests for moving a 300-file JavaScript React app to TypeScript without stopping feature work.",
+                                        "starterCode": "// Facts: Vite build, Jest tests, no type check in CI,\n// src/api and src/utils are imported almost everywhere.\n\n// PR 1:\n// PR 2:\n// PR 3:\n// PR 4:\n// PR 5:",
+                                        "hints": [
+                                            "The first PR should change no source file.",
+                                            "Make CI check types early, then convert the most imported code."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "TypeScript: Migrating from JavaScript",
+                                            "url": "https://www.typescriptlang.org/docs/handbook/migrating-from-javascript.html",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "TypeScript 6.0 release notes",
+                                            "url": "https://tslang.org/en/release-notes/typescript-6-0",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "15.2.1.1.2",
                                     "level": "subsection",
                                     "title": "Tightening Strictness Step by Step",
                                     "parentId": "15.2.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "strict is a family of options, and turning all of it on over a large JavaScript-shaped codebase can report thousands of errors at once. Turning members on one at a time keeps each change reviewable. The main ones are noImplicitAny (a parameter with no type is an error instead of any), strictNullChecks (null and undefined are their own types), strictFunctionTypes (function parameters checked properly), useUnknownInCatchVariables, and strictPropertyInitialization. Beyond strict there are options such as noUncheckedIndexedAccess and exactOptionalPropertyTypes that are stricter still and worth adopting later.\n\nA practical order is noImplicitAny first, then strictNullChecks, then the remaining members, then the extras. noImplicitAny gives the types that strictNullChecks needs to reason about. strictNullChecks is the most valuable and the most work, because it finds real missing-value bugs.\n\nBecause strict is now the default in TypeScript 6, a gradual plan means writing \"strict\": false and then enabling single options, ending by deleting them all in favour of strict.\n\nFlags apply to the whole program, so to stage by folder you need another tool. Two common ones: project references, where each package has its own tsconfig and can be strict on its own; or a second config, tsconfig.strict.json, whose include list only the cleaned folders, checked in CI, and grows until it covers everything. Note that the second approach also checks files imported by those folders, so start from leaf modules.\n\nTo enable a flag everywhere at once without fixing every error, mark existing ones with // @ts-expect-error and a ticket. Prefer it to @ts-ignore, because it fails when the error disappears, so dead suppressions cannot linger. A count in CI stops new ones.\n\nFix properly where it matters. The non-null assertion ! silences the compiler without adding a check, so a migration that sprinkles ! is only moving the crash. Narrow with a condition, give a sensible default, or change the type so the impossible state cannot be represented.\n\nAnnounce each step to the team and merge quickly. A long-lived strictness branch conflicts with every other change.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "What strictNullChecks finds",
+                                            "language": "ts",
+                                            "code": "type User = { id: string; email?: string };\n\nexport function domain(users: User[], id: string): string {\n    const user = users.find((u) => u.id === id);\n\n    // Both of these were silent without strictNullChecks\n    if (!user?.email) {\n        return \"unknown\";\n    }\n    return user.email.split(\"@\")[1] ?? \"unknown\";\n}"
+                                        },
+                                        {
+                                            "title": "A temporary, self-expiring suppression",
+                                            "language": "ts",
+                                            "code": "export function total(rows: { amount: number }[]) {\n    return rows.reduce((sum, row) => sum + row.amount, 0);\n}\n\n// @ts-expect-error TICKET-412: this caller still passes strings\ntotal([{ amount: \"3\" }]);"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Using ! to get the error count to zero, which hides the bugs the flag was meant to find.",
+                                        "Using @ts-ignore, which stays silently after the problem is gone.",
+                                        "Enabling strict in one huge branch that nobody can review or merge."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "This function compiles with strictNullChecks off. Turn it on in your head, list the errors, and fix them without using the ! operator.",
+                                        "starterCode": "type Order = { lines?: { price: number; qty: number }[] };\n\nexport function orderTotal(orders: Map<string, Order>, id: string) {\n    const order = orders.get(id);\n    return order.lines.reduce((s, l) => s + l.price * l.qty, 0);\n}",
+                                        "hints": [
+                                            "Map.get can return undefined.",
+                                            "Decide what a missing order and missing lines should mean."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "TypeScript: Migrating from JavaScript",
+                                            "url": "https://www.typescriptlang.org/docs/handbook/migrating-from-javascript.html",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "TypeScript 6.0 release notes",
+                                            "url": "https://tslang.org/en/release-notes/typescript-6-0",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "15.2.1.1.3",
                                     "level": "subsection",
                                     "title": "Validating Untyped Boundaries",
                                     "parentId": "15.2.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Types are erased at run time. An annotation on a fetch result is a promise you make to the compiler, not a check. response.json() returns any, so const user: User = await response.json() compiles even if the server sends an error page, renamed fields or a string where you expect a number. The failure then appears far away, inside some component.\n\nDuring a migration this matters doubly: typing the inside of an app while trusting its edges gives confidence that is not earned. The edges are network responses, localStorage, URL parameters, postMessage, environment variables, form data and untyped third-party scripts. Treat data from them as unknown and prove its shape at the boundary, once. After that the rest of the app can rely on the type.\n\nA hand-written type guard works for small shapes, but the compiler does not check that the guard matches the type, so the two drift. A schema library such as Zod describes the shape once and derives the type from it with z.infer, so they cannot disagree. parse throws on bad data and safeParse returns a result you can branch on. Generating types from an OpenAPI or GraphQL schema is another good source, but generated types are still unchecked at run time unless the code validates too.\n\nDecide what failure means. For an optional preference in storage, falling back to a default is right. For a payment response, fail loudly, log which field was wrong and which release is running, and show an error state. Unknown extra fields are normally fine to ignore, so that the server can add fields without breaking old clients. Zod objects strip unknown keys by default.\n\nThere is a cost: schema code adds bytes and parsing time, which can matter for very large payloads. Validate at trust boundaries, not between your own functions.\n\nIntroduce validation gradually. Wrap the fetch helper so it takes a schema, convert the riskiest endpoints first, and at the start log failures without throwing, so that you learn how often the real data disagrees with your type before users are affected.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "One schema, one type, checked at the edge",
+                                            "language": "ts",
+                                            "code": "import * as z from \"zod\";\n\nconst User = z.object({\n    id: z.string(),\n    name: z.string(),\n    seats: z.number().int().nonnegative(),\n});\n\nexport type User = z.infer<typeof User>;\n\nexport async function loadUser(id: string): Promise<User> {\n    const response = await fetch(`/api/users/${encodeURIComponent(id)}`);\n    if (!response.ok) {\n        throw new Error(`User ${id}: HTTP ${response.status}`);\n    }\n    const data: unknown = await response.json();\n    return User.parse(data);\n}"
+                                        },
+                                        {
+                                            "title": "Safe fallback for stored settings",
+                                            "language": "ts",
+                                            "code": "import * as z from \"zod\";\n\nconst Settings = z.object({ theme: z.enum([\"light\", \"dark\"]) });\n\nexport function readSettings(): z.infer<typeof Settings> {\n    try {\n        const raw: unknown = JSON.parse(\n            localStorage.getItem(\"settings\") ?? \"null\",\n        );\n        const result = Settings.safeParse(raw);\n        if (result.success) {\n            return result.data;\n        }\n    } catch {\n        // Corrupt JSON: fall through to the default\n    }\n    return { theme: \"light\" };\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Annotating response.json() with a type and believing it was checked.",
+                                        "Trusting localStorage written by an older version of your own app.",
+                                        "Maintaining a type and a hand-written guard separately until they disagree."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Replace the cast with a real check and decide what the user sees when the check fails.",
+                                        "starterCode": "type Flag = { name: string; enabled: boolean };\n\nexport async function loadFlags() {\n    const response = await fetch(\"/api/flags\");\n    return (await response.json()) as Flag[];\n}",
+                                        "hints": [
+                                            "Read the body as unknown.",
+                                            "A missing flag list should probably not break the app."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "TypeScript: Migrating from JavaScript",
+                                            "url": "https://www.typescriptlang.org/docs/handbook/migrating-from-javascript.html",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -253,48 +518,108 @@
                                     "level": "subsection",
                                     "title": "Reading Upgrade Guides and Codemods",
                                     "parentId": "15.2.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A major version is allowed to break things, so the upgrade starts with reading, not installing. Read the official upgrade guide and changelog for every major you are crossing, not just the last. Note what is removed, what behaves differently, what the types changed, and which tools must move with it: the JSX transform, the type packages, the test libraries, the framework.\n\nUpgrade in stages. For React 19 the guide recommends first moving to 18.3, which behaves like 18.2 but warns about APIs that 19 removes. Run the app and tests on it, fix every warning, and only then change the major. The new JSX transform is required.\n\nCodemods are programs that rewrite source code. React publishes them: npx codemod@latest react/19/migration-recipe runs several at once, including replacing ReactDOM.render, string refs and react-dom/test-utils act. TypeScript changes are separate: npx types-react-codemod@latest preset-19 ./src fixes things such as useRef without an argument and the removed global JSX namespace.\n\nTreat codemod output as a junior developer's pull request. Run it on a clean branch, commit only its result, then fix the remainder by hand in later commits, so a reviewer can tell machine from human changes. A codemod matches patterns: code that reaches an API through an alias, a re-export or a string will be missed, and it cannot judge behaviour. Run the formatter afterwards, then the type check, tests and a build.\n\nPlan the risk. Upgrade one app or package at a time if you have several, but remember that React must be a single copy in one bundle, since two copies break Hooks and context. Ship behind your normal release process, watch error rates, and keep the change easy to revert: an upgrade that also refactors features cannot be rolled back cleanly.\n\nBudget honestly. Most of the effort is usually not your code but the dependencies and tests. Do a short spike first: bump the version on a throwaway branch, run everything, and count the failures. That number turns a guess into an estimate.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A repeatable upgrade branch",
+                                            "language": "bash",
+                                            "code": "# 1. See the warnings first\nnpm install --save-exact react@18.3 react-dom@18.3\nnpm test\n\n# 2. Rewrite mechanical cases, one commit for the codemod alone\nnpx codemod@latest react/19/migration-recipe\nnpx types-react-codemod@latest preset-19 ./src\n\n# 3. Move to the new major, runtime and types together\nnpm install --save-exact react@^19.0.0 react-dom@^19.0.0\nnpm install --save-exact @types/react@^19.0.0 @types/react-dom@^19.0.0\n\n# 4. Verify\nnpx tsc --noEmit && npm test && npm run build"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Jumping two majors at once, so a failure could come from either.",
+                                        "Mixing codemod output with hand edits and features in one commit.",
+                                        "Ending up with two copies of React in the bundle, which causes invalid Hook call errors.",
+                                        "Upgrading react without react-dom and the @types packages."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write the checklist for upgrading a production app from React 18.2 to 19, including how you would roll it back.",
+                                        "starterCode": "// Before:\n// Stage 1:\n// Stage 2:\n// Verify:\n// Rollback:",
+                                        "hints": ["18.3 is a stage of its own.", "Name what you would watch after release."]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "React 19 Upgrade Guide (react.dev)",
+                                            "url": "https://react.dev/blog/2024/04/25/react-19-upgrade-guide",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "15.2.2.1.2",
                                     "level": "subsection",
                                     "title": "StrictMode as an Early Warning",
                                     "parentId": "15.2.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "StrictMode is a development-only component that makes hidden problems visible. It renders components twice, runs Effects with an extra setup, cleanup and setup cycle, and in React 19 also attaches, detaches and reattaches ref callbacks. In React 19, useMemo and useCallback reuse the first render's result during the second. It warns about deprecated APIs such as UNSAFE_ lifecycles. None of this happens in production.\n\nEach check imitates something React may really do. Double rendering finds impure render functions: pushing into an outer array, incrementing a module counter, mutating props. React may call render more than once, or discard a render, in concurrent features. The double Effect finds missing cleanup: React may hide a subtree and show it again with Activity, preserving state but destroying and recreating Effects. Code that survives StrictMode is far more likely to survive those.\n\nThat is why StrictMode is a cheap upgrade tool. Turn it on before a migration and fix what appears while you are still on the old version.\n\nIn a legacy app, adopt it gradually. StrictMode can wrap any subtree, so wrap one feature, fix it, then widen. Be aware that a wrapped subtree only gets the checks for itself, and the parent keeps running once, so a bug that depends on the whole tree may wait until the root is wrapped.\n\nCommon findings and their real fixes: a duplicated POST on mount means the request belongs in an event handler, or needs to be idempotent; a subscription that doubles messages needs a cleanup; an analytics event sent twice in development is normally acceptable, since production mounts once, but should not be worked around with a ref flag. Guarding with a useRef \"already ran\" flag is the usual wrong fix: it hides the missing cleanup, and the bug returns when the component is really remounted.\n\nStrictMode is not a linter or a test. It only checks code that actually runs, so exercise the screens, and run tests with it enabled so that they see the same behaviour.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Adopting StrictMode one subtree at a time",
+                                            "language": "tsx",
+                                            "code": "import { StrictMode, useEffect, useState } from \"react\";\n\nfunction Clock() {\n    const [now, setNow] = useState(() => new Date());\n\n    useEffect(() => {\n        const id = setInterval(() => setNow(new Date()), 1000);\n        // Without this, StrictMode leaves two intervals running\n        return () => clearInterval(id);\n    }, []);\n\n    return <time>{now.toLocaleTimeString()}</time>;\n}\n\nexport function App() {\n    return (\n        <>\n            <header>Legacy area, not yet checked</header>\n            <StrictMode>\n                <Clock />\n            </StrictMode>\n        </>\n    );\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Silencing the double Effect with a ref flag instead of writing the cleanup.",
+                                        "Turning StrictMode off because requests appear twice, which only postpones the bug.",
+                                        "Assuming StrictMode warnings cover code paths that were never opened."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Explain why this component logs a growing list in development, then fix the impurity.",
+                                        "starterCode": "const seen: string[] = [];\n\nexport function Tag({ label }: { label: string }) {\n    seen.push(label);\n    return <span title={seen.join(\", \")}>{label}</span>;\n}",
+                                        "hints": [
+                                            "Rendering must not change anything outside itself.",
+                                            "Derive what you need from props or a list passed in."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "React 19 Upgrade Guide (react.dev)",
+                                            "url": "https://react.dev/blog/2024/04/25/react-19-upgrade-guide",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "15.2.2.1.3",
                                     "level": "subsection",
                                     "title": "Handling Lagging Dependencies",
                                     "parentId": "15.2.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "The hardest part of an upgrade is often a package you do not control. Its peerDependencies name an older React, npm refuses to install, or it installs and then fails at run time because it used something that was removed, such as findDOMNode or legacy context.\n\nFirst find out which problem you have. npm ls react shows who depends on which copy, and npm explain react-dom shows why. A peer range that is merely out of date is different from code that really does not work. Check the repository for a newer release, an open issue or a release candidate.\n\nThen pick the least risky option. Upgrade the package if it supports the new version. If only the declared range is stale and tests pass, override it: npm's overrides field in package.json forces a version for a nested dependency, and it is explicit and reviewable. --legacy-peer-deps also gets you past the error, but it disables peer checking for the whole install, so later real conflicts slip through; avoid making it permanent. If the code is broken and the fix is small, patch it with a tool such as patch-package, or fork, with a ticket to drop the patch. If the library is abandoned, replace it, preferably behind your own small wrapper component so that the change is confined to one file.\n\nWrappers are also prevention. A date picker used directly in sixty files makes every library decision expensive. Importing it through your own DatePicker means one place to adapt.\n\nKnow what an override does not do. It changes resolution, not behaviour, so the package may still break in rarely used paths. Write a test or a manual check for every feature that depends on it.\n\nCommunicate the state. List blockers with an owner and a decision date: wait until this date, then replace. Otherwise \"waiting for the library\" can stall an upgrade for a year, and the longer you wait the more majors you must cross. Before adding any new dependency, look at its release history and how quickly it followed the last major.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "An explicit, reviewable override",
+                                            "language": "json",
+                                            "code": "{\n    \"dependencies\": {\n        \"react\": \"^19.0.0\",\n        \"react-dom\": \"^19.0.0\",\n        \"old-datepicker\": \"4.2.0\"\n    },\n    \"overrides\": {\n        \"old-datepicker\": {\n            \"react\": \"$react\",\n            \"react-dom\": \"$react-dom\"\n        }\n    }\n}"
+                                        },
+                                        {
+                                            "title": "Confining a risky library to one file",
+                                            "language": "tsx",
+                                            "code": "type Props = {\n    value: string;\n    onChange: (isoDate: string) => void;\n    label: string;\n};\n\n// The only file that knows which date picker the app uses\nexport function DatePicker({ value, onChange, label }: Props) {\n    return (\n        <label>\n            {label}\n            <input\n                type=\"date\"\n                value={value}\n                onChange={(e) => onChange(e.target.value)}\n            />\n        </label>\n    );\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Adding --legacy-peer-deps to the project and hiding every later conflict.",
+                                        "Overriding the range and never testing the features the package provides.",
+                                        "Keeping an unowned fork or patch with no plan to remove it."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "An abandoned table library blocks your React 19 upgrade. Write the options, their cost and your choice.",
+                                        "starterCode": "// Used in 14 screens. Uses findDOMNode for column resizing.\n// Option 1:\n// Option 2:\n// Option 3:\n// Decision, owner, date:",
+                                        "hints": [
+                                            "findDOMNode is removed, so an override alone cannot work.",
+                                            "Think about a wrapper so screens migrate one at a time."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "React 19 Upgrade Guide (react.dev)",
+                                            "url": "https://react.dev/blog/2024/04/25/react-19-upgrade-guide",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -317,48 +642,127 @@
                                     "level": "subsection",
                                     "title": "Adding React to an Existing Site",
                                     "parentId": "15.2.3.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "React does not have to own the whole page. The documentation describes two ways into an existing site. For an entire subroute, such as example.com/app/, build that part with a framework, set the base path, and have the server or proxy send those requests to it. For part of an existing page, set up a module build (Vite has integrations for server frameworks such as Rails, Django and Laravel), then call createRoot on an empty element inside the server-rendered markup. Do not clear the rest of the document.\n\nA page can hold several roots. That suits islands of interactivity, but each root is a separate tree: context does not cross between them, and state shared by two islands needs something outside React, such as a small store read with useSyncExternalStore, or the URL.\n\nLifecycle is where integrations fail. If the host page removes the container (a jQuery replaceWith, a Turbo navigation, a CMS preview), React does not notice: Effects keep running and memory leaks. Call root.unmount() from the same hook that removes the node. Calling createRoot twice on one node warns; keep the root object and call render again to update it.\n\nData passes in through data attributes or a JSON script tag rendered by the server. Treat both as untrusted input, escape them on the server, and validate them. Callbacks out to the old code can be plain functions or DOM events.\n\nAlso manage CSS: global legacy styles leak into React markup and the reverse, so scope new styles with modules or a prefix. Watch bundle size, since shipping React for one dropdown rarely pays off. And choose the first island by value and isolation: a search box or a filter panel with few dependencies on the surrounding page, not the header that everything touches.\n\nThe end state can be a framework that owns the page, reached route by route. It is fine to stop at islands if the rest of the site is mostly content, and a senior answer says so instead of assuming every site should become a single-page app.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Mounting and unmounting an island",
+                                            "language": "tsx",
+                                            "code": "import { useState } from \"react\";\nimport { createRoot } from \"react-dom/client\";\n\nfunction Filters({ initial }: { initial: string }) {\n    const [query, setQuery] = useState(initial);\n    return (\n        <input\n            aria-label=\"Filter\"\n            value={query}\n            onChange={(e) => setQuery(e.target.value)}\n        />\n    );\n}\n\nexport function mountFilters(node: HTMLElement) {\n    const root = createRoot(node);\n    root.render(<Filters initial={node.dataset.query ?? \"\"} />);\n    // The host page calls this before it removes the node\n    return () => root.unmount();\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Removing the container with legacy code without unmounting the root.",
+                                        "Expecting context to be shared between two separate roots.",
+                                        "Injecting server data into a script tag without escaping it."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Two islands, a cart button and a product list, must show the same cart count. Sketch the shared store.",
+                                        "starterCode": "type Listener = () => void;\n\nexport const cart = {\n    count: 0,\n    listeners: new Set<Listener>(),\n    // add, subscribe, getSnapshot\n};",
+                                        "hints": [
+                                            "useSyncExternalStore needs subscribe and getSnapshot.",
+                                            "The store lives in a module that both islands import."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Add React to an Existing Project (react.dev)",
+                                            "url": "https://react.dev/learn/add-react-to-an-existing-project",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "15.2.3.1.2",
                                     "level": "subsection",
                                     "title": "Rolling Out React Compiler",
                                     "parentId": "15.2.3.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "React Compiler is a build-time tool that adds memoization for you. It is stable since version 1.0 and supports React 17, 18 and 19, with extra configuration for versions below 19. In Vite with @vitejs/plugin-react 6 or later, you add @rolldown/plugin-babel with reactCompilerPreset. Frameworks have their own switch.\n\nRolling it out is mostly about risk, because it relies on your code following the Rules of React. Code that mutates props or state, reads refs during render, or relies on a value being recomputed every time may behave differently once memoized. So start with the lint rules: the eslint-plugin-react-hooks recommended presets include the compiler's diagnostics. Where a rule reports a problem, the compiler skips that function and still optimizes the rest, so you do not need a clean codebase to begin.\n\nThe documentation describes three rollout strategies. Directory-based: use Babel overrides to compile only some folders and widen over time. Opt-in: set compilationMode to 'annotation' and add \"use memo\" to chosen components and Hooks; you must remember to annotate new ones. Runtime gating: the gating option wraps compiled code in a check against your feature flag function, so both versions ship and you can switch users, or turn it off, without a deploy. Gating costs bundle size, so remove it once you are confident.\n\nMeasure instead of assuming. The React DevTools profiler marks compiled components with a Memo badge. Record interaction timings before and after on real screens. Build time also rises, because Babel runs again over your source.\n\nKeep existing useMemo and useCallback at first. They still work, and removing them can change how often an Effect that depends on them fires. Remove them later, deliberately, with tests. Test behaviour, not render counts, since counts will change.\n\nPick a first area that has good tests and low blast radius. Watch error rates and, if something is odd, add \"use no memo\" to the suspect component to confirm the diagnosis, then find the rule violation and fix it.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Opt-in mode with a runtime gate",
+                                            "language": "ts",
+                                            "code": "// Options passed to babel-plugin-react-compiler\nexport const compilerOptions = {\n    compilationMode: \"annotation\",\n    gating: {\n        source: \"@/flags/compiler\",\n        importSpecifierName: \"isCompilerEnabled\",\n    },\n} as const;"
+                                        },
+                                        {
+                                            "title": "One component opted in",
+                                            "language": "tsx",
+                                            "code": "export function PriceList({ prices }: { prices: number[] }) {\n    \"use memo\";\n\n    const sorted = prices.toSorted((a, b) => a - b);\n    return (\n        <ul>\n            {sorted.map((price, index) => (\n                <li key={`${price}-${index}`}>{price}</li>\n            ))}\n        </ul>\n    );\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Deleting all useMemo and useCallback calls in the same change that turns the compiler on.",
+                                        "Using annotation mode and then forgetting to annotate new components.",
+                                        "Leaving runtime gating in place forever and shipping two versions of every compiled function."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Design a three-week rollout for a team with 400 components and uneven test coverage. State how you would back out.",
+                                        "starterCode": "// Week 1:\n// Week 2:\n// Week 3:\n// Back-out plan:\n// What we measure:",
+                                        "hints": [
+                                            "Lint first, then one directory.",
+                                            "A gate or a config change should be enough to back out."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "React Compiler: Incremental Adoption (react.dev)",
+                                            "url": "https://react.dev/learn/react-compiler/incremental-adoption",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "React Compiler: Installation (react.dev)",
+                                            "url": "https://react.dev/learn/react-compiler/installation",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "15.2.3.1.3",
                                     "level": "subsection",
                                     "title": "Compiler Directives and Lint Rules",
                                     "parentId": "15.2.3.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Two directives control the compiler from inside the code. \"use memo\" asks it to compile a function, and \"use no memo\" tells it to leave one alone. A directive must be the first statement in the function body, or at the very top of a file, before any import, to apply to the whole module. A function directive overrides a module directive. What they mean depends on compilationMode: in infer (the default) the compiler decides and directives override it, in annotation only \"use memo\" functions are compiled, and in all, \"use no memo\" excludes functions. They are plain strings, so a typo is silently ignored.\n\n\"use no memo\" is an escape hatch, not a fix. Treat each one like a suppression: a comment saying why, and an issue to remove it. It is useful to confirm that a bug comes from memoization. If behaviour changes with the directive, the component almost certainly breaks a Rule of React or uses a library that hides mutable state.\n\nThe lint rules find these problems without building. Examples from the recommended set are purity (calling something like Math.random during render), immutability (mutating props or state), refs (reading or writing ref.current during render), set-state-in-render, static-components (declaring a component inside another) and preserve-manual-memoization. The incompatible-library rule flags APIs that return functions or objects whose contents change while their identity stays the same, such as the watch function of React Hook Form or useReactTable from TanStack Table. The compiler skips components that use them.\n\nNote what a skipped component means: it still works, but gets no optimization. So a clean lint run is also a performance matter.\n\nIn CI, run the lint rules as errors for new code. For an existing backlog, ESLint bulk suppressions record current violations per file and rule in eslint-suppressions.json, fail on new ones, and tell you when entries can be pruned. That gives a ratchet without a huge first fix.\n\nFinally, directives belong to build tooling, so a published library compiled ahead of time is not affected by your app's settings.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A documented, temporary opt-out",
+                                            "language": "tsx",
+                                            "code": "import { useState } from \"react\";\n\nconst mutableStore = { rows: [] as string[] };\n\nexport function LegacyGrid() {\n    // TICKET-88: mutableStore is changed in place; remove after migration\n    \"use no memo\";\n\n    const [, refresh] = useState(0);\n\n    return (\n        <button\n            onClick={() => {\n                mutableStore.rows.push(\"row\");\n                refresh((n) => n + 1);\n            }}\n        >\n            {mutableStore.rows.length} rows\n        </button>\n    );\n}"
+                                        },
+                                        {
+                                            "title": "A lint ratchet",
+                                            "language": "bash",
+                                            "code": "# Record today's violations once\nnpx eslint . --suppress-all\n\n# New violations fail the build from now on\nnpx eslint .\n\n# After fixing some, drop the stale entries\nnpx eslint . --prune-suppressions"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Adding \"use no memo\" to fix a bug and never finding the rule violation behind it.",
+                                        "Putting a directive after another statement, where it is just a string expression.",
+                                        "Turning the compiler lint rules off because they are noisy, and losing both bug and speed information."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Find the rule violation here and fix it so that no directive is needed.",
+                                        "starterCode": "export function Greeting({ names }: { names: string[] }) {\n    \"use no memo\";\n    names.sort();\n    return <p>{names.join(\", \")}</p>;\n}",
+                                        "hints": ["sort mutates the array it is called on.", "toSorted returns a copy."]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "React Compiler Directives (react.dev)",
+                                            "url": "https://react.dev/reference/react-compiler/directives",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "eslint-plugin-react-hooks: incompatible-library (react.dev)",
+                                            "url": "https://react.dev/reference/eslint-plugin-react-hooks/lints/incompatible-library",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "ESLint: Introducing bulk suppressions",
+                                            "url": "https://eslint.org/blog/2025/04/introducing-bulk-suppressions/",
+                                            "license": "MIT"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -373,16 +777,40 @@
                                     "level": "subsection",
                                     "title": "Strangler Migration",
                                     "parentId": "15.2.3.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A rewrite that replaces everything at once is attractive and risky: features keep arriving in the old system, the new one must copy behaviour nobody wrote down, and value appears only at the end, if it appears. The strangler fig approach, named by Martin Fowler after vines that grow around a tree, grows the new system beside the old one and moves behaviour across piece by piece until the old one can be removed.\n\nThe key is a seam: a place where you can route a request to old or new without the user noticing. In front-end work that is often the router or the reverse proxy (route by route), a component boundary (one widget at a time, with adapters for props and events), or a data client (one endpoint at a time). Put the switch in one place and control it with a feature flag so that you can move a percentage of users and switch back quickly.\n\nExpect temporary code. Adapters, a shared session, duplicated navigation and two styling systems are the price of coexistence. It looks wasteful, but it buys reduced risk and earlier value. Track it so it gets deleted.\n\nPlan the shared concerns first, because they are where coexistence breaks: authentication, the URL structure, analytics, error reporting, design tokens, and who owns shared state. A full page load between old and new is acceptable for many apps and is far simpler than sharing a runtime.\n\nOrder slices by value and by learning. Start with a slice that is real but small, to prove the pipeline, then take areas that change often, since they gain most. Leave the stable and rarely used until the end, or forever if they can simply be retired; a migration is a good time to delete features nobody uses.\n\nDefine done. A strangler that stops at 80 per cent leaves two systems to maintain forever, which is worse than either. Measure the share of traffic or routes on the new system, give the remainder an owner and a date, and delete the old code as each slice finishes rather than at the end.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "One switch between old and new",
+                                            "language": "ts",
+                                            "code": "type Target = \"legacy\" | \"next\";\n\nconst migrated = [/^\\/settings(\\/|$)/, /^\\/reports(\\/|$)/];\n\nexport function chooseApp(path: string, rollout: number, bucket: number) {\n    const isMigrated = migrated.some((route) => route.test(path));\n    // bucket is 0 to 99 and stable for one user\n    const target: Target =\n        isMigrated && bucket < rollout ? \"next\" : \"legacy\";\n    return target;\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Migrating the hardest area first and shipping nothing for months.",
+                                        "Choosing a user's bucket at random on every request, so they flip between systems.",
+                                        "Declaring victory with the last routes still on the old system and no owner."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "You are moving a server-rendered admin site to React. Name your seam, your first slice and your removal criteria.",
+                                        "starterCode": "// Seam:\n// First slice and why:\n// Shared concerns (auth, URL, analytics):\n// Switch back by:\n// Old code deleted when:",
+                                        "hints": [
+                                            "The reverse proxy is a natural seam.",
+                                            "Pick a slice that few other pages depend on."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Martin Fowler: Strangler Fig Application",
+                                            "url": "https://www.martinfowler.com/bliki/StranglerFigApplication.html",
+                                            "license": "All rights reserved"
+                                        },
+                                        {
+                                            "name": "Add React to an Existing Project (react.dev)",
+                                            "url": "https://react.dev/learn/add-react-to-an-existing-project",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -414,48 +842,107 @@
                                     "level": "subsection",
                                     "title": "What to Look For in React Code",
                                     "parentId": "15.3.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Review time is scarce, so spend it where machines cannot help. Formatting, import order and simple rule violations belong to tools. A reviewer looks at design, correctness, and what will hurt later. Google's standard is a useful frame: approve a change once it definitely improves the health of the code, even if it is not perfect.\n\nStart with the big picture: is this the right change, and does it fit the architecture? Feedback on naming is wasted if the approach is wrong. Then read for React-specific problems. State that duplicates other state or props and drifts. Effects that compute derived data, react to events that a handler should handle, or lack cleanup and dependencies. Race conditions when a response can arrive after the input has changed. Keys from array indexes on lists that reorder. Components declared inside components. Context values that re-render the world. Server work or secrets leaking into client bundles.\n\nThen the parts people skip. What happens when loading fails, when the list is empty, when it has ten thousand rows, when the user double clicks or loses the network? Can it be used with a keyboard and a screen reader: real buttons, labels, focus moved after a dialog closes? Is user input ever turned into HTML or a URL? Is anything new logged that contains personal data?\n\nLook at the tests as code. Do they assert behaviour a user sees, would they fail if the change were wrong, and do they cover the failure path? A test that only repeats the implementation is noise.\n\nAlso check what the diff does not show: callers that should have changed, a migration or flag that is missing, documentation now wrong. Run the change if the risk is in interaction, because reading JSX rarely reveals layout or focus bugs.\n\nScale the depth to the risk. A copy fix needs a glance; a change to checkout or authentication deserves a second reviewer and a careful look at the failure paths. If you only reviewed part, say which part, so that approval does not claim more than you checked.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Code with three review findings",
+                                            "language": "tsx",
+                                            "code": "import { useEffect, useState } from \"react\";\n\nexport function UserCard({ userId }: { userId: string }) {\n    const [name, setName] = useState(\"\");\n\n    useEffect(() => {\n        // Review 1: a slow earlier response can overwrite a newer one\n        // Review 2: no error or loading state\n        fetch(`/api/users/${userId}`)\n            .then((r) => r.json() as Promise<{ name: string }>)\n            .then((user) => setName(user.name));\n    }, [userId]);\n\n    // Review 3: a clickable div is not reachable by keyboard\n    return <div onClick={() => alert(name)}>{name}</div>;\n}"
+                                        },
+                                        {
+                                            "title": "The race fixed with cleanup",
+                                            "language": "tsx",
+                                            "code": "import { useEffect, useState } from \"react\";\n\nexport function UserName({ userId }: { userId: string }) {\n    const [result, setResult] = useState<{ id: string; name: string }>();\n\n    useEffect(() => {\n        const controller = new AbortController();\n        fetch(`/api/users/${userId}`, { signal: controller.signal })\n            .then((r) => r.json() as Promise<{ name: string }>)\n            .then((user) => setResult({ id: userId, name: user.name }))\n            .catch(() => {});\n        return () => controller.abort();\n    }, [userId]);\n\n    // Never show the previous user's name under a new id\n    return <p>{result?.id === userId ? result.name : \"Loading\"}</p>;\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Commenting on style while missing that the approach is wrong.",
+                                        "Approving tests that would still pass if the feature were broken.",
+                                        "Reviewing only the happy path, without loading, empty, error and keyboard cases."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Review this component. List findings in order of severity, and mark which are optional.",
+                                        "starterCode": "import { useEffect, useState } from \"react\";\n\nexport function Cart({ items }: { items: { price: number }[] }) {\n    const [total, setTotal] = useState(0);\n\n    useEffect(() => {\n        setTotal(items.reduce((s, i) => s + i.price, 0));\n    }, [items]);\n\n    return (\n        <ul>\n            {items.map((i, n) => (\n                <li key={n}>{i.price}</li>\n            ))}\n            <li>Total {total}</li>\n        </ul>\n    );\n}",
+                                        "hints": [
+                                            "One value can be computed during render.",
+                                            "Think about what happens when items are removed."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Google: The Standard of Code Review",
+                                            "url": "https://google.github.io/eng-practices/review/reviewer/standard.html",
+                                            "license": "CC BY 3.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "15.3.1.1.2",
                                     "level": "subsection",
                                     "title": "Feedback That Helps",
                                     "parentId": "15.3.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A review comment has two jobs: improve this change, and leave the author able to do better next time without you. How you write it decides whether either happens.\n\nBe specific and give the reason. \"This is wrong\" starts an argument. \"If userId changes before the response arrives, the old user's name is shown; aborting in the cleanup fixes it\" gives the author something to verify. Ask a real question when you do not know: \"what happens here when the list is empty?\" is better than pretending to know, and better than a question used as a disguised order.\n\nMark the weight of each comment, so the author knows what blocks approval. Google's guide suggests prefixing minor polish with \"Nit:\" and saying when a teaching remark is optional. Some teams use similar labels for blocking, suggestion and question. Unlabelled comments are all read as demands.\n\nSeparate fact from taste. Technical facts and data win over preference, the style guide settles style, and where several designs are equally good, the author's choice should stand. If you keep asking for the same preference, propose a rule and automate it instead of repeating it in reviews.\n\nTalk about the code, not the person. Praise what is good, specifically, because it tells the author what to repeat. When a thread goes past two or three exchanges, switch to a call, then write the outcome in the pull request so that the reasoning survives.\n\nSpeed is part of quality. A review that waits days stalls the author and encourages bigger batches. Respond within an agreed time, even if only to say when you will look.\n\nAs an author, help the reviewer: describe the problem and the approach, say how you tested it, point at the risky part, and attach screenshots for UI. Treat comments as information, not attacks. If you disagree, say why, and accept that a decision may go the other way.\n\nFor a senior, review is also leadership: the tone you use becomes the team's tone.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Comments with a weight and a reason",
+                                            "language": "text",
+                                            "code": "blocking: The effect has no cleanup, so changing rooms keeps the\nold socket open. Please return a function that closes it.\n\nquestion: What should the list show while the first page loads?\nI could not find that state.\n\nnit (optional): `data` could be `invoices`, to match the API.\n\npraise: Good call deriving `total` in render instead of state."
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Leaving every comment unlabelled, so the author treats taste as a blocker.",
+                                        "Rewriting the change in comments to match how you would have done it.",
+                                        "Letting a pull request wait for days and then sending thirty comments."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Rewrite these three comments so each states a weight and a reason.",
+                                        "starterCode": "// 1. \"No. Don't use an index as key.\"\n// 2. \"Why would you do it like this??\"\n// 3. \"I'd name this differently.\"",
+                                        "hints": ["Describe what breaks and when.", "Say whether approval depends on it."]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Google: The Standard of Code Review",
+                                            "url": "https://google.github.io/eng-practices/review/reviewer/standard.html",
+                                            "license": "CC BY 3.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "15.3.1.1.3",
                                     "level": "subsection",
                                     "title": "Keeping Changes Small",
                                     "parentId": "15.3.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Small changes are the cheapest quality tool a team has. Reviewers can read them carefully in one sitting, find more, and answer sooner. They merge with fewer conflicts, are easy to roll back, and waste less work if the direction turns out to be wrong. Google's guide describes the right size as one self-contained change, with roughly a hundred lines usually reasonable and a thousand usually too large, and notes that the number of files matters too.\n\nSmall does not mean broken. Each change must build, pass tests and be safe to deploy on its own. The techniques are what make that possible.\n\nSeparate refactoring from behaviour. First a change that only moves or renames, which is quick to approve because nothing should differ; then the small change that alters behaviour, which now stands out.\n\nHide unfinished work. A feature flag lets you merge the pieces of a feature while users see nothing. Or build the component before it is linked from any route. This is what keeps trunk-based development workable.\n\nExpand, then contract. To rename a prop used everywhere, add the new one while keeping the old, move callers in several changes, then remove the old one. The same applies to API fields.\n\nSlice vertically where you can: a thin path from the UI through to data that does one real thing, then widen. A stack of horizontal layers that only works when all land delays feedback.\n\nStack dependent changes so that you do not wait for one review before starting the next.\n\nSome changes are large by nature: a codemod across 500 files or a dependency lockfile. Keep those mechanical and alone, state the command that produced them, and let the reviewer check the command and samples instead of every line.\n\nIf a change cannot be split, talk to the reviewer before writing it. A design agreed up front turns a huge review into checking that the plan was followed.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Expand and contract for a renamed prop",
+                                            "language": "tsx",
+                                            "code": "type Props = {\n    label?: string;\n    /** @deprecated use label. Removed once no caller passes it. */\n    title?: string;\n    onPress: () => void;\n};\n\n// Step 1: accept both. Step 2: move callers. Step 3: delete title.\nexport function ActionButton({ label, title, onPress }: Props) {\n    return <button onClick={onPress}>{label ?? title}</button>;\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Mixing a rename across many files with a logic change in one diff.",
+                                        "Merging half a feature that is visible to users without a flag.",
+                                        "Splitting by layer so that nothing can be tested until the last change lands."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Split this task into a list of small changes, each safe to deploy: replace the hand-written date inputs in 30 forms with one DatePicker.",
+                                        "starterCode": "// 1.\n// 2.\n// 3.\n// 4.",
+                                        "hints": [
+                                            "The first change adds the component and uses it nowhere or once.",
+                                            "Forms can move in batches."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Google: Small CLs",
+                                            "url": "https://google.github.io/eng-practices/review/developer/small-cls.html",
+                                            "license": "CC BY 3.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -478,32 +965,64 @@
                                     "level": "subsection",
                                     "title": "Automating Style and Lint Policy",
                                     "parentId": "15.3.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A convention that relies on memory is a convention that erodes. Anything that can be checked by a program should be, so that reviews and arguments are spent on things only people can judge.\n\nDivide the tools by job. The formatter (Prettier or similar) owns layout: no debate, format on save and check in CI. The linter owns code patterns: the Rules of Hooks, the compiler rules, accessibility rules, import restrictions that keep architectural layers apart. The type checker owns types. Tests own behaviour. Using a linter to argue about formatting duplicates the formatter and causes conflicts, which is why configs such as eslint-config-prettier turn those rules off.\n\nRun the same checks in three places with rising strictness: the editor for instant feedback, an optional pre-commit hook on changed files, and CI as the authority. Only CI can be relied on, since hooks can be skipped.\n\nTreat warnings carefully. A list of 800 warnings is ignored, and new ones vanish into it. Prefer error or off. To introduce a rule into an old codebase, record the current violations with ESLint bulk suppressions, so that new ones fail while the backlog shrinks over time.\n\nEvery rule needs a reason. Choose rules that prevent real bugs before rules about taste, write down why the unusual ones exist, and let anyone propose a change with an example. A disable comment should say why, and you can require that with a lint rule about comments.\n\nSome conventions cannot be automated: when to create a Hook, where state lives, how to name features. Write those as a short page with examples, and record significant decisions, with alternatives and consequences, as architecture decision records next to the code. A new colleague can then learn why, not just what.\n\nMake the change itself cheap: apply a new formatting or lint fix in one mechanical commit, listed in .git-blame-ignore-revs so that blame stays useful.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A rule that protects architecture",
+                                            "language": "ts",
+                                            "code": "// eslint.config.js fragment: features must not reach into each other\nexport default [\n    {\n        files: [\"src/features/**/*.{ts,tsx}\"],\n        rules: {\n            \"no-restricted-imports\": [\n                \"error\",\n                {\n                    patterns: [\n                        {\n                            group: [\"@/features/*/*\"],\n                            message: \"Import from the feature's index file.\",\n                        },\n                    ],\n                },\n            ],\n        },\n    },\n];"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Keeping hundreds of warnings that nobody reads.",
+                                        "Relying on a pre-commit hook as the only check.",
+                                        "Arguing about style in review instead of adopting a formatter once."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Your review comments keep repeating three points. Decide for each whether a tool, a written convention or review should own it.",
+                                        "starterCode": "// a) \"Please add an aria-label to icon buttons.\"\n// b) \"Import from the feature index, not its internals.\"\n// c) \"This state belongs in the URL.\"",
+                                        "hints": ["Ask whether a program can decide it without knowing the intent."]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "ESLint: Introducing bulk suppressions",
+                                            "url": "https://eslint.org/blog/2025/04/introducing-bulk-suppressions/",
+                                            "license": "MIT"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "15.3.2.1.2",
                                     "level": "subsection",
                                     "title": "Managing Technical Debt",
                                     "parentId": "15.3.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Technical debt is the gap between the code you have and the code that would make the next change easy. The metaphor, from Ward Cunningham, is useful because debt has a principal (the work to fix it) and interest (the extra time every change costs while it stays).\n\nNot all debt is equal. Fowler's quadrant separates reckless from prudent, and deliberate from inadvertent. Shipping with a known shortcut to meet a date, with a plan, is prudent and deliberate. Learning only after building that the design should have been different is prudent and inadvertent, and normal. Copying code because nobody cared is reckless. The labels matter less than knowing that some debt is a reasonable trade.\n\nManage it by interest, not by ugliness. A messy file nobody changes costs almost nothing. A slightly awkward module that every feature touches costs a lot. Combine change frequency from version control with defect and incident history to find the hotspots.\n\nMake it visible. Keep a short list where each item says what hurts, how often, the cost to fix, and what happens if you do nothing. \"Refactor the forms\" will never be prioritized; \"every new field needs changes in five files and caused two bugs last quarter\" can be.\n\nThen choose how to pay. Most debt is paid as part of feature work: leave the area better when you are in it. Larger items get a slice of each cycle or a planned project with a measurable outcome. A permanent \"cleanup sprint\" tends to be cancelled first and rarely targets the hotspots.\n\nRecord new debt as you take it: an issue linked from a comment, with the condition that should trigger repayment, such as \"before we add a third payment provider\".\n\nKnow when not to pay: code about to be replaced, a prototype, or a feature being retired. Saying \"we accept this\" is a decision too, and writing it down stops the same debate every month.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A debt record that can be prioritized",
+                                            "language": "text",
+                                            "code": "Title: Form validation is duplicated in client and server\nInterest: each new field touches 5 files; 2 bugs last quarter\nCost to fix: about 1 week, shared schema package\nIf we do nothing: cost grows with every field\nTrigger: before the partner signup form (planned Q2)\nOwner: payments team"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Listing debt by what annoys the team instead of by what slows delivery.",
+                                        "Asking for a rewrite with no measurable outcome.",
+                                        "Taking a shortcut without writing down when it must be repaid."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Turn the complaint \"the dashboard code is a mess\" into a record someone can prioritize.",
+                                        "starterCode": "// Title:\n// Interest (how often, how much):\n// Cost to fix:\n// If we do nothing:\n// Trigger:",
+                                        "hints": ["Use numbers you can get from version control or the issue tracker."]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Martin Fowler: Technical Debt Quadrant",
+                                            "url": "https://martinfowler.com/bliki/TechnicalDebtQuadrant.html",
+                                            "license": "All rights reserved"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -526,48 +1045,99 @@
                                     "level": "subsection",
                                     "title": "Estimating and Slicing Work",
                                     "parentId": "15.3.3.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "An estimate is a forecast with uncertainty, not a promise. Its main use is to make decisions: whether to do the work, what to cut, and what to tell others. A senior engineer gives a range and says what it depends on: \"three to five days if the API already returns totals; up to two weeks if we must add it.\"\n\nUncertainty comes mostly from the unknown, not from typing. So find it first. A short, time-boxed spike answers questions such as whether the library supports the case, or how messy the legacy screen really is. Estimate after it, not before.\n\nBreak the work into slices that each deliver something observable: for an export feature, first a button that downloads the current page as CSV, then all pages, then background generation for large accounts. Each slice can be released, tested and shown, and the team can stop when the value of the next one is not worth its cost. That is the difference between slicing and splitting into tasks such as \"types\", \"components\" and \"styles\", which only pay off when all are done.\n\nCount the whole job. Estimates usually miss error and empty states, accessibility, analytics, tests, review rounds, documentation, rollout, and waiting on other teams. Look at how long similar past work really took, which beats intuition.\n\nSequence for risk: do the uncertain or integrating part early, while there is time to react. A thin end-to-end slice (the walking skeleton) finds contract and deployment problems in week one instead of the last week.\n\nThen keep the forecast alive. When you learn something that changes it, say so early, with options: cut scope, move the date, or add help, noting that adding people late often slows work at first. Bad news that arrives early is useful; the same news on the deadline is not.\n\nProtect the team from false precision. If someone needs one number, give it with the confidence behind it.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Slices with an exit after each",
+                                            "language": "text",
+                                            "code": "Feature: export invoices\n\n1. Download the visible page as CSV          (2 days, no API work)\n2. Download all filtered rows from the API   (3 days)\n3. Email a link for very large exports       (1 to 2 weeks)\n\nUnknown: can the API stream 100k rows? Spike: 1 day.\nStop after step 2 unless support still asks for more."
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Giving a single number with no assumptions, which then becomes a deadline.",
+                                        "Splitting by technical layer so nothing is usable until the end.",
+                                        "Forgetting review, testing, rollout and waiting time."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Slice \"add offline support to the notes app\" into releasable steps and name the biggest unknown.",
+                                        "starterCode": "// Step 1:\n// Step 2:\n// Step 3:\n// Biggest unknown and spike:",
+                                        "hints": [
+                                            "Reading offline is much smaller than editing offline.",
+                                            "Conflict resolution is the usual unknown."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Google: Small CLs",
+                                            "url": "https://google.github.io/eng-practices/review/developer/small-cls.html",
+                                            "license": "CC BY 3.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "15.3.3.1.2",
                                     "level": "subsection",
                                     "title": "Explaining Trade-offs",
                                     "parentId": "15.3.3.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Most technical decisions are trades: speed of delivery against flexibility, performance against simplicity, consistency against local freedom. Seniority shows less in knowing the options than in helping others choose between them.\n\nStart with the problem and its constraints, in words the listener cares about. A product manager decides about users, money, time and risk, not about hydration. \"Pages would show content about a second sooner on slow phones, at the cost of running a server\" can be decided; \"we should use SSR\" cannot.\n\nOffer two or three real options, including doing nothing or the cheapest version. For each, say what it costs now, what it costs later, what could go wrong, and how hard it is to undo. Reversibility matters a lot: a choice that is easy to change deserves a quick decision, while a data model or a public API deserves care.\n\nThen recommend one. Listing options without a view hands the work back. State the assumption that would change your mind, such as expected traffic or team size, so that others can challenge the premise instead of the conclusion.\n\nUse evidence: a measurement, a prototype, or an example from your own system beats an appeal to what large companies do. Say what you do not know.\n\nWrite it down for decisions that will be revisited. An architecture decision record holds the context, decision and consequences on a page. A year later it explains why the choice made sense then, which prevents both blind reversal and blind loyalty.\n\nDisagreement is information. Ask what the other person is protecting, since \"that will be hard to maintain\" often points at a real constraint you have not seen. If the team decides against your view, record your concern once, then support the decision fully, and agree on the signal that would reopen it.\n\nIn interviews, this is what \"tell me about a technical disagreement\" is testing: whether you changed your mind for reasons, and whether people would want to work with you again.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A one-page decision record",
+                                            "language": "text",
+                                            "code": "Context: product pages take 4 s to show content on 3G.\nOptions:\n  A. Keep client rendering, split the bundle (3 days, gain ~1 s)\n  B. Server render product routes (3 weeks, gain ~2.5 s, new server)\n  C. Do nothing (free, bounce rate stays)\nDecision: A now, measure, revisit B in June.\nWe would choose B if search traffic becomes the main channel."
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Explaining the technology instead of the consequence for users and the business.",
+                                        "Listing options without recommending one.",
+                                        "Presenting a reversible choice and an irreversible one with the same weight."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Explain to a product manager, in five sentences, why the team wants two weeks to add tests around checkout before redesigning it.",
+                                        "starterCode": "// Sentence 1 (the problem):\n// Sentence 2 (the risk):\n// Sentence 3 (the option):\n// Sentence 4 (the cost):\n// Sentence 5 (your recommendation):",
+                                        "hints": ["Use money, time and risk, not test frameworks."]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Google: The Standard of Code Review",
+                                            "url": "https://google.github.io/eng-practices/review/reviewer/standard.html",
+                                            "license": "CC BY 3.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "15.3.3.1.3",
                                     "level": "subsection",
                                     "title": "Mentoring Through Real Tasks",
                                     "parentId": "15.3.3.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "The most effective mentoring usually happens inside real work, not in scheduled lectures. A task with real consequences, chosen slightly beyond what the person can do alone, with support close by, teaches more than a course.\n\nChoose the task together. It should matter, be clearly bounded, and be recoverable if it goes wrong: migrating one feature off a legacy pattern is good; the billing rewrite is not. Agree what \"done\" looks like and when you will check in, so that help does not feel like interference.\n\nThen give the smallest help that unblocks. Ask what they have tried and what they expect to happen before answering. Show how you find an answer, such as reading a profiler trace or the documentation, rather than only the answer. Pair for the hard part and let them drive; if you take the keyboard, they watch instead of learning.\n\nCalibrate to the person. Someone new to the codebase needs a map and examples; someone experienced may only need the constraints and a sounding board. Let them make small mistakes that are cheap to fix, and step in before expensive ones.\n\nReview is a teaching channel. Explain the principle behind a comment once, link to a good example in the codebase, and then expect it to be applied.\n\nMake the growth visible. Give credit in public, specifically. Hand over ownership, including the parts that are not fun, such as being the person others ask about that area. A good sign is when they start mentoring someone else in it.\n\nWatch your own habits. It is faster to do it yourself today, and that habit leaves you as the bottleneck and the team dependent on you. Delegating well costs time up front and returns it later.\n\nAsk for feedback too: what helped and what got in the way. Mentoring that only flows one way misses what a newer colleague can see that you no longer notice.\n\nInterviewers ask for a concrete example, so keep one: the situation, what you did, what they could do afterwards.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A task brief that teaches",
+                                            "language": "text",
+                                            "code": "Goal: move the Settings screen from the old HOC to useSession.\nWhy it matters: blocks the React upgrade.\nDone when: no withSession import in settings/, tests pass.\nRead first: the useSession Hook and its test.\nCheck-ins: after the first component, then before the PR.\nAsk early if: a test fails for a reason you cannot explain."
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Taking over the keyboard when things get slow.",
+                                        "Delegating a task with no definition of done and calling it autonomy.",
+                                        "Giving only the answer, so the same question returns next week."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write a task brief for a mid-level developer who will introduce runtime validation for one API.",
+                                        "starterCode": "// Goal:\n// Why it matters:\n// Done when:\n// Read first:\n// Check-ins:",
+                                        "hints": ["Bound it to one endpoint.", "Say how to tell that it worked."]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Google: The Standard of Code Review",
+                                            "url": "https://google.github.io/eng-practices/review/reviewer/standard.html",
+                                            "license": "CC BY 3.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
