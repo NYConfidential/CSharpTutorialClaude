@@ -28,32 +28,94 @@
                                     "level": "subsection",
                                     "title": "Declaring a Closed Class",
                                     "parentId": "18.1.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A closed class, new in C# 15 and .NET 11, is a base class whose direct subclasses can only be declared in the same assembly and module. You write public closed record GateState; and derive from it next to it. Code in any other assembly that tries : GateState fails to compile. The compiler therefore knows the complete list of direct descendants, which is the information it lacks for an ordinary abstract class, where a package consumer may add a subtype tomorrow.\n\nThe modifier implies abstract: you cannot instantiate the base, and you cannot also write abstract, sealed or static. closed applies to classes, including record classes, not to structs or interfaces. It is a contextual keyword, so existing members called closed still compile.\n\nThe restriction is deliberately shallow. It covers direct descendants only. A subclass of a closed class is an ordinary class: unless you mark it sealed or closed, another assembly can derive from it. That does not break exhaustiveness, because a type pattern for the subclass also matches anything derived from it. It does matter for your invariants. If the code assumes a Failed value is exactly your Failed, with no overridden members, seal it.\n\nGeneric hierarchies have one extra rule. Every type parameter of a direct subclass must appear in the base class specification. Leaf<T> : Tree<T> is fine, while Constant<U> : Tree<int> is an error, because the compiler could not enumerate which constructions of Constant belong to a given Tree<int>.\n\nCompare this with the old idiom: an abstract record with a private or private protected constructor and nested sealed subclasses. That stops outsiders from deriving, but the compiler never used it for exhaustiveness, so every switch still needed a discard arm that threw. With closed, the intent is stated in one word and checked. Use it for domain states, protocol messages and command types that your own assembly owns. Do not use it for extension points: a closed class in a public library tells consumers that the list is yours, and adding a subtype later is a source-level change for everyone who switches over it.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A closed record hierarchy",
+                                            "language": "csharp",
+                                            "code": "GateState[] states = [new Shut(), new Open(40)];\n\nforeach (var state in states)\n{\n    var text = state switch\n    {\n        Shut => \"shut\",\n        Open o => $\"{o.Percent}% open\",\n    };\n    Console.WriteLine(text); // Output 1: shut\n    // Output 2: 40% open\n}\n\npublic closed record GateState;\n\npublic sealed record Shut : GateState;\n\npublic sealed record Open(int Percent) : GateState;",
+                                            "expectedOutput": "shut\n40% open",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Assuming the whole tree is closed. A non-sealed subclass of a closed class can still be derived from in another assembly.",
+                                        "Writing closed abstract or closed sealed. Both are errors; closed already means abstract.",
+                                        "Closing a type that consumers are meant to extend, such as a plugin base class."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Model a payment method as a closed hierarchy with card, bank transfer and voucher cases, then format each one in a switch with no discard arm.",
+                                        "starterCode": "public closed record PaymentMethod;\n\n// TODO: add the three sealed cases\n\nstatic class Format\n{\n    public static string Describe(PaymentMethod method) =>\n        throw new NotImplementedException();\n}",
+                                        "hints": [
+                                            "Each case is a sealed record deriving from PaymentMethod.",
+                                            "If the compiler warns that the switch is not exhaustive, a case is missing."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "closed modifier (C# reference)",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/keywords/closed",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Closed hierarchies feature specification",
+                                            "url": "https://github.com/dotnet/csharplang/blob/main/proposals/csharp-15.0/closed-hierarchies.md",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "What's new in C# 15",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/whats-new/csharp-15",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "18.1.1.1.2",
                                     "level": "subsection",
                                     "title": "Exhaustive Switches",
                                     "parentId": "18.1.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A switch expression is exhaustive when the compiler can prove that some arm matches every possible input. For a closed class, that proof is simple: there is an arm for each direct descendant. No discard arm is needed and no warning appears. The pay-off comes later. When someone adds a subtype, every switch that does not handle it starts to warn, and the list of warnings is the to-do list for the change.\n\nA discard arm throws that away. _ => throw new UnreachableException() matches the new subtype as well, so the compiler stays silent and you find out at run time. In a closed hierarchy, leave the discard out and, if your team wants the guarantee to be hard, make the warning an error with <WarningsAsErrors>CS8509</WarningsAsErrors>. CS8509 is the \"not exhaustive\" warning; CS8655 and CS8524 are its relatives for null and unnamed enum values.\n\nThree details catch people. First, null. If the governing expression is nullable, null is one more case, and leaving it out gives a warning. Second, order. An arm for the base class after all descendants is reported as unreachable, an error rather than a warning. Third, accessibility. If a direct descendant is internal while the base is public, a switch in another assembly cannot name it and is therefore not exhaustive.\n\nExhaustiveness is a compile-time property, not a run-time guarantee. A switch expression that matches nothing throws SwitchExpressionException. That can happen when null arrives from code without nullable checks, or when a library adds a subtype and a consumer keeps running a binary compiled against the old version. In a plugin or multi-package system, rebuild consumers when the hierarchy changes.\n\nGeneric code benefits too: a switch over T where T : GateState is exhaustive when it covers every descendant of the constraint. Note that switch statements are not checked for exhaustiveness in this way. If you want the compiler to help, use a switch expression, or a method that returns a value from each arm.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Null is a case of its own",
+                                            "language": "csharp",
+                                            "code": "Result?[] inputs = [new Ok(3), new Fail(\"boom\"), null];\n\nforeach (var r in inputs)\n{\n    var text = r switch\n    {\n        Ok ok => $\"value {ok.Value}\",\n        Fail f => $\"error {f.Reason}\",\n        null => \"nothing yet\",\n    };\n    Console.WriteLine(text); // Output 1: value 3\n    // Output 2: error boom\n    // Output 3: nothing yet\n}\n\npublic closed record Result;\n\npublic sealed record Ok(int Value) : Result;\n\npublic sealed record Fail(string Reason) : Result;",
+                                            "expectedOutput": "value 3\nerror boom\nnothing yet",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Adding a _ arm \"for safety\". It hides the warning you wanted when a new case is added.",
+                                        "Treating exhaustiveness as a run-time guarantee. Null, or an old consumer binary, can still cause SwitchExpressionException.",
+                                        "Using a switch statement and expecting the same missing-case warning."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Start from a two-case closed hierarchy with a complete switch expression. Add a third case and read the warning, then fix the switch without using a discard arm.",
+                                        "starterCode": "public closed record Job;\n\npublic sealed record Queued : Job;\n\npublic sealed record Running(int Percent) : Job;\n\nstatic class Text\n{\n    public static string Of(Job job) =>\n        job switch\n        {\n            Queued => \"queued\",\n            Running r => $\"{r.Percent}%\",\n        };\n}",
+                                        "hints": [
+                                            "Add a record such as Failed(string Error) and build.",
+                                            "The warning names a pattern that is not covered."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "closed modifier (C# reference)",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/keywords/closed",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Patterns (C# reference)",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/patterns",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "C# compiler options for errors and warnings",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/compiler-options/errors-warnings",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -68,32 +130,84 @@
                                     "level": "subsection",
                                     "title": "Nested Closed Levels",
                                     "parentId": "18.1.1.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Because closing a class only fixes its direct children, a hierarchy with several levels needs a decision at each level. Take Shape with a child Polygon that has Triangle and Square below it. If only Shape is closed, a switch over Shape is complete once it has arms for the direct children, such as Circle and Polygon. Arms for Triangle and Square alone do not cover Polygon, because Polygon may be instantiated itself, or subclassed elsewhere.\n\nMark Polygon as closed too and the compiler can see through it. Now it is implicitly abstract, so every Polygon value is one of its declared children, and a switch over Shape may list Circle, Triangle and Square with no Polygon arm. It may equally list Circle and Polygon. Callers choose how much detail they need, and both forms are checked.\n\nThis gives a useful design tool: group cases under an intermediate closed type when many consumers treat them alike. A message hierarchy can have Command and Event as closed middle layers. A router switches on two arms, while a handler switches on every concrete message. Adding a new command then warns only in the places that care about individual commands.\n\nThe costs are real. Arm order starts to matter, because specific patterns must precede the general ones, and the compiler rejects an unreachable arm. Each extra level is also something a reader must hold in their head. Two levels are usually enough. If you find three, check whether one level is only there to share fields, in which case composition, for example a shared Header property, is often clearer than inheritance.\n\nRemember that closed classes are abstract. If today's code instantiates the intermediate type, closing it is a breaking change. Make it abstract first, fix the call sites, then close it. Positional records make this pleasant to read, since each level can add its own parameters and pass the shared ones up to the base.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Two closed levels",
+                                            "language": "csharp",
+                                            "code": "Shape[] shapes = [new Circle(1), new Square(2), new Triangle(3, 4)];\n\nforeach (var s in shapes)\n{\n    // Every concrete case is listed, so no Polygon arm is needed.\n    var area = s switch\n    {\n        Circle c => Math.Round(3.14159 * c.R * c.R, 2),\n        Square q => q.Side * q.Side,\n        Triangle t => 0.5 * t.Base * t.Height,\n    };\n    Console.WriteLine(area); // Output 1: 3.14\n    // Output 2: 4\n    // Output 3: 6\n}\n\npublic closed record Shape;\n\npublic sealed record Circle(double R) : Shape;\n\npublic closed record Polygon : Shape;\n\npublic sealed record Square(double Side) : Polygon;\n\npublic sealed record Triangle(double Base, double Height) : Polygon;",
+                                            "expectedOutput": "3.14\n4\n6",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Expecting a switch over the leaves to be exhaustive while the middle class is still open.",
+                                        "Putting the Polygon arm before Square. The Square arm becomes unreachable and the build fails.",
+                                        "Deepening a hierarchy only to share fields, when a property would do."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Build a closed Message with closed Command and Event layers. Write one switch with two arms and another that lists every concrete message.",
+                                        "starterCode": "public closed record Message;\n\npublic closed record Command : Message;\n\npublic closed record Event : Message;\n\n// TODO: add two commands and one event",
+                                        "hints": [
+                                            "The routing switch needs only the Command and Event arms.",
+                                            "The handler switch needs one arm per sealed record."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "closed modifier (C# reference)",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/keywords/closed",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Closed hierarchies feature specification",
+                                            "url": "https://github.com/dotnet/csharplang/blob/main/proposals/csharp-15.0/closed-hierarchies.md",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "18.1.1.2.2",
                                     "level": "subsection",
                                     "title": "Closed Versus Sealed and Enums",
                                     "parentId": "18.1.1.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "You now have three ways to say \"one of a known set\", and they differ in what they can carry and what the compiler proves.\n\nAn enum is a named integer. It is cheap, fits in a database column or JSON field, supports flags, and has no per-case data. It is not closed at all: (Status)42 is legal, and a value can arrive from storage that no member names. That is why a switch over every named member still warns (CS8524) until you add a discard arm. Use an enum for a simple label.\n\nA sealed class is the opposite end of one branch: nobody can derive from it. Sealing says nothing about siblings, so an abstract base with sealed children is still open to a fourth child. Sealing is about protecting one type, and it also lets the JIT devirtualize calls more often.\n\nA closed class fixes the set of children while each child carries its own data and behaviour, and switches are checked. It costs an allocation per value and it lives inside one assembly. It combines well with sealed: close the base, seal the leaves.\n\nChoose by asking what varies. If the cases differ only in name, use an enum. If each case has different data, such as a card number versus an IBAN, an enum plus nullable fields invites states that make no sense, and a closed hierarchy removes them. If behaviour differs and the set must be extensible by others, use an interface or an abstract class with virtual members, and accept that there is nothing to be exhaustive about.\n\nVersion notes matter for serialization and persistence. System.Text.Json polymorphism still needs [JsonDerivedType] metadata on the base unless your serializer version documents otherwise, so check the current documentation before assuming a closed hierarchy is discovered automatically. Changing an existing public abstract class to closed is breaking for any consumer that derives from it. Changing an enum to a hierarchy changes wire formats, so keep a mapping layer at the boundary rather than serializing your domain types directly.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "An enum is not a closed set",
+                                            "language": "csharp",
+                                            "code": "var s = (Status)42;\nConsole.WriteLine(s); // Output 1: 42\nConsole.WriteLine(Enum.IsDefined(s)); // Output 2: False\n\nvar text = s switch\n{\n    Status.Active => \"active\",\n    Status.Disabled => \"disabled\",\n    // Without this arm the compiler warns (CS8524).\n    _ => \"unknown\",\n};\nConsole.WriteLine(text); // Output 3: unknown\n\nenum Status\n{\n    Active,\n    Disabled,\n}",
+                                            "expectedOutput": "42\nFalse\nunknown",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Trusting an enum read from a database or request without checking Enum.IsDefined (flags enums need a different check).",
+                                        "Using an enum plus several nullable fields to fake cases with different data.",
+                                        "Sealing the leaves and believing the base is now a fixed set. Only closed does that."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Refactor an Order that has a status enum and nullable TrackingNumber and CancelReason fields into a closed hierarchy where impossible combinations cannot be written.",
+                                        "starterCode": "enum OrderStatus\n{\n    Placed,\n    Shipped,\n    Cancelled,\n}\n\nrecord Order(OrderStatus Status, string? TrackingNumber, string? CancelReason);",
+                                        "hints": [
+                                            "Only the Shipped case needs a tracking number.",
+                                            "Keep the enum at the database edge and map it to your records."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "closed modifier (C# reference)",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/keywords/closed",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Patterns (C# reference)",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/patterns",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -116,32 +230,84 @@
                                     "level": "subsection",
                                     "title": "The union Keyword",
                                     "parentId": "18.1.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A union, declared with the union keyword in C# 15, is a type whose value is exactly one of several case types: public union Pet(Cat, Dog, Bird);. The case types are existing types that need no common base. That is the main difference from a closed hierarchy: you can combine int and string, or types from other libraries that you cannot change.\n\nThe compiler turns the declaration into a struct with a public constructor for each case type and a Value property of type object?. There is an implicit conversion from each case type, so Pet pet = new Dog(\"Rex\"); just works. A value type case such as int is boxed into that object? field, which matters on hot paths. The .NET 11 runtime supplies the supporting UnionAttribute and IUnion types.\n\nTwo consequences of \"it is a struct\" matter. default(Pet) is a union holding null, so a field or array element that was never assigned is a valid Pet with no pet in it. And the union adds no equality members of its own: unlike a record, it is just a wrapper. The inherited struct equality compares the stored object, which then uses that object's Equals.\n\nA union body may add methods and computed properties, but no instance fields, auto-properties or field-like events, and no public single-parameter constructors, because those would look like new cases. Case types may be interfaces, type parameters, nullable types or other unions. Generic unions such as union Option<T>(Some<T>, None) work. If two cases could accept the same source value equally well, the conversion is ambiguous and the compiler says so.\n\nWhen the generated shape does not suit you, you can write a custom union: any class or struct marked [Union] with single-parameter public constructors and a public Value property. Adding HasValue and TryGetValue methods lets pattern matching read value-type cases without boxing. You then own the rules the compiler assumes, for example that Value only ever returns null or one of the case types.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Declaring and filling a union",
+                                            "language": "csharp",
+                                            "code": "Pet pet = new Dog(\"Rex\");\nConsole.WriteLine(pet.Value); // Output 1: Dog { Name = Rex }\nConsole.WriteLine(pet.GetType().IsValueType); // Output 2: True\n\npet = new Cat(\"Tom\");\nConsole.WriteLine(pet.Value is Cat); // Output 3: True\n\nPet empty = default;\nConsole.WriteLine(empty.Value is null); // Output 4: True\n\npublic record Cat(string Name);\n\npublic record Dog(string Name);\n\npublic union Pet(Cat, Dog);",
+                                            "expectedOutput": "Dog { Name = Rex }\nTrue\nTrue\nTrue",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Forgetting that default of a union holds null, for example in a new array of unions.",
+                                        "Putting large numbers of value types through a union on a hot path; each one is boxed.",
+                                        "Writing a custom union whose Value can return something outside the case types. The compiler trusts it."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Declare a union Id that is either an int or a Guid, then add a method in its body that formats either one.",
+                                        "starterCode": "public union Id(int, Guid);\n\n// TODO: add a Format method in the union body",
+                                        "hints": [
+                                            "A union body can hold methods: public union Id(int, Guid) { ... }",
+                                            "Switch on this to reach the case value."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Union types (C# reference)",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/builtin-types/union",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "What's new in C# 15",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/whats-new/csharp-15",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "18.1.2.1.2",
                                     "level": "subsection",
                                     "title": "Matching a Union",
                                     "parentId": "18.1.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Pattern matching on a union looks through the wrapper. In pet switch { Dog d => d.Name, Cat c => c.Name }, the type patterns test the contents, not the struct. A switch that lists every case type is exhaustive, so you need no discard arm, and adding a case to the union later produces warnings at every incomplete switch.\n\nThe rule to remember is this. Type patterns, declaration patterns, constants, relational patterns and patterns that name a type, such as Dog { Breed: \"Lab\" }, apply to the contents. The var and discard patterns, and property or positional patterns without a type, such as { Name: \"Rex\" }, apply to the union value itself. So { } always matches a non-nullable union, even an empty one, while not null is a real \"has a value\" test. pet is Pet does not compile, because no case type can be a Pet.\n\nNull needs care. For a union struct, the null pattern is true when Value is null. For Pet? it is also true when the nullable wrapper is empty. Nullable analysis tracks the contents: if any case type is nullable, a switch without a null arm warns. If no case type is nullable, the compiler assumes the contents are non-null and stays quiet, yet default(Pet) still holds null and such a switch throws SwitchExpressionException. So handle null explicitly wherever a default value can reach the switch: array elements, uninitialized fields, deserialized objects.\n\nPrefer a null arm over _. It states what you mean, and it still lets the compiler tell you about a new case. A _ or var arm silently absorbs new cases.\n\nUnboxing through a union works as expected: with union U(int, string), the test u is int i matches and gives you the number. Matching order follows the usual rules, top to bottom, so if one case type derives from another, list the derived one first. Because switch arms are checked against case types, not against arbitrary runtime types, an arm for a type that no case can produce is a compile error, which catches copy-and-paste mistakes early.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Contents versus the union itself",
+                                            "language": "csharp",
+                                            "code": "Pet pet = new Dog(\"Rex\");\nPet none = default;\n\nConsole.WriteLine(pet is Dog { Name: \"Rex\" }); // Output 1: True\nConsole.WriteLine(pet is not null); // Output 2: True\nConsole.WriteLine(none is { }); // Output 3: True\nConsole.WriteLine(none is null); // Output 4: True\n\nConsole.WriteLine(Describe(pet)); // Output 5: dog Rex\nConsole.WriteLine(Describe(none)); // Output 6: no pet\n\nstatic string Describe(Pet p) =>\n    p switch\n    {\n        Dog d => $\"dog {d.Name}\",\n        Cat c => $\"cat {c.Name}\",\n        null => \"no pet\",\n    };\n\npublic record Cat(string Name);\n\npublic record Dog(string Name);\n\npublic union Pet(Cat, Dog);",
+                                            "expectedOutput": "True\nTrue\nTrue\nTrue\ndog Rex\nno pet",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Using { } to mean \"has a value\". It tests the union, so it is true even for a default one. Use not null.",
+                                        "Omitting a null arm when default unions can reach the switch; the compiler may not warn.",
+                                        "Ending with _, which hides the warning when a case is added."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write a switch over union Input(int, string) that handles negative numbers, other numbers, empty strings, other strings and a default value.",
+                                        "starterCode": "public union Input(int, string);\n\nstatic class Classify\n{\n    public static string Run(Input input) =>\n        throw new NotImplementedException();\n}",
+                                        "hints": [
+                                            "Relational patterns such as < 0 apply to the contents.",
+                                            "Handle null with its own arm, and put specific arms before general ones."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Union types (C# reference)",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/builtin-types/union",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Patterns (C# reference)",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/patterns",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -156,32 +322,79 @@
                                     "level": "subsection",
                                     "title": "Result and Error Unions",
                                     "parentId": "18.1.2.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A common use of unions is to return either a result or a failure without exceptions. Declare the cases as small records, then union ParseResult(Parsed, ParseError). The signature now tells the caller that failure is a normal outcome, and the switch forces them to deal with it. Compare this with the Try pattern, which returns a bool and an out value but cannot say why it failed, and with exceptions, which are invisible in the signature and costly when failure is frequent.\n\nUse a union result when failure is expected and the caller can act on it: validation, parsing, \"not found\", a business rule that says no. Keep exceptions for bugs and for conditions that the caller cannot sensibly handle, such as a broken database connection deep in a stack. Turning every exception into a result type forces every layer to pass it along and usually loses the stack trace that would have explained it.\n\nA generic form is tempting: union Result<T>(T, Error). It reads well until T is Error or the two types overlap, when the conversion becomes ambiguous. Wrapping each side in its own record, Success<T> and Failure, keeps the cases distinct and makes switch arms self-describing. It costs one allocation per result, plus boxing if a case is a value type.\n\nWatch the default value. A default Result holds null, which is neither success nor failure. If results are stored in arrays or fields, handle null or validate where the value is created.\n\nComposing results takes a little code. Unions do not come with Map, Bind or a propagation operator, so add the two or three helpers you need in the union body, or in extension methods, instead of importing a functional framework by reflex. In a long pipeline, early returns with is Failure f are often clearer than chains of lambdas.\n\nAt the edge of the system, translate once. An HTTP layer switches on the result and picks a status code; the domain code stays free of HTTP concerns. ASP.NET Core specifics belong to the separate Web API tutorial.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A parse result",
+                                            "language": "csharp",
+                                            "code": "foreach (var text in new[] { \"8080\", \"70000\", \"abc\" })\n{\n    var line = Parse(text) switch\n    {\n        Port p => $\"port {p.Number}\",\n        Invalid e => $\"invalid: {e.Reason}\",\n    };\n    Console.WriteLine(line);\n    // Output 1: port 8080\n    // Output 2: invalid: out of range\n    // Output 3: invalid: not a number\n}\n\nstatic PortResult Parse(string text)\n{\n    if (!int.TryParse(text, out var n))\n        return new Invalid(\"not a number\");\n    if (n is < 1 or > 65535)\n        return new Invalid(\"out of range\");\n    return new Port(n);\n}\n\npublic record Port(int Number);\n\npublic record Invalid(string Reason);\n\npublic union PortResult(Port, Invalid);",
+                                            "expectedOutput": "port 8080\ninvalid: out of range\ninvalid: not a number",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Returning a result for programmer errors, which hides bugs that should fail loudly.",
+                                        "Declaring union Result<T>(T, Error) and then using it with T = Error.",
+                                        "Ignoring a returned union. Nothing forces a caller to look at a return value."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write a Withdraw method that returns a union of a new balance, insufficient funds or an invalid amount, and switch over it in the caller.",
+                                        "starterCode": "public record Withdrawn(decimal Balance);\n\n// TODO: add the two failure records and the union",
+                                        "hints": [
+                                            "Each failure can carry the data needed for a good message.",
+                                            "Return the case value directly; the union conversion does the rest."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Union types (C# reference)",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/builtin-types/union",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "18.1.2.2.2",
                                     "level": "subsection",
                                     "title": "Unions Versus Hierarchies",
                                     "parentId": "18.1.2.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Unions and closed hierarchies both give exhaustive switches, so choose by how the cases relate to each other.\n\nA closed hierarchy says the cases are a kind of one thing. They share a base, so they can share properties and virtual methods, and a List<Shape> can call shape.Area() without switching. Each case is a class that you declare, inside your assembly, and it can belong to only that hierarchy.\n\nA union says a value is one of these unrelated types. The cases need no common base and may be int, string, third-party classes or types that already belong to other hierarchies. The same Cat can appear in union Pet(Cat, Dog) and in union Photographed(Cat, Sunset). The union has no inherited members: anything common must be written as a member in the union body that switches over the cases.\n\nConsider the practical differences. A generated union is a struct that stores one object?, so reference cases add no allocation, while value cases are boxed. A closed hierarchy allocates one object per case value. A default union holds null; a variable of a closed class type that is null is flagged by nullable analysis in the usual way. Serialization differs too: a union wraps a value without a type discriminator of its own, so decide explicitly how your JSON tells cases apart, and check what your serializer version documents before relying on it.\n\nAs a rule: model domain concepts you own, with shared behaviour, as a closed hierarchy. Model return values and message slots that mix existing types as a union. If you keep adding switch statements that all compute the same thing from each case, move that into a virtual member of a hierarchy. If you keep inventing a marker interface only so that a method can accept \"A or B\", that is a union.\n\nMigrating between the two changes the public API, since converting from a base reference is not the same as a union conversion. Decide at the boundary of your library, where the cost of a change is highest.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "The same types in two unions",
+                                            "language": "csharp",
+                                            "code": "Pet pet = new Cat(\"Tom\");\nPhoto photo = new Cat(\"Tom\");\n\nConsole.WriteLine(pet.Value!.Equals(photo.Value)); // Output 1: True\nConsole.WriteLine(Caption(photo)); // Output 2: cat Tom\n\nstatic string Caption(Photo p) =>\n    p switch\n    {\n        Cat c => $\"cat {c.Name}\",\n        Sunset s => $\"sunset over {s.Place}\",\n    };\n\npublic record Cat(string Name);\n\npublic record Dog(string Name);\n\npublic record Sunset(string Place);\n\npublic union Pet(Cat, Dog);\n\npublic union Photo(Cat, Sunset);",
+                                            "expectedOutput": "True\ncat Tom",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Using a union for types that share behaviour, then repeating the same switch everywhere.",
+                                        "Assuming a serializer can tell union cases apart without configuration.",
+                                        "Expecting a union to expose members common to its cases; declare them yourself."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Model \"a login is by password, by token or by certificate\". Decide whether a union or a closed hierarchy fits, then write the switch.",
+                                        "starterCode": "record Password(string User, string Secret);\n\nrecord Token(string Value);\n\n// TODO: add the certificate case and choose union or closed",
+                                        "hints": [
+                                            "Ask whether the cases share behaviour or already belong to other types.",
+                                            "Either choice gives an exhaustive switch."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Union types (C# reference)",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/builtin-types/union",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "closed modifier (C# reference)",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/keywords/closed",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -213,32 +426,76 @@
                                     "level": "subsection",
                                     "title": "Labeled break",
                                     "parentId": "18.2.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "C# 15 lets break name the loop or switch it leaves. Put a label directly on the target, rows: for (...), and write break rows; anywhere inside it. Control moves to the statement after the labeled one. Without a label, break still leaves only the innermost loop or switch.\n\nThis removes two old workarounds. The first is a flag: set found = true, break the inner loop, test the flag in the outer loop and break again. Each level of nesting adds another test, and forgetting one is a quiet bug. The second is goto to a label placed after the loops, which works but lets the label sit anywhere, so the reader must go and find it. A labeled break states exactly which construct ends.\n\nThe most frequent real case is a switch inside a loop, for instance a command reader or a state machine. A plain break there leaves only the switch, which is often not what the author meant. break loop; leaves the loop from inside a case, with no flag.\n\nThe rules are strict. The label must be on an enclosing loop or switch statement; you cannot break out of an if or a plain block. Only the statement immediately under a label carries it, so in a: b: while (...) the loop is labeled b. Jumps cannot cross a lambda or local function boundary, because they are separate methods. A finally block between the break and the target still runs, and you cannot jump out of a finally itself.\n\nDo not treat it as permission for deep nesting. Three loops with two labels is hard to read even when correct. Extracting the search into a method that returns the result, or using LINQ such as SelectMany and FirstOrDefault, often says more. Labeled jumps earn their place when the inner body mutates local state, when allocation-free code rules out LINQ, or when a method would need many parameters. IDE0410 suggests the new form where it finds the flag or goto patterns. The feature needs the C# 15 compiler, which is the default for net11.0; older target frameworks default to older language versions.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Leaving a loop from inside a switch",
+                                            "language": "csharp",
+                                            "code": "string[] commands = [\"add\", \"add\", \"quit\", \"add\"];\nvar count = 0;\n\nreading:\nforeach (var command in commands)\n{\n    switch (command)\n    {\n        case \"add\":\n            count++;\n            break;\n        case \"quit\":\n            break reading;\n    }\n}\n\nConsole.WriteLine(count); // Output 1: 2",
+                                            "expectedOutput": "2",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Writing break; inside a switch and expecting the surrounding loop to stop.",
+                                        "Labeling a block or an if and trying to break out of it; only loops and switches qualify.",
+                                        "Using labels to manage deeply nested code that should be split into methods."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Find the first pair of numbers from two arrays that sums to a target, leaving both loops with one labeled break.",
+                                        "starterCode": "int[] a = [1, 4, 7];\nint[] b = [3, 6, 9];\nconst int target = 10;\n\n(int, int)? pair = null;\n// TODO: loop over both arrays and leave both on a match\n\nConsole.WriteLine(pair);",
+                                        "hints": ["Put the label on the outer loop.", "Assign pair before the break."]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Jump statements (C# reference)",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/statements/jump-statements",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "What's new in C# 15",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/whats-new/csharp-15",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "18.2.1.1.2",
                                     "level": "subsection",
                                     "title": "Labeled continue",
                                     "parentId": "18.2.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "continue label; starts the next iteration of an enclosing loop that carries that label. It is the answer to \"this inner item disqualifies the whole outer item\". Imagine validating orders, where one bad line means the order is skipped. Without a label you need a bool valid flag, a break out of the line loop, and then if (!valid) continue;. With continue orders; the intent is in one line.\n\nWhat happens next depends on the loop kind, exactly as for an unlabeled continue. In a for loop, the iterator section (i++) runs and then the condition is checked. In while and do, control jumps to the condition; a do loop does not repeat its body without testing it. In foreach, the enumerator advances. Any finally blocks on the way out run first, including the hidden one that disposes an inner foreach enumerator, so resources are released correctly.\n\nThe target must be a loop. continue cannot target a switch, even a labeled one, because a switch has no \"next iteration\". A continue inside a switch that is inside a loop already continues the loop, with or without a label. As with break, the jump cannot cross a lambda or local function, so you cannot continue an outer loop from inside list.ForEach(...).\n\nThe main trap is what you skip. Everything after the inner loop in the outer body is bypassed, including counters and cleanup written as ordinary statements. If something must happen for every outer item, put it at the top of the body, in the for iterator, or in a finally. The second trap is a while loop whose index is advanced at the bottom of the body: continue skips the increment and the loop never ends. Advance the index at the top or use for.\n\nIn code review, a labeled continue is usually easy to accept when the label names what is being abandoned, such as orders: or rows:. A label called outer says where it is but not what it means.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Skipping a whole outer item",
+                                            "language": "csharp",
+                                            "code": "int[][] orders =\n[\n    [2, 3],\n    [1, -1, 4],\n    [5],\n];\nvar total = 0;\nvar processed = 0;\n\norders:\nforeach (var lines in orders)\n{\n    foreach (var quantity in lines)\n    {\n        if (quantity < 0)\n        {\n            continue orders;\n        }\n    }\n    total += lines.Sum();\n    processed++;\n}\n\nConsole.WriteLine($\"{processed} orders, {total} items\"); // Output 1: 2 orders, 10 items",
+                                            "expectedOutput": "2 orders, 10 items",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Forgetting that statements after the inner loop, including counters, are skipped.",
+                                        "Using continue in a while loop that increments at the end of its body, which loops forever.",
+                                        "Trying to target a switch with continue; only loops can be continued."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Print only the rows of a grid that contain no zero, using a labeled continue.",
+                                        "starterCode": "int[][] grid =\n[\n    [1, 2],\n    [0, 5],\n    [3, 4],\n];\n\n// TODO: skip rows that contain a zero",
+                                        "hints": [
+                                            "Label the loop over rows.",
+                                            "Print after the inner loop has finished without jumping."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Jump statements (C# reference)",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/statements/jump-statements",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -261,32 +518,79 @@
                                     "level": "subsection",
                                     "title": "Capacity and Comparers",
                                     "parentId": "18.2.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Collection expressions, such as [1, 2, 3], could not pass anything to the collection's constructor, so a case-insensitive set or a pre-sized list sent you back to new. C# 15 adds a with(...) element that does this. It must come first: HashSet<string> names = [with(StringComparer.OrdinalIgnoreCase), \"Ann\", \"ANN\"]; produces a set with one element. List<T> list = [with(capacity: 100), .. source]; chooses the initial array size.\n\nFor a class or struct target, the arguments go to a constructor chosen by overload resolution. For a type with a collection builder, such as many immutable collections, they go to the create method, before the ReadOnlySpan<T> of elements. Arguments are evaluated once, left to right, before the elements.\n\nInterface targets are limited. For IList<T> and ICollection<T> you get a List<T> and may pass a capacity or nothing. For IEnumerable<T>, IReadOnlyList<T> and IReadOnlyCollection<T>, only with() is allowed, and it changes nothing. Arrays and spans do not accept with at all, since their size comes from the elements.\n\nCapacity is a performance hint. A List<T> doubles its array as it grows, copying each time; a known size avoids those copies. It is not a length: [with(10), 1] has one element and room for ten. When you spread a source with a known count, the compiler can already size the result well, so measure before adding capacity everywhere. An over-large guess wastes memory, and above roughly 85,000 bytes the array lands on the large object heap.\n\nThe comparer is a matter of correctness, not speed. Culture-sensitive or case-sensitive defaults cause duplicate keys that are hard to trace. Choose the comparer where the collection is created, so that every later lookup uses it. Dictionary<TKey, TValue> takes a comparer the same way: create it with with(comparer) and add the entries afterwards, as below.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Comparer and capacity",
+                                            "language": "csharp",
+                                            "code": "HashSet<string> names = [with(StringComparer.OrdinalIgnoreCase), \"Ann\", \"ANN\"];\nConsole.WriteLine(names.Count); // Output 1: 1\nConsole.WriteLine(names.Contains(\"ann\")); // Output 2: True\n\nList<int> ids = [with(capacity: 32), 1, 2];\nConsole.WriteLine($\"{ids.Count} of {ids.Capacity}\"); // Output 3: 2 of 32\n\nIList<int> scores = [with(10), 90];\nConsole.WriteLine(scores.GetType().Name); // Output 4: List`1\n\nDictionary<string, int> stock = [with(StringComparer.OrdinalIgnoreCase)];\nstock[\"Tea\"] = 4;\nConsole.WriteLine(stock[\"TEA\"]); // Output 5: 4",
+                                            "expectedOutput": "1\nTrue\n2 of 32\nList`1\n4",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Reading with(10) as ten elements. It is a constructor argument, so the collection holds only the listed elements.",
+                                        "Placing with(...) anywhere but first, which does not compile.",
+                                        "Passing a comparer to an array or span target; they take no arguments."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Build a case-insensitive set of HTTP header names from an array, pre-sized to the array length.",
+                                        "starterCode": "string[] headers = [\"Accept\", \"accept\", \"Host\"];\n\n// TODO: build the set with one collection expression",
+                                        "hints": [
+                                            "HashSet<T> has a constructor that takes a capacity and a comparer.",
+                                            "Use a spread element after with(...)."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Collection expressions (C# reference)",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/collection-expressions",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "What's new in C# 15",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/whats-new/csharp-15",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "18.2.2.1.2",
                                     "level": "subsection",
                                     "title": "When a Constructor Is Clearer",
                                     "parentId": "18.2.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "with(...) is convenient, but it is not always the clearest way to build a collection. Use it when the elements are the point and the argument is a small adjustment: a comparer on a set, a capacity on a list filled by spreads, or a required constructor argument on your own collection type. In those cases one line shows both the content and the configuration.\n\nPrefer new when the construction itself is the point. var cache = new Dictionary<string, User>(StringComparer.Ordinal); says more than an empty expression with only a with element, keeps var usable, and works on every language version. A collection expression has no natural type, so var x = [with(10)]; does not compile; you must write the type on the left anyway.\n\nOverload resolution has a subtlety that surprises people. The arguments inside with(...) are ignored when the compiler decides which target type the expression converts to. If a method has overloads taking List<string> and HashSet<string>, then Print([with(StringComparer.OrdinalIgnoreCase), \"a\"]) is ambiguous (CS0121), although only the set has a constructor that accepts a comparer. The arguments also supply no information to type inference: Use([with(10)]) cannot infer T. Assign to a typed local first, or use new.\n\nThink about readers and future changes. A bare number, [with(16), a, b], looks like a first element; write the name, with(capacity: 16). If the arguments are computed by a method with side effects, move it out of the expression, since evaluation order, arguments before elements, is easy to overlook. And spreads may be enumerated later than you expect, so do not rely on side effects from enumerating one of them before another element is evaluated.\n\nFor builder-based types such as immutable collections, confirm which create overloads actually exist before relying on a particular argument. Where a factory method already reads well, for example ImmutableDictionary.Create(comparer) followed by a builder, keep it. A good rule in review is that the expression should still be obvious to someone who has not yet learned the with element.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A required constructor argument",
+                                            "language": "csharp",
+                                            "code": "NamedScores scores = [with(\"maths\"), 90, 75];\nConsole.WriteLine($\"{scores.Name}: {scores.Sum()}\"); // Output 1: maths: 165\n\nclass NamedScores(string name) : List<int>\n{\n    public string Name => name;\n}",
+                                            "expectedOutput": "maths: 165",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Using an unnamed number in with(...) that reads like a first element.",
+                                        "Expecting the arguments to pick between overloads or to infer T; they do neither.",
+                                        "Rewriting every new Dictionary<,>(comparer) as a collection expression that is harder to read."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write an overloaded pair of methods taking List<int> and HashSet<int>, call one with a with(...) expression, and fix the ambiguity.",
+                                        "starterCode": "static void Print(List<int> values) => Console.WriteLine(\"list\");\nstatic void Print(HashSet<int> values) => Console.WriteLine(\"set\");\n\n// TODO: call the set overload with a capacity",
+                                        "hints": [
+                                            "Declare a HashSet<int> local first, then pass it.",
+                                            "A cast to the target type also selects the overload."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Collection expressions (C# reference)",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/collection-expressions",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -309,32 +613,84 @@
                                     "level": "subsection",
                                     "title": "Declaring an Extension Indexer",
                                     "parentId": "18.2.3.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "C# 14 introduced extension blocks for extension properties and static members; C# 15 adds indexers. Inside a static class you write extension(IReadOnlyList<int> list) { public int this[Range r] => ...; }, and callers then use list[1..3] as if the type had it. The block must name the receiver parameter, because an indexer is always an instance member.\n\nExtension indexers support what ordinary indexers do: get and set accessors, expression bodies, several parameters and ref returns. Like every extension member they compile to static methods, so they add no state. You cannot store a field for the receiver; anything you need to remember must live in the object itself or in a side table such as ConditionalWeakTable, which is rarely worth it.\n\nGood uses adapt a type you do not own to the shape your code wants. A header collection that only offers TryGetValue can gain headers[\"name\", defaultValue]. A sequence can gain positional access, or a domain type such as Matrix from a library can gain [row, column]. There is a second use: implicit index and range support needs a Count or Length, an int indexer and, for ranges, Slice. Extension members can supply them, which also enables list patterns such as [var first, ..] on a type that had none.\n\nBe honest about cost. An indexer looks cheap. IEnumerable<T> does not promise that reaching element 500 is fast, and ElementAt on a lazy query re-runs it each time, so a loop over seq[i] is quadratic. If the operation is not constant time, a method with a descriptive name is kinder to the caller. Throw the exceptions people expect from indexers, ArgumentOutOfRangeException for a bad position and KeyNotFoundException for a missing key, or make the return nullable and say so.\n\nSince this is new syntax, libraries that publish extension indexers require consumers on C# 15 to use the indexer form. Plan for that before adding one to a widely shared package that still supports older compilers.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "An indexer for a type you do not own",
+                                            "language": "csharp",
+                                            "code": "IEnumerable<int> numbers = Enumerable.Range(10, 5);\nConsole.WriteLine(numbers[2]); // Output 1: 12\n\nvar settings = new Dictionary<string, string> { [\"port\"] = \"80\" };\nConsole.WriteLine(settings[\"port\", \"none\"]); // Output 2: 80\nConsole.WriteLine(settings[\"host\", \"none\"]); // Output 3: none\n\nstatic class Indexers\n{\n    extension(IEnumerable<int> sequence)\n    {\n        public int this[int index] => sequence.ElementAt(index);\n    }\n\n    extension(Dictionary<string, string> map)\n    {\n        public string this[string key, string fallback] =>\n            map.GetValueOrDefault(key, fallback);\n    }\n}",
+                                            "expectedOutput": "12\n80\nnone",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Indexing a lazy sequence in a loop; each access may re-run the whole query.",
+                                        "Trying to add a field to remember something for the receiver; extension blocks hold no instance state.",
+                                        "Returning a silent default for a bad position where callers expect an exception."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Add a [int row, int column] indexer to int[][] using an extension block, with a clear exception for a bad position.",
+                                        "starterCode": "static class Grid\n{\n    extension(int[][] grid)\n    {\n        // TODO: add the two-parameter indexer\n    }\n}",
+                                        "hints": [
+                                            "A two-parameter indexer does not clash with the array's own element access.",
+                                            "Check both bounds and throw ArgumentOutOfRangeException."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Extension declaration (C# reference)",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/keywords/extension",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "What's new in C# 15",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/whats-new/csharp-15",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "18.2.3.1.2",
                                     "level": "subsection",
                                     "title": "Lookup Rules and Limits",
                                     "parentId": "18.2.3.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "An extension indexer is only a fallback. When you write receiver[args], the compiler looks in this order: an indexer declared on the receiver type, then implicit Index or Range support using instance members, then extension indexers, then implicit index or range support built from extension members. An earlier form wins. So adding an extension this[int] to List<T> does nothing, because the list has its own, and a type with an instance int indexer and Length already handles x[^1] before your extension indexer that takes Index.\n\nTwo targets are excluded outright: string and array element access never uses extension indexers, even if you declare them. You can still add an indexer with a different parameter list to an array, as long as the built-in element access does not apply. Expression trees cannot contain an extension property or indexer access, so do not use one inside an IQueryable predicate that a provider must translate. And extension Count or Length members are not used to pre-size collection-expression spreads.\n\nThe usual extension rules apply as well. The static class must be top level and non-generic, the namespace must be imported for the member to be visible, and if two namespaces offer equally good indexers the call is ambiguous. Unlike extension methods, you cannot call an indexer through the static class name by the indexer syntax; rename or remove one of the imports, or wrap the logic in a method.\n\nLookup is by the compile-time type. If the static type of a variable is IEnumerable<int>, your extension on that interface applies even if the object is really a List<int>; if the static type is List<int>, the list's own indexer wins. That difference can change performance or behaviour after an innocent change of a variable's declared type.\n\nVersion drift is the other risk. When a library later adds a real indexer with the same signature, your extension silently stops being called. Keep the behaviour identical to what a built-in member would do, and prefer a distinctive parameter list, such as a second fallback argument, when you mean something different.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Instance members win",
+                                            "language": "csharp",
+                                            "code": "var list = new List<int> { 5, 6, 7 };\nConsole.WriteLine(list[0]); // Output 1: 5\nConsole.WriteLine(list[\"last\"]); // Output 2: 7\n\nstatic class Indexers\n{\n    extension(List<int> source)\n    {\n        // Never chosen: List<int> has its own int indexer.\n        public int this[int index] => -1;\n\n        // Chosen: the list has no string indexer.\n        public int this[string name] => name == \"last\" ? source[^1] : source[0];\n    }\n}",
+                                            "expectedOutput": "5\n7",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Declaring an extension indexer with the same signature as an instance one and wondering why it never runs.",
+                                        "Expecting extension indexers to change element access on strings or arrays.",
+                                        "Using one inside an expression tree that EF Core or another provider must translate."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Give a type that has a Count property and no indexer an extension int indexer and a Slice method, then use [^1] and a list pattern on it.",
+                                        "starterCode": "class Readings\n{\n    private readonly int[] values = [3, 1, 4];\n    public int Count => values.Length;\n\n    public int Get(int i) => values[i];\n}\n\n// TODO: add the extension members",
+                                        "hints": [
+                                            "Implicit index access needs Count or Length plus an int indexer.",
+                                            "Ranges and slice patterns also need Slice(int start, int length)."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Extension declaration (C# reference)",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/keywords/extension",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Patterns (C# reference)",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/patterns",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -366,32 +722,91 @@
                                     "level": "subsection",
                                     "title": "Which Operators Overload",
                                     "parentId": "18.3.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Operator overloading lets your type give meaning to symbols such as +, == or <. An operator is a public static method declared with the operator keyword, and at least one parameter must be the containing type, so you cannot redefine int + int. The exceptions to static are the C# 14 instance forms of compound assignment and ++/--.\n\nYou can overload the unary operators + - ! ~ ++ -- true false, the binary arithmetic, bitwise and shift operators (including >>>), and the comparisons. Some come in pairs that must be declared together: == with !=, < with >, <= with >=, and true with false. You cannot overload assignment =, &&, ||, ?:, ??, member access, new, is, as, await or =>. && and || work if you overload & or | together with true and false. Indexing is done with an indexer, and casts with conversion operators.\n\nThe compiler cannot check meaning. + may be implemented as subtraction, so the discipline is yours. Overload only where the symbol has an obvious, conventional meaning for the domain: vectors, money, durations, matrices, identifiers that are compared. A + that adds a customer to an order is a method in disguise and will puzzle readers. Keep operators pure: do not mutate an operand in a binary operator, since a + b must leave both unchanged. Keep them symmetric: if money + amount works, amount + money should too.\n\nOffer named equivalents, such as Add or CompareTo. Languages without operator syntax, reflection-based tools and some LINQ providers need them. Design guidelines also recommend implementing the matching interfaces. Since .NET 7, generic math interfaces such as IAdditionOperators<T, T, T> use static abstract members, so a type that implements them works in generic algorithms like T Sum<T>(...).\n\nOperator resolution happens at compile time on static types. Operators are not virtual: a derived class does not change which operator runs through a base reference. If behaviour must vary by runtime type, call a virtual method from inside the operator.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A small value type with operators",
+                                            "language": "csharp",
+                                            "code": "var a = new Money(5m);\nvar b = new Money(7.5m);\n\nConsole.WriteLine((a + b).Amount); // Output 1: 12.5\nConsole.WriteLine(a < b); // Output 2: True\nConsole.WriteLine((a * 3).Amount); // Output 3: 15\nConsole.WriteLine((3 * a).Amount); // Output 4: 15\n\nreadonly record struct Money(decimal Amount)\n{\n    public static Money operator +(Money x, Money y) =>\n        new(x.Amount + y.Amount);\n\n    public static Money operator *(Money x, int n) => new(x.Amount * n);\n\n    public static Money operator *(int n, Money x) => x * n;\n\n    public static bool operator <(Money x, Money y) => x.Amount < y.Amount;\n\n    public static bool operator >(Money x, Money y) => x.Amount > y.Amount;\n}",
+                                            "expectedOutput": "12.5\nTrue\n15\n15",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Giving + a meaning that readers cannot guess, such as \"add item to order\".",
+                                        "Mutating an operand inside a binary operator.",
+                                        "Expecting operators to be virtual; they are chosen from compile-time types."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Add subtraction and unary minus to a Vector2 record struct, plus named Subtract and Negate methods.",
+                                        "starterCode": "readonly record struct Vector2(double X, double Y)\n{\n    // TODO: operators and named methods\n}",
+                                        "hints": [
+                                            "Unary minus takes one parameter of the containing type.",
+                                            "Let the named method call the operator, or the reverse, not both separately."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Operator overloading (C# reference)",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/operator-overloading",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Operator overloads (design guidelines)",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/design-guidelines/operator-overloads",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "18.3.1.1.2",
                                     "level": "subsection",
                                     "title": "Equality Operators Together",
                                     "parentId": "18.3.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Equality needs more than ==. A type with value semantics should define Equals(T) through IEquatable<T>, override Equals(object), override GetHashCode, and provide == and !=, all agreeing with each other. Declaring == without != is an error. Declaring the operators without overriding Equals or GetHashCode produces warnings CS0660 and CS0661.\n\nThe reason for the hash code rule is how hash tables work. A dictionary uses GetHashCode to pick a bucket and then Equals to compare. If two equal objects return different hashes, the second lookup misses. If the fields used in the hash can change while the object is a key, the entry becomes unreachable. Build the hash from immutable fields with HashCode.Combine, and never persist it: .NET randomizes string hashes per process.\n\n== and Equals are not the same call. == is bound at compile time from the static types, while Equals is virtual. With reference types that overload ==, comparing through object uses reference equality, so two equal strings held as object can compare unequal with ==. Inside an equality operator, test for null with is null, not == null, or you recurse into yourself.\n\nFor most types, do not write any of this. A record or record struct generates consistent members, including an EqualityContract check that keeps inheritance symmetric. Writing it by hand is justified when the type cannot be a record, or when equality should ignore some fields, compare strings case-insensitively or compare a collection's contents. Records compare collection members by reference, which is a common surprise.\n\nIn a class hierarchy, hand-written equality is hard to keep symmetric: a.Equals(b) and b.Equals(a) can disagree when one side is a subclass. Either seal the class or compare GetType(). Floating point adds its own trap: == on double.NaN is false, while NaN.Equals(NaN) is true, so a type wrapping a double must choose which meaning it wants and stay consistent.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "The static type picks the operator",
+                                            "language": "csharp",
+                                            "code": "string a = \"hello\";\nstring b = string.Concat(\"hel\", \"lo\");\n\nConsole.WriteLine(a == b); // Output 1: True\nConsole.WriteLine((object)a == (object)b); // Output 2: False\nConsole.WriteLine(((object)a).Equals(b)); // Output 3: True\n\nConsole.WriteLine(double.NaN == double.NaN); // Output 4: False\nConsole.WriteLine(double.NaN.Equals(double.NaN)); // Output 5: True",
+                                            "expectedOutput": "True\nFalse\nTrue\nFalse\nTrue",
+                                            "runnable": true
+                                        },
+                                        {
+                                            "title": "Hand-written equality",
+                                            "language": "csharp",
+                                            "code": "var x = new Code(\"ab\");\nvar y = new Code(\"AB\");\nConsole.WriteLine(x == y); // Output 1: True\nConsole.WriteLine(new HashSet<Code> { x, y }.Count); // Output 2: 1\n\nsealed class Code(string value) : IEquatable<Code>\n{\n    private readonly string value = value;\n\n    public bool Equals(Code? other) =>\n        other is not null\n        && string.Equals(\n            value,\n            other.value,\n            StringComparison.OrdinalIgnoreCase\n        );\n\n    public override bool Equals(object? obj) => Equals(obj as Code);\n\n    public override int GetHashCode() =>\n        StringComparer.OrdinalIgnoreCase.GetHashCode(value);\n\n    public static bool operator ==(Code? left, Code? right) =>\n        left is null ? right is null : left.Equals(right);\n\n    public static bool operator !=(Code? left, Code? right) => !(left == right);\n}",
+                                            "expectedOutput": "True\n1",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Using one comparison rule in Equals and another in GetHashCode.",
+                                        "Hashing a field that changes while the object is a dictionary key.",
+                                        "Writing left == null inside operator ==, which calls itself."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write equality for a sealed Tag class whose name is compared ignoring case, including both operators.",
+                                        "starterCode": "sealed class Tag(string name)\n{\n    public string Name { get; } = name;\n}",
+                                        "hints": [
+                                            "Use the same StringComparer for Equals and GetHashCode.",
+                                            "Write != as the negation of ==."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Equality operators (C# reference)",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/equality-operators",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Operator overloading (C# reference)",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/operator-overloading",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -406,32 +821,84 @@
                                     "level": "subsection",
                                     "title": "Checked Operators",
                                     "parentId": "18.3.1.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Since C# 11, an arithmetic type can define two versions of an operator: the ordinary one and a checked one. The compiler picks by context. Inside a checked block or expression, or when the project sets <CheckForOverflowUnderflow>, it calls operator checked +; otherwise it calls operator +. This lets your type behave like the built-in integers, which wrap by default and throw OverflowException when checked.\n\nOnly some operators have checked forms: unary -, ++ and --, the binary + - * /, the corresponding compound assignments in C# 14, and explicit conversions (explicit operator checked int). A checked operator requires its unchecked partner, so callers outside a checked context always have something to call.\n\nThe choice is made at compile time, at the call site. The setting of the assembly that calls the operator decides, not the assembly that declares it. A generic method written without checked calls the unchecked interface member even if the caller is inside a checked block, because the block is lexical and does not flow into the method body.\n\nDesign the pair so they differ only in overflow behaviour. The checked version throws; the unchecked one wraps or saturates, in line with the underlying numbers. Returning different results for non-overflowing inputs would be a bug nobody could find. A checked explicit conversion is the right place to reject a value that does not fit the target.\n\nRemember what checked does not cover. decimal overflow always throws, floating point never does and produces infinity instead, and integer division of int.MinValue by -1 throws even when unchecked. In hot numeric code, the checked path costs a branch per operation, so enable it where input is untrusted, such as sizes and lengths read from a file or network, rather than around everything. A size calculation that wraps to a small number can lead to a buffer that is too small, which is a classic security defect. Test both paths, since a unit test compiled without checked never exercises the checked operator.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Two versions of one operator",
+                                            "language": "csharp",
+                                            "code": "var max = new Volume(250);\nvar more = new Volume(10);\n\nConsole.WriteLine((max + more).Level); // Output 1: 4\n\ntry\n{\n    Console.WriteLine(checked(max + more).Level);\n}\ncatch (OverflowException)\n{\n    Console.WriteLine(\"too loud\"); // Output 2: too loud\n}\n\nreadonly record struct Volume(byte Level)\n{\n    public static Volume operator +(Volume a, Volume b) =>\n        new(unchecked((byte)(a.Level + b.Level)));\n\n    public static Volume operator checked +(Volume a, Volume b) =>\n        new(checked((byte)(a.Level + b.Level)));\n}",
+                                            "expectedOutput": "4\ntoo loud",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Expecting a checked block to change behaviour inside a method it merely calls.",
+                                        "Making the two operators return different results for values that do not overflow.",
+                                        "Assuming checked affects floating-point arithmetic; it does not."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Add a checked and an unchecked explicit conversion from a Big struct holding a long to int.",
+                                        "starterCode": "readonly record struct Big(long Value)\n{\n    // TODO: explicit operator int and explicit operator checked int\n}",
+                                        "hints": [
+                                            "The unchecked form can use unchecked((int)value.Value).",
+                                            "The checked form can use checked((int)value.Value)."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Arithmetic operators (C# reference)",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/arithmetic-operators",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "checked and unchecked statements",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/statements/checked-and-unchecked",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "18.3.1.2.2",
                                     "level": "subsection",
                                     "title": "Compound Assignment Operators",
                                     "parentId": "18.3.1.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Before C# 14, a += b always meant a = a + b, using your binary operator. For a large matrix or a big integer that allocates a new object each time. C# 14 lets a type declare the compound operator itself as an instance member: public void operator +=(Vector other). It returns void, is not static, takes one parameter and changes this in place.\n\nThe compiler prefers an instance operator when the left side is a variable. Otherwise, for example when the left side is the value returned by a property, it falls back to the static operator and assigns the result. If a type declares only the binary +, += keeps working as before. You can declare both, and normally should, since a + b must still produce a new value.\n\nIn-place mutation changes meaning for reference types. With var alias = total; total += item;, the old form left alias pointing at the old object. The new form mutates the one object, and alias sees the change. Whether that is correct depends on whether your type behaves like a value or a mutable container. A type that users think of as immutable, such as money or a date range, should not get an in-place operator. A buffer, an accumulator or a tensor, where callers expect mutation, is a good fit.\n\nInstance ++ and -- work similarly: they take no parameters and return void. For postfix x++, when the result is used, the instance form is ignored, because the expression must yield the old value and the compiler cannot copy a reference type's state for you.\n\nThe same names exist for checked forms, operator checked +=. There are limits too. Structs stored in a readonly field or returned by a property are not variables you can mutate. LINQ expression trees and older compilers know only the static operators, so keep the binary operator for them. Before adding a compound operator for speed, measure: the saving is real for large backing arrays and negligible for two doubles, where returning a new struct costs almost nothing.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Updating in place",
+                                            "language": "csharp",
+                                            "code": "var total = new Tally();\nvar alias = total;\n\ntotal += 5;\ntotal += 7;\ntotal++;\n\nConsole.WriteLine(total.Sum); // Output 1: 13\nConsole.WriteLine(alias.Sum); // Output 2: 13\nConsole.WriteLine(ReferenceEquals(total, alias)); // Output 3: True\n\nclass Tally\n{\n    public int Sum { get; private set; }\n\n    public void operator +=(int value) => Sum += value;\n\n    public void operator ++() => Sum++;\n}",
+                                            "expectedOutput": "13\n13\nTrue",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Adding in-place += to a type that callers treat as immutable.",
+                                        "Declaring the compound operator static or with a non-void return type; it does not compile.",
+                                        "Removing the binary + because += exists; a + b stops working."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Give a Histogram class an in-place += that merges another histogram's counts without allocating a new one.",
+                                        "starterCode": "class Histogram\n{\n    private readonly int[] counts = new int[10];\n\n    public void Add(int bucket) => counts[bucket]++;\n\n    // TODO: operator +=\n}",
+                                        "hints": [
+                                            "The parameter is another Histogram.",
+                                            "Loop over the buckets and add in place."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Operator overloading (C# reference)",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/operator-overloading",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "User-defined compound assignment specification",
+                                            "url": "https://github.com/dotnet/csharplang/blob/main/proposals/csharp-14.0/user-defined-compound-assignment.md",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -454,32 +921,79 @@
                                     "level": "subsection",
                                     "title": "Declaring Conversions",
                                     "parentId": "18.3.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A conversion operator lets code turn one type into another with assignment or cast syntax. You declare it as public static implicit operator Target(Source value) or explicit operator, and one of the two types must be the containing type. You cannot define a conversion that the language already provides, for example between a class and its base class, and you cannot convert to or from an interface type.\n\nAn implicit conversion happens without any syntax, in assignments, arguments and returns. An explicit one needs a cast, (Target)value. The two cannot both be declared for the same pair of types.\n\nIt matters what does not use them. The is and as operators ignore user-defined conversions: money is decimal is false even with an implicit conversion to decimal, because these test the runtime type. Pattern matching, OfType<decimal>() and boxing and unboxing also ignore them. Casting an object that holds a Money straight to decimal throws InvalidCastException, since unboxing needs the exact type. Cast to Money first.\n\nThe compiler applies at most one user-defined conversion in a chain, with standard conversions allowed before and after it. So Money to decimal to double? can work when the last step is built in, but A to B to C through two custom operators does not happen automatically. When both types declare a conversion for the same pair, or when overloads match equally well, you get an ambiguity error at the call site.\n\nNullable forms are lifted for value types: if Money converts to decimal, then Money? converts to decimal?, and null stays null. Since C# 15, union types have their own union conversions from case types; a user-defined implicit operator on the same type takes priority.\n\nDesign-wise, conversions suit thin wrappers around a single value, such as strongly typed identifiers and units. For anything that needs context, such as culture, a time zone or a currency rate, write a named method like ToUsd(rate). A method name carries the information that a cast hides.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Implicit out, explicit in",
+                                            "language": "csharp",
+                                            "code": "var price = new Money(5);\n\ndecimal raw = price;\nvar back = (Money)3m;\n\nConsole.WriteLine(raw); // Output 1: 5\nConsole.WriteLine(back.Amount); // Output 2: 3\n\nobject boxed = price;\nConsole.WriteLine(boxed is decimal); // Output 3: False\n\nMoney? none = null;\ndecimal? lifted = none;\nConsole.WriteLine(lifted is null); // Output 4: True\n\nreadonly record struct Money(decimal Amount)\n{\n    public static implicit operator decimal(Money m) => m.Amount;\n\n    public static explicit operator Money(decimal d) => new(d);\n}",
+                                            "expectedOutput": "5\n3\nFalse\nTrue",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Expecting is, as or unboxing to use your conversion.",
+                                        "Declaring conversions both ways as implicit, which invites ambiguity and accidental round trips.",
+                                        "Relying on two custom conversions being chained."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Create a UserId wrapper around int with an explicit conversion from int and an implicit one to int, and check what is int says.",
+                                        "starterCode": "readonly record struct UserId(int Value)\n{\n    // TODO: conversion operators\n}",
+                                        "hints": [
+                                            "The explicit direction protects you from passing any int as a user id.",
+                                            "is looks at the runtime type only."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "User-defined conversion operators",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/user-defined-conversion-operators",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Union types (C# reference)",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/builtin-types/union",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "18.3.2.1.2",
                                     "level": "subsection",
                                     "title": "Choosing Which Kind",
                                     "parentId": "18.3.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "The rule from the documentation is simple and worth enforcing: an implicit conversion must always succeed and lose no information. If it can throw or drop data, make it explicit. Readers cannot see an implicit conversion, so anything surprising that happens inside one is very hard to debug.\n\nThe built-in types follow this. int to long is implicit; long to int needs a cast. int to double is implicit, and so is long to double, which can lose precision in large values. That historical wrinkle is not a licence to copy it.\n\nApply the test to your own types. Celsius to double is lossless, but should it be implicit? Once a temperature silently becomes a double, it can be added to a distance without complaint, which destroys the reason for the wrapper. For identifiers and units, explicit is usually right even when nothing can be lost, because the cast records that the programmer meant to leave the safe type. Implicit in one direction can be reasonable for construction from a literal-like value, for instance a Percentage from a validated source, but not if construction can throw.\n\nConsider overload resolution too. An implicit conversion makes your type match overloads it was never designed for. A type with implicit conversions to both int and string turns Console.WriteLine(x) into an ambiguity or picks an overload you did not intend. Adding an implicit conversion to a published type can change which overload existing callers bind to when they recompile, so treat it as a breaking change.\n\nFor parsing text, do not use conversion operators at all. Parse and TryParse (and IParsable<T>) express failure and take a format provider. A good checklist: can it fail? Can it lose data? Does it need context? Would a reader be surprised? If any answer is yes, use an explicit operator or, better, a named method.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Explicit keeps units apart",
+                                            "language": "csharp",
+                                            "code": "var room = new Celsius(21.5);\n\n// double d = room; // would not compile: the conversion is explicit\nvar d = (double)room;\nConsole.WriteLine(d); // Output 1: 21.5\n\ntry\n{\n    var bad = (Celsius)(-500);\n}\ncatch (ArgumentOutOfRangeException)\n{\n    Console.WriteLine(\"below absolute zero\"); // Output 2: below absolute zero\n}\n\nreadonly record struct Celsius(double Degrees)\n{\n    public static explicit operator double(Celsius c) => c.Degrees;\n\n    public static explicit operator Celsius(double d) =>\n        d >= -273.15\n            ? new Celsius(d)\n            : throw new ArgumentOutOfRangeException(nameof(d));\n}",
+                                            "expectedOutput": "21.5\nbelow absolute zero",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Making a conversion implicit when it can throw, so an assignment fails with no visible cast.",
+                                        "Adding an implicit conversion to a published type and changing overload binding for callers.",
+                                        "Using a conversion operator for parsing, which cannot report failure or take a culture."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Decide which of these should be implicit, explicit or a method, and implement one: Percent to double, double to Percent, string to Percent.",
+                                        "starterCode": "readonly record struct Percent(double Value)\n{\n    // TODO\n}",
+                                        "hints": [
+                                            "A double may be out of range, so that direction can fail.",
+                                            "Text needs Parse or TryParse."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "User-defined conversion operators",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/user-defined-conversion-operators",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -494,16 +1008,47 @@
                                     "level": "subsection",
                                     "title": "Lost Data and Surprises",
                                     "parentId": "18.3.2.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Conversions fail quietly more often than loudly. A cast from a wider number to a narrower one in an unchecked context keeps the low bits: (byte)300 computed at run time is 44. In a checked context it throws instead. Floating point to integer drops the fraction toward zero, and Math.Round does something different, rounding halves to even by default. On current .NET an out-of-range double to int saturates at the limits, yet older runtimes and hardware differed, so do not rely on it; test the range yourself.\n\nPrecision loss needs no cast at all. long to double is implicit and keeps only about 53 bits, so large identifiers can change value. float holds roughly seven digits: 16777217 cannot be represented. Sending 64-bit IDs through JSON to JavaScript has the same problem, which is why many APIs send them as strings. decimal to double must be explicit because it gives up exact decimal fractions.\n\nUser-defined conversions add their own surprises. A Money with an implicit conversion to decimal lets price + tax compute in decimal and lose the currency. Comparisons can bind to the converted type: if your type has no == but converts implicitly to a number, a == b compares numbers. A conversion that allocates, say to string, can hide an allocation inside a logging call or a loop. And each conversion creates a new object: mutating the result of converting a wrapper does not affect the original.\n\nThe defences are consistent. Keep conversions explicit unless they are lossless and obvious. Validate inside explicit operators and throw clear exceptions. Use checked for sizes, counts and money from outside. Write tests with boundary values such as int.MaxValue, -1, NaN and very large longs. Turn on <CheckForOverflowUnderflow> for projects where wrapping is never intended, and mark the few deliberate wraps, such as hash mixing, with unchecked. That makes the unusual case the visible one.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Three quiet losses",
+                                            "language": "csharp",
+                                            "code": "long big = 300;\nConsole.WriteLine((byte)big); // Output 1: 44\n\nlong id = 9007199254740993;\ndouble d = id;\nConsole.WriteLine((long)d); // Output 2: 9007199254740992\n\nfloat f = 16777217;\nConsole.WriteLine((int)f); // Output 3: 16777216\n\ntry\n{\n    Console.WriteLine(checked((byte)big));\n}\ncatch (OverflowException)\n{\n    Console.WriteLine(\"overflow\"); // Output 4: overflow\n}",
+                                            "expectedOutput": "44\n9007199254740992\n16777216\noverflow",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Casting a size or count from input without checked or a range test.",
+                                        "Carrying 64-bit identifiers through double or JavaScript numbers.",
+                                        "Letting an implicit conversion to a number turn domain values into anonymous ones."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write TryToByte(long value, out byte result) that never wraps and test it with -1, 255 and 256.",
+                                        "starterCode": "static bool TryToByte(long value, out byte result)\n{\n    result = 0;\n    // TODO\n    return false;\n}",
+                                        "hints": [
+                                            "Compare against byte.MinValue and byte.MaxValue before casting.",
+                                            "A relational pattern expresses the range in one test."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "User-defined conversion operators",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/user-defined-conversion-operators",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Arithmetic operators (C# reference)",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/arithmetic-operators",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Built-in numeric conversions",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/builtin-types/numeric-conversions",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -535,32 +1080,85 @@
                                     "level": "subsection",
                                     "title": "Symbols and if",
                                     "parentId": "18.4.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "#if SYMBOL removes code from compilation when the symbol is not defined. The excluded text is not type-checked, not emitted and not present in the assembly, which is different from an ordinary if with a constant, where the compiler still checks the code. C# has no separate preprocessor and no macros: a symbol is either defined or not, it carries no value, and the condition may use only !, &&, ||, ==, != and parentheses.\n\nSymbols come from several places. DEBUG and TRACE follow the build configuration, the SDK defines framework symbols, <DefineConstants> adds your own in the project file, and #define sets one for a single file. #define must appear before any other code in the file. Append, do not replace, when you set DefineConstants: $(DefineConstants);MY_FLAG, or you lose the built-in ones.\n\nThere is a gentler tool for logging and assertions: [Conditional(\"DEBUG\")] on a void method. The method is compiled, but calls to it, including the evaluation of their arguments, disappear from builds where the symbol is not defined. Debug.Assert works this way. The consequence: never put a side effect in such an argument, because release builds skip it.\n\nThe main cost of #if is that only one branch is compiled and tested at a time. A typo in the other branch shows up only when someone builds it. Keep conditional blocks small, move platform differences behind an interface where you can, and build every configuration that you ship in CI. A misspelled symbol is silently false, so there is no error to tell you.\n\nDo not use symbols for behaviour that operations should switch at run time. A feature flag compiled into the binary requires a rebuild to change. Configuration and feature management solve that (M19.L2 covers configuration). Reserve #if for differences that must not exist in the output at all: platform APIs, debug-only diagnostics, or code that would not even compile on a target.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Symbols and a conditional method",
+                                            "language": "csharp",
+                                            "code": "#define EXTRA\nusing System.Diagnostics;\n\n#if EXTRA && !LEGACY\nConsole.WriteLine(\"extra on\"); // Output 1: extra on\n#endif\n\nvar calls = 0;\nTrace(++calls);\n\n// The argument is skipped too when DEBUG is not defined.\nConsole.WriteLine(calls); // Output 3: 1\n\n[Conditional(\"DEBUG\")]\nstatic void Trace(int n) => Console.WriteLine($\"trace {n}\"); // Output 2: trace 1",
+                                            "expectedOutput": "extra on\ntrace 1\n1",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Putting ++ or another side effect in the argument of a [Conditional] call.",
+                                        "Overwriting DefineConstants and losing DEBUG or framework symbols.",
+                                        "Misspelling a symbol; the block silently disappears."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Add a debug-only method that validates an invariant, and show that release builds skip it.",
+                                        "starterCode": "using System.Diagnostics;\n\nvar items = new List<int> { 1, 2, 3 };\n// TODO: add and call a [Conditional(\"DEBUG\")] check",
+                                        "hints": [
+                                            "The method must return void.",
+                                            "Run once with dotnet run and once with dotnet run -c Release."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "C# preprocessor directives",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/preprocessor-directives",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "18.4.1.1.2",
                                     "level": "subsection",
                                     "title": "Targeting Several Frameworks",
                                     "parentId": "18.4.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A library often needs to support several frameworks. With <TargetFrameworks>net8.0;net11.0</TargetFrameworks> (note the plural), the project is compiled once per target, and each build gets its own symbols. NET8_0, NET11_0 and NETSTANDARD2_0 mean exactly that target. NET8_0_OR_GREATER is true for that version and every later one, which is almost always what you want.\n\nThe difference is a frequent bug. Code guarded by #if NET8_0 silently drops out when you add a .NET 9 or 11 target, and the fallback path runs on the newest runtime. Write #if NET8_0_OR_GREATER for \"this API exists from here on\" and keep the exact symbol for a workaround tied to one version. Order #elif chains from newest to oldest, or the first broad test swallows the rest.\n\nEach target also gets its own default language version. The net8.0 build of a multi-targeted project compiles as C# 12, not C# 15. A feature such as labeled break in shared code therefore fails only in the older build. Setting <LangVersion> higher than a target supports is unsupported territory: some syntax works, but features that need runtime types, such as union declarations or default interface members, do not.\n\nPublic API differences are the harder problem. If a type has an extra method only on newer targets, code written against one target may break on another, and NuGet selects the asset by the consumer's framework. Keep the public surface the same wherever you can and vary only the implementation. Test each target; a test project can multi-target too.\n\nThink about dropping targets as well. Every extra framework multiplies build time, test time and the paths through your #if blocks. When a target leaves support, remove it, and then remove the branches that only served it. Polyfill packages that supply missing attributes and small types are often a better answer than large conditional blocks, because the main code stays in one shape and only the plumbing differs.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Project file for two targets",
+                                            "language": "xml",
+                                            "code": "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <PropertyGroup>\n    <TargetFrameworks>net8.0;net11.0</TargetFrameworks>\n    <Nullable>enable</Nullable>\n  </PropertyGroup>\n</Project>",
+                                            "runnable": false
+                                        },
+                                        {
+                                            "title": "Choosing by framework",
+                                            "language": "csharp",
+                                            "code": "#if NET9_0_OR_GREATER\nvar gate = new Lock();\n#else\nvar gate = new object();\n#endif\n\nlock (gate)\n{\n    Console.WriteLine(gate.GetType().Name); // Output 1: Lock\n}",
+                                            "expectedOutput": "Lock",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Using NET8_0 where NET8_0_OR_GREATER was meant, so newer targets take the old path.",
+                                        "Writing TargetFramework (singular) with a semicolon list.",
+                                        "Using newer C# syntax in shared code and finding that only the older target fails."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write code that uses System.Threading.Lock on .NET 9 and later and object on .NET 8, and build both targets.",
+                                        "starterCode": "class Counter\n{\n    private readonly object gate = new();\n    private int count;\n\n    public void Increment()\n    {\n        lock (gate)\n        {\n            count++;\n        }\n    }\n}",
+                                        "hints": [
+                                            "Guard only the field declaration.",
+                                            "The lock statement itself stays the same."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "C# preprocessor directives",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/preprocessor-directives",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Target frameworks in SDK-style projects",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/frameworks",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -575,16 +1173,44 @@
                                     "level": "subsection",
                                     "title": "Warnings, Regions and Nullable",
                                     "parentId": "18.4.1.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Besides conditional compilation, a few directives change how the compiler treats the code. #pragma warning disable CS8618 turns off a warning from that line on, and #pragma warning restore CS8618 turns it back on. Always name the warning and always restore. A bare disable hides everything, including warnings added by later compilers. Put a comment above saying why. For analyzer warnings, [SuppressMessage] with a Justification is often better, since it attaches to a member, and .editorconfig severity settings are better still for a rule you reject across the codebase.\n\n#nullable enable, disable and restore set the nullable context from that point, separately for annotations and warnings: #nullable enable annotations accepts string? without reporting flows. The directive overrides the project's <Nullable> setting. This is the tool for adopting nullable reference types file by file in an old codebase: turn it on for the project and disable it in the files not yet fixed, so new files are checked by default. #nullable disable is common at the top of generated code.\n\n#region and #endregion only control editor folding. They have no effect on the program. A file that needs regions to be navigable usually has too many responsibilities, although grouping interface implementations can be reasonable. A region cannot overlap an #if block, though one may contain the other.\n\n#error and #warning let you fail or flag a build from source, for example #error This library needs a 64-bit target inside an #else. #line remaps file names and line numbers for errors and debugging; it is mainly for code generators, which use it to point back at the template. #line hidden makes the debugger step over generated lines.\n\nFile-based apps add #: directives, such as #:package and #:property, read by the build system rather than the compiler. In a project file they produce warnings, so a script that you promote into a project should move them into MSBuild.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A narrow, explained suppression",
+                                            "language": "csharp",
+                                            "code": "#nullable enable\n\nConsole.WriteLine(new Settings { Name = \"demo\" }.Name); // Output 1: demo\n\n// The serializer sets this, so the compiler cannot see the assignment.\n#pragma warning disable CS8618\nclass Settings\n{\n    public string Name { get; set; }\n}\n#pragma warning restore CS8618",
+                                            "expectedOutput": "demo",
+                                            "runnable": true
+                                        },
+                                        {
+                                            "title": "Opting one area out of nullable checks",
+                                            "language": "csharp",
+                                            "code": "#nullable enable\nstring? maybe = null;\n#nullable disable\nstring legacy = null;\n#nullable restore\nConsole.WriteLine(maybe is null && legacy is null); // Output 1: True",
+                                            "expectedOutput": "True",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Disabling warnings without listing codes, or without restoring them.",
+                                        "Using #nullable disable as a permanent fix instead of a migration step.",
+                                        "Hiding a too-large class behind regions."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Take a file with a CS0618 obsolete-API warning and suppress it for one call only, with a reason.",
+                                        "starterCode": "[Obsolete(\"Use NewSend\")]\nstatic void Send() { }\n\nSend();",
+                                        "hints": [
+                                            "Disable CS0618 just before the call and restore just after.",
+                                            "Write the reason in a comment above."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "C# preprocessor directives",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/preprocessor-directives",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -607,32 +1233,81 @@
                                     "level": "subsection",
                                     "title": "Partial Methods and Properties",
                                     "parentId": "18.4.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "partial lets one type be written in several declarations, usually a handwritten file and a generated one. A partial member goes further: a declaring declaration gives the signature with no body, and an implementing declaration elsewhere supplies it. Partial methods date from C# 3, properties and indexers from C# 13.\n\nThere are two kinds of partial method, and the difference matters. A method with no accessibility modifier, a void return and no out parameters may have no implementation at all. The compiler then removes the declaration and every call to it, including argument evaluation. Generators use this for optional hooks such as partial void OnNameChanging(string value);. A partial method with an accessibility modifier or a return value must be implemented, or the build fails. That is what source generators rely on: you declare private static partial Regex Digits(); with an attribute and the generator writes the body (M23 covers generators).\n\nThe two declarations must match: modifiers, parameter types and ref kinds, return type and tuple names. Parameter names that differ cause a warning, and the declaring declaration's names go into the metadata, which affects callers using named arguments. Default values belong on the declaring side. Attributes from both sides are combined.\n\nA partial property's implementing declaration cannot be an auto-property, since { get; set; } looks exactly like the declaring form. Implement it with accessor bodies, which may use the field keyword from C# 14 to reach a compiler-generated backing field.\n\nAll parts of a type must be in the same assembly and use partial. That makes partial a source-level feature only, with no runtime cost and no way to extend a type from another project; use extension members for that. Treat splitting a large handwritten class across files with suspicion. It moves complexity out of sight without reducing it. The strong cases are generated code, where you must not edit the generator's output, and platform-specific implementations where each target includes a different file.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A hook that may vanish",
+                                            "language": "csharp",
+                                            "code": "var order = new Order();\norder.Save();\n// OnSaving has no body, so ++Attempts never ran.\nConsole.WriteLine(order.Attempts); // Output 1: 0\nConsole.WriteLine(order.Name); // Output 2: order\n\npartial class Order\n{\n    partial void OnSaving(int id);\n\n    public partial string Name { get; }\n\n    public int Attempts;\n\n    public void Save() => OnSaving(++Attempts);\n}\n\npartial class Order\n{\n    public partial string Name => \"order\";\n}",
+                                            "expectedOutput": "0\norder",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Passing an expression with side effects to an unimplemented partial method; it is never evaluated.",
+                                        "Implementing a partial property with { get; set; }, which declares it again instead.",
+                                        "Splitting a class over files to hide that it does too much."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Declare a partial property with validation: the declaring part has get; set; and the implementing part uses field.",
+                                        "starterCode": "partial class Person\n{\n    public partial string Name { get; set; }\n}\n\n// TODO: implementing part that trims the value",
+                                        "hints": [
+                                            "Write accessor bodies in the second declaration.",
+                                            "field refers to the backing storage."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Partial member (C# reference)",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/keywords/partial-member",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Partial type (C# reference)",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/keywords/partial-type",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "18.4.2.1.2",
                                     "level": "subsection",
                                     "title": "Partial Constructors and Events",
                                     "parentId": "18.4.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "C# 14 extended partial to instance constructors and events. The pattern is the same: one declaring declaration without a body and one implementing declaration with it. Both must be implemented; there is no optional form as there is for a simple partial method.\n\nA partial constructor lets a generator own the signature or the wiring while you write the body, or the other way round. Only the implementing declaration may have a constructor initializer, : this(...) or : base(...), and only one part of the type can use a primary constructor. The declaring form is just public partial Widget(string name);.\n\nA partial event's declaring declaration looks like a field-like event, public partial event EventHandler Changed;. The implementing declaration must provide both add and remove, so it cannot be field-like. The point is to hand subscription over to other code: a weak-event implementation so that subscribers can be collected, logging around subscriptions, or forwarding to a source object. Libraries for platform interop use it to attach a native callback only when the first subscriber arrives.\n\nWriting add and remove yourself brings back problems the compiler solved for field-like events. The generated accessors are safe under concurrent subscribe and unsubscribe; a plain handlers += value in a custom accessor is not atomic in the same way unless you lock or use Interlocked.CompareExchange. You also need your own way to raise the event, since there is no backing field with the event's name.\n\nStatic constructors, finalizers and overloaded operators cannot be partial. Do not reach for partial constructors to make a large class look smaller. The signature lives in one file and the logic in another, which costs a reader a jump each time. The feature pays for itself when a tool writes one half from a template, and the human half must stay separate so regeneration does not overwrite it. In review, ask which side the tool owns, and check that the file header of the generated side says so.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Partial constructor and event",
+                                            "language": "csharp",
+                                            "code": "var widget = new Widget(\"a\"); // Output 1: built a\nwidget.Changed += () => { }; // Output 2: subscribed\n\npartial class Widget\n{\n    public partial Widget(string name);\n\n    public partial event Action Changed;\n}\n\npartial class Widget\n{\n    private Action? handlers;\n\n    public partial Widget(string name) => Console.WriteLine($\"built {name}\");\n\n    public partial event Action Changed\n    {\n        add\n        {\n            handlers += value;\n            Console.WriteLine(\"subscribed\");\n        }\n        remove => handlers -= value;\n    }\n}",
+                                            "expectedOutput": "built a\nsubscribed",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Declaring a partial event and implementing it as field-like; both accessors are required.",
+                                        "Writing custom accessors that are not safe when several threads subscribe.",
+                                        "Putting : base(...) on the declaring constructor instead of the implementing one."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Implement a partial event whose accessors count subscribers.",
+                                        "starterCode": "partial class Feed\n{\n    public partial event Action Updated;\n    public int Subscribers { get; private set; }\n}",
+                                        "hints": ["Keep your own delegate field.", "Adjust the count in add and remove."]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Partial member (C# reference)",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/keywords/partial-member",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Partial type (C# reference)",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/keywords/partial-type",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -647,16 +1322,53 @@
                                     "level": "subsection",
                                     "title": "extern Members and Aliases",
                                     "parentId": "18.4.2.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "extern marks something whose implementation or identity comes from outside the current compilation. It has two unrelated uses.\n\nOn a method it says the body is elsewhere, usually in a native library: [DllImport(\"kernel32\")] static extern bool Beep(uint f, uint d);. The method must be static for platform invoke and cannot be abstract. The runtime marshals arguments when the call happens, and a wrong signature is not a compile error; it can corrupt memory or crash the process. A missing library or entry point fails at first call with DllNotFoundException or EntryPointNotFoundException, so test on every platform you ship. Since .NET 7, [LibraryImport] is the preferred form: it is a partial method whose marshalling code is generated at compile time, which works with trimming and native AOT, where run-time generation of stubs is a problem. It needs AllowUnsafeBlocks. Library names differ by operating system, and NativeLibrary.SetDllImportResolver lets you map them.\n\nC# 15 has a preview of updated memory safety rules in which extern members carry a safe or unsafe contract. It requires opt-in with a preview language version, so do not adopt it in production yet.\n\nThe second use is extern alias. Two assemblies can define the same type with the same full name, typically two versions of a vendor library, or a package that copied another's code. You give a reference an alias in the project file, declare extern alias GridV1; at the top of a file, and then write GridV1::Vendor.Grid. Without it the compiler reports an ambiguity that no using can solve, because the namespaces are identical.\n\nBe clear about what the alias does not do. It only helps the compiler tell the types apart. Loading two assemblies with the same identity at run time is a different problem, and may need separate AssemblyLoadContext instances. When you can, remove the duplicate dependency instead: an alias is a workaround that every future reader has to learn.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A source-generated native call",
+                                            "language": "csharp",
+                                            "code": "#:property AllowUnsafeBlocks=true\nusing System.Runtime.InteropServices;\n\nConsole.WriteLine(Native.Abs(-5)); // Output 1: 5\n\nstatic partial class Native\n{\n    [LibraryImport(\"libc\", EntryPoint = \"abs\")]\n    public static partial int Abs(int value);\n}",
+                                            "expectedOutput": "5",
+                                            "runnable": true
+                                        },
+                                        {
+                                            "title": "Aliasing one of two clashing references",
+                                            "language": "xml",
+                                            "code": "<ItemGroup>\n  <Reference Include=\"Vendor.Grid.V1\">\n    <HintPath>lib/v1/Vendor.Grid.dll</HintPath>\n    <Aliases>GridV1</Aliases>\n  </Reference>\n</ItemGroup>",
+                                            "runnable": false
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Declaring a native signature that does not match; the failure may be a crash, not an exception.",
+                                        "Assuming a library name that exists on Windows also exists on Linux or macOS.",
+                                        "Expecting extern alias to let two identical assemblies load side by side at run time."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Declare and call strlen from the C library with LibraryImport, passing a UTF-8 string.",
+                                        "starterCode": "#:property AllowUnsafeBlocks=true\nusing System.Runtime.InteropServices;\n\nstatic partial class Native\n{\n    // TODO: declare strlen\n}",
+                                        "hints": [
+                                            "Set StringMarshalling = StringMarshalling.Utf8.",
+                                            "The return type of strlen is a native unsigned integer, nuint."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "extern (C# reference)",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/keywords/extern",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "extern alias (C# reference)",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/keywords/extern-alias",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Source generation for platform invokes",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/standard/native-interop/pinvoke-source-generation",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -679,32 +1391,94 @@
                                     "level": "subsection",
                                     "title": "Warnings as Errors",
                                     "parentId": "18.4.3.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A warning is the compiler saying the code is probably wrong. Teams that let warnings pile up stop reading them, and the important one, such as a possible null dereference, hides among hundreds. <TreatWarningsAsErrors>true</TreatWarningsAsErrors> turns every warning into a build failure, so the count stays at zero.\n\nThe finer controls are often more useful. <WarningsAsErrors> promotes specific codes, for example nullable for all nullable warnings or CS8509 for non-exhaustive switches. <WarningsNotAsErrors> keeps listed codes as warnings while the rest fail, which fits deprecation warnings such as CS0618 that you want to see but cannot fix today. <NoWarn> removes a code entirely; use it rarely and append, $(NoWarn);CS1591, rather than replace. Put these in Directory.Build.props so every project agrees.\n\nThe risk of a blanket setting is that the build breaks for reasons outside your change. A new SDK ships new warnings and analyzers, and NuGet audit warnings (NU1901 to NU1904) can appear overnight when an advisory is published for a package you use. Pin the SDK with global.json, set AnalysisLevel to a fixed version if you want rule sets to change only when you decide, and choose consciously whether audit warnings should block a release. CodeAnalysisTreatWarningsAsErrors set to false keeps analyzer (CA) findings as warnings while compiler warnings still fail.\n\nAdoption in an old codebase works best as a ratchet: list today's codes in WarningsNotAsErrors, then remove them one by one as they are fixed. Some teams enable the strict setting only in CI, so that local experiments stay quick. That works, but developers then meet the failure late. A middle way is to fail everywhere except for a short list of \"in progress\" codes such as unused variables. Whatever you choose, a suppressed warning should carry a written reason, and someone should be able to find all of them with one search.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A shared strictness policy",
+                                            "language": "xml",
+                                            "code": "<!-- Directory.Build.props -->\n<Project>\n  <PropertyGroup>\n    <Nullable>enable</Nullable>\n    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>\n    <!-- Visible, but not blocking, until migrated. -->\n    <WarningsNotAsErrors>$(WarningsNotAsErrors);CS0618</WarningsNotAsErrors>\n  </PropertyGroup>\n</Project>",
+                                            "runnable": false
+                                        },
+                                        {
+                                            "title": "The same from the command line",
+                                            "language": "bash",
+                                            "code": "dotnet build -warnaserror\ndotnet build -p:WarningsAsErrors=CS8509",
+                                            "runnable": false
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Turning on everything in an old solution at once and then disabling it again in frustration.",
+                                        "Replacing NoWarn instead of appending, which brings back defaults the SDK had silenced.",
+                                        "Forgetting that new SDKs and new advisories can break an unchanged build."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write a Directory.Build.props that fails on nullable and exhaustiveness warnings only.",
+                                        "starterCode": "<Project>\n  <PropertyGroup>\n    <!-- TODO -->\n  </PropertyGroup>\n</Project>",
+                                        "hints": [
+                                            "WarningsAsErrors accepts the group name nullable.",
+                                            "Separate several values with semicolons."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "C# compiler options for errors and warnings",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/compiler-options/errors-warnings",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Code analysis in .NET",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/fundamentals/code-analysis/overview",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "18.4.3.1.2",
                                     "level": "subsection",
                                     "title": "Analyzers and Code Style",
                                     "parentId": "18.4.3.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Analyzers are compiler plug-ins that inspect your code and report diagnostics. The .NET SDK includes them: CAxxxx rules check quality, such as reliability, performance and security, and IDExxxx rules check style. NuGet packages add more for specific libraries.\n\nTwo properties control the built-in set. <AnalysisLevel> selects which version of the rules apply; its default follows the target framework, latest tracks the newest, and a fixed value such as 10.0 keeps behaviour stable across SDK upgrades. <AnalysisMode> chooses how many rules are on: by default only a few are build warnings, Recommended adds a sensible set and All is noisy. You can combine them, latest-Recommended.\n\nStyle rules behave differently: they are not enforced on build unless you set <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>. Without it, an IDE rule you configured as an error may show in the editor and pass in CI.\n\n.editorconfig is the right place to set severity, because it travels with the repository and applies to every editor and build: dotnet_diagnostic.CA2007.severity = none. Settings in a file closer to the code override those higher up, so test projects can relax rules. Write the reason next to each disabled rule. A wholesale none for a category is a decision to stop looking.\n\nTreat third-party analyzers as dependencies. They run inside the compiler with your user's permissions, slow the build if poorly written, and can change behaviour on upgrade. Reference them with PrivateAssets=\"all\" so that consumers of your library do not inherit them. Measure build time when adding several.\n\nFormatting is separate from analysis: dotnet format applies .editorconfig preferences and dotnet format --verify-no-changes fails CI when files differ. Separate concerns in review: let tools enforce layout and mechanical rules, so that people spend their attention on design. M25 covers testing, which analyzers complement but never replace.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Rule severity in .editorconfig",
+                                            "language": "text",
+                                            "code": "[*.cs]\ndotnet_diagnostic.CA2016.severity = error\ncsharp_style_namespace_declarations = file_scoped:warning\n\n[**/*Tests/**.cs]\n# Test names use underscores on purpose.\ndotnet_diagnostic.CA1707.severity = none",
+                                            "runnable": false
+                                        },
+                                        {
+                                            "title": "Turn on the recommended set",
+                                            "language": "xml",
+                                            "code": "<PropertyGroup>\n  <AnalysisLevel>latest-Recommended</AnalysisLevel>\n  <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>\n</PropertyGroup>",
+                                            "runnable": false
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Configuring style rules as errors and forgetting EnforceCodeStyleInBuild.",
+                                        "Using latest in a repository that must build the same way after an SDK update.",
+                                        "Silencing whole categories instead of the specific rules you disagree with."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Make CA2016 (forward the cancellation token) an error, and turn off one rule for test projects only.",
+                                        "starterCode": "[*.cs]\n# TODO",
+                                        "hints": [
+                                            "Use dotnet_diagnostic.<id>.severity.",
+                                            "A second section with a path glob narrows the scope."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Code analysis in .NET",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/fundamentals/code-analysis/overview",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "MSBuild reference for .NET SDK projects",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/core/project-sdk/msbuild-props",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -719,16 +1493,42 @@
                                     "level": "subsection",
                                     "title": "Unmanaged Types and default",
                                     "parentId": "18.4.3.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "An unmanaged type holds no references that the garbage collector must track: the simple numeric types, bool, char, enum types, pointers, and structs whose fields are all unmanaged, including generic structs when their arguments are. A struct containing a string or any class reference is managed. The unmanaged constraint, where T : unmanaged, lets generic code rely on this.\n\nWhy it matters: an unmanaged value is just its bytes. It can be allocated with stackalloc, pointed at, copied in bulk, reinterpreted with MemoryMarshal.AsBytes or Unsafe helpers, and passed to native code without pinning individual references. Binary protocols and memory-mapped files are built this way. The layout is still your responsibility. The runtime may add padding, bool and char have interop sizes that differ from what you might expect, and byte order differs between machines, so use BinaryPrimitives for wire formats instead of casting memory.\n\ndefault produces the zero value of a type: all bits zero. For numbers that is 0, for bool false, for references null, and for a struct every field at its default, without running any constructor or field initializer. You can write default(T) or the literal default when the type is known from context.\n\nThat creates a design duty for structs. default(Money) or an element of new Money[10] exists even if your constructor forbids an empty currency. A struct cannot prevent it. Make the default state valid and meaningful, or detect it in members, or use a class. The same applies to ImmutableArray<T>, whose default value throws when used, and to generated unions, whose default holds null. In generic code, default for an unconstrained T may be null, which nullable analysis expresses with T? and attributes such as [MaybeNull].\n\nVersion note: in the C# 15 memory safety preview, sizeof for any unmanaged type and several pointer operations no longer need an unsafe context, but dereferencing still does. That preview needs an explicit opt-in.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Bytes of an unmanaged struct",
+                                            "language": "csharp",
+                                            "code": "using System.Runtime.InteropServices;\n\nvar points = new[] { new Point(1, 2), new Point(3, 4) };\nvar bytes = MemoryMarshal.AsBytes(points.AsSpan());\nConsole.WriteLine(bytes.Length); // Output 1: 16\nConsole.WriteLine(Size<Point>()); // Output 2: 8\n\nMoney money = default;\nConsole.WriteLine(money.Currency is null); // Output 3: True\n\nstatic int Size<T>()\n    where T : unmanaged => MemoryMarshal.AsBytes(new T[1].AsSpan()).Length;\n\nreadonly record struct Point(int X, int Y);\n\nreadonly record struct Money(decimal Amount, string Currency);",
+                                            "expectedOutput": "16\n8\nTrue",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Assuming a struct's constructor always ran; default and arrays bypass it.",
+                                        "Writing raw struct memory to a file and reading it on a machine with another layout or byte order.",
+                                        "Adding a string field to a struct and breaking callers that need it to be unmanaged."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write a generic method that returns the number of bytes in a span of any unmanaged type.",
+                                        "starterCode": "using System.Runtime.InteropServices;\n\nstatic int ByteLength<T>(ReadOnlySpan<T> values)\n    where T : unmanaged\n{\n    // TODO\n    return 0;\n}",
+                                        "hints": [
+                                            "MemoryMarshal.AsBytes accepts a span of unmanaged values.",
+                                            "Test it with int and with your own struct."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Unmanaged types (C# reference)",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/builtin-types/unmanaged-types",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "default value expressions (C# reference)",
+                                            "url": "https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/operators/default",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
