@@ -28,48 +28,124 @@
                                     "level": "subsection",
                                     "title": "Building a Combobox",
                                     "parentId": "13.1.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A combobox is a text input with a popup of suggestions. It is the widget teams most often get wrong, because it has to behave like two controls at once: the user keeps typing while also moving through a list.\n\nThe WAI-ARIA pattern solves this with aria-activedescendant. DOM focus stays on the input the whole time. The input has role=\"combobox\", aria-expanded, aria-controls pointing at a role=\"listbox\", and aria-autocomplete. When the user presses the arrow keys, you do not move focus; you set aria-activedescendant to the id of the highlighted role=\"option\", and mark it with aria-selected. The screen reader announces that option while keystrokes still reach the input. Moving real focus into the list instead would break typing and, on phones, close the keyboard.\n\nBecause the highlighted option never receives focus, the browser does none of the usual work for you. You must scroll it into view yourself and draw its highlight from state.\n\nKeyboard rules that users expect: Down and Up move the highlight, Enter accepts it, Escape closes the popup (and may clear the field on a second press), and Tab moves on without being trapped. Alt+Down opens without moving.\n\nThree edge cases separate a demo from production. First, input methods: while a Japanese or Chinese user is composing a word, Enter confirms the composition, so ignore keys when event.nativeEvent.isComposing is true. Second, pointer selection: pressing an option blurs the input first, which closes the popup before the click lands; call preventDefault on mousedown. Third, asynchronous results: announce how many arrived, discard responses that are out of date, and keep the highlighted id valid when the list changes.\n\nA native select or a datalist is cheaper and more robust when you do not need custom rendering or remote search. The custom combobox is justified by needs the platform cannot meet, and it then becomes a component you must test with real screen readers on every change.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "An editable combobox with list autocomplete",
+                                            "language": "tsx",
+                                            "code": "import { useId, useState, type KeyboardEvent } from \"react\";\n\nexport function CityCombobox({ cities }: { cities: string[] }) {\n    const id = useId();\n    const [query, setQuery] = useState(\"\");\n    const [open, setOpen] = useState(false);\n    const [active, setActive] = useState(-1);\n    const matches = cities.filter((c) => c.toLowerCase().startsWith(query.toLowerCase()));\n    const optionId = (i: number) => `${id}-option-${i}`;\n\n    function choose(city: string) {\n        setQuery(city);\n        setOpen(false);\n        setActive(-1);\n    }\n\n    function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {\n        // Enter during IME composition belongs to the input method\n        if (event.nativeEvent.isComposing) return;\n        if (event.key === \"ArrowDown\" || event.key === \"ArrowUp\") {\n            event.preventDefault();\n            if (matches.length === 0) return;\n            const step = event.key === \"ArrowDown\" ? 1 : -1;\n            const start = !open || active < 0 ? (step === 1 ? -1 : 0) : active;\n            const next = (start + step + matches.length) % matches.length;\n            setOpen(true);\n            setActive(next);\n            document.getElementById(optionId(next))?.scrollIntoView({ block: \"nearest\" });\n        } else if (event.key === \"Enter\" && open && active >= 0) {\n            event.preventDefault();\n            choose(matches[active] ?? query);\n        } else if (event.key === \"Escape\") {\n            if (open) setOpen(false);\n            else setQuery(\"\");\n        }\n    }\n\n    return (\n        <div>\n            <label htmlFor={id}>City</label>\n            <input\n                id={id}\n                role=\"combobox\"\n                autoComplete=\"off\"\n                aria-autocomplete=\"list\"\n                aria-expanded={open}\n                aria-controls={`${id}-list`}\n                aria-activedescendant={open && active >= 0 ? optionId(active) : undefined}\n                value={query}\n                onChange={(e) => {\n                    setQuery(e.target.value);\n                    setOpen(true);\n                    setActive(-1);\n                }}\n                onKeyDown={onKeyDown}\n                onBlur={() => setOpen(false)}\n            />\n            <ul id={`${id}-list`} role=\"listbox\" aria-label=\"Cities\" hidden={!open}>\n                {matches.map((city, i) => (\n                    <li\n                        key={city}\n                        id={optionId(i)}\n                        role=\"option\"\n                        aria-selected={i === active}\n                        // Keep focus in the input so the click still lands\n                        onMouseDown={(e) => e.preventDefault()}\n                        onClick={() => choose(city)}\n                    >\n                        {city}\n                    </li>\n                ))}\n            </ul>\n        </div>\n    );\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Moving DOM focus onto options: typing stops working and mobile keyboards close. Keep focus on the input and use aria-activedescendant.",
+                                        "Acting on Enter during IME composition: the half-written word is replaced by a suggestion and the user cannot type their language.",
+                                        "Pointing aria-activedescendant at an id that no longer exists after filtering: screen readers announce nothing, with no error anywhere.",
+                                        "Closing on blur without preventing mousedown: clicking an option closes the list before the click event fires."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Extend the combobox to load suggestions from a server. Show and announce loading and result counts, ignore stale responses, and keep the highlight valid.",
+                                        "starterCode": "export function RemoteCombobox({ search }: { search: (q: string, signal: AbortSignal) => Promise<string[]> }) {\n    // TODO: query, results, open, active index, request cancellation\n    return <input role=\"combobox\" aria-expanded={false} aria-label=\"Search\" />;\n}",
+                                        "hints": [
+                                            "Abort the previous request in the effect cleanup.",
+                                            "Keep one status region mounted and change only its text.",
+                                            "Reset the active index whenever a new result list arrives."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "WAI-ARIA APG: Combobox Pattern",
+                                            "url": "https://www.w3.org/WAI/ARIA/apg/patterns/combobox/",
+                                            "license": "W3C Document License"
+                                        },
+                                        {
+                                            "name": "ARIA: combobox role",
+                                            "url": "https://developer.mozilla.org/en-US/docs/Web/Accessibility/ARIA/Reference/Roles/combobox_role",
+                                            "license": "CC BY-SA 2.5"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "13.1.1.1.2",
                                     "level": "subsection",
                                     "title": "Grids and Roving Focus",
                                     "parentId": "13.1.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Tab moves between widgets; arrow keys move within one. A toolbar, tab list, menu or grid is a single stop in the tab order, however many items it holds. Without this rule, a keyboard user crossing a 50 row table with three buttons per row presses Tab 150 times.\n\nRoving tabindex implements the rule. Exactly one item has tabIndex 0 and the rest have -1. When an arrow key is pressed, you change which item holds 0 and call focus() on it. Because real focus moves, the browser scrolls it into view and :focus-visible works. Compare aria-activedescendant from the combobox: it suits cases where focus must stay in an input, while roving focus is simpler and better supported everywhere else.\n\nrole=\"grid\" is a strong promise. It tells a screen reader to switch out of its browsing mode and hand arrow keys to your code. You then owe the whole model: Left, Right, Up and Down between cells, Home and End within a row, Control+Home and Control+End to the first and last cell, and usually PageUp and PageDown. A read-only data table should stay a plain table element, where screen readers already provide cell navigation with row and column headers.\n\nWhen a cell contains its own control, either focus the control instead of the cell, or let Enter or F2 step into the cell and Escape step out, so that arrows inside a text field still move the caret.\n\nThe fragile part in React is what happens when data changes. If the focused row is deleted, its DOM node disappears and focus falls to the body, so choose the next row and focus it. Track the active item by a stable id rather than an index, or a sort will silently move the user to another record. With virtualized lists, the focused row can be unmounted by scrolling: keep it rendered, and set aria-rowcount and aria-rowindex so the reader hears the true size.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Roving tabindex in a two-dimensional grid",
+                                            "language": "tsx",
+                                            "code": "import { useRef, useState, type KeyboardEvent } from \"react\";\n\nexport function SeatGrid({ rows, cols }: { rows: number; cols: number }) {\n    const [pos, setPos] = useState({ row: 0, col: 0 });\n    const cells = useRef(new Map<string, HTMLDivElement>());\n\n    function move(row: number, col: number) {\n        const next = {\n            row: Math.min(Math.max(row, 0), rows - 1),\n            col: Math.min(Math.max(col, 0), cols - 1),\n        };\n        setPos(next);\n        cells.current.get(`${next.row}:${next.col}`)?.focus();\n    }\n\n    function onKeyDown(e: KeyboardEvent) {\n        const { row, col } = pos;\n        const moves: Record<string, [number, number]> = {\n            ArrowUp: [row - 1, col],\n            ArrowDown: [row + 1, col],\n            ArrowLeft: [row, col - 1],\n            ArrowRight: [row, col + 1],\n            Home: e.ctrlKey ? [0, 0] : [row, 0],\n            End: e.ctrlKey ? [rows - 1, cols - 1] : [row, cols - 1],\n        };\n        const target = moves[e.key];\n        if (!target) return;\n        e.preventDefault();\n        move(...target);\n    }\n\n    return (\n        <div role=\"grid\" aria-label=\"Seats\" onKeyDown={onKeyDown}>\n            {Array.from({ length: rows }, (_, r) => (\n                <div role=\"row\" key={r}>\n                    {Array.from({ length: cols }, (_, c) => (\n                        <div\n                            key={c}\n                            role=\"gridcell\"\n                            tabIndex={pos.row === r && pos.col === c ? 0 : -1}\n                            ref={(node) => {\n                                if (node) cells.current.set(`${r}:${c}`, node);\n                                return () => void cells.current.delete(`${r}:${c}`);\n                            }}\n                            // A click must move the tab stop too\n                            onFocus={() => setPos({ row: r, col: c })}\n                        >\n                            {r + 1}-{c + 1}\n                        </div>\n                    ))}\n                </div>\n            ))}\n        </div>\n    );\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Adding role=\"grid\" to style a static table: screen reader users lose their table commands and gain arrow keys that may do nothing.",
+                                        "Tracking the active row by index: after sorting or filtering, the tab stop lands on a different record.",
+                                        "Leaving focus on a deleted row: it drops to the body and the next Tab starts from the top of the page."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Turn a tab list into a single tab stop: Left and Right move and wrap, Home and End jump, and the tab panel follows focus.",
+                                        "starterCode": "export function Tabs({ tabs }: { tabs: { id: string; label: string; body: string }[] }) {\n    return (\n        <div role=\"tablist\">\n            {tabs.map((t) => (\n                <button key={t.id} role=\"tab\">\n                    {t.label}\n                </button>\n            ))}\n        </div>\n    );\n}",
+                                        "hints": [
+                                            "Store the selected id, not the index.",
+                                            "Only the selected tab gets tabIndex 0.",
+                                            "If showing a panel is slow, activate on Enter instead of on focus."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "WAI-ARIA APG: Grid Pattern",
+                                            "url": "https://www.w3.org/WAI/ARIA/apg/patterns/grid/",
+                                            "license": "W3C Document License"
+                                        },
+                                        {
+                                            "name": "WAI-ARIA APG: Developing a Keyboard Interface",
+                                            "url": "https://www.w3.org/WAI/ARIA/apg/practices/keyboard-interface/",
+                                            "license": "W3C Document License"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "13.1.1.1.3",
                                     "level": "subsection",
                                     "title": "Live Regions and Announcements",
                                     "parentId": "13.1.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A live region tells assistive technology to read a change that happens away from focus: \"12 results\", \"Saved\", \"Upload failed\". Sighted users see it; without an announcement, screen reader users get silence.\n\naria-live=\"polite\" waits until the reader finishes speaking; \"assertive\" interrupts and should be kept for urgent problems. role=\"status\" is a polite region with aria-atomic true, so the whole message is read, and role=\"alert\" is assertive.\n\nThe mechanism explains the classic bug. The browser watches an existing region for changes. If React mounts the region and its text in the same commit, there was nothing to watch and many screen readers stay quiet. So render the region empty from the start and change only its contents. Conditional rendering such as {message && <div role=\"status\">} is the pattern to avoid. role=\"alert\" is more forgiving on insertion in several readers, but not reliably enough to depend on.\n\nA second edge: setting the same text twice produces no DOM change and no announcement. Clear the region and set it again on a later tick, or include the thing that differs (\"Saved at 10:42\").\n\nTreat announcements as a shared, scarce channel. A search box that announces on every keystroke talks over the user's typing, so debounce and announce the settled count. A progress bar should announce at milestones, not every percent. Several independent regions compete, and messages can be dropped, so large apps expose one announcer at the root and a hook that any feature can call.\n\nNot every change needs a live region. If you moved focus to the new content, or the change is the direct result on the control being used, the reader already announces it. Prefer focus management for navigation and dialogs, and live regions for background results. Toasts that vanish after a few seconds are a poor home for anything actionable, because a user may never reach the button inside before it goes.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "One announcer for the whole app",
+                                            "language": "tsx",
+                                            "code": "import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from \"react\";\n\nconst AnnounceContext = createContext<(message: string) => void>(() => {});\n\nexport function Announcer({ children }: { children: ReactNode }) {\n    const [message, setMessage] = useState(\"\");\n    const timer = useRef<number | undefined>(undefined);\n\n    const announce = useCallback((next: string) => {\n        window.clearTimeout(timer.current);\n        // Clear first so that a repeated message is a real change\n        setMessage(\"\");\n        timer.current = window.setTimeout(() => setMessage(next), 100);\n    }, []);\n\n    return (\n        <AnnounceContext value={announce}>\n            {children}\n            {/* Always mounted; only the text changes */}\n            <div role=\"status\" className=\"sr-only\">\n                {message}\n            </div>\n        </AnnounceContext>\n    );\n}\n\nexport const useAnnounce = () => useContext(AnnounceContext);\n\nexport function SaveButton({ save }: { save: () => Promise<void> }) {\n    const announce = useAnnounce();\n    return (\n        <button onClick={() => save().then(() => announce(\"Draft saved\"), () => announce(\"Saving failed\"))}>Save</button>\n    );\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Mounting the live region together with its message: often nothing is announced, and it can work in one screen reader and fail in another.",
+                                        "Using assertive for routine status: it cuts off what the user is reading.",
+                                        "Announcing on every keystroke or progress tick: a queue of stale messages drowns the useful one."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Add announcements to a filterable list: report the number of results once typing pauses, and say when there are none.",
+                                        "starterCode": "export function Filter({ items }: { items: string[] }) {\n    // TODO: announce the result count after 500 ms without typing\n    return <input aria-label=\"Filter\" />;\n}",
+                                        "hints": [
+                                            "Keep a role=status element always rendered.",
+                                            "Start a timeout in an effect and clear it in the cleanup.",
+                                            "Handle the singular: 1 result."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "ARIA live regions",
+                                            "url": "https://developer.mozilla.org/en-US/docs/Web/Accessibility/ARIA/Guides/Live_regions",
+                                            "license": "CC BY-SA 2.5"
+                                        },
+                                        {
+                                            "name": "ARIA: status role",
+                                            "url": "https://developer.mozilla.org/en-US/docs/Web/Accessibility/ARIA/Reference/Roles/status_role",
+                                            "license": "CC BY-SA 2.5"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -84,16 +160,46 @@
                                     "level": "subsection",
                                     "title": "Headless Component Libraries",
                                     "parentId": "13.1.1.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A headless library supplies behaviour, ARIA wiring, keyboard support and focus management, and leaves the markup and styling to you. React Aria Components, Base UI, Radix Primitives and Headless UI are the common choices. Ariakit is another.\n\nThe case for adopting one is the cost you saw above. A good combobox, menu or date picker has to handle IME composition, touch screen readers, right-to-left arrow keys, scroll locking, nested layers, focus return and collision-aware positioning. Libraries absorb years of bug reports from browser and screen reader combinations your team will never own. Building from scratch is reasonable for a disclosure or a switch, and usually a poor use of time for anything with a popup and a collection.\n\nJudge candidates on evidence, not the word accessible on the home page. Check that the widgets you need exist today, including the hard ones; which screen readers and browsers they state they test; how open the accessibility issues are and how quickly they are fixed; release activity and ownership; bundle cost per component; server rendering behaviour; and how much control you get over DOM structure when design asks for something unusual.\n\nThe library does not make your product accessible. You still supply accessible names, visible focus, colour contrast, error messages linked to fields and a sensible heading order. You can also undo its work: replacing the trigger with a div through a render or asChild style prop drops native button behaviour, and a custom component that does not forward its ref and remaining props silently loses the event handlers and ARIA attributes the library passed in.\n\nWrap the library once in your design system and have product code import your components. That confines upgrades and a possible migration to one place, lets you set safe defaults such as a required label prop, and gives you a single spot for accessibility tests. Do not mix two libraries that both manage focus and dismissal, or nested overlays will fight over Escape and outside clicks.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Wrapping a React Aria combobox",
+                                            "language": "tsx",
+                                            "code": "import { Button, ComboBox, Input, Label, ListBox, ListBoxItem, Popover } from \"react-aria-components\";\n\ntype Props = {\n    // The design system makes the accessible name mandatory\n    label: string;\n    options: { id: string; name: string }[];\n};\n\nexport function AppCombobox({ label, options }: Props) {\n    return (\n        <ComboBox>\n            <Label>{label}</Label>\n            <div>\n                <Input />\n                <Button aria-label=\"Show suggestions\">▾</Button>\n            </div>\n            <Popover>\n                <ListBox items={options}>{(item) => <ListBoxItem>{item.name}</ListBoxItem>}</ListBox>\n            </Popover>\n        </ComboBox>\n    );\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Passing a custom component as a trigger without forwarding ref and props: it renders fine but has no keyboard behaviour or ARIA state.",
+                                        "Assuming the library covers your content: missing labels, low contrast and hidden focus rings are still your bugs.",
+                                        "Importing the library across the whole codebase: replacing it later means touching every screen."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write a short adoption checklist and wrapper for a dialog from any headless library, with a required title and focus returned to the trigger.",
+                                        "starterCode": "type AppDialogProps = {\n    title: string;\n    trigger: string;\n    children: React.ReactNode;\n};\n\nexport function AppDialog(props: AppDialogProps) {\n    // TODO: build on your chosen library's Dialog parts\n    return <button>{props.trigger}</button>;\n}",
+                                        "hints": [
+                                            "Every dialog needs a title element the dialog is labelled by.",
+                                            "Test Escape, Tab cycling and focus return in one test.",
+                                            "Note which props you chose not to expose."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "React Aria documentation",
+                                            "url": "https://react-aria.adobe.com/",
+                                            "license": "Apache-2.0"
+                                        },
+                                        {
+                                            "name": "Base UI documentation",
+                                            "url": "https://base-ui.com/react/overview/quick-start",
+                                            "license": "MIT"
+                                        },
+                                        {
+                                            "name": "WAI-ARIA APG: Developing a Keyboard Interface",
+                                            "url": "https://www.w3.org/WAI/ARIA/apg/practices/keyboard-interface/",
+                                            "license": "W3C Document License"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -116,48 +222,153 @@
                                     "level": "subsection",
                                     "title": "What WCAG 2.2 Requires",
                                     "parentId": "13.1.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "WCAG 2.2 is a W3C Recommendation organised under four principles: perceivable, operable, understandable and robust. Each success criterion is a testable statement at level A, AA or AAA. Contracts and laws normally ask for AA, which includes every A criterion. AAA is not a realistic blanket target.\n\nThe version matters in conversations with legal teams. 2.2 adds nine criteria to 2.1 and removes 4.1.1 Parsing as obsolete. The new AA ones a front-end engineer meets daily are: 2.4.11 Focus Not Obscured (Minimum), so a sticky header or cookie banner must not completely hide the focused element; 2.5.7 Dragging Movements, so anything done by dragging also works with single clicks or taps; 2.5.8 Target Size (Minimum), at least 24 by 24 CSS pixels, with exceptions such as enough spacing or links inside a sentence; and 3.3.8 Accessible Authentication, so login must not depend on a memory or transcription test unless an alternative or assistance exists. In practice, never block paste or password managers. At level A, 3.2.6 Consistent Help keeps help in the same relative order across pages, and 3.3.7 Redundant Entry stops you asking for the same information twice in one process.\n\nLong-standing AA requirements still cause most failures: text alternatives, 4.5:1 contrast for normal text and 3:1 for large text and for user interface components, everything operable by keyboard without traps, visible focus, labels and error identification, reflow at 320 CSS pixels, and name, role and value exposed for custom controls.\n\nLaw is separate from the standard. In the European Union the European Accessibility Act has applied since June 2025 to many consumer products and services, and the harmonised standard EN 301 549 points to WCAG. Which version a regulation cites can lag behind W3C, so confirm the target with whoever owns compliance rather than assuming.\n\nConformance applies to whole pages and complete processes: one inaccessible step in checkout fails the flow.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A sortable list that does not require dragging",
+                                            "language": "tsx",
+                                            "code": "type Props = {\n    items: string[];\n    onMove: (from: number, to: number) => void;\n};\n\nexport function Reorderable({ items, onMove }: Props) {\n    return (\n        <ol>\n            {items.map((item, i) => (\n                <li key={item} draggable>\n                    {item}\n                    {/* 2.5.7: the same result without a drag */}\n                    <button\n                        style={{ minWidth: 24, minHeight: 24 }}\n                        aria-label={`Move ${item} up`}\n                        disabled={i === 0}\n                        onClick={() => onMove(i, i - 1)}\n                    >\n                        ↑\n                    </button>\n                    <button\n                        style={{ minWidth: 24, minHeight: 24 }}\n                        aria-label={`Move ${item} down`}\n                        disabled={i === items.length - 1}\n                        onClick={() => onMove(i, i + 1)}\n                    >\n                        ↓\n                    </button>\n                </li>\n            ))}\n        </ol>\n    );\n}"
+                                        },
+                                        {
+                                            "title": "Keeping focused elements out from under a sticky header",
+                                            "language": "css",
+                                            "code": ":root {\n    --header-height: 4rem;\n}\n\n/* 2.4.11: scrolling to a focused element leaves room for the header */\nhtml {\n    scroll-padding-top: var(--header-height);\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Treating a passing automated scan as conformance: tools can check only part of the criteria, and none of them judge whether a label makes sense.",
+                                        "Blocking paste on password or one-time code fields: it breaks password managers and fails accessible authentication.",
+                                        "Offering keyboard reordering as the only alternative to drag: 2.5.7 is about pointer users, who need a click or tap alternative."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Audit a login and checkout flow against the new 2.2 AA criteria and list each failure with its criterion number and a fix.",
+                                        "starterCode": "export function Login() {\n    return (\n        <form>\n            <input type=\"password\" onPaste={(e) => e.preventDefault()} />\n            <div role=\"button\" style={{ width: 16, height: 16 }}>\n                ?\n            </div>\n        </form>\n    );\n}",
+                                        "hints": [
+                                            "Check name, role and value of the help control too.",
+                                            "The input has no label.",
+                                            "Which criterion covers the paste handler?"
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Web Content Accessibility Guidelines (WCAG) 2.2",
+                                            "url": "https://www.w3.org/TR/WCAG22/",
+                                            "license": "W3C Document License"
+                                        },
+                                        {
+                                            "name": "What's New in WCAG 2.2",
+                                            "url": "https://www.w3.org/WAI/standards-guidelines/wcag/new-in-22/",
+                                            "license": "W3C Document License"
+                                        },
+                                        {
+                                            "name": "European Commission: the European Accessibility Act",
+                                            "url": "https://commission.europa.eu/strategy-and-policy/policies/justice-and-fundamental-rights/disability/union-equality-strategy-rights-persons-disabilities-2021-2030/european-accessibility-act_en",
+                                            "license": "CC BY 4.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "13.1.2.1.2",
                                     "level": "subsection",
                                     "title": "Testing with Screen Readers",
                                     "parentId": "13.1.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A screen reader does not read your pixels. It reads the accessibility tree the browser builds from the DOM: roles, names, states and relationships. Testing with one is how you learn whether that tree tells a usable story.\n\nThe main combinations are NVDA or JAWS with Chrome, Edge or Firefox on Windows, VoiceOver with Safari on macOS and iOS, and TalkBack with Chrome on Android. They differ in real ways, so pick from your analytics and audience. NVDA is free, which removes the excuse on Windows.\n\nLearn the two modes on Windows. In browse mode the reader intercepts keys, so H jumps between headings and T between tables. In focus mode keys go to the page. Form fields switch automatically, and role=\"application\" or a grid forces focus mode, which is why misusing those roles traps readers.\n\nRun a fixed script rather than wandering. Read the page title and landmarks; list headings and check they outline the page; Tab through everything and listen for name, role and state; complete the main task without looking at the screen; trigger an error and check it is announced and associated with its field; open and close a dialog and check where focus lands; change route in a single page app and confirm something tells the user that the page changed.\n\nThat last point is a React specific trap. Client side navigation does not reload the document, so nothing is announced and focus may remain on a removed link. After navigation, update the document title and move focus to the new page's heading or main region.\n\nManual testing is slow, so layer it. Lint rules and axe in component and end-to-end tests catch missing names, bad ARIA and many contrast failures on every commit. Accessibility tree assertions lock in structure. Reserve screen reader passes for new interaction patterns and releases of critical flows, and, where you can, include disabled users in research, because an expert tester is not the same as a daily user.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Automated checks in an end-to-end test",
+                                            "language": "ts",
+                                            "code": "import AxeBuilder from \"@axe-core/playwright\";\nimport { expect, test } from \"@playwright/test\";\n\ntest(\"checkout has no detectable violations and announces errors\", async ({ page }) => {\n    await page.goto(\"/checkout\");\n\n    const results = await new AxeBuilder({ page }).withTags([\"wcag2a\", \"wcag2aa\", \"wcag21aa\", \"wcag22aa\"]).analyze();\n    expect(results.violations).toEqual([]);\n\n    await page.getByRole(\"button\", { name: \"Pay\" }).click();\n\n    // Lock in names, roles and structure as the browser exposes them\n    await expect(page.getByRole(\"main\")).toMatchAriaSnapshot(`\n        - heading \"Checkout\" [level=1]\n        - textbox \"Card number\"\n    `);\n    await expect(page.getByRole(\"textbox\", { name: \"Card number\" })).toHaveAccessibleDescription(\"Enter a card number\");\n});"
+                                        },
+                                        {
+                                            "title": "Moving focus after client-side navigation",
+                                            "language": "tsx",
+                                            "code": "import { useEffect, useRef, type ReactNode } from \"react\";\n\nexport function Page({ title, children }: { title: string; children: ReactNode }) {\n    const heading = useRef<HTMLHeadingElement>(null);\n\n    useEffect(() => {\n        heading.current?.focus();\n    }, [title]);\n\n    return (\n        <main>\n            {/* React 19 hoists this into the document head */}\n            <title>{title}</title>\n            <h1 ref={heading} tabIndex={-1}>\n                {title}\n            </h1>\n            {children}\n        </main>\n    );\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Testing only with VoiceOver on a Mac: most desktop screen reader users are on Windows, where behaviour differs.",
+                                        "Judging by the speech of a developer who is also watching the screen: you fill gaps from vision. Turn the screen off or look away.",
+                                        "Fixing announcements by adding aria-label to everything: it can override visible text and break voice control users who say what they see."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write a screen reader test script for a sign-up flow with a client-side route change, listing the action, the expected announcement and the pass criterion.",
+                                        "starterCode": "// Step 1: load /signup\n// Expected: page title, then ...",
+                                        "hints": [
+                                            "Start from the headings and landmarks list.",
+                                            "Include one server side validation error.",
+                                            "State where focus should be after the route changes."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Playwright: Accessibility testing",
+                                            "url": "https://playwright.dev/docs/accessibility-testing",
+                                            "license": "Apache-2.0"
+                                        },
+                                        {
+                                            "name": "Playwright: Snapshot testing with ARIA snapshots",
+                                            "url": "https://playwright.dev/docs/aria-snapshots",
+                                            "license": "Apache-2.0"
+                                        },
+                                        {
+                                            "name": "NV Access: NVDA user guide",
+                                            "url": "https://download.nvaccess.org/documentation/userGuide.html",
+                                            "license": "GPL-2.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "13.1.2.1.3",
                                     "level": "subsection",
                                     "title": "Motion, Contrast and Zoom",
                                     "parentId": "13.1.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "These three fail quietly, because developers rarely use the settings that expose them.\n\nMotion. Large movement can cause nausea and dizziness for people with vestibular disorders. The prefers-reduced-motion media query reports the system setting. Reduced does not mean none: replace slides, zooms and parallax with a fade or an instant change, and keep motion that carries information. Separately, WCAG 2.2.2 requires a way to pause content that moves, blinks or scrolls by itself for more than five seconds next to other content. CSS covers CSS animations, but JavaScript driven ones, canvas and video autoplay need the query checked in code. Subscribe to changes, since users can flip the setting while the page is open.\n\nContrast. Text needs 4.5:1, or 3:1 when large (about 24px, or 18.66px bold). Component boundaries, focus indicators and meaningful graphics need 3:1. Check every state: placeholder, hover, disabled-looking-but-enabled, text over images and both themes. Never use colour as the only signal. Under forced colors, as in Windows contrast themes, the browser replaces your colours with the user's palette and drops box shadows, so a focus ring drawn only with box-shadow disappears. Use outline, which survives, even a transparent one.\n\nZoom. Text must resize to 200% without loss, and content must reflow at a width of 320 CSS pixels, equal to 400% zoom on a 1280 pixel window, without two-dimensional scrolling, except for things like data tables and maps. Use rem for type so the browser's font size setting works, use min-height rather than fixed height around text, and avoid user-scalable=no. Sticky headers and footers that look fine at 100% can cover most of the screen at 400%, so make them scroll away on short viewports.\n\nAll three are testable automatically in part: Playwright can emulate reduced motion, forced colors and a narrow viewport, which turns a manual chore into a regression test.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Reading the motion preference from React",
+                                            "language": "tsx",
+                                            "code": "import { useSyncExternalStore } from \"react\";\n\nconst query = \"(prefers-reduced-motion: reduce)\";\n\nfunction subscribe(onChange: () => void) {\n    const media = window.matchMedia(query);\n    media.addEventListener(\"change\", onChange);\n    return () => media.removeEventListener(\"change\", onChange);\n}\n\nexport function usePrefersReducedMotion() {\n    return useSyncExternalStore(\n        subscribe,\n        () => window.matchMedia(query).matches,\n        // The server cannot know, so render the calm version first\n        () => true,\n    );\n}\n\nexport function Hero() {\n    const reduced = usePrefersReducedMotion();\n    return reduced ? <img src=\"/poster.jpg\" alt=\"Product tour\" /> : <video src=\"/tour.mp4\" autoPlay muted loop controls />;\n}"
+                                        },
+                                        {
+                                            "title": "Focus that survives forced colors, and sticky headers that give way",
+                                            "language": "css",
+                                            "code": "button:focus-visible {\n    /* Outlines are kept in forced colors mode; shadows are not */\n    outline: 3px solid #1d4ed8;\n    outline-offset: 2px;\n}\n\nheader {\n    position: sticky;\n    top: 0;\n}\n\n/* A short viewport usually means high zoom or a phone on its side */\n@media (max-height: 30rem) {\n    header {\n        position: static;\n    }\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "outline: none with a box-shadow replacement: keyboard users on Windows contrast themes see no focus at all.",
+                                        "A fixed pixel height on a text container: at 200% text size the content is clipped.",
+                                        "Disabling zoom in the viewport meta tag: low vision users on mobile cannot enlarge the page."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Add a Playwright test that loads a page with reduced motion and a 320 pixel wide viewport and fails on horizontal scrolling.",
+                                        "starterCode": "import { expect, test } from \"@playwright/test\";\n\ntest(\"reflows and calms down\", async ({ page }) => {\n    await page.goto(\"/\");\n    // TODO: emulate the settings before loading\n    expect(true).toBe(true);\n});",
+                                        "hints": [
+                                            "page.emulateMedia accepts reducedMotion.",
+                                            "setViewportSize sets the width.",
+                                            "Compare scrollWidth with clientWidth on the root element."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Understanding WCAG 2.2: Reflow",
+                                            "url": "https://www.w3.org/WAI/WCAG22/Understanding/reflow.html",
+                                            "license": "W3C Document License"
+                                        },
+                                        {
+                                            "name": "prefers-reduced-motion",
+                                            "url": "https://developer.mozilla.org/en-US/docs/Web/CSS/@media/prefers-reduced-motion",
+                                            "license": "CC BY-SA 2.5"
+                                        },
+                                        {
+                                            "name": "forced-colors",
+                                            "url": "https://developer.mozilla.org/en-US/docs/Web/CSS/@media/forced-colors",
+                                            "license": "CC BY-SA 2.5"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -189,32 +400,99 @@
                                     "level": "subsection",
                                     "title": "Extracting and Loading Messages",
                                     "parentId": "13.2.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Internationalization is the engineering that lets text be translated; localization is the translating. The engineering has to come first, because retrofitting it means visiting every component.\n\nThe core rule is that user-facing text becomes a message with a stable id and a whole sentence as its value. Never build sentences from fragments: word order, gender and agreement differ between languages, so \"You have \" + count + \" new \" + type cannot be translated. Give each message a description, because a translator sees \"Open\" without knowing whether it is a verb or a state. Include alt text, aria-labels, titles, placeholders, validation errors and document titles, which are the strings most often missed.\n\nLibraries such as FormatJS (react-intl), Lingui and i18next share a pipeline: authors write default messages in the source, a tool extracts them into a catalogue, a translation service returns one file per locale, and an optional compile step pre-parses the messages so the browser does not ship the parser. Generated or hashed ids avoid naming debates and change when the text changes, which flags a stale translation; hand written ids survive rewording but can leave old translations silently in place.\n\nLoad only the active locale, with a dynamic import, so users do not download twenty languages. Decide the locale on the server when rendering there, using an explicit user choice first, then the URL, then Accept-Language. Server and client must use the same locale and messages, or hydration mismatches appear and text flashes. Put the locale in the URL for public pages so search engines and shared links get the right language, and set the lang attribute on the html element, which screen readers use to choose pronunciation.\n\nMake gaps visible. Fall back to the source language at runtime, but fail the build or report when a catalogue is missing keys. Pseudolocalization, a fake locale with accented and lengthened text, shows hardcoded strings and layout breakage before any translator is involved. Treat translations as untrusted input: never inject them as HTML.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Messages, lazy catalogues and a provider",
+                                            "language": "tsx",
+                                            "code": "import { use } from \"react\";\nimport { FormattedMessage, IntlProvider, useIntl } from \"react-intl\";\n\ntype Messages = Record<string, string>;\n\nconst cache = new Map<string, Promise<Messages>>();\n\nfunction loadMessages(locale: string): Promise<Messages> {\n    let promise = cache.get(locale);\n    if (!promise) {\n        promise = fetch(`/i18n/${locale}.json`).then((r) => r.json() as Promise<Messages>);\n        cache.set(locale, promise);\n    }\n    return promise;\n}\n\nfunction SearchBox() {\n    const intl = useIntl();\n    // Attributes need a string, so use formatMessage\n    const label = intl.formatMessage({ id: \"search.label\", defaultMessage: \"Search orders\", description: \"Input name\" });\n    return <input type=\"search\" aria-label={label} />;\n}\n\nexport function App({ locale }: { locale: string }) {\n    const messages = use(loadMessages(locale));\n    return (\n        <IntlProvider locale={locale} defaultLocale=\"en\" messages={messages}>\n            <h1>\n                <FormattedMessage id=\"orders.title\" defaultMessage=\"Your orders\" />\n            </h1>\n            <SearchBox />\n        </IntlProvider>\n    );\n}"
+                                        },
+                                        {
+                                            "title": "Extracting and compiling catalogues",
+                                            "language": "bash",
+                                            "code": "# Collect every message and its description from the source\nnpx formatjs extract \"src/**/*.{ts,tsx}\" --out-file lang/en.json\n\n# Pre-parse translated files for the browser\nnpx formatjs compile-folder --ast lang public/i18n"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Concatenating translated fragments: the result is ungrammatical in languages with a different word order, and no translator can fix it.",
+                                        "Importing every catalogue statically: each user pays for all languages on first load.",
+                                        "Reusing one message for two meanings of an English word: languages that use different words get one of them wrong."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Internationalize a component that builds a greeting from pieces, including its image alt text, with descriptions for translators.",
+                                        "starterCode": "export function Greeting({ name, unread }: { name: string; unread: number }) {\n    return (\n        <header>\n            <img src=\"/avatar.png\" alt={\"Avatar of \" + name} />\n            <p>{\"Hello \" + name + \", you have \" + unread + \" unread messages\"}</p>\n        </header>\n    );\n}",
+                                        "hints": [
+                                            "One sentence, one message.",
+                                            "Pass name and unread as values.",
+                                            "The next subsection shows how to handle 1 message."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "FormatJS: React Intl",
+                                            "url": "https://formatjs.github.io/docs/react-intl",
+                                            "license": "MIT"
+                                        },
+                                        {
+                                            "name": "FormatJS: CLI",
+                                            "url": "https://formatjs.github.io/docs/tooling/cli",
+                                            "license": "MIT"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "13.2.1.1.2",
                                     "level": "subsection",
                                     "title": "Plurals and Interpolation with ICU",
                                     "parentId": "13.2.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "ICU MessageFormat puts grammar inside the message, so that the translator, not the programmer, controls it. A placeholder is {name}. A plural is {count, plural, =0 {No files} one {# file} other {# files}}, where # is the formatted number.\n\nThe categories one, two, few, many, zero and other come from Unicode CLDR rules, and they are not literal numbers. English uses one and other. Arabic uses all six. Polish and Russian use few and many with rules on the last digits, and in Russian \"one\" also covers 21 and 31. That is why count === 1 ? \"file\" : \"files\" cannot be localized. Use =0 or =1 when you mean that exact value, and always supply other, which is required.\n\nselect chooses by a string value, commonly used for grammatical gender or a status: {role, select, admin {…} other {…}}. selectordinal handles 1st, 2nd and 3rd. Put the whole sentence inside each branch rather than switching a single word, because other words around it may need to agree.\n\nRich text is the next trap. Translators need to move a link within a sentence, so keep it in one message with tags, such as \"Read the <link>terms</link>\", and map the tag to a React element with a function. This avoids both fragments and dangerouslySetInnerHTML.\n\nFormat numbers and dates inside the message with {total, number, ::currency/EUR} or {when, date, medium}, so they follow the locale. Note that apostrophes are the ICU escape character: a single quote before a brace starts literal text, so prefer the typographic apostrophe in prose.\n\nUnicode has published MessageFormat 2, a redesigned syntax with clearer matching on several values. JavaScript has an Intl.MessageFormat proposal, but it is not available in browsers as a built-in, so current React apps mostly ship ICU 1 syntax through a library.\n\nTest messages with values from several categories, for example 0, 1, 2, 5, 21 and 1.5, in the locales you support.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Plural categories differ by language",
+                                            "language": "ts",
+                                            "code": "const rules = (locale: string) => new Intl.PluralRules(locale);\n\nfor (const n of [1, 2, 5, 21]) {\n    console.log(n, rules(\"en\").select(n), rules(\"ru\").select(n));\n}",
+                                            "expectedOutput": "1 one one\n2 other few\n5 other many\n21 other one",
+                                            "runnable": true
+                                        },
+                                        {
+                                            "title": "Plurals and a movable link in one message",
+                                            "language": "tsx",
+                                            "code": "import { FormattedMessage } from \"react-intl\";\n\nexport function Summary({ count }: { count: number }) {\n    return (\n        <p>\n            <FormattedMessage\n                id=\"files.summary\"\n                defaultMessage=\"{count, plural, =0 {No files} one {# file} other {# files}} shared. <link>Manage access</link>\"\n                values={{\n                    count,\n                    link: (chunks) => <a href=\"/access\">{chunks}</a>,\n                }}\n            />\n        </p>\n    );\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Using count === 1 in code to pick a string: languages with few and many forms cannot be expressed.",
+                                        "Using the one category to mean exactly 1: in Russian it also matches 21, so \"one file\" appears for 21 files. Use =1.",
+                                        "Omitting the other branch: it is mandatory and formatting fails."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write one ICU message for \"Ana invited you and 3 others\" that reads correctly for 0, 1 and many others.",
+                                        "starterCode": "// values: { name: string; others: number }\nconst message = \"{name} invited you\";",
+                                        "hints": [
+                                            "Use =0 and =1 for exact cases.",
+                                            "# prints the formatted count.",
+                                            "Repeat the whole sentence in every branch."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Unicode ICU: Formatting Messages",
+                                            "url": "https://unicode-org.github.io/icu/userguide/format_parse/messages/",
+                                            "license": "Unicode License v3"
+                                        },
+                                        {
+                                            "name": "FormatJS: React Intl",
+                                            "url": "https://formatjs.github.io/docs/react-intl",
+                                            "license": "MIT"
+                                        },
+                                        {
+                                            "name": "Intl.PluralRules",
+                                            "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/PluralRules",
+                                            "license": "CC BY-SA 2.5"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -229,32 +507,110 @@
                                     "level": "subsection",
                                     "title": "Dates, Numbers and Lists with Intl",
                                     "parentId": "13.2.1.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "The Intl object exposes the CLDR locale data already inside the browser and Node, so formatting needs no library and no downloaded tables. DateTimeFormat, NumberFormat, RelativeTimeFormat, ListFormat, PluralRules, Collator, Segmenter and DurationFormat cover nearly all display needs.\n\nSeparate locale from data. The locale decides separators, order and names; the currency and time zone are facts about the value. A German user looking at a dollar price should see US dollars written the German way. Choosing the currency from the locale shows the wrong money, which is worse than the wrong punctuation.\n\nKeep formatting at the edge. Store and transfer numbers and ISO timestamps, and format during rendering. A formatted string cannot be parsed reliably: \"1.234\" is one thousand in German and about one in English. For money, avoid binary floating point for arithmetic and remember that currencies have different minor units, such as none for the yen.\n\nConstructing a formatter is comparatively expensive, because it resolves locale data. toLocaleString on every row of a large table constructs one each time, so create the formatter once per locale and options and reuse it.\n\nFor sorting text use Intl.Collator or localeCompare, not the < operator, which compares code units and puts \"Z\" before \"a\" and accented letters at the end. Use Intl.Segmenter to count or truncate user visible characters, since emoji and combining marks span several code units.\n\nTwo practical hazards. Output is not a stable API: CLDR updates change spacing (several locales use non-breaking and narrow spaces) and wording, so snapshot tests of exact strings break on a Node upgrade. And server rendering must use the same locale and time zone as the client, or hydration mismatches follow: pass both explicitly instead of relying on the machine's defaults.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Cached formatters and locale-aware lists",
+                                            "language": "ts",
+                                            "code": "const cache = new Map<string, Intl.NumberFormat>();\n\nexport function money(amount: number, currency: string, locale: string): string {\n    const key = `${locale}:${currency}`;\n    let format = cache.get(key);\n    if (!format) {\n        format = new Intl.NumberFormat(locale, { style: \"currency\", currency });\n        cache.set(key, format);\n    }\n    return format.format(amount);\n}\n\nconsole.log(money(1234.5, \"USD\", \"en-US\"));\nconsole.log(money(1234.5, \"JPY\", \"en-US\"));\nconsole.log(new Intl.ListFormat(\"en\", { type: \"conjunction\" }).format([\"Ana\", \"Bo\", \"Cy\"]));\nconsole.log(new Intl.RelativeTimeFormat(\"en\", { numeric: \"auto\" }).format(-1, \"day\"));",
+                                            "expectedOutput": "$1,234.50\n¥1,235\nAna, Bo, and Cy\nyesterday",
+                                            "runnable": true
+                                        },
+                                        {
+                                            "title": "Sorting by the reader's alphabet",
+                                            "language": "ts",
+                                            "code": "const names = [\"Zoe\", \"anna\", \"Émile\", \"bob\"];\n\nconsole.log([...names].sort().join(\" \"));\nconsole.log([...names].sort(new Intl.Collator(\"fr\").compare).join(\" \"));",
+                                            "expectedOutput": "Zoe anna bob Émile\nanna bob Émile Zoe",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Deriving currency from locale: a user in France is shown euros for a dollar amount.",
+                                        "Calling toLocaleString inside a large render loop: a formatter is built for every cell.",
+                                        "Asserting exact formatted strings in tests: a CLDR update changes a space and the suite fails."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write a useFormatters hook that returns cached date, money and list formatters for the app's current locale and the user's time zone.",
+                                        "starterCode": "export function useFormatters(locale: string, timeZone: string) {\n    // TODO: memoize formatters by their options\n    return { locale, timeZone };\n}",
+                                        "hints": [
+                                            "Cache outside the component so all instances share it.",
+                                            "Include every option in the cache key.",
+                                            "Pass timeZone to DateTimeFormat explicitly."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Intl",
+                                            "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl",
+                                            "license": "CC BY-SA 2.5"
+                                        },
+                                        {
+                                            "name": "Intl.NumberFormat",
+                                            "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/NumberFormat",
+                                            "license": "CC BY-SA 2.5"
+                                        },
+                                        {
+                                            "name": "Intl.Collator",
+                                            "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/Collator",
+                                            "license": "CC BY-SA 2.5"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "13.2.1.2.2",
                                     "level": "subsection",
                                     "title": "Time Zones Without Bugs",
                                     "parentId": "13.2.1.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Most date bugs come from mixing up three different things. An instant is a point on the timeline, such as when a payment happened. A plain date or time has no zone, such as a birthday or a shop's \"09:00\". A zoned value is a local time in a named place, such as a meeting at 09:00 in Europe/Berlin.\n\nThe legacy Date type is only an instant, though its getters convert to the machine's zone and suggest otherwise. Its parsing has a famous split: a date only ISO string like \"2026-03-05\" is read as UTC, while \"2026-03-05T00:00\" is read as local. West of Greenwich the first one displays as 4 March. A birthday stored as an instant will move for someone.\n\nUse names from the IANA database, not fixed offsets. An offset such as +01:00 describes one moment; Europe/Berlin describes the rules, including daylight saving. Those transitions create local times that do not exist and others that occur twice. \"Add one day\" and \"add 24 hours\" differ on those days.\n\nSo store past events as UTC instants, store plain dates as strings in year-month-day form, and store future appointments as local time plus zone name, because governments change the rules and a precomputed UTC instant would then be wrong.\n\nTemporal is the replacement built into the language. It reached stage 4 in 2026 and models these cases as separate types: Instant, PlainDate, PlainTime, ZonedDateTime and Duration, all immutable. It ships in Chrome 144, Firefox 139, Node 26 and recent Safari (27.3 according to MDN's compatibility data), so check your support matrix and load a polyfill where needed. The TypeScript types for it depend on your lib settings; TypeScript 6 includes them in esnext.\n\nIn React, server rendering adds a hazard: the server does not know the viewer's zone. Either send the user's zone (from their profile or a cookie) and format with it on both sides, or render the time only on the client behind a stable placeholder.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Calendar days are not always 24 hours",
+                                            "language": "ts",
+                                            "code": "import { Temporal } from \"temporal-polyfill\";\n\nconst start = Temporal.ZonedDateTime.from(\"2026-03-28T12:00[Europe/Berlin]\");\n\nconsole.log(start.add({ days: 1 }).toPlainTime().toString());\nconsole.log(start.add({ hours: 24 }).toPlainTime().toString());",
+                                            "expectedOutput": "12:00:00\n13:00:00",
+                                            "runnable": true
+                                        },
+                                        {
+                                            "title": "The date-only parsing trap",
+                                            "language": "ts",
+                                            "code": "const format = new Intl.DateTimeFormat(\"en-GB\", { dateStyle: \"long\", timeZone: \"America/New_York\" });\n\n// Date only means midnight UTC, which is still the evening before in New York\nconsole.log(format.format(new Date(\"2026-03-05\")));\n\n// A plain date stays a plain date when formatted in UTC\nconsole.log(new Intl.DateTimeFormat(\"en-GB\", { dateStyle: \"long\", timeZone: \"UTC\" }).format(new Date(\"2026-03-05\")));",
+                                            "expectedOutput": "4 March 2026\n5 March 2026",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Storing a birthday or due date as a midnight timestamp: it shows as the previous day in zones west of UTC.",
+                                        "Saving a future meeting only as UTC: if the region changes its daylight saving rules, the meeting moves.",
+                                        "Testing only in your own time zone: run the suite with TZ set to zones on both sides of UTC."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Model a recurring 09:00 stand-up in Europe/London and list the next five occurrences as instants, across a daylight saving change.",
+                                        "starterCode": "import { Temporal } from \"temporal-polyfill\";\n\nexport function occurrences(firstDate: string): string[] {\n    // TODO: keep 09:00 local, convert each to an instant\n    return [firstDate];\n}",
+                                        "hints": [
+                                            "Start from a PlainDate and add weeks or days to it.",
+                                            "Attach the time and zone only at the end.",
+                                            "toInstant().toString() gives the UTC form."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Temporal",
+                                            "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Temporal",
+                                            "license": "CC BY-SA 2.5"
+                                        },
+                                        {
+                                            "name": "TC39: Temporal proposal",
+                                            "url": "https://tc39.es/proposal-temporal/docs/",
+                                            "license": "BSD-3-Clause"
+                                        },
+                                        {
+                                            "name": "Date time string format",
+                                            "url": "https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Date#date_time_string_format",
+                                            "license": "CC BY-SA 2.5"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -277,32 +633,94 @@
                                     "level": "subsection",
                                     "title": "Right-to-Left with Logical Properties",
                                     "parentId": "13.2.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Arabic, Hebrew, Persian and Urdu read right to left, and their interfaces mirror: the sidebar moves to the right, back arrows point right, progress fills from the right. Setting dir=\"rtl\" on the html element does a surprising amount, because flex rows, grid columns, table order and text alignment all follow the direction.\n\nWhat it cannot fix is physical CSS. margin-left means left in every language. Logical properties describe the flow instead: margin-inline-start, padding-inline-end, inset-inline-start, border-start-start-radius and text-align: start. \"Inline\" is the direction text runs and \"block\" the direction lines stack. Write them by default and right-to-left mostly comes free, which is far cheaper than maintaining a second stylesheet. Utility frameworks offer the same, for example ms-4 and me-4 in Tailwind.\n\nNot everything mirrors. Icons that show direction of travel through the interface flip; a clock, a checkmark, a logo or a media play button does not. Phone numbers, code and file paths remain left to right. Transforms and box shadow offsets have no logical form, so handle them with the :dir() selector or a sign variable.\n\nMixed direction text is the subtle bug. A Latin product name or a user's name inside an Arabic sentence can reorder the punctuation around it, because the Unicode bidirectional algorithm guesses from neighbouring characters. Isolate inserted values with the bdi element or dir=\"auto\", which takes the direction from the content's first strong character. Use dir=\"auto\" on inputs for free text.\n\nBehaviour in components mirrors too: in RTL the right arrow goes to the previous tab, a swipe to dismiss reverses, and popovers align to the other edge. Headless libraries handle much of this when you provide the direction, so check that you do. Test by switching dir with a toggle or a pseudo locale in Storybook or development, and capture visual snapshots in one right-to-left locale.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A card that needs no right-to-left stylesheet",
+                                            "language": "css",
+                                            "code": ".card {\n    padding-inline: 1rem 2.5rem;\n    border-inline-start: 4px solid #2563eb;\n    text-align: start;\n}\n\n.card .close {\n    position: absolute;\n    inset-inline-end: 0.5rem;\n    inset-block-start: 0.5rem;\n}\n\n/* Only icons that mean a direction are flipped */\n.icon-back:dir(rtl) {\n    scale: -1 1;\n}"
+                                        },
+                                        {
+                                            "title": "Direction on the document, isolation for user data",
+                                            "language": "tsx",
+                                            "code": "const rtlLanguages = new Set([\"ar\", \"fa\", \"he\", \"ur\"]);\n\nexport function directionOf(locale: string): \"rtl\" | \"ltr\" {\n    return rtlLanguages.has(new Intl.Locale(locale).language) ? \"rtl\" : \"ltr\";\n}\n\nexport function Comment({ author, text }: { author: string; text: string }) {\n    return (\n        <article>\n            {/* The name cannot reorder the text around it */}\n            <bdi>{author}</bdi>\n            <p dir=\"auto\">{text}</p>\n        </article>\n    );\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Using left and right in margins, paddings and positioning: each one is a mirrored layout bug.",
+                                        "Flipping the whole UI with scale -1: text, logos and images are mirrored too.",
+                                        "Inserting user names into sentences without isolation: punctuation and numbers jump to the wrong side."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Convert this stylesheet to logical properties and say which icon should flip.",
+                                        "starterCode": ".row {\n    margin-left: 8px;\n    padding-right: 16px;\n    text-align: left;\n    float: right;\n}",
+                                        "hints": [
+                                            "float accepts inline-start and inline-end.",
+                                            "text-align uses start and end.",
+                                            "Think about which icons describe direction."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "CSS logical properties and values",
+                                            "url": "https://developer.mozilla.org/en-US/docs/Web/CSS/CSS_logical_properties_and_values",
+                                            "license": "CC BY-SA 2.5"
+                                        },
+                                        {
+                                            "name": "W3C Internationalization: structural markup and right-to-left text",
+                                            "url": "https://www.w3.org/International/questions/qa-html-dir",
+                                            "license": "W3C Document License"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "13.2.2.1.2",
                                     "level": "subsection",
                                     "title": "Room for Longer Text",
                                     "parentId": "13.2.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Translated text is rarely the length of the English. German and Finnish words are long, and short labels grow the most: \"Edit\" or \"Save\" can more than double. Chinese and Japanese are often shorter but may need more line height. A layout designed around English is a layout that will break.\n\nDesign for content that decides the size. Let buttons size to their text with padding and no fixed width. Use flex-wrap for toolbars, grid tracks such as minmax() and fit-content() for label columns, and min-width: 0 on flex children that must shrink, since their default minimum is their content. Use min-height, not height, so a second line has room. Scripts such as Thai and Hindi have tall marks that clip under tight line heights.\n\nLong words need a plan. Set the lang attribute and use hyphens: auto so the browser can hyphenate, with overflow-wrap: break-word as the last resort. Line breaking in Japanese, Chinese and Thai does not rely on spaces, and word-break rules differ, so avoid global settings such as word-break: break-all.\n\nTruncation with an ellipsis hides meaning. If you must truncate user content, give a way to read the whole value that works on touch and keyboard, not only a title tooltip. Never truncate action labels. Icon only buttons avoid length but remove meaning for many users and still need translated accessible names.\n\nContainer queries help because the same component sits in narrow and wide places, and it can restack based on its own width rather than the window's.\n\nFind problems early with pseudolocalization: replace letters with accented forms, add 30 to 50 percent padding and bracket each string. Unbracketed text is hardcoded, a missing closing bracket is truncation, and clipped accents are line height bugs. It can run in development and in visual regression tests long before translations arrive. Then ask native speakers to review key screens, since a layout can be intact and still break a phrase badly.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A pseudolocale generator",
+                                            "language": "ts",
+                                            "code": "const accents: Record<string, string> = { a: \"á\", e: \"é\", i: \"í\", o: \"ó\", u: \"ú\", A: \"Á\", E: \"É\", O: \"Ó\" };\n\nexport function pseudo(message: string): string {\n    // Leave ICU placeholders such as {name} untouched\n    const parts = message.split(/(\\{[^{}]*\\})/);\n    const text = parts.map((p) => (p.startsWith(\"{\") ? p : p.replace(/[aeiouAEO]/g, (c) => accents[c] ?? c))).join(\"\");\n    const padding = \"~\".repeat(Math.ceil(message.length * 0.4));\n    return `[${text}${padding}]`;\n}\n\nconsole.log(pseudo(\"Save {name}\"));",
+                                            "expectedOutput": "[Sávé {name}~~~~~]",
+                                            "runnable": true
+                                        },
+                                        {
+                                            "title": "Layout that survives longer words",
+                                            "language": "css",
+                                            "code": ".toolbar {\n    display: flex;\n    flex-wrap: wrap;\n    gap: 0.5rem;\n}\n\n.toolbar button {\n    min-height: 2.75rem;\n    padding: 0.5rem 1rem;\n}\n\n.title {\n    min-width: 0;\n    overflow-wrap: break-word;\n    hyphens: auto;\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Fixed widths on buttons and labels: German text overflows or is clipped.",
+                                        "Relying on a title attribute to reveal truncated text: it does not appear on touch devices or for most keyboard users.",
+                                        "A flex child with long text and no min-width: 0: it refuses to shrink and pushes the layout off screen."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Make a header with a title and three buttons survive a 50 percent longer pseudolocale at 360 pixels wide.",
+                                        "starterCode": ".header {\n    display: flex;\n    height: 48px;\n    white-space: nowrap;\n}",
+                                        "hints": [
+                                            "Remove the fixed height.",
+                                            "Let the buttons wrap below the title.",
+                                            "Give the title min-width 0."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "W3C Internationalization: text size in translation",
+                                            "url": "https://www.w3.org/International/articles/article-text-size",
+                                            "license": "W3C Document License"
+                                        },
+                                        {
+                                            "name": "hyphens",
+                                            "url": "https://developer.mozilla.org/en-US/docs/Web/CSS/hyphens",
+                                            "license": "CC BY-SA 2.5"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -334,48 +752,133 @@
                                     "level": "subsection",
                                     "title": "Visual Regression Tests",
                                     "parentId": "13.3.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Behaviour tests confirm that a button exists and works. They pass happily when a CSS change makes it white on white or pushes it off screen. Visual regression testing renders the UI, compares a screenshot with an approved reference, and fails on a difference.\n\nPlaywright's toHaveScreenshot and Vitest browser mode's toMatchScreenshot do this locally; hosted services such as Chromatic, Percy or Argos add review interfaces and consistent rendering machines. The first run records a baseline, later runs compare, and an intentional change is accepted by updating the baseline and reviewing the image in the pull request.\n\nThe hard part is determinism. Fonts, antialiasing and GPU rendering differ between operating systems, so baselines carry the platform in their file name and should be produced in the same container that CI uses. Then remove other variation: wait for fonts and images, disable animations and the blinking caret, freeze the clock, seed or mock data, fix the viewport, and mask regions that must vary. Tolerances such as maxDiffPixelRatio hide noise but also hide small real regressions, so fix causes before raising them.\n\nBe selective. A full page screenshot of every route breaks on each content change, and reviewers soon approve updates without looking, which makes the suite worse than none. Screenshot design system components in their important states, plus a few key pages, across the themes, a narrow viewport and a right-to-left locale that you promise to support. Component screenshots localize failures and stay stable when the page around them changes.\n\nVisual tests do not prove accessibility or behaviour, and a wrong baseline is faithfully protected forever. Keep them as one layer: they answer \"did the appearance change?\", and a person still answers \"should it have?\".\n\nWatch storage as the suite grows. Binary baselines inflate repository history, so consider Git LFS or a hosted service.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A stable component screenshot",
+                                            "language": "ts",
+                                            "code": "import { expect, test } from \"@playwright/test\";\n\nfor (const theme of [\"light\", \"dark\"] as const) {\n    test(`order card, ${theme}`, async ({ page }) => {\n        await page.emulateMedia({ colorScheme: theme, reducedMotion: \"reduce\" });\n        // A fixed clock keeps relative dates the same on every run\n        await page.clock.setFixedTime(new Date(\"2026-01-15T10:00:00Z\"));\n        await page.route(\"**/api/orders/1\", (route) => route.fulfill({ json: { id: 1, total: 42 } }));\n        await page.goto(\"/orders/1\");\n        await page.evaluate(() => document.fonts.ready);\n\n        await expect(page.getByTestId(\"order-card\")).toHaveScreenshot(`order-card-${theme}.png`, {\n            animations: \"disabled\",\n            mask: [page.getByTestId(\"avatar\")],\n        });\n    });\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Recording baselines on a laptop and comparing on Linux CI: every test fails on font rendering.",
+                                        "Raising the diff threshold until flakiness stops: real one pixel shifts and colour changes now pass.",
+                                        "Updating snapshots in bulk without opening the images: the regression becomes the new reference."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Make a screenshot test of a dashboard with a live clock, random avatars and an animated chart deterministic.",
+                                        "starterCode": "import { expect, test } from \"@playwright/test\";\n\ntest(\"dashboard\", async ({ page }) => {\n    await page.goto(\"/dashboard\");\n    await expect(page).toHaveScreenshot();\n});",
+                                        "hints": [
+                                            "Set the clock before navigation.",
+                                            "Mock the data request.",
+                                            "Mask what you cannot control and disable animations."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Playwright: Visual comparisons",
+                                            "url": "https://playwright.dev/docs/test-snapshots",
+                                            "license": "Apache-2.0"
+                                        },
+                                        {
+                                            "name": "Vitest: Visual Regression Testing",
+                                            "url": "https://vitest.dev/guide/browser/visual-regression-testing",
+                                            "license": "MIT"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "13.3.1.1.2",
                                     "level": "subsection",
                                     "title": "Consumer-Driven Contract Tests",
                                     "parentId": "13.3.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A front end that mocks its API can be green while production is broken, because nothing checks that the mock still matches the server. End-to-end tests would catch it but need every service deployed together. Contract tests close the gap without that environment.\n\nIn consumer-driven contract testing, the consumer's tests run its real client code against a local mock server and declare each interaction: given this provider state, when I send this request, I expect a response of this shape. Running them produces a contract file. The provider later replays those requests against its real implementation and verifies the responses. Pact is the best known tool, with a broker that stores contracts and records which versions are verified, so a can-i-deploy check can block a release that would break a consumer.\n\nThe value is in what \"consumer-driven\" means. The contract contains only what this client actually reads. The provider may add fields or change unused ones freely, and learns exactly who would break if it removed one. Use matchers for types and formats rather than exact values, or the contract becomes a brittle data test. Specify the important error responses too.\n\nThe costs are real. Both teams must run and maintain the tests, provider states need setup code on the server, and the process collapses if a failing verification can be ignored. It suits internal services with a few known consumers and independent releases. It does not suit a public API with unknown clients, where versioning and compatibility checks on an OpenAPI or GraphQL schema are the practical tool. If one team owns both sides in one repository, shared types with runtime validation and a small integration suite may be enough.\n\nContract tests verify the shape and the agreed cases, not business logic or the full journey. Keep a thin end-to-end smoke test, and validate responses at runtime in production as described in the data lessons, because reality can still drift.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A consumer test with Pact",
+                                            "language": "ts",
+                                            "code": "import { MatchersV3, PactV4 } from \"@pact-foundation/pact\";\nimport { expect, test } from \"vitest\";\n\nconst provider = new PactV4({ consumer: \"web-shop\", provider: \"orders\" });\n\nasync function getOrder(baseUrl: string, id: number): Promise<{ id: number; status: string }> {\n    const response = await fetch(`${baseUrl}/orders/${id}`);\n    return (await response.json()) as { id: number; status: string };\n}\n\ntest(\"reads an order\", async () => {\n    await provider\n        .addInteraction()\n        .given(\"order 7 exists\")\n        .uponReceiving(\"a request for order 7\")\n        .withRequest(\"GET\", \"/orders/7\")\n        .willRespondWith(200, (response) => {\n            // Match types, not particular values\n            response.jsonBody({ id: MatchersV3.integer(7), status: MatchersV3.string(\"shipped\") });\n        })\n        .executeTest(async (mock) => {\n            const order = await getOrder(mock.url, 7);\n            expect(order.id).toBe(7);\n        });\n});"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Writing contracts with exact values and every field of the response: harmless server changes fail verification and teams stop trusting it.",
+                                        "Testing a hand written fetch in the test instead of the app's real client: the contract no longer reflects what the app does.",
+                                        "Publishing contracts that the provider never verifies in CI: it is documentation, not a test."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Add an interaction for a missing order that returns 404, and make the client map it to a typed result.",
+                                        "starterCode": "type OrderResult = { found: true; status: string } | { found: false };\n\nexport async function findOrder(baseUrl: string, id: number): Promise<OrderResult> {\n    return { found: false };\n}",
+                                        "hints": [
+                                            "Use a provider state saying the order does not exist.",
+                                            "Check response.status before reading the body.",
+                                            "Assert the typed result, not the raw response."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Pact documentation",
+                                            "url": "https://docs.pact.io/",
+                                            "license": "MIT"
+                                        },
+                                        {
+                                            "name": "Pact JS",
+                                            "url": "https://github.com/pact-foundation/pact-js",
+                                            "license": "MIT"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "13.3.1.1.3",
                                     "level": "subsection",
                                     "title": "Type-Level Tests",
                                     "parentId": "13.3.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "In a shared library, the types are part of the public API. A generic hook that starts returning any, or a prop that becomes optional, breaks consumers without breaking a single runtime test. Type-level tests assert what the compiler infers and what it rejects.\n\nThe simplest tool is tsc itself. A file that compiles is a passing test, and a // @ts-expect-error comment is a negative test: if the next line stops being an error, the comment itself becomes one. It is weaker than it looks, because it accepts any error, including a typo. Keep one expectation per line, and add a description so the reader knows which error you meant.\n\nAssertion helpers make positive claims precise. expectTypeOf, from the expect-type package and built into Vitest, offers toEqualTypeOf for exact types and toExtend for assignability. Exactness matters: any is assignable to and from nearly everything, so an assignment check such as const x: string = result passes when result has silently become any. toEqualTypeOf catches that.\n\nIn Vitest, files named *.test-d.ts are checked by running the compiler when typecheck is enabled; they are not executed. Without that setting, expectTypeOf calls in ordinary tests do nothing at runtime and prove nothing, a common source of false confidence. The Vitest documentation still labels type testing experimental.\n\nDecide what deserves a test: inference from arguments, discriminated props that must forbid combinations, overload selection, and regressions that users reported. Do not restate every interface. Run the tests against the oldest and newest TypeScript versions you support, and against the built declaration files rather than the source, because the published .d.ts is what consumers see and generation can change it. Assertions about error message text are brittle across compiler releases, so assert that something fails, not how it is worded.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Type tests for a typed helper",
+                                            "language": "ts",
+                                            "code": "import { expectTypeOf, test } from \"vitest\";\n\nfunction groupBy<T, K extends PropertyKey>(items: T[], key: (item: T) => K): Partial<Record<K, T[]>> {\n    const out: Partial<Record<K, T[]>> = {};\n    for (const item of items) (out[key(item)] ??= []).push(item);\n    return out;\n}\n\ntest(\"keys come from the callback\", () => {\n    const result = groupBy([{ kind: \"a\" as const, n: 1 }], (x) => x.kind);\n\n    expectTypeOf(result).toEqualTypeOf<Partial<Record<\"a\", { kind: \"a\"; n: number }[]>>>();\n\n    // @ts-expect-error a boolean is not a property key\n    groupBy([1, 2], (n) => n > 1);\n});"
+                                        },
+                                        {
+                                            "title": "Turning type checking on",
+                                            "language": "ts",
+                                            "code": "import { defineConfig } from \"vitest/config\";\n\nexport default defineConfig({\n    test: {\n        typecheck: {\n            enabled: true,\n            include: [\"**/*.test-d.ts\"],\n        },\n    },\n});"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Relying on expectTypeOf in a normal test run with type checking off: every assertion passes, including wrong ones.",
+                                        "Checking results by assigning to an annotated variable: an accidental any passes.",
+                                        "Stacking several mistakes under one @ts-expect-error: one error satisfies it while the others go unnoticed."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write type tests for a Button whose props allow either href or onClick, never both.",
+                                        "starterCode": "type ButtonProps = { href: string; onClick?: never } | { onClick: () => void; href?: never };\n\ndeclare function Button(props: ButtonProps): null;",
+                                        "hints": [
+                                            "One positive call for each branch.",
+                                            "One @ts-expect-error line passing both.",
+                                            "Also reject a call with neither."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Vitest: Testing types",
+                                            "url": "https://vitest.dev/guide/testing-types",
+                                            "license": "MIT"
+                                        },
+                                        {
+                                            "name": "TypeScript 3.9: @ts-expect-error",
+                                            "url": "https://www.typescriptlang.org/docs/handbook/release-notes/typescript-3-9.html",
+                                            "license": "Apache-2.0"
+                                        },
+                                        {
+                                            "name": "expect-type",
+                                            "url": "https://github.com/mmkal/expect-type",
+                                            "license": "Apache-2.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -398,48 +901,150 @@
                                     "level": "subsection",
                                     "title": "Sharding and Running Only Affected Tests",
                                     "parentId": "13.3.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A suite that takes forty minutes gets skipped, merged around or batched, and all three let regressions through. Two levers make it fast without deleting tests: run it in parallel on more machines, and run less of it when that is safe.\n\nSharding splits the files across CI jobs. Both Playwright and Vitest take --shard=1/4. Each job writes a blob report, and a final job merges them into one result and one coverage report. Balance matters, since the pipeline is as slow as its slowest shard. Playwright splits by file unless fullyParallel is true, when it can split by individual test. Sharding costs setup time on every machine, so beyond a point more shards add cost and no speed. Cache dependencies and browsers, and build the app once and share the artifact.\n\nSharding also exposes hidden coupling: tests that relied on running after each other, or on one shared database account, now fail. Give each worker its own data.\n\nAffected-only selection uses the dependency graph. vitest --changed origin/main runs test files whose import graph includes a changed file; Playwright has --only-changed; monorepo tools such as Nx and Turborepo select whole packages. Selection is a heuristic. Static imports cannot see a changed environment variable, a JSON fixture read from disk, a database migration, a CSS or configuration change, or a server your browser test calls. In end-to-end tests the application under test is not imported by the spec at all, so changed-file selection there mostly reflects edits to tests and helpers.\n\nSo use it for fast feedback on pull requests, and run the full suite on the main branch, on a schedule, or before release. Force a full run when lockfiles, build configuration or shared setup change. In CI, fetch enough Git history for the comparison, because a shallow clone has no base to diff against.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Sharded tests with one merged report",
+                                            "language": "bash",
+                                            "code": "# In each of four CI jobs, with SHARD set from 1 to 4\nnpx vitest run --shard=$SHARD/4 --reporter=blob\nnpx playwright test --shard=$SHARD/4 --reporter=blob\n\n# In a final job, after collecting the blob files\nnpx vitest run --merge-reports\nnpx playwright merge-reports --reporter html ./all-blob-reports"
+                                        },
+                                        {
+                                            "title": "Quick feedback on a pull request",
+                                            "language": "bash",
+                                            "code": "# The base commit must exist locally\ngit fetch origin main\nnpx vitest run --changed origin/main\n\n# Fall back to everything when shared configuration changed\nif ! git diff --quiet origin/main -- package-lock.json vite.config.ts; then\n    npx vitest run\nfi"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Trusting affected-only selection as the only gate: a configuration or data change breaks tests that were never run.",
+                                        "Adding shards without looking at the slowest one: one huge file sets the wall time.",
+                                        "Running against a shared account across shards: tests overwrite each other's data and look flaky."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Design a CI matrix for a 30 minute suite with a target of 8 minutes, stating what runs on pull requests and on main.",
+                                        "starterCode": "# jobs:\n#   test:\n#     strategy:\n#       matrix:\n#         shard: [1]",
+                                        "hints": [
+                                            "Measure setup time first.",
+                                            "Include a merge job that runs even when a shard fails.",
+                                            "Decide what forces a full run."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Playwright: Sharding",
+                                            "url": "https://playwright.dev/docs/test-sharding",
+                                            "license": "Apache-2.0"
+                                        },
+                                        {
+                                            "name": "Vitest: Running only affected tests",
+                                            "url": "https://vitest.dev/guide/recipes/affected-tests",
+                                            "license": "MIT"
+                                        },
+                                        {
+                                            "name": "Vitest: CLI",
+                                            "url": "https://vitest.dev/guide/cli",
+                                            "license": "MIT"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "13.3.2.1.2",
                                     "level": "subsection",
                                     "title": "Quarantining and Fixing Flaky Tests",
                                     "parentId": "13.3.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A flaky test passes and fails on the same code. Its damage is larger than the lost minutes: people learn to press rerun, and then a real failure gets rerun too.\n\nRetries are a detector, not a cure. Playwright marks a test that fails and then passes as flaky, and Vitest has a retry option. Keep retries low in CI, record every flaky result, and use --fail-on-flaky-tests on a scheduled run so they stay visible. A silent retry hides real race conditions that users will also hit.\n\nQuarantine is a controlled exception. Move the test out of the blocking set while still running it and collecting results, open a ticket with an owner and a date, and delete or fix it when the date passes. Without the date, quarantine is a slower form of deletion. Agree on this policy as a team; never quietly skip a test to get a build green.\n\nTo find causes, reproduce first: run it many times with --repeat-each, in random order, alone and with its neighbours, on a throttled CPU, and read the trace. The causes are few. Timing: a fixed sleep, or asserting before the UI settled; use assertions that retry, such as await expect(locator).toBeVisible, or findBy queries. Shared state: module caches, local storage, database rows, mocks not reset. Time and randomness: real dates, time zones, unseeded data. Network: a real third party call. Order: async work from one test finishing during the next, often shown by an act warning. And animation: a click lands while an element is still moving.\n\nSometimes the test is right and the product is wrong: a double submit, or a response arriving out of order. Before stabilising the test, ask whether a fast or slow user could see the same thing. A fix that adds waiting around a real bug converts a warning into a production incident.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "From a sleep to a condition",
+                                            "language": "ts",
+                                            "code": "import { expect, test } from \"@playwright/test\";\n\ntest(\"saves the profile\", async ({ page }) => {\n    await page.goto(\"/profile\");\n    await page.getByLabel(\"Name\").fill(\"Ana\");\n\n    // Register the wait before the action that triggers the request\n    const saved = page.waitForResponse((r) => r.url().endsWith(\"/api/profile\") && r.ok());\n    await page.getByRole(\"button\", { name: \"Save\" }).click();\n    await saved;\n\n    // Web-first assertions retry until they pass or time out\n    await expect(page.getByRole(\"status\")).toHaveText(\"Saved\");\n});"
+                                        },
+                                        {
+                                            "title": "Hunting a flake",
+                                            "language": "bash",
+                                            "code": "# Repeat one test with a trace for each failure\nnpx playwright test profile.spec.ts --repeat-each=50 --retries=0 --trace=retain-on-failure\n\n# Shuffle unit tests to expose order dependence\nnpx vitest run --sequence.shuffle"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "waitForTimeout to make a test pass: it is slow when the machine is fast and still fails when it is slow.",
+                                        "Retrying three times and ignoring the flaky label: intermittent product bugs ship.",
+                                        "Quarantine with no owner or date: the coverage is gone and nobody notices."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "This test fails one run in ten. Name the race and rewrite it without a timeout.",
+                                        "starterCode": "test(\"search\", async ({ page }) => {\n    await page.goto(\"/search\");\n    await page.getByRole(\"searchbox\").fill(\"rea\");\n    await page.waitForTimeout(300);\n    expect(await page.getByRole(\"listitem\").count()).toBe(3);\n});",
+                                        "hints": [
+                                            "count() reads once and does not retry.",
+                                            "toHaveCount retries.",
+                                            "Mock the search request if the data varies."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Playwright: Retries",
+                                            "url": "https://playwright.dev/docs/test-retries",
+                                            "license": "Apache-2.0"
+                                        },
+                                        {
+                                            "name": "Playwright: Auto-retrying assertions",
+                                            "url": "https://playwright.dev/docs/test-assertions",
+                                            "license": "Apache-2.0"
+                                        },
+                                        {
+                                            "name": "Vitest: retry",
+                                            "url": "https://vitest.dev/config/retry",
+                                            "license": "MIT"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "13.3.2.1.3",
                                     "level": "subsection",
                                     "title": "What Coverage Can and Cannot Tell",
                                     "parentId": "13.3.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Coverage records which code ran during tests. It does not record whether anything was checked. A test that renders a page and asserts nothing can produce high coverage and catch no bugs beyond crashes.\n\nKnow the metrics. Line and statement coverage say a line ran. Branch coverage says both sides of a condition ran, which is stricter and more useful, since bugs live in the else nobody tried. Function coverage says a function was called. In Vitest, the v8 provider uses the engine's own counters and istanbul instruments the code; configure include so that files with no test at all are counted, or the percentage flatters you.\n\nRead it as a map of what is certainly untested. An uncovered error handler in payment code is a finding. A covered one is only a maybe.\n\nTurning the number into a target invites gaming: snapshot everything, call functions without assertions, or exclude awkward files. A global threshold also lets a well covered utility folder pay for an untested checkout. Better rules are local: require coverage of changed lines in a pull request, set higher thresholds for critical modules, and ratchet the total so it may not fall.\n\nTo measure whether tests detect faults, use mutation testing. A tool such as Stryker changes the code, flipping a comparison or removing a call, and reruns the tests. A surviving mutant means behaviour changed and no test noticed. It is far slower than coverage, so run it on important modules or changed files, and accept that some mutants are equivalent to the original and cannot be killed.\n\nCoverage also cannot see missing code. A requirement nobody implemented, such as handling an empty cart, has no lines to mark red. That comes from reviewing behaviour against requirements, from production signals, and from turning every escaped bug into a test that fails without the fix.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Full coverage, missed bug",
+                                            "language": "ts",
+                                            "code": "export function discount(total: number, isMember: boolean): number {\n    // Intended: members get 10 percent from 100 upward\n    return isMember && total > 100 ? total * 0.9 : total;\n}\n\n// These two calls cover every line and both branches\nconsole.log(discount(200, true));\nconsole.log(discount(50, false));\n// The boundary is wrong and neither call shows it\nconsole.log(discount(100, true));",
+                                            "expectedOutput": "180\n50\n100",
+                                            "runnable": true
+                                        },
+                                        {
+                                            "title": "Coverage rules that resist gaming",
+                                            "language": "ts",
+                                            "code": "import { defineConfig } from \"vitest/config\";\n\nexport default defineConfig({\n    test: {\n        coverage: {\n            provider: \"v8\",\n            // Count files that no test imports\n            include: [\"src/**/*.{ts,tsx}\"],\n            thresholds: {\n                branches: 70,\n                \"src/payments/**\": { branches: 95 },\n            },\n        },\n    },\n});"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Setting a global percentage as the goal: people write assertion free tests to reach it.",
+                                        "Measuring only files that tests import: untested modules are invisible and the number is inflated.",
+                                        "Treating a covered line as verified: execution is not assertion."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write the boundary tests that would catch the discount bug, and say which mutant a mutation tool would report as surviving before they exist.",
+                                        "starterCode": "import { expect, test } from \"vitest\";\nimport { discount } from \"./discount\";\n\ntest(\"member discount\", () => {\n    expect(discount(200, true)).toBe(180);\n});",
+                                        "hints": [
+                                            "Test 99, 100 and 101.",
+                                            "Changing > to >= should make a test fail.",
+                                            "Test a non member at 200 too."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Vitest: Coverage",
+                                            "url": "https://vitest.dev/guide/coverage",
+                                            "license": "MIT"
+                                        },
+                                        {
+                                            "name": "Stryker Mutator documentation",
+                                            "url": "https://stryker-mutator.io/docs/",
+                                            "license": "Apache-2.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -471,48 +1076,152 @@
                                     "level": "subsection",
                                     "title": "Structured Client Logging",
                                     "parentId": "13.4.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "console.log helps the developer at their own desk. In production nobody can see it, so client logging means sending events somewhere you can search them.\n\nStructured logging records an event name plus fields, not a sentence. { event: \"checkout_failed\", orderId, status: 502, release } can be filtered, counted and alerted on; \"Checkout failed for order 17!\" needs a regular expression and breaks when someone edits the wording. Attach common context once: release, environment, route, a random session id, the trace id, and feature flag values, since \"which release and which flag\" is the first question in any incident.\n\nUse levels with meaning. Error means someone should look; warning means a degraded but handled case; info marks business events. If every failed request is an error, the level carries nothing.\n\nThe browser adds constraints a server does not have. Each log costs the user's bandwidth and your bill, so batch, sample the noisy levels, cap the queue and deduplicate loops, or one rendering bug sends millions of identical events. The page can be closed at any moment: flush when visibilitychange reports hidden, using navigator.sendBeacon or fetch with keepalive, both of which have a small size limit. Do not rely on unload events. The logger must never throw or log its own failures recursively.\n\nPrivacy is the sharpest edge. URLs carry tokens and emails, form values and error messages carry personal data. Send an allow list of fields rather than trying to scrub everything, strip query strings, never log credentials, and set retention. Under laws such as the GDPR, logs with identifiers are personal data.\n\nCapture errors from several sources: React's createRoot options onUncaughtError and onCaughtError for render errors, window error and unhandledrejection for the rest, since error boundaries do not catch event handler or async errors. Remember that the client is untrusted: anyone can post to the log endpoint, so rate limit it and never treat its contents as evidence for security decisions.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A small batching logger",
+                                            "language": "ts",
+                                            "code": "type Level = \"info\" | \"warn\" | \"error\";\ntype Fields = Record<string, string | number | boolean>;\n\nconst queue: object[] = [];\nconst context: Fields = { release: \"web@4.2.0\", session: crypto.randomUUID() };\n\nexport function log(level: Level, event: string, fields: Fields = {}) {\n    // A cap stops a render loop from flooding the backend\n    if (queue.length >= 100) return;\n    queue.push({ ...context, ...fields, level, event, route: location.pathname, at: Date.now() });\n    if (level === \"error\" || queue.length >= 20) flush();\n}\n\nexport function flush() {\n    if (queue.length === 0) return;\n    navigator.sendBeacon(\"/logs\", JSON.stringify(queue.splice(0)));\n}\n\ndocument.addEventListener(\"visibilitychange\", () => {\n    if (document.visibilityState === \"hidden\") flush();\n});"
+                                        },
+                                        {
+                                            "title": "Reporting errors React would only print",
+                                            "language": "tsx",
+                                            "code": "import { createRoot } from \"react-dom/client\";\n\nfunction report(kind: string, error: unknown, componentStack?: string) {\n    navigator.sendBeacon(\"/errors\", JSON.stringify({ kind, message: String(error), componentStack }));\n}\n\ncreateRoot(document.getElementById(\"root\")!, {\n    onUncaughtError: (error, info) => report(\"uncaught\", error, info.componentStack),\n    onCaughtError: (error, info) => report(\"caught\", error, info.componentStack),\n}).render(<h1>Shop</h1>);\n\nwindow.addEventListener(\"unhandledrejection\", (event) => report(\"rejection\", event.reason));"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Logging whole request objects or URLs: tokens and personal data end up in a system with wide access.",
+                                        "Flushing on unload: it often does not fire on mobile and blocks the back/forward cache.",
+                                        "No cap or deduplication: one loop creates a traffic spike and a large bill."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Add deduplication that sends one event with a count when the same error repeats within ten seconds.",
+                                        "starterCode": "export function logError(message: string) {\n    navigator.sendBeacon(\"/errors\", message);\n}",
+                                        "hints": [
+                                            "Key a Map by the message and first stack line.",
+                                            "Send after the window closes, or when the page hides.",
+                                            "Bound the size of the Map."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "react.dev: createRoot error options",
+                                            "url": "https://react.dev/reference/react-dom/client/createRoot",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "Navigator.sendBeacon",
+                                            "url": "https://developer.mozilla.org/en-US/docs/Web/API/Navigator/sendBeacon",
+                                            "license": "CC BY-SA 2.5"
+                                        },
+                                        {
+                                            "name": "visibilitychange event",
+                                            "url": "https://developer.mozilla.org/en-US/docs/Web/API/Document/visibilitychange_event",
+                                            "license": "CC BY-SA 2.5"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "13.4.1.1.2",
                                     "level": "subsection",
                                     "title": "Tracing from Browser to Server",
                                     "parentId": "13.4.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "\"The save button is slow\" could be the browser, the network, the gateway, a service or a query. Distributed tracing answers which by following one operation across all of them.\n\nA trace is a tree of spans, each with a name, start, duration and attributes. To join spans from different machines, the context travels with the request. The W3C Trace Context standard defines the traceparent header: a version, a 32 hex character trace id, a 16 character parent span id and flags, including whether the trace is sampled. The browser creates a span for the fetch, sends the header, and the server continues the same trace.\n\nOpenTelemetry is the vendor neutral standard for producing this data. Its server SDKs are mature, but its documentation describes browser instrumentation as experimental and mostly unspecified, so expect package changes, weigh bundle size, and consider a vendor SDK that speaks the same headers.\n\nTwo practical traps. Cross-origin requests: adding a custom header triggers a CORS preflight, and the server must allow traceparent in Access-Control-Allow-Headers. Propagate only to your own origins with an allow list, or you leak ids to third parties and break their requests. Sampling: recording every trace is expensive, so decide at the head with a ratio and let services follow the flag, or use tail sampling in a collector to keep the errors and slow traces.\n\nContext inside the browser is harder than on a server, because one JavaScript thread interleaves many operations and async context is lost across await without help. That is why frontend setups use zone based or manual context. Instrument the few journeys that matter, naming spans after user actions, not components.\n\nPut the trace id into client logs and error reports. That single field turns \"a user saw an error at about two\" into the exact server request. Never export directly to an open collector with secrets in the client, and do not put personal data in span attributes or baggage.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Tracing fetch calls with OpenTelemetry",
+                                            "language": "ts",
+                                            "code": "import { OTLPTraceExporter } from \"@opentelemetry/exporter-trace-otlp-http\";\nimport { registerInstrumentations } from \"@opentelemetry/instrumentation\";\nimport { FetchInstrumentation } from \"@opentelemetry/instrumentation-fetch\";\nimport { BatchSpanProcessor, WebTracerProvider } from \"@opentelemetry/sdk-trace-web\";\n\nconst provider = new WebTracerProvider({\n    // The collector endpoint is your own, so no secret ships to the browser\n    spanProcessors: [new BatchSpanProcessor(new OTLPTraceExporter({ url: \"/otel/v1/traces\" }))],\n});\nprovider.register();\n\nregisterInstrumentations({\n    instrumentations: [\n        new FetchInstrumentation({\n            // Send trace headers to your API only\n            propagateTraceHeaderCorsUrls: [/^https:\\/\\/api\\.example\\.com\\//],\n        }),\n    ],\n});"
+                                        },
+                                        {
+                                            "title": "Reading a traceparent header",
+                                            "language": "ts",
+                                            "code": "const header = \"00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01\";\nconst [version, traceId = \"\", parentId = \"\", flags = \"00\"] = header.split(\"-\");\n\nconsole.log(version, traceId.length, parentId.length);\nconsole.log((parseInt(flags, 16) & 1) === 1 ? \"sampled\" : \"not sampled\");",
+                                            "expectedOutput": "00 32 16\nsampled",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Propagating headers to every origin: third party requests start failing their CORS preflight.",
+                                        "Forgetting Access-Control-Allow-Headers for traceparent on your own API: requests break when tracing is enabled.",
+                                        "Exporting every span from every user: cost and noise grow without better answers."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Add a manual span around a multi step upload, with attributes for size and outcome, recording errors.",
+                                        "starterCode": "import { trace } from \"@opentelemetry/api\";\n\nexport async function upload(file: File) {\n    const tracer = trace.getTracer(\"web\");\n    await fetch(\"/upload\", { method: \"POST\", body: file });\n    return tracer;\n}",
+                                        "hints": [
+                                            "startActiveSpan ends nothing for you: call span.end in finally.",
+                                            "recordException and setStatus on failure.",
+                                            "Do not record the file name if it may be personal."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "W3C Trace Context",
+                                            "url": "https://www.w3.org/TR/trace-context/",
+                                            "license": "W3C Document License"
+                                        },
+                                        {
+                                            "name": "OpenTelemetry: Browser getting started",
+                                            "url": "https://opentelemetry.io/docs/languages/js/getting-started/browser/",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "OpenTelemetry: Fetch instrumentation",
+                                            "url": "https://github.com/open-telemetry/opentelemetry-js/tree/main/experimental/packages/opentelemetry-instrumentation-fetch",
+                                            "license": "Apache-2.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "13.4.1.1.3",
                                     "level": "subsection",
                                     "title": "Real User Monitoring",
                                     "parentId": "13.4.1.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Lab tools such as Lighthouse measure one scripted load on one machine. Real user monitoring (RUM) measures what your actual visitors get, on their devices and networks. You need both: the lab to debug and prevent regressions, the field to know what is true.\n\nThe Core Web Vitals are Largest Contentful Paint for loading (good at 2.5 seconds or less), Interaction to Next Paint for responsiveness (200 ms or less) and Cumulative Layout Shift for visual stability (0.1 or less). They are judged at the 75th percentile, per device class. Averages hide the slow tail, and mixing phones with desktops hides the phones.\n\nThe web-vitals library collects them correctly, which is harder than it looks: CLS and INP can change for as long as the page lives, so a value is final only when the page is hidden. Its attribution build says which element was the LCP, or which interaction was slow and where its time went: input delay, processing or presentation. That turns a number into a fix.\n\nSingle page apps have a gap. The classic metrics belong to the document load, so client side route changes are not separate pages. Browsers have been adding soft navigation detection, which web-vitals can report behind an option in recent Chromium, but support is not universal. Record your own timings for key journeys with performance.mark and measure, and tag every sample with route and release.\n\nField data is noisy and biased. Not all metrics exist in all browsers, ad blockers drop beacons, and a new marketing campaign can change the audience and therefore the numbers without any code change. Compare the same segments, look at distributions, and watch a release against its predecessor. Sample if volume is high, but decide per session so that a session's metrics stay together.\n\nAdd business signals too: rage clicks, failed submits, abandoned checkouts. A page can meet every vital and still not work.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Collecting vitals with attribution",
+                                            "language": "ts",
+                                            "code": "import { onCLS, onINP, onLCP, type MetricWithAttribution } from \"web-vitals/attribution\";\n\nfunction send(metric: MetricWithAttribution) {\n    const body = JSON.stringify({\n        name: metric.name,\n        value: metric.value,\n        rating: metric.rating,\n        id: metric.id,\n        route: location.pathname,\n        release: \"web@4.2.0\",\n    });\n    navigator.sendBeacon(\"/rum\", body);\n}\n\nonLCP(send);\nonCLS(send);\nonINP((metric) => {\n    // Which element was slow, for debugging\n    console.log(metric.attribution.interactionTarget);\n    send(metric);\n});"
+                                        },
+                                        {
+                                            "title": "The 75th percentile, not the average",
+                                            "language": "ts",
+                                            "code": "const samples = [120, 130, 140, 150, 160, 170, 900, 1200];\nconst sorted = [...samples].sort((a, b) => a - b);\n\nconsole.log(sorted[Math.ceil(0.75 * sorted.length) - 1]);\nconsole.log(samples.reduce((a, b) => a + b) / samples.length);",
+                                            "expectedOutput": "170\n371.25",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Reporting averages: a few very slow users or many fast ones distort the picture.",
+                                        "Sending CLS or INP once at load: the values are far lower than what users experienced.",
+                                        "Comparing this week with last across a changed audience and blaming the release."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Define RUM events for a search journey from keystroke to rendered results, with fields that let you find which release made it slower.",
+                                        "starterCode": "performance.mark(\"search:start\");\n// ... results rendered\nperformance.measure(\"search\", \"search:start\");",
+                                        "hints": [
+                                            "Mark the end after the results paint.",
+                                            "Include route, release and device class.",
+                                            "Report percentiles."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "web.dev: Web Vitals",
+                                            "url": "https://web.dev/articles/vitals",
+                                            "license": "CC BY 4.0"
+                                        },
+                                        {
+                                            "name": "web-vitals library",
+                                            "url": "https://github.com/GoogleChrome/web-vitals",
+                                            "license": "Apache-2.0"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -527,32 +1236,94 @@
                                     "level": "subsection",
                                     "title": "Source Maps and Release Tracking",
                                     "parentId": "13.4.1.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A production stack trace reads index-a8f3.js:1:48213. A source map translates that position back to your file, line and original name, and without it an error report is nearly useless.\n\nA map contains paths, names and usually the original source. Serving it publicly hands readers your code with comments. That is not a security hole by itself, since the bundle is already public, but many teams prefer not to. The common pattern is to generate hidden source maps, which omit the sourceMappingURL comment, upload them to the error tracker during the build, and delete them before deployment. Check your plugin's defaults: the Sentry Vite plugin removes maps it enabled itself, but if you set build.sourcemap yourself they stay in the output unless you configure deletion.\n\nThe map must match the exact bundle. Rebuilding the same commit can change positions, so upload the maps from the build you ship. Debug IDs, an identifier injected into both the file and its map, let tools pair them without depending on URLs; the major trackers support them.\n\nA release identifier, usually the commit hash, ties everything together. Put it in every error, log and metric. Then you can ask which release introduced an error, whether it affects all users or one browser, and whether the rollback fixed it. Register the release and deployment time so graphs can show them.\n\nUsers keep old tabs open for days, so old bundles keep reporting and old maps must be retained. Those tabs also request chunks that a new deploy removed, which fails a lazy import: keep previous assets available, and handle the failure by offering a reload.\n\nMake error reports actionable. Group by cause, not message text containing ids; keep the component stack and the trail of recent actions; filter noise from browser extensions and bots; and give each group an owner. An error tracker with ten thousand unread groups is a second log nobody reads.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Uploading hidden maps at build time",
+                                            "language": "ts",
+                                            "code": "import { sentryVitePlugin } from \"@sentry/vite-plugin\";\nimport { defineConfig } from \"vite\";\n\nexport default defineConfig({\n    // Maps are written, but the bundle does not point to them\n    build: { sourcemap: \"hidden\" },\n    plugins: [\n        sentryVitePlugin({\n            org: \"acme\",\n            project: \"web\",\n            authToken: process.env.SENTRY_AUTH_TOKEN,\n            release: { name: process.env.GIT_SHA },\n            sourcemaps: { filesToDeleteAfterUpload: \"dist/**/*.map\" },\n        }),\n    ],\n});"
+                                        },
+                                        {
+                                            "title": "Recovering from a chunk that no longer exists",
+                                            "language": "ts",
+                                            "code": "// Vite fires this when a preload or lazy chunk cannot be fetched\nwindow.addEventListener(\"vite:preloadError\", (event) => {\n    const last = Number(sessionStorage.getItem(\"chunk-reload\") ?? 0);\n    // Reload at most once a minute to avoid a loop\n    if (Date.now() - last < 60_000) return;\n    sessionStorage.setItem(\"chunk-reload\", String(Date.now()));\n    event.preventDefault();\n    location.reload();\n});"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Deploying map files by accident: the original source is readable by anyone who asks for them.",
+                                        "Uploading maps from a second build: stack traces point at wrong lines.",
+                                        "Deleting old assets on deploy: open tabs fail on their next lazy route."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write the CI steps that build once, upload maps under the commit hash, verify no .map file remains, then deploy.",
+                                        "starterCode": "npm run build\n# TODO: upload, verify, deploy",
+                                        "hints": [
+                                            "Use the same GIT_SHA for the build and the release.",
+                                            "find dist -name '*.map' should print nothing.",
+                                            "Keep the previous release's assets."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Sentry: Vite source maps",
+                                            "url": "https://docs.sentry.io/platforms/javascript/sourcemaps/uploading/vite",
+                                            "license": "FSL-1.1-Apache-2.0"
+                                        },
+                                        {
+                                            "name": "Vite: Load error handling",
+                                            "url": "https://vite.dev/guide/build#load-error-handling",
+                                            "license": "MIT"
+                                        },
+                                        {
+                                            "name": "ECMA-426: Source map format",
+                                            "url": "https://tc39.es/ecma426/",
+                                            "license": "Ecma text copyright policy"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "13.4.1.2.2",
                                     "level": "subsection",
                                     "title": "Alerting Without Noise",
                                     "parentId": "13.4.1.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "An alert is a request to interrupt a person. If it does not need action now, it should be a ticket or a chart. Teams that page on everything teach people to ignore pages, including the one that matters.\n\nAlert on symptoms users feel, not on causes. \"Checkout success fell below target\" is actionable whatever broke; \"CPU at 80 percent\" may mean nothing. For front ends, good symptoms are the error free session rate, success of key journeys, Core Web Vitals percentiles, and traffic itself, because a blank page sends no errors. A sudden fall in events is one of the most important alerts you can have.\n\nState a service level indicator and objective: for example, 99.5 percent of checkout attempts succeed over 30 days. The remaining 0.5 percent is the error budget. Alerting on the burn rate, how fast the budget is being spent, catches both a sharp outage and a slow leak. Google's SRE workbook recommends combining a long and a short window, so the alert needs sustained trouble and also stops soon after recovery. A burn rate of 14.4 over one hour spends 2 percent of a 30 day budget.\n\nUse rates with a minimum volume, not raw counts. Ten errors is an outage at night and noise at noon; a rate over three requests is meaningless. Compare with the same time last week where traffic is seasonal.\n\nClient errors are unusually noisy: extensions, bots, old browsers and flaky networks. Filter them before alerting and alert on new or sharply rising error groups after a release, when the signal is clearest.\n\nEvery alert should name the user impact, the start time, the release, a dashboard and a runbook with first steps. Review alerts regularly: if one fired and nobody did anything, change its threshold, downgrade it or delete it. If an incident was found by a customer, add or fix an alert.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Multi-window burn rate",
+                                            "language": "ts",
+                                            "code": "const slo = 0.995;\n\n// How many times faster than allowed the budget is being spent\nconst burnRate = (failed: number, total: number) => failed / total / (1 - slo);\n\ntype Window = { failed: number; total: number };\n\nexport function shouldPage(hour: Window, fiveMinutes: Window): boolean {\n    if (hour.total < 100) return false;\n    return burnRate(hour.failed, hour.total) > 14.4 && burnRate(fiveMinutes.failed, fiveMinutes.total) > 14.4;\n}\n\nconsole.log(shouldPage({ failed: 90, total: 1000 }, { failed: 10, total: 100 }));\nconsole.log(shouldPage({ failed: 90, total: 1000 }, { failed: 0, total: 100 }));",
+                                            "expectedOutput": "true\nfalse",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Alerting on raw error counts: it fires with traffic peaks and stays silent at quiet hours.",
+                                        "Having no alert on missing data: a broken script sends nothing and everything looks green.",
+                                        "Keeping alerts that are routinely acknowledged and ignored: real pages are ignored with them."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Define an SLI, SLO and two alerts (page and ticket) for a login flow.",
+                                        "starterCode": "// SLI: successful logins / attempted logins\n// SLO: ...",
+                                        "hints": [
+                                            "Decide whether wrong passwords count as failures.",
+                                            "Use a longer window and lower burn rate for the ticket.",
+                                            "Add a traffic drop alert."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Google SRE Workbook: Alerting on SLOs",
+                                            "url": "https://sre.google/workbook/alerting-on-slos/",
+                                            "license": "CC BY-NC-ND 4.0"
+                                        },
+                                        {
+                                            "name": "Google SRE Book: Monitoring distributed systems",
+                                            "url": "https://sre.google/sre-book/monitoring-distributed-systems/",
+                                            "license": "CC BY-NC-ND 4.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
@@ -575,32 +1346,84 @@
                                     "level": "subsection",
                                     "title": "Feature Flags",
                                     "parentId": "13.4.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A feature flag is a runtime decision about which code path runs. It separates deploying code from releasing a feature, so unfinished work can merge to main dark and a release becomes a configuration change that can be reversed in seconds.\n\nFlags have different purposes and lifetimes, and mixing them causes trouble. A release flag hides unfinished work and should die within weeks. An experiment flag assigns cohorts for measurement. An operational flag, or kill switch, turns off a costly or risky feature. A permission flag encodes entitlements and may live forever. Give each an owner and, for short lived ones, a removal date.\n\nA client flag is not access control. The bundle contains the hidden feature and anyone can force the value, so the server must enforce what a user may do. Unreleased names in a bundle also leak plans.\n\nEvaluation needs care. The app may render before flags arrive, so choose a safe default, which should be the old behaviour, and decide whether to wait, show a placeholder or render the default. Changing from default to real value causes flicker and can remount subtrees. Server rendering should evaluate on the server and pass the same values to the client. Keep a value stable for a session or a journey, so checkout does not change shape halfway.\n\nOpenFeature is a vendor neutral API with a React SDK: a provider plugs in your flag service, hooks such as useBooleanFlagValue read values with a required default, and a test provider sets values in tests.\n\nEach flag doubles the paths through a piece of code. You cannot test all combinations, so test the current production set and the intended next one, keep flags independent, and branch in one place rather than scattering checks. Stale flags are real risk: an old one flipped by accident runs code nobody has exercised for a year. Delete the flag and the losing branch together.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Flags through OpenFeature",
+                                            "language": "tsx",
+                                            "code": "import { OpenFeatureProvider, useBooleanFlagValue } from \"@openfeature/react-sdk\";\nimport { InMemoryProvider, OpenFeature } from \"@openfeature/web-sdk\";\n\nOpenFeature.setProvider(\n    new InMemoryProvider({\n        \"new-checkout\": { disabled: false, variants: { on: true, off: false }, defaultVariant: \"off\" },\n    }),\n);\n\nfunction Checkout() {\n    // The default is the old, proven path\n    const useNew = useBooleanFlagValue(\"new-checkout\", false);\n    return useNew ? <p>New checkout</p> : <p>Classic checkout</p>;\n}\n\nexport function App() {\n    return (\n        <OpenFeatureProvider>\n            <Checkout />\n        </OpenFeatureProvider>\n    );\n}"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Using a client flag to protect paid or admin features: anyone can enable them in the browser.",
+                                        "Defaulting to the new behaviour: when the flag service is down, everyone gets the untested path.",
+                                        "Never removing flags: dead branches accumulate and an accidental toggle runs stale code."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Write a typed useFlag over a list of known flags so that a typo or a removed flag is a compile error.",
+                                        "starterCode": "const flags = {\n    \"new-checkout\": false,\n    \"beta-search\": false,\n};\n\nexport function useFlag(name: string): boolean {\n    return false;\n}",
+                                        "hints": [
+                                            "Use keyof typeof flags.",
+                                            "Take the default from the same object.",
+                                            "Removing a key should surface every use."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "OpenFeature: React SDK",
+                                            "url": "https://openfeature.dev/docs/reference/sdks/client/web/react",
+                                            "license": "Apache-2.0"
+                                        },
+                                        {
+                                            "name": "OpenFeature: Flag evaluation specification",
+                                            "url": "https://openfeature.dev/specification/sections/flag-evaluation",
+                                            "license": "Apache-2.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "13.4.2.1.2",
                                     "level": "subsection",
                                     "title": "Gradual Rollouts and Kill Switches",
                                     "parentId": "13.4.2.1",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "Releasing to everyone at once means every bug reaches everyone at once. A gradual rollout limits who is exposed while you watch: internal users, then 1 percent, 10, 50 and 100, with a pause and a check at each step.\n\nAssignment must be sticky. Hash a stable user id together with the flag name into a bucket from 0 to 99, and enable the feature when the bucket is below the percentage. The same user then keeps the same experience, raising the percentage only adds users, and including the flag name stops the same unlucky 1 percent getting every experiment. Choose the unit deliberately: per user for consistency, per organisation when colleagues must see the same product.\n\nA rollout without a comparison is theatre. Decide beforehand which metrics must hold, such as error rate, journey success and INP, compare the exposed group with the unexposed one over the same period, and tag telemetry with the flag value. Remember that 1 percent of low traffic may produce too few events to see anything.\n\nTwo mechanisms limit different things. A flag rollout controls behaviour inside a deployed build. A canary or blue-green deployment controls which build users get, and also catches problems flags cannot, such as a crash at startup. Static front ends need care: keep HTML and assets from the two versions compatible and available.\n\nA kill switch is the fast exit: one flag that disables a feature or a third party dependency without a deploy. It only helps if the client learns of the change, so refresh flags while the app is open; if the switch is tested, so exercise the off path; and if the off state is a real working experience rather than a blank area.\n\nRoll back what you can, but remember data. If the new path wrote a new format, turning it off must not leave the old path unable to read it. Make data and API changes compatible in both directions first, then release.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "Deterministic percentage bucketing",
+                                            "language": "ts",
+                                            "code": "// FNV-1a: small, stable across machines and not for security\nfunction hash(text: string): number {\n    let h = 0x811c9dc5;\n    for (let i = 0; i < text.length; i++) {\n        h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);\n    }\n    return h >>> 0;\n}\n\nexport function isEnabled(flag: string, userId: string, percent: number): boolean {\n    return hash(`${flag}:${userId}`) % 100 < percent;\n}\n\nconst users = Array.from({ length: 1000 }, (_, i) => `user-${i}`);\nconst at10 = users.filter((u) => isEnabled(\"new-checkout\", u, 10));\n\n// Raising the percentage never removes anyone\nconsole.log(at10.every((u) => isEnabled(\"new-checkout\", u, 50)));\nconsole.log(users.every((u) => isEnabled(\"new-checkout\", u, 100)));",
+                                            "expectedOutput": "true\ntrue",
+                                            "runnable": true
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Using Math.random on each load: users flip between versions and metrics cannot be attributed.",
+                                        "A kill switch read only at startup: open tabs keep running the broken feature for hours.",
+                                        "Rolling back code after the new path wrote data the old code cannot read."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Plan a rollout for a new payment form: stages, guard metrics, stop conditions and the rollback path.",
+                                        "starterCode": "// Stage 1: internal users\n// Guard metric: ...",
+                                        "hints": [
+                                            "State numbers that stop the rollout.",
+                                            "Say how long each stage lasts and why.",
+                                            "Check data compatibility before stage 1."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Google SRE Workbook: Canarying releases",
+                                            "url": "https://sre.google/workbook/canarying-releases/",
+                                            "license": "CC BY-NC-ND 4.0"
+                                        },
+                                        {
+                                            "name": "OpenFeature: React SDK",
+                                            "url": "https://openfeature.dev/docs/reference/sdks/client/web/react",
+                                            "license": "Apache-2.0"
+                                        }
+                                    ]
                                 }
                             ]
                         },
@@ -615,32 +1438,92 @@
                                     "level": "subsection",
                                     "title": "Debugging a Production Incident",
                                     "parentId": "13.4.2.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "In an incident, the first goal is to stop the harm, not to understand it. Roll back the release, turn off the flag or route around the dependency, then investigate with the pressure off. Debugging forward while users fail is a choice to extend the outage.\n\nBefore acting, take a minute to scope it: who is affected, since when, which journeys, which browsers, regions and releases. The pattern narrows the cause. A start time that matches a deploy or flag change points at the change. One browser suggests a missing API or a browser update. One region suggests a CDN or network. Everything at once suggests a dependency, a certificate or an expired key. No front end change does not mean no change: APIs, content, third party scripts and browsers all move without your deploy.\n\nSay it out loud early. Declare the incident, name one person to coordinate who does not also do the debugging, keep a timestamped log of what was seen and tried, and post short updates on a schedule. Change one thing at a time, or you will not know what helped.\n\nThen investigate from evidence. Start with the error tracker grouped by release, follow the trace id into server logs, check real user metrics and the network panel, and reproduce with the same build, user data and flags. For front end failures, look at caches: a stale service worker or HTML that references deleted chunks produces errors only for some users. Form one hypothesis, say what you expect to see if it is true, and test it.\n\nAfter mitigation, verify with the same signal that showed the problem, not with your own browser. Watch for a second wave as caches expire and queued requests retry. Preserve logs and timeline for the review, and write down what you still do not know.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A support build of context for a bug report",
+                                            "language": "ts",
+                                            "code": "export function diagnostics() {\n    return {\n        release: document.querySelector<HTMLMetaElement>('meta[name=\"release\"]')?.content ?? \"unknown\",\n        url: location.origin + location.pathname,\n        userAgent: navigator.userAgent,\n        language: navigator.language,\n        online: navigator.onLine,\n        // A service worker can serve an old build\n        controlledByWorker: Boolean(navigator.serviceWorker?.controller),\n        at: new Date().toISOString(),\n    };\n}"
+                                        },
+                                        {
+                                            "title": "Finding the change that broke it",
+                                            "language": "bash",
+                                            "code": "# What shipped between the last good and first bad release\ngit log --oneline v4.1.0..v4.2.0\n\n# Let Git search the range with a failing test\ngit bisect start v4.2.0 v4.1.0\ngit bisect run npx vitest run checkout.test.ts"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Investigating the root cause before mitigating: users stay broken while you read code.",
+                                        "Several people changing things at once without telling each other: cause and effect are lost.",
+                                        "Declaring recovery because it works on your machine: cached clients and one region may still fail."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Errors rise 20 minutes after a deploy, only on iOS Safari. Write your first five actions in order.",
+                                        "starterCode": "// 1.\n// 2.",
+                                        "hints": [
+                                            "Scope and mitigate before debugging.",
+                                            "Think about what Safari lacks that your build may now use.",
+                                            "Say how you will confirm recovery."
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Google SRE Book: Managing incidents",
+                                            "url": "https://sre.google/sre-book/managing-incidents/",
+                                            "license": "CC BY-NC-ND 4.0"
+                                        },
+                                        {
+                                            "name": "Google SRE Book: Effective troubleshooting",
+                                            "url": "https://sre.google/sre-book/effective-troubleshooting/",
+                                            "license": "CC BY-NC-ND 4.0"
+                                        },
+                                        {
+                                            "name": "Git: git-bisect",
+                                            "url": "https://git-scm.com/docs/git-bisect",
+                                            "license": "GPL-2.0"
+                                        }
+                                    ]
                                 },
                                 {
                                     "id": "13.4.2.2.2",
                                     "level": "subsection",
                                     "title": "Blameless Postmortems",
                                     "parentId": "13.4.2.2",
-                                    "explanation": "",
-                                    "codeExamples": [],
-                                    "pitfalls": [],
+                                    "explanation": "A postmortem turns an incident into a change in the system. Blameless means it asks how the situation made the mistake possible and reasonable at the time, not who was careless. The reason is practical: people who fear punishment hide the details you most need, and replacing the person leaves the trap in place for the next one.\n\nBlameless does not mean without accountability. Actions have owners and dates, and the team is accountable for doing them.\n\nWrite a short, factual document: summary; impact in user terms, with numbers; a timeline with times and sources; how it was detected; contributing factors; what went well and badly, including where you were lucky; and actions. Avoid a single \"root cause\". Incidents usually need several conditions: a bug, a test that could not see it, a rollout with no guard metric and an alert that did not fire. Hindsight makes the right choice look obvious, so describe what the responders could see when they decided. Keep asking how: how did this reach production, how would we notice sooner, how could recovery be faster?\n\nChoose few actions and make them strong. \"Be more careful\" and \"add a checklist item\" rely on memory. Prefer changes that make the failure impossible or automatic to catch: a type that rules out the state, a lint rule, a canary with automatic rollback, a kill switch, an alert on the symptom. Weigh each against its cost, and track them in the same backlog as features, or they will be postponed forever.\n\nDecide in advance which events need a postmortem, for example user visible impact beyond a threshold, data loss, or a near miss worth learning from, so that writing one is normal rather than an accusation. Share it widely, review it with the people involved, and look across several for recurring themes: three incidents from unguarded releases say more than any one of them.",
+                                    "codeExamples": [
+                                        {
+                                            "title": "A regression test that records the incident",
+                                            "language": "ts",
+                                            "code": "import { expect, test } from \"vitest\";\n\nexport function total(items: { price: number }[] | null): number {\n    // The API sends null, not [], for an empty cart\n    return (items ?? []).reduce((sum, item) => sum + item.price, 0);\n}\n\n// Named after the postmortem so the reason is not lost\ntest(\"PM-2026-014: empty cart from the API does not crash checkout\", () => {\n    expect(total(null)).toBe(0);\n});"
+                                        }
+                                    ],
+                                    "pitfalls": [
+                                        "Stopping at \"human error\": nothing changes and the same trap catches someone else.",
+                                        "Listing fifteen actions with no owners: none get done.",
+                                        "Writing the timeline from memory days later: the order of events and what people knew is wrong."
+                                    ],
                                     "exercise": {
-                                        "prompt": "",
-                                        "starterCode": "",
-                                        "hints": []
+                                        "prompt": "Rewrite this finding as contributing factors and two strong actions: \"A developer forgot to handle null and broke checkout.\"",
+                                        "starterCode": "// Contributing factors:\n// Actions (owner, date):",
+                                        "hints": [
+                                            "Why did the types not say it could be null?",
+                                            "Why did tests and rollout not catch it?",
+                                            "Why did detection take as long as it did?"
+                                        ]
                                     },
                                     "quiz": [],
-                                    "sources": []
+                                    "sources": [
+                                        {
+                                            "name": "Google SRE Book: Postmortem culture",
+                                            "url": "https://sre.google/sre-book/postmortem-culture/",
+                                            "license": "CC BY-NC-ND 4.0"
+                                        },
+                                        {
+                                            "name": "PagerDuty: Postmortem process",
+                                            "url": "https://response.pagerduty.com/after/post_mortem_process/",
+                                            "license": "Apache-2.0"
+                                        }
+                                    ]
                                 }
                             ]
                         }
