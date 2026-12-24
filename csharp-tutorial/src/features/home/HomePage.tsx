@@ -1,14 +1,11 @@
 import "./home.css";
 import { TUTORIALS, tutorialUrl } from "../../app/tutorials";
 import { AppVersion } from "../../components/AppVersion";
-import { OptionsDialog } from "../options/OptionsDialog";
+import { OptionsButton } from "../options/OptionsButton";
 import { useApplyFontSettings } from "../settings/useApplyFontSettings";
-import { useState } from "react";
 
 /** The front page: pick a tutorial. */
 export function HomePage() {
-    const [optionsOpen, setOptionsOpen] = useState(false);
-
     useApplyFontSettings();
 
     return (
@@ -19,12 +16,9 @@ export function HomePage() {
                     <AppVersion />
                 </div>
                 <nav className="app-header-links" aria-label="App">
-                    <button type="button" className="link-button" aria-haspopup="dialog" onClick={() => setOptionsOpen(true)}>
-                        Options
-                    </button>
+                    <OptionsButton />
                 </nav>
             </header>
-            <OptionsDialog open={optionsOpen} onClose={() => setOptionsOpen(false)} />
             <main className="home">
                 <h2>Choose a tutorial</h2>
                 <ul className="tutorial-list">

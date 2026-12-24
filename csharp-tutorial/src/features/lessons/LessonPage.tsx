@@ -19,7 +19,7 @@ import { TopicTypes } from "./TopicTypes";
 import { topicTypes } from "./topicTypes";
 import { useKeepPlace } from "./useKeepPlace";
 import { useScrollSpy } from "./useScrollSpy";
-import { useEffect, useRef } from "react";
+import { useDeferredValue, useEffect, useRef } from "react";
 
 interface NodeProps {
     node: ContentNode;
@@ -50,7 +50,10 @@ function NodeView({ node, types, onPick }: NodeProps) {
 export function LessonPage({ onPick }: { onPick: () => void }) {
     const dispatch = useAppDispatch();
     const selected = useAppSelector(selectSelectedPage);
-    const entry = useAppSelector((state) => (selected ? selectModuleEntry(state, selected.module.id) : undefined));
+    const loaded = useAppSelector((state) => (selected ? selectModuleEntry(state, selected.module.id) : undefined));
+    // A module that has just arrived is rendered in slices, so that building its first page doesn't freeze the phone.
+    const rendered = useDeferredValue(loaded);
+    const entry = rendered === loaded ? loaded : undefined;
     const selectedNodeId = useAppSelector((state) => state.curriculum.selectedNodeId);
     const navigationCount = useAppSelector((state) => state.curriculum.navigationCount);
     const restore = useAppSelector((state) => state.curriculum.restore);

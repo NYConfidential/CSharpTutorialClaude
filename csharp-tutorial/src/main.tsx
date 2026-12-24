@@ -12,6 +12,15 @@ import { Provider } from "react-redux";
 document.title = onFrontPage ? "Tutorials" : tutorial.title;
 watchForUpdate();
 
+// After a new deploy, a part of the app that was not loaded yet is gone from the server: load the new version instead.
+// Once only, so that a device that is offline isn't reloaded over and over.
+window.addEventListener("vite:preloadError", () => {
+    if (!sessionStorage.getItem("tutorial:reloaded")) {
+        sessionStorage.setItem("tutorial:reloaded", "1");
+        window.location.reload();
+    }
+});
+
 createRoot(document.getElementById("root")!).render(
     <StrictMode>
         <Provider store={store}>{onFrontPage ? <HomePage /> : <App />}</Provider>

@@ -1,4 +1,5 @@
 import { tutorial } from "../../app/tutorials";
+import { breakable } from "../../components/breakable";
 import type { SubsectionNode, TypeDeclaration } from "../../types/lesson";
 import { useHasTopicPractice } from "../assessments/hasTopicPractice";
 import { SectionPractice } from "../assessments/SectionPractice";
@@ -47,7 +48,7 @@ export function SubsectionView({ node, topicTypes, onPick }: Props) {
                 className="type-link"
                 onClick={(event) => visitType(declaration, node.id, event.currentTarget, member)}
             >
-                {text}
+                {breakable(text)}
             </button>
         );
     }

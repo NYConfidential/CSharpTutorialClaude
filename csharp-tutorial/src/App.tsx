@@ -11,7 +11,7 @@ import { STACKED_QUERY, useSidebarOpen, useSidebarWidth } from "./features/layou
 import { LessonPage } from "./features/lessons/LessonPage";
 import { menuClosed } from "./features/navigation/history";
 import { useNavigationHistory } from "./features/navigation/useNavigationHistory";
-import { OptionsDialog } from "./features/options/OptionsDialog";
+import { OptionsButton } from "./features/options/OptionsButton";
 import { RefBack } from "./features/refs/RefBack";
 import { SEARCH_INPUT_ID } from "./features/search/SearchPanel";
 import { searchClosed, searchOpened } from "./features/search/searchSlice";
@@ -26,7 +26,6 @@ function App() {
     const [sidebarWidth, setSidebarWidth] = useSidebarWidth();
     const [sidebarOpen, setSidebarOpen] = useSidebarOpen();
     const showingAssessment = useAppSelector((state) => state.curriculum.selectedAssessment !== null);
-    const [optionsOpen, setOptionsOpen] = useState(false);
     const searchOpen = useAppSelector((state) => state.search.open);
     const revealCount = useAppSelector((state) => state.curriculum.revealCount);
     const [seenReveal, setSeenReveal] = useState(revealCount);
@@ -161,13 +160,13 @@ function App() {
                     >
                         Search
                     </button>
-                    <button type="button" className="link-button" aria-haspopup="dialog" onClick={() => setOptionsOpen(true)}>
-                        Options
-                    </button>
+                    <OptionsButton />
                 </nav>
             </header>
-            <OptionsDialog open={optionsOpen} onClose={() => setOptionsOpen(false)} />
-            <div className="app-body" style={{ "--sidebar-width": `${sidebarWidth}px` } as CSSProperties}>
+            <div
+                className={`app-body${!data && status !== "failed" ? " loading" : ""}`}
+                style={{ "--sidebar-width": `${sidebarWidth}px` } as CSSProperties}
+            >
                 <aside className="app-sidebar" id="app-sidebar" hidden={!sidebarOpen}>
                     {status === "failed" && <StatusMessage tone="error">{error}</StatusMessage>}
                     {status === "loading" && <StatusMessage>Loading curriculum…</StatusMessage>}

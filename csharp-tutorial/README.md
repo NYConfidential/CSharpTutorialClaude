@@ -72,6 +72,12 @@ export default defineConfig([
 ]);
 ```
 
+## Phone speed budget
+
+`npm run check:budget` (part of `git:check`) fails when the script or styles a phone loads for the first screen grow
+past the limits in `scripts/check-budget.mjs`. Run it after a build. It checks download size only, not layout shift or
+frozen time; measure those with Lighthouse's mobile run.
+
 ## Update history
 
 The Options window's "Update history" tab is built from the git log: every commit that changes what a reader sees gets
