@@ -10,8 +10,8 @@ import { gzipSync } from "node:zlib";
 
 const DIST = join(import.meta.dirname, "..", "dist");
 
-/** Limits in kB, a few percent above what the app took when they were set. */
-const LIMITS = { js: 145, css: 22, html: 1 };
+/** Limits in kB, a few percent above what the app took when they were set. Keeping component names added 13 kB of js. */
+const LIMITS = { js: 158, css: 22, html: 1 };
 
 function gzippedKb(file) {
     return gzipSync(readFileSync(join(DIST, file))).length / 1000;

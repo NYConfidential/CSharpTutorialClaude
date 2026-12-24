@@ -12,7 +12,7 @@ import { useEffect, useMemo, useState } from "react";
 
 /**
  * The types a topic is about to use, listed at the top of its page. The area and each type in it start closed, and a
- * type's link in a subsection opens both.
+ * type's link in a subsection opens both. An open type shows its Description until that is closed.
  */
 export function TopicTypes({ topic }: { topic: ContentNode }) {
     const promptContext = usePromptContext(topic.id);
@@ -20,8 +20,8 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
     const [visit, setVisit] = useState<TypeVisit | null>(null);
     const [areaOpen, setAreaOpen] = useState(false);
     const [openTypes, setOpenTypes] = useState<ReadonlySet<string>>(new Set());
-    /** The types whose Description is open. Closing a type closes its Description too. */
-    const [openAbouts, setOpenAbouts] = useState<ReadonlySet<string>>(new Set());
+    /** The types whose Description the reader closed. Closing a type forgets that, so it opens with it again. */
+    const [closedAbouts, setClosedAbouts] = useState<ReadonlySet<string>>(new Set());
     const types = useMemo(() => topicTypes(topic), [topic]);
     const listId = `${topic.id}-types`;
     // The header stays at the top of the screen while its area is being read, so jumps inside it stop below it.
@@ -76,8 +76,8 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
     }
 
     function toggleAbout(anchorId: string) {
-        setOpenAbouts((open) => {
-            const next = new Set(open);
+        setClosedAbouts((closed) => {
+            const next = new Set(closed);
 
             if (!next.delete(anchorId)) {
                 next.add(anchorId);
@@ -88,7 +88,7 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
     }
 
     function toggleType(anchorId: string) {
-        if (openTypes.has(anchorId) && openAbouts.has(anchorId)) {
+        if (openTypes.has(anchorId) && closedAbouts.has(anchorId)) {
             toggleAbout(anchorId);
         }
 
@@ -135,7 +135,7 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
         setOpenTypes(new Set(allOpen ? [] : anchorIds));
 
         if (allOpen) {
-            setOpenAbouts(new Set());
+            setClosedAbouts(new Set());
         }
     }
 
@@ -156,7 +156,7 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
         }
 
         const anchorId = others.reduce((best, next) => (visibleHeight(next) > visibleHeight(best) ? next : best), first);
-        const aboutOnly = openAbouts.has(anchorId);
+        const aboutOnly = !closedAbouts.has(anchorId);
         const header = headerRef.current?.getBoundingClientRect().bottom ?? 0;
         const scrolledPast = (document.getElementById(anchorId)?.getBoundingClientRect().top ?? 0) < header;
 
@@ -221,7 +221,8 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
                                             <TypeDescription
                                                 declaration={declaration}
                                                 id={`${anchorId}-about`}
-                                                open={openAbouts.has(anchorId)}
+                                                open={!closedAbouts.has(anchorId)}
+                                                shown={areaOpen && openTypes.has(anchorId)}
                                                 onToggle={() => toggleAbout(anchorId)}
                                             />
                                         }

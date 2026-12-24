@@ -61,6 +61,8 @@ export default defineConfig({
         __BUILD_TIME__: JSON.stringify(buildTime),
     },
     plugins: [react(), tailwindcss(), versionFile(), updateHistory()],
+    // Keeps real function and component names in the built site, so React's developer tools can show them.
+    build: { rolldownOptions: { output: { keepNames: true } } },
     server: {
         port: 5173,
         strictPort: true,
