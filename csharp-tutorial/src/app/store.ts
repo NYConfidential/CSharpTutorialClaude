@@ -5,6 +5,7 @@ import { historyMiddleware } from "../features/navigation/history";
 import { loadProgress, saveProgress } from "../features/progress/persistence";
 import progressReducer from "../features/progress/progressSlice";
 import quizReducer from "../features/quiz/quizSlice";
+import searchReducer from "../features/search/searchSlice";
 import fontSettingsReducer from "../features/settings/fontSettingsSlice";
 import { loadFontSettings, saveFontSettings } from "../features/settings/persistence";
 import { configureStore } from "@reduxjs/toolkit";
@@ -15,6 +16,7 @@ export const store = configureStore({
         lessons: lessonsReducer,
         assessments: assessmentsReducer,
         quiz: quizReducer,
+        search: searchReducer,
         progress: progressReducer,
         fontSettings: fontSettingsReducer,
     },

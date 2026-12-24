@@ -4,7 +4,10 @@ import type { CurriculumModule } from "../../types/curriculum";
 import { STACKED_QUERY } from "../layout/useSidebarWidth";
 import { fetchModuleContent } from "../lessons/lessonsSlice";
 import { leaveMenuStep } from "../navigation/history";
-import { assessmentSelected, nodeSelected, practiceFromSet } from "./curriculumSlice";
+import { Highlighted } from "../search/Highlighted";
+import { SearchPanel } from "../search/SearchPanel";
+import { useMenuSearch } from "../search/useMenuSearch";
+import { anchorSelected, assessmentAnchorSelected, assessmentSelected, nodeSelected, practiceFromSet } from "./curriculumSlice";
 import { LevelLabel } from "./LevelLabel";
 import { buildMenuTree, flattenVisible, type MenuItem, parentId } from "./menuTree";
 import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -53,6 +56,8 @@ interface Manual {
     all?: boolean;
     expanded: Record<string, boolean>;
 }
+
+const FIELD_TAGS = { text: "text", type: "type", code: "code", quizzes: "quiz", interview: "answer" } as const;
 
 /** How long after the reader last touched the menu it stays put while the lesson scrolls. */
 const MENU_IDLE_MS = 1500;
@@ -127,13 +132,33 @@ export function CurriculumTree({ modules, onPick }: Props) {
         }
     }
 
-    const expanded = useMemo(() => {
+    const searchOpen = useAppSelector((state) => state.search.open);
+    const search = useMenuSearch(items, modules);
+    // While searching, the paths to all matches are open, and toggles by hand last until the search changes. They are
+    // kept apart from the reader's own, so clearing the search puts the menu back as it was.
+    const [searchManual, setSearchManual] = useState<Manual | null>(null);
+
+    const hitPaths = useMemo(
+        () => Object.fromEntries(search.hits.flatMap((hit) => ancestorIds(hit.id)).map((id) => [id, true])),
+        [search.hits],
+    );
+
+    const searched = useMemo(() => {
+        const own = searchManual?.key === search.key ? searchManual : null;
+        const all = own?.all ? Object.fromEntries([...allIds].map((id) => [id, true])) : null;
+        const none = own?.all === false;
+        return { ...(all ?? (none ? {} : hitPaths)), ...own?.expanded };
+    }, [searchManual, search.key, allIds, hitPaths]);
+
+    const usual = useMemo(() => {
         if (!manualActive) {
             return pathTo(currentId);
         }
 
         return manual.all ? { ...Object.fromEntries([...allIds].map((id) => [id, true])), ...manual.expanded } : manual.expanded;
     }, [manualActive, manual, currentId, allIds]);
+
+    const expanded = search.active ? searched : usual;
 
     const visible = useMemo(() => flattenVisible(items, expanded), [items, expanded]);
     const visibleIds = new Set(visible.map((item) => item.id));
@@ -184,14 +209,14 @@ export function CurriculumTree({ modules, onPick }: Props) {
         const shift = main.getBoundingClientRect().top - before;
 
         // Only for changes from scrolling, and only while the reader is in the lesson rather than looking at the menu.
-        const fromScrolling = navigationCount === lastNavigation.current && !manualActive;
+        const fromScrolling = navigationCount === lastNavigation.current && !manualActive && !search.active;
 
         if (shift !== 0 && fromScrolling && before < 0) {
             window.scrollBy(0, shift);
         }
 
         lessonTop.current = main.getBoundingClientRect().top;
-    }, [expanded, navigationCount, manualActive]);
+    }, [expanded, navigationCount, manualActive, search.active]);
 
     // After Expand all or Collapse all the menu changes height, so keep the button that was pressed where the reader is.
     useLayoutEffect(() => {
@@ -240,7 +265,7 @@ export function CurriculumTree({ modules, onPick }: Props) {
             return;
         }
 
-        if (!pending.picked && performance.now() - lastMenuInput.current < MENU_IDLE_MS) {
+        if (!pending.picked && (search.active || performance.now() - lastMenuInput.current < MENU_IDLE_MS)) {
             return;
         }
 
@@ -268,6 +293,29 @@ export function CurriculumTree({ modules, onPick }: Props) {
         }
     });
 
+    // Previous and Next bring their match into view. A new search does too, but only where the menu scrolls on its
+    // own: on a phone that would move the page while the reader types.
+    const currentHit = search.hits[search.index]?.id;
+    const shownHit = useRef("");
+
+    useEffect(() => {
+        const row = currentHit ? treeRef.current?.querySelector<HTMLElement>(`[data-id="${currentHit}"] > .tree-row`) : null;
+        const sidebar = treeRef.current?.closest<HTMLElement>(".app-sidebar");
+        const at = `${search.key}|${search.moves}`;
+
+        if (!row || !sidebar || shownHit.current === at) {
+            return;
+        }
+
+        shownHit.current = at;
+
+        if (search.moves === 0 && sidebar.scrollHeight <= sidebar.clientHeight) {
+            return;
+        }
+
+        row.scrollIntoView({ block: "nearest" });
+    });
+
     function loadContent(item: MenuItem) {
         dispatch(fetchModuleContent(item.module));
     }
@@ -275,6 +323,12 @@ export function CurriculumTree({ modules, onPick }: Props) {
     function setOpen(item: MenuItem, open: boolean) {
         if (open) {
             loadContent(item);
+        }
+
+        if (search.active) {
+            const own = searchManual?.key === search.key ? searchManual : null;
+            setSearchManual({ key: search.key, all: own?.all, expanded: { ...own?.expanded, [item.id]: open } });
+            return;
         }
 
         // A toggle after Expand all or Collapse all keeps that choice going.
@@ -288,7 +342,11 @@ export function CurriculumTree({ modules, onPick }: Props) {
             modules.forEach((module) => dispatch(fetchModuleContent(module)));
         }
 
-        setManual({ key: bulkKey, all: open, expanded: {} });
+        if (search.active) {
+            setSearchManual({ key: search.key, all: open, expanded: {} });
+        } else {
+            setManual({ key: bulkKey, all: open, expanded: {} });
+        }
         bulkFrom.current = button;
     }
 
@@ -316,14 +374,22 @@ export function CurriculumTree({ modules, onPick }: Props) {
         // The pick becomes the current item, which opens the path to it.
         loadContent(item);
 
-        leaveMenuStep(item.id);
+        // A match in a code example or a question goes to that exact place.
+        const anchor = search.byId.get(item.id)?.anchor;
+
+        leaveMenuStep(anchor ?? item.id);
+        dispatch(practiceFromSet(null));
 
         // A module's Quizzes and Interview Questions are pages of their own; a topic's are part of its page.
         if ((item.level === "quizzes" || item.level === "interview") && item.depth === 1) {
-            dispatch(assessmentSelected({ moduleId: item.module.id, kind: item.level }));
+            const page = { moduleId: item.module.id, kind: item.level };
+            dispatch(
+                anchor
+                    ? assessmentAnchorSelected({ ...page, anchorId: anchor.slice(anchor.indexOf("/") + 1) })
+                    : assessmentSelected(page),
+            );
         } else {
-            dispatch(practiceFromSet(null));
-            dispatch(nodeSelected(item.id));
+            dispatch(anchor ? anchorSelected({ anchorId: anchor, nodeId: item.id }) : nodeSelected(item.id));
         }
 
         onPick?.();
@@ -398,6 +464,9 @@ export function CurriculumTree({ modules, onPick }: Props) {
         const selected = item.id === currentId;
         const onPath = !selected && currentId !== null && currentId.startsWith(`${item.id}.`);
 
+        const hit = search.byId.get(item.id);
+        const hitClass = hit ? ` hit${item.id === currentHit ? " hit-current" : ""}` : "";
+
         return (
             <li
                 key={item.id}
@@ -416,7 +485,10 @@ export function CurriculumTree({ modules, onPick }: Props) {
                     }
                 }}
             >
-                <div className={`tree-row${selected ? " selected" : ""}${onPath ? " on-path" : ""}`} onClick={() => select(item)}>
+                <div
+                    className={`tree-row${selected ? " selected" : ""}${onPath ? " on-path" : ""}${hitClass}`}
+                    onClick={() => select(item)}
+                >
                     {item.expandable ? (
                         <span
                             className={`tree-toggle${open ? " open" : ""}`}
@@ -431,7 +503,14 @@ export function CurriculumTree({ modules, onPick }: Props) {
                     )}
                     <LevelLabel id={item.id} />
                     <span className="tree-title">
-                        {item.title}
+                        {hit?.field === "title" && search.matcher ? (
+                            <Highlighted text={item.title} matcher={search.matcher} />
+                        ) : (
+                            item.title
+                        )}
+                        {hit && hit.field !== "title" && item.level !== "quizzes" && item.level !== "interview" && (
+                            <span className="hit-field">{FIELD_TAGS[hit.field]}</span>
+                        )}
                         {item.soon && <span className="badge">soon</span>}
                     </span>
                 </div>
@@ -452,6 +531,7 @@ export function CurriculumTree({ modules, onPick }: Props) {
 
     return (
         <nav className="curriculum-tree" aria-label="Contents">
+            {searchOpen && <SearchPanel search={search} />}
             {renderBulkActions("top")}
             <ul role="tree" aria-label="Contents" ref={treeRef} onKeyDown={onKeyDown}>
                 {items.map((item, i) => renderItem(item, i, items))}

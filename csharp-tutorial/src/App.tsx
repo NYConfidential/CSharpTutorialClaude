@@ -13,9 +13,12 @@ import { menuClosed } from "./features/navigation/history";
 import { useNavigationHistory } from "./features/navigation/useNavigationHistory";
 import { OptionsDialog } from "./features/options/OptionsDialog";
 import { RefBack } from "./features/refs/RefBack";
+import { SEARCH_INPUT_ID } from "./features/search/SearchPanel";
+import { searchClosed, searchOpened } from "./features/search/searchSlice";
 import { useApplyFontSettings } from "./features/settings/useApplyFontSettings";
 import type { CSSProperties } from "react";
 import { useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 
 function App() {
     const dispatch = useAppDispatch();
@@ -24,6 +27,7 @@ function App() {
     const [sidebarOpen, setSidebarOpen] = useSidebarOpen();
     const showingAssessment = useAppSelector((state) => state.curriculum.selectedAssessment !== null);
     const [optionsOpen, setOptionsOpen] = useState(false);
+    const searchOpen = useAppSelector((state) => state.search.open);
     const revealCount = useAppSelector((state) => state.curriculum.revealCount);
     const [seenReveal, setSeenReveal] = useState(revealCount);
 
@@ -71,6 +75,32 @@ function App() {
                 }
             });
         }
+    }
+
+    // Opens the search above the contents menu and gives its box the keyboard; a second press, with the box in view,
+    // closes it.
+    function toggleSearch() {
+        const box = document.getElementById(SEARCH_INPUT_ID);
+        const rect = box?.getBoundingClientRect();
+
+        if (searchOpen && sidebarOpen && rect && rect.height > 0 && rect.bottom > 0 && rect.top < window.innerHeight) {
+            dispatch(searchClosed());
+            return;
+        }
+
+        // Rendered at once: phones show the keyboard only for a focus made during the tap.
+        flushSync(() => {
+            setSidebarOpen(true);
+            dispatch(searchOpened());
+        });
+
+        const input = document.getElementById(SEARCH_INPUT_ID);
+
+        if (window.matchMedia(STACKED_QUERY).matches) {
+            document.querySelector(".app-sidebar")?.scrollIntoView({ block: "start" });
+        }
+
+        input?.focus({ preventScroll: true });
     }
 
     // On phones the page title takes the reader back to the top of the page, with the contents menu open.
@@ -123,6 +153,14 @@ function App() {
                     <a className="link-button" href={tutorialUrl(null)}>
                         Home
                     </a>
+                    <button
+                        type="button"
+                        className="link-button"
+                        aria-expanded={searchOpen && sidebarOpen}
+                        onClick={toggleSearch}
+                    >
+                        Search
+                    </button>
                     <button type="button" className="link-button" aria-haspopup="dialog" onClick={() => setOptionsOpen(true)}>
                         Options
                     </button>
