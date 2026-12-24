@@ -509,7 +509,10 @@ export function CurriculumTree({ modules, onPick }: Props) {
                             item.title
                         )}
                         {hit && hit.field !== "title" && item.level !== "quizzes" && item.level !== "interview" && (
-                            <span className="hit-field">{FIELD_TAGS[hit.field]}</span>
+                            <>
+                                {" "}
+                                <span className="hit-field">{FIELD_TAGS[hit.field]}</span>
+                            </>
                         )}
                         {item.soon && <span className="badge">soon</span>}
                     </span>
