@@ -2,6 +2,7 @@ import { useAppSelector } from "../../app/hooks";
 import { setSpeechRate, setSpeechVoice } from "../narration/speech";
 import { findFont, type FontOption, resolveWeight, strongWeight } from "./fonts";
 import { type FontGroupSettings, fontsFor, resolveGroups } from "./fontSettingsSlice";
+import { applyTheme } from "./theme";
 import { useEffect, useMemo } from "react";
 
 /** Sets a weight variable and its matching outline variable, which is non-zero only for a simulated weight. */
@@ -29,12 +30,15 @@ export function useApplyFontSettings() {
     const layers = useAppSelector((state) => state.fontSettings.current);
     const { menu, code, content } = useMemo(() => resolveGroups(layers), [layers]);
     const app = layers.app;
+    const theme = layers.theme;
     const contentWidth = layers.contentWidth;
     const headingScale = layers.headingScale;
     const codeLines = layers.codeLines;
     const codeComments = layers.codeComments;
 
     const speechRate = layers.speechRate;
+
+    useEffect(() => applyTheme(theme), [theme]);
 
     useEffect(() => setSpeechRate(speechRate), [speechRate]);
 

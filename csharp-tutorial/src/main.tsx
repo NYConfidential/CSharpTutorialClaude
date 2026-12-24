@@ -5,12 +5,15 @@ import { store } from "./app/store";
 import { onFrontPage, tutorial } from "./app/tutorials";
 import { watchForUpdate } from "./app/updateCheck";
 import { HomePage } from "./features/home/HomePage";
+import { applyTheme } from "./features/settings/theme";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { Provider } from "react-redux";
 
 document.title = onFrontPage ? "Tutorials" : tutorial.title;
 watchForUpdate();
+// Before the first render, so a chosen theme doesn't show the other one first.
+applyTheme(store.getState().fontSettings.current.theme)();
 
 // After a new deploy, a part of the app that was not loaded yet is gone from the server: load the new version instead.
 // Once only, so that a device that is offline isn't reloaded over and over.

@@ -79,8 +79,10 @@ import {
     SPEECH_RATE_STEP,
     speechRateChanged,
     speechVoiceChanged,
+    themeChanged,
     weightChanged,
 } from "../settings/fontSettingsSlice";
+import { FACTORY_THEME, type Theme, THEMES } from "../settings/theme";
 import { InstructionsPanel } from "./InstructionsPanel";
 import { UpdateHistoryPanel } from "./UpdateHistoryPanel";
 import { type CSSProperties, type KeyboardEvent, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
@@ -225,6 +227,7 @@ function AppFields() {
     return (
         <>
             <ScopeHeading scope="app" />
+            <ThemeField />
             <ShowFields />
             {canSpeak && <SpeechRateField />}
             {canSpeak && <SpeechVoiceField />}
@@ -586,6 +589,38 @@ function CodeLinesFields() {
                 </p>
             </div>
         </>
+    );
+}
+
+const THEME_LABELS: Record<Theme, string> = { system: "Follow system", light: "Light", dark: "Dark" };
+
+/** Light or dark. Only the Application tab has it: it is for the whole app. */
+function ThemeField() {
+    const dispatch = useAppDispatch();
+    const theme = useAppSelector((state) => state.fontSettings.current.theme);
+    const id = useId();
+
+    return (
+        <fieldset className="field code-lines-options">
+            <legend>Theme</legend>
+            {theme !== FACTORY_THEME && (
+                <div className="weight-source">
+                    <span className="field-source custom">Custom</span>
+                </div>
+            )}
+            {THEMES.map((value) => (
+                <label key={value} className="choice">
+                    <input
+                        type="radio"
+                        name={`${id}-theme`}
+                        value={value}
+                        checked={theme === value}
+                        onChange={() => dispatch(themeChanged(value))}
+                    />
+                    <span>{THEME_LABELS[value]}</span>
+                </label>
+            ))}
+        </fieldset>
     );
 }
 

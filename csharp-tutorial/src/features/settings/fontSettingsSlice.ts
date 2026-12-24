@@ -1,4 +1,5 @@
 import { CODE_FONTS, type FontOption, nearestWeight, TEXT_FONTS } from "./fonts";
+import { FACTORY_THEME, type Theme } from "./theme";
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 
 export const FONT_SCALE_MIN = 50;
@@ -82,6 +83,8 @@ export type FontOverrides = Partial<FontGroupSettings>;
 export type FontGroups = Record<FontGroupId, FontGroupSettings>;
 
 export interface FontLayers {
+    /** Light or dark, on the Application tab alone. */
+    theme: Theme;
     app: FontGroupSettings;
     menu: FontOverrides;
     code: FontOverrides;
@@ -144,6 +147,7 @@ export const factoryAppSettings: FontGroupSettings = { font: "system", scale: 10
 
 /** Out of the box every part follows the Application settings. */
 export const factoryFontLayers: FontLayers = {
+    theme: FACTORY_THEME,
     app: factoryAppSettings,
     menu: {},
     code: {},
@@ -305,6 +309,7 @@ export function sameSettings(a: FontOverrides, b: FontOverrides): boolean {
 
 export function sameLayers(a: FontLayers, b: FontLayers): boolean {
     return (
+        a.theme === b.theme &&
         a.contentWidth === b.contentWidth &&
         a.headingScale === b.headingScale &&
         a.codeLines === b.codeLines &&
@@ -322,6 +327,7 @@ export function sameLayers(a: FontLayers, b: FontLayers): boolean {
 /** A copy that shares nothing with the state it came from. */
 function copyLayers(layers: FontLayers): FontLayers {
     return {
+        theme: layers.theme,
         app: { ...layers.app },
         menu: { ...layers.menu },
         code: { ...layers.code },
@@ -377,6 +383,9 @@ const fontSettingsSlice = createSlice({
     name: "fontSettings",
     initialState: initialFontSettings,
     reducers: {
+        themeChanged(state, action: PayloadAction<Theme>) {
+            state.current.theme = action.payload;
+        },
         // The new font simulates the chosen weight if it lacks it, so the weight is kept.
         fontChanged(state, action: PayloadAction<ScopePayload<string>>) {
             setField(state, action.payload.scope, "font", action.payload.value);
@@ -447,6 +456,7 @@ const fontSettingsSlice = createSlice({
 });
 
 export const {
+    themeChanged,
     fontChanged,
     scaleChanged,
     weightChanged,
