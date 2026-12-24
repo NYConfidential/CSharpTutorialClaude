@@ -5,7 +5,8 @@ import { buildDeclarationPrompt } from "../discuss/prompts";
 import { usePromptContext } from "../discuss/usePromptContext";
 import { CodePanel } from "./CodePanel";
 import { comeBack, forgetVisit, onTypeVisit, topicTypes, typeAnchorId, typeLabel, type TypeVisit } from "./topicTypes";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useHeaderHeight } from "./useHeaderHeight";
+import { useEffect, useMemo, useState } from "react";
 
 /**
  * The types a topic is about to use, listed at the top of its page. The area and each type in it start closed, and a
@@ -19,7 +20,8 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
     const [openTypes, setOpenTypes] = useState<ReadonlySet<string>>(new Set());
     const types = useMemo(() => topicTypes(topic), [topic]);
     const listId = `${topic.id}-types`;
-    const sectionRef = useRef<HTMLElement>(null);
+    // The header stays at the top of the screen while its area is being read, so jumps inside it stop below it.
+    const { ref: sectionRef, headerRef } = useHeaderHeight();
     /** The open types now on screen, which the bar at the bottom is there for. */
     const [onScreen, setOnScreen] = useState<ReadonlySet<string>>(new Set());
 
@@ -86,7 +88,29 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
     // What is on screen is reported a moment late, so a type closed since then is left out here.
     const reading = areaOpen ? [...onScreen].filter((anchorId) => openTypes.has(anchorId)) : [];
 
+    /** Closing from a header that is stuck would leave the reader far down the page, so the area is brought back. */
+    function keepInView() {
+        const section = sectionRef.current;
+        const header = headerRef.current;
+
+        if (section && header && header.getBoundingClientRect().top - section.getBoundingClientRect().top > 1) {
+            window.requestAnimationFrame(() => section.scrollIntoView({ block: "start" }));
+        }
+    }
+
+    function toggleArea() {
+        if (areaOpen) {
+            keepInView();
+        }
+
+        setAreaOpen(!areaOpen);
+    }
+
     function toggleAll() {
+        if (allOpen) {
+            keepInView();
+        }
+
         setAreaOpen(true);
         setOpenTypes(new Set(allOpen ? [] : anchorIds));
     }
@@ -113,27 +137,22 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
         });
     }
 
-    function goToHeader() {
-        sectionRef.current?.scrollIntoView({ block: "start" });
-        sectionRef.current?.querySelector<HTMLElement>(".topic-types-toggle")?.focus({ preventScroll: true });
-    }
-
     return (
         <section className="topic-types" ref={sectionRef}>
-            <div className="topic-types-head">
+            <header className="topic-types-head" ref={headerRef}>
                 <button
                     type="button"
                     className="topic-types-toggle disclosure"
                     aria-expanded={areaOpen}
                     aria-controls={listId}
-                    onClick={() => setAreaOpen((open) => !open)}
+                    onClick={toggleArea}
                 >
                     Type definitions
                 </button>
                 <button type="button" className="button topic-types-all" onClick={toggleAll}>
                     {allOpen ? "Collapse all" : "Expand all"}
                 </button>
-            </div>
+            </header>
             <div id={listId} hidden={!areaOpen}>
                 {types.map((declaration, index) => {
                     const anchorId = anchorIds[index]!;
@@ -165,14 +184,9 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
                             </button>
                         )}
                         {reading.length > 0 && (
-                            <>
-                                <button type="button" className="button primary" onClick={collapseReading}>
-                                    Collapse
-                                </button>
-                                <button type="button" className="button primary" onClick={goToHeader}>
-                                    <span aria-hidden="true">↑</span> Type definitions
-                                </button>
-                            </>
+                            <button type="button" className="button primary" onClick={collapseReading}>
+                                Collapse
+                            </button>
                         )}
                     </div>
                 </div>
