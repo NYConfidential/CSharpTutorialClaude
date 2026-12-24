@@ -5,6 +5,7 @@
 
 import type { TypeDeclaration } from "../../types/lesson";
 import { findMember } from "./memberTargets";
+import { type Context, methodMentions, type Unresolved } from "./methodMentions";
 import { typeNamed } from "./topicTypes";
 
 export interface Mention {
@@ -103,6 +104,8 @@ export function typeMentions(
     declarations: TypeDeclaration[],
     seen: Set<TypeDeclaration>,
     seenMembers: Set<string>,
+    context: Context,
+    unresolved?: Unresolved[],
 ): Mention[] {
     const names = [...new Set(declarations.map((d) => d.type.replace(/<.*>$/, "")))];
 
@@ -141,5 +144,6 @@ export function typeMentions(
         }
     }
 
+    found.push(...methodMentions(text, declarations, seenMembers, context, found, unresolved));
     return found.sort((a, b) => a.start - b.start);
 }
