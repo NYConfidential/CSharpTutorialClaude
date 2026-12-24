@@ -19,6 +19,8 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
     const [visit, setVisit] = useState<TypeVisit | null>(null);
     const [areaOpen, setAreaOpen] = useState(false);
     const [openTypes, setOpenTypes] = useState<ReadonlySet<string>>(new Set());
+    /** The types whose Description is open. Closing a type closes its Description too. */
+    const [openAbouts, setOpenAbouts] = useState<ReadonlySet<string>>(new Set());
     const types = useMemo(() => topicTypes(topic), [topic]);
     const listId = `${topic.id}-types`;
     // The header stays at the top of the screen while its area is being read, so jumps inside it stop below it.
@@ -72,7 +74,23 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
         return null;
     }
 
+    function toggleAbout(anchorId: string) {
+        setOpenAbouts((open) => {
+            const next = new Set(open);
+
+            if (!next.delete(anchorId)) {
+                next.add(anchorId);
+            }
+
+            return next;
+        });
+    }
+
     function toggleType(anchorId: string) {
+        if (openTypes.has(anchorId) && openAbouts.has(anchorId)) {
+            toggleAbout(anchorId);
+        }
+
         setOpenTypes((open) => {
             const next = new Set(open);
 
@@ -114,9 +132,16 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
 
         setAreaOpen(true);
         setOpenTypes(new Set(allOpen ? [] : anchorIds));
+
+        if (allOpen) {
+            setOpenAbouts(new Set());
+        }
     }
 
-    /** Closes the open type that fills most of the screen, and brings its header back if it was scrolled past. */
+    /**
+     * Acts on the open type that fills most of the screen: closes its Description if that is open, and otherwise the
+     * type itself. Its header is brought back if it was scrolled past.
+     */
     function collapseReading() {
         const visibleHeight = (anchorId: string) => {
             const box = document.getElementById(anchorId)?.getBoundingClientRect();
@@ -130,11 +155,24 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
         }
 
         const anchorId = others.reduce((best, next) => (visibleHeight(next) > visibleHeight(best) ? next : best), first);
-        toggleType(anchorId);
+        const aboutOnly = openAbouts.has(anchorId);
+        const header = headerRef.current?.getBoundingClientRect().bottom ?? 0;
+        const scrolledPast = (document.getElementById(anchorId)?.getBoundingClientRect().top ?? 0) < header;
+
+        if (aboutOnly) {
+            toggleAbout(anchorId);
+        } else {
+            toggleType(anchorId);
+        }
+
         window.requestAnimationFrame(() => {
             const element = document.getElementById(anchorId);
-            element?.querySelector<HTMLElement>("button.code-label")?.focus({ preventScroll: true });
-            element?.scrollIntoView({ block: "nearest" });
+
+            if (!aboutOnly) {
+                element?.querySelector<HTMLElement>("button.code-label")?.focus({ preventScroll: true });
+            }
+
+            element?.scrollIntoView({ block: scrolledPast ? "start" : "nearest" });
         });
     }
 
@@ -166,7 +204,14 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
                                 label={typeLabel(declaration)}
                                 discuss={(mode) => buildDeclarationPrompt(mode, promptContext.crumbs, declaration)}
                                 discussKind="declaration"
-                                intro={<TypeDescription declaration={declaration} id={`${anchorId}-about`} />}
+                                intro={
+                                    <TypeDescription
+                                        declaration={declaration}
+                                        id={`${anchorId}-about`}
+                                        open={openAbouts.has(anchorId)}
+                                        onToggle={() => toggleAbout(anchorId)}
+                                    />
+                                }
                                 collapse={{
                                     open: openTypes.has(anchorId),
                                     contentId: `${anchorId}-code`,

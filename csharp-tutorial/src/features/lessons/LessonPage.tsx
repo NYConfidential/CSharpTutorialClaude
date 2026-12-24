@@ -118,11 +118,11 @@ export function LessonPage({ onPick }: { onPick: () => void }) {
 
     const title = (
         <>
-            <p className="breadcrumb muted">
+            <p className="breadcrumb crumb-module">
                 <LevelLabel id={module.id} reveal /> {breakable(module.title)}
             </p>
             {topic && (
-                <p className="breadcrumb muted">
+                <p className="breadcrumb crumb-lesson">
                     <LevelLabel id={lesson.id} reveal /> {breakable(lesson.title)}
                 </p>
             )}

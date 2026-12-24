@@ -11,13 +11,22 @@ function withCode(text: string) {
 }
 
 /** What a type is for, under its own header inside the type. It starts closed, and its file is read on first opening. */
-export function TypeDescription({ declaration, id }: { declaration: TypeDeclaration; id: string }) {
-    const [open, setOpen] = useState(false);
+export function TypeDescription({
+    declaration,
+    id,
+    open,
+    onToggle,
+}: {
+    declaration: TypeDeclaration;
+    id: string;
+    open: boolean;
+    onToggle: () => void;
+}) {
     const [text, setText] = useState<string | null>(null);
     const [failed, setFailed] = useState(false);
 
     function toggle() {
-        setOpen(!open);
+        onToggle();
 
         if (!open && text === null) {
             setFailed(false);
@@ -27,7 +36,6 @@ export function TypeDescription({ declaration, id }: { declaration: TypeDeclarat
             );
         }
     }
-
     return (
         <div className="type-description">
             <button type="button" className="disclosure" aria-expanded={open} aria-controls={id} onClick={toggle}>
