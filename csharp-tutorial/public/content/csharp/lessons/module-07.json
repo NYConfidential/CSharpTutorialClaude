@@ -182,6 +182,14 @@
                                     "title": "System.Object members every type inherits",
                                     "parentId": "7.1.1.2",
                                     "explanation": "Every type in .NET ultimately derives from **System.Object**, so every object has a handful of members:\n\n- ToString(), Equals(object) and GetHashCode(), which are virtual\n- GetType()\n- the protected MemberwiseClone() and Finalize()\n\nOverriding the three virtual ones is one of the most common uses of inheritance in everyday code.\n\n**ToString()** returns the type's full name by default, which is rarely helpful.\n\nOverriding it to return something readable improves debugging, logging and string interpolation: $\"{order}\" calls ToString() for you.\n\n**Equals** and **GetHashCode** default to reference identity for classes.\n\nOverride them together when your class represents a value, as lesson 6.4 showed, or use a record.\n\n**GetType()** is not virtual. It always returns the object's actual run-time type, which can differ from the variable's declared type.\n\nThat is useful for logging and diagnostics. For decisions in code, prefer pattern matching (module 8) or virtual methods, which are more robust than comparing types by hand.",
+                                    "declarations": [
+                                        {
+                                            "type": "object",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic class object\n{\n    public Object();\n\n    public virtual bool Equals(object? obj);\n    public static bool Equals(object? objA, object? objB);\n    public virtual int GetHashCode();\n    public Type GetType();\n    protected object MemberwiseClone();\n    public static bool ReferenceEquals(object? objA, object? objB);\n    public virtual string? ToString();\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Overriding ToString and inspecting the run-time type",
@@ -975,6 +983,20 @@
                                     "title": "IComparable<T> and sorting",
                                     "parentId": "7.3.2.1",
                                     "explanation": "**IComparable<T>** defines a type's **natural ordering** with one method, int CompareTo(T? other). It returns:\n\n- a negative number when this instance comes before other\n- zero when they are equal in order\n- a positive number when it comes after\n\nint, string, DateTime and Version implement it, so List<int>.Sort() and LINQ's Order() can sort them without extra information.\n\nYour own type gets the same treatment: list.Sort(), Array.Sort, SortedSet<T>, Min, Max and Order all use it.\n\nWriting CompareTo:\n\n- Compare the most significant property first, and fall back to the next only on ties.\n- Delegate to the properties' own CompareTo.\n- By convention, any non-null instance comes after null.\n\nFor other orderings, don't change CompareTo. Supply an **IComparer<T>** or a lambda instead:\n\n- list.Sort((a, b) => a.Price.CompareTo(b.Price))\n- OrderBy(x => x.Price).ThenBy(x => x.Name)\n\nIf you implement IComparable<T>, consider also overloading <, > and the equality members so they agree with CompareTo.\n\nA comparison must be a **consistent total order**: reflexive, antisymmetric and transitive.\n\nWhen it is not, for example when \"close enough\" values compare as equal:\n\n- sorting can depend on the input arrangement\n- sorted sets can lose items\n- Array.Sort may throw InvalidOperationException, though it is not guaranteed to detect the problem\n\nList<T>.Sort and Array.Sort are **not stable**: equal elements may be reordered. LINQ's OrderBy and Order are stable, which matters when a previous sort should survive among ties.\n\n**Strings** are the usual trap. string.CompareTo uses the current culture, so two servers can order the same keys differently.\n\n- For identifiers, file names and protocol values, use string.CompareOrdinal or StringComparer.Ordinal or OrdinalIgnoreCase.\n- Keep culture-aware ordering for text shown to people (see M20).\n\nFor floating-point values, CompareTo orders **NaN** before every number, while <, > and == all return false.\n\nThe real SemVer specification also orders pre-release tags below the release, which three integers cannot express. Do not copy this example into a package manager.\n\nSince .NET 7 you can write generic algorithms against where T : IComparable<T> or the comparison operator interfaces.\n\n**Comparer<T>.Create** turns a lambda into an IComparer<T> for SortedDictionary or PriorityQueue, which cannot take a Comparison<T> delegate directly.",
+                                    "declarations": [
+                                        {
+                                            "type": "IComparable<T>",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic interface IComparable<in T>\n    where T : allows ref struct\n{\n    int CompareTo(T? other);\n}"
+                                        },
+                                        {
+                                            "type": "IComparable",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic interface IComparable\n{\n    int CompareTo(object? obj);\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A natural order plus an alternative comparer",
@@ -1017,6 +1039,14 @@
                                     "title": "IDisposable and using",
                                     "parentId": "7.3.2.1",
                                     "explanation": "The garbage collector frees memory, but knows nothing about other resources an object may hold:\n\n- open files and network sockets\n- database connections\n- operating system handles and locks\n\nTypes that hold them implement **IDisposable**. Its single method, Dispose(), releases them at a moment you choose, not whenever the collector runs.\n\nThe **using statement** makes sure Dispose is called even if an exception is thrown: using (var file = File.OpenText(path)) { ... } compiles to a try/finally.\n\nThe **using declaration** (C# 8), using var file = File.OpenText(path);, disposes at the end of the enclosing scope and saves a level of nesting.\n\nFor asynchronous cleanup, **IAsyncDisposable** and await using do the same.\n\nWhen your class owns a disposable object, such as a stream it creates and keeps in a field:\n\n- Implement IDisposable and dispose that object in your Dispose method.\n- Make Dispose safe to call more than once.\n- Throw ObjectDisposedException if members are used afterwards.\n\nThe full pattern with a **finalizer** is only needed when you hold unmanaged handles directly. That is rare; SafeHandle covers most cases.\n\n**Failure paths** are where disposal goes wrong:\n\n- A constructor that throws after acquiring one resource never hands out the object, so clean up inside the constructor.\n- Dispose should not throw: during unwinding, its exception replaces the original and you lose the real cause.\n- Returning a task from inside a using without awaiting it disposes the resource too early. Make the method async and await the call.\n\n**Ownership** is the design question behind most bugs:\n\n- A StreamReader closes its stream by default, so wrap a stream you don't own with leaveOpen: true.\n- A dependency injection container disposes the services it created when their scope ends. Disposing an injected service yourself breaks other consumers.\n- A service that implements only IAsyncDisposable makes synchronous disposal of its scope throw, so use CreateAsyncScope and await using.\n\n**HttpClient** is the famous exception to \"always dispose\". One per request can exhaust sockets, so reuse a long-lived instance or use IHttpClientFactory (M19 and M21).\n\nIn production, a missing Dispose rarely shows as high memory. It shows as a connection pool that times out under load, or a file that stays locked.\n\ndotnet-counters and a heap dump help you find which type is accumulating (M22). The CA2000 analyser catches some local cases, with false positives when ownership is handed on.",
+                                    "declarations": [
+                                        {
+                                            "type": "IDisposable",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic interface IDisposable\n{\n    void Dispose();\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A disposable class used with using declarations",
@@ -1069,6 +1099,14 @@
                                     "title": "IEquatable<T>",
                                     "parentId": "7.3.2.1",
                                     "explanation": "**IEquatable<T>** declares a strongly typed equality method, bool Equals(T? other).\n\nList<T>.Contains, Dictionary<TKey, TValue> and HashSet<T> use it, through **EqualityComparer<T>.Default**.\n\nFor structs, this avoids the boxing that Equals(object) would cause, and is usually faster.\n\nThese members must agree:\n\n- Equals(T? other), with your actual comparison\n- an override of Equals(object? obj) that forwards to it\n- an override of GetHashCode over the same fields (HashCode.Combine(a, b) makes this easy)\n- optionally, == and != operators that call Equals\n\nThe rule: if two objects are equal, their **hash codes must be equal**. Otherwise dictionaries and sets fail to find them.\n\n**Records** generate all of this from their declared properties, so for data types a record is often simplest.\n\nImplement IEquatable<T> yourself for custom rules, such as case-insensitive codes or comparing only an ID, or for a performance-sensitive struct.\n\nThe **dispatch rules** explain several surprises. EqualityComparer<T>.Default chooses IEquatable<T> for the static type T of the collection.\n\nIf Base implements IEquatable<Base> and Derived adds fields, a List<Base> compares only what Base knows, and a.Equals(b) may differ from b.Equals(a).\n\nEither seal the type, check GetType() == other.GetType(), or use a record, which checks for you (M8.L1).\n\nA struct that does not override Equals falls back to **ValueType.Equals**, which boxes and may use reflection. Its default GetHashCode can distribute badly.\n\nThat is costly for a dictionary key in a hot path, so make key structs readonly record struct or implement the trio yourself.\n\nHash codes are only for **in-memory lookup**. String hashing and HashCode.Combine are randomised per process, so never persist a hash code, send it between services or use it to pick a shard.\n\nWhen an equality rule belongs to one use case, pass an **IEqualityComparer<T>** to the collection: new HashSet<string>(StringComparer.OrdinalIgnoreCase).\n\nSince .NET 9 such a string-keyed dictionary can also be queried with a ReadOnlySpan<char> through GetAlternateLookup, which avoids allocating a substring.",
+                                    "declarations": [
+                                        {
+                                            "type": "IEquatable<T>",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic interface IEquatable<T>\n    where T : allows ref struct\n{\n    bool Equals(T? other);\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Custom equality used by HashSet and Contains",

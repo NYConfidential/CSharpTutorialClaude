@@ -381,6 +381,14 @@
                                     "title": "Exhaustiveness and SwitchExpressionException",
                                     "parentId": "4.1.3.1",
                                     "explanation": "The compiler checks a switch expression for **completeness**. If some input could match no arm, it warns (CS8509) and gives an example, and at run time such an input throws **SwitchExpressionException**.\n\nIt is a warning rather than an error for compatibility and because the compiler cannot reason about guards: a set of when clauses that covers everything still counts as incomplete.\n\n**Enums** are the important case. An enum can hold any value of its underlying type, so listing every named member still leaves unnamed values, reported as CS8524. There are two schools:\n\n- A discard arm that throws an exception gives a clear message at run time, but also silences the warning you want when someone adds a member.\n- Leaving the discard out and treating CS8509 as an error, while suppressing CS8524, makes the compiler flag every switch that needs updating.\n\nChoose one rule for the codebase and record it in .editorconfig.\n\n**Values from outside** are the usual source of surprises: a newer service sends a status that an older consumer does not know. Decide whether that is an error or should map to an Unknown case, and do not let a generic crash make the decision.\n\nA library that adds enum members can break consumers this way without breaking compilation, because already built code is not rechecked.\n\nA discard arm that returns a **default value** is the worst option, since a new case then gets silently wrong behavior, such as a zero price or no permission check.\n\n**Nullability** is part of the check: a nullable input without a null arm gets CS8655.\n\nVersion note: C# 15 adds two ways to have real exhaustiveness. A union type lists its case types, and a closed class can only be derived from inside its own assembly. A switch that handles all of them needs no discard, and adding a case produces warnings where it is missing.\n\nKeep those warnings as errors. A default union value holds nothing, so think about null there too. M18.L1 covers both.",
+                                    "declarations": [
+                                        {
+                                            "type": "SwitchExpressionException",
+                                            "namespace": "System.Runtime.CompilerServices",
+                                            "language": "csharp",
+                                            "code": "namespace System.Runtime.CompilerServices;\n\npublic sealed class SwitchExpressionException : InvalidOperationException\n{\n    public SwitchExpressionException();\n\n    public SwitchExpressionException(string? message);\n\n    public SwitchExpressionException(object? unmatchedValue);\n    // … more overloads\n\n    public override string Message { get; }\n    public object? UnmatchedValue { get; }\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A complete switch expression with an explicit failure arm",
@@ -527,6 +535,14 @@
                                     "title": "Tuple patterns",
                                     "parentId": "4.1.3.2",
                                     "explanation": "Switching on a **tuple** matches several inputs at once: (state, input) switch { (Idle, Start) => Running, ... }.\n\nEach arm reads like a row of a **decision table**, which is far easier to audit than nested ifs, and the compiler can report combinations you have not covered. The tuple exists only syntactically here; the compiler tests the elements directly, so there is no meaningful allocation cost.\n\nCoverage grows **multiplicatively**. Three states and four events are twelve rows, which is still readable. Add a third input and the table becomes hard to check, and discards start doing the work.\n\nA broad arm such as (_, Cancel) placed high in the list swallows specific rows below it, and one placed as a catch-all removes the warning for every new state or event.\n\nFor **state machines**, prefer listing legal transitions and ending with an arm that throws, naming both values in the message, so that an illegal transition is loud.\n\n**Positions have no names**, so swapping two elements of the same type, such as two booleans or two strings, compiles and is wrong. Use distinct enum types for the inputs, or switch on a record with a property pattern when there are more than two or three.\n\nGuards can refine a row, as in (Pending, Pay) when amount >= due. Remember that the compiler then treats that row as possibly not matching, so a fallback row is needed.\n\nFor a workflow that must be configured, persisted or visualized, a dictionary keyed by (state, event) or a state machine library is a better home than code. The switch is ideal when the rules are fixed, belong to the program and deserve review in pull requests.\n\n**Test the table** by iterating over all combinations of the enum values and asserting each result, including the ones that should throw. That test fails as soon as someone adds a member without deciding what it means.\n\nIn distributed systems, also handle repeated events: decide whether the same event in the new state is an error or a harmless duplicate.",
+                                    "declarations": [
+                                        {
+                                            "type": "ValueTuple<T1, T2>",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic struct ValueTuple<T1, T2>\n    : IStructuralComparable,\n        IStructuralEquatable,\n        IComparable,\n        IComparable<ValueTuple<T1, T2>>,\n        IEquatable<ValueTuple<T1, T2>>,\n        ITuple\n{\n    public T1 Item1;\n    public T2 Item2;\n\n    public ValueTuple(T1 item1, T2 item2);\n\n    public int CompareTo(ValueTuple<T1, T2> other);\n\n    public override bool Equals(object? obj);\n\n    public bool Equals(ValueTuple<T1, T2> other);\n\n    public override int GetHashCode();\n\n    public override string ToString();\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Rock, paper, scissors as a decision table",
@@ -894,6 +910,20 @@
                                     "title": "foreach over arrays, strings, and collections",
                                     "parentId": "4.2.3.1",
                                     "explanation": "**foreach** visits every element of a sequence in order: foreach (string name in names) { ... }.\n\nIt works with:\n\n- arrays and strings (char by char)\n- List<T>, dictionaries (as key-value pairs) and sets\n- ranges from Enumerable.Range\n- anything else that implements IEnumerable<T> or has a suitable GetEnumerator method\n\nIt is the clearest way to process every item when you do not need the index.\n\nThe iteration variable is **read-only** and scoped to one iteration. You can use var for it, and you can deconstruct elements directly: foreach (var (key, value) in dictionary) or foreach ((string name, int age) in people).\n\n**Prefer foreach over for** whenever you do not need the index: it cannot go out of range, it works with collections that have no indexer, and it states the intent (\"for each item\") directly.",
+                                    "declarations": [
+                                        {
+                                            "type": "IEnumerable<T>",
+                                            "namespace": "System.Collections.Generic",
+                                            "language": "csharp",
+                                            "code": "namespace System.Collections.Generic;\n\npublic interface IEnumerable<out T> : IEnumerable\n    where T : allows ref struct\n{\n    IEnumerator<T> GetEnumerator();\n}"
+                                        },
+                                        {
+                                            "type": "IEnumerator<T>",
+                                            "namespace": "System.Collections.Generic",
+                                            "language": "csharp",
+                                            "code": "namespace System.Collections.Generic;\n\npublic interface IEnumerator<out T> : IEnumerator, IDisposable\n    where T : allows ref struct\n{\n    T Current { get; }\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "foreach over different kinds of sequences",
@@ -944,6 +974,14 @@
                                     "title": "Modifying a collection while iterating",
                                     "parentId": "4.2.3.1",
                                     "explanation": "Changing a collection while a foreach loop is iterating over it is **not allowed** for most .NET collections.\n\nAdding or removing an element of a List<T>, Dictionary<TKey, TValue> or HashSet<T> during enumeration makes the next step throw **InvalidOperationException** (\"Collection was modified; enumeration operation may not execute\"). The check exists because the enumerator could otherwise skip or repeat elements.\n\nThere are several safe alternatives:\n\n- Collect the changes in a separate list and apply them after the loop.\n- Iterate over a copy (foreach (var item in list.ToList())).\n- Use methods designed for the job, such as List<T>.RemoveAll(predicate).\n- Build a new collection with LINQ's Where.\n- Loop backwards by index, as in the for loop topic.\n\nChanging the **properties of objects** inside the collection is fine; only changes to the collection itself (adding, removing, replacing elements) are a problem.",
+                                    "declarations": [
+                                        {
+                                            "type": "InvalidOperationException",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic class InvalidOperationException : SystemException\n{\n    public InvalidOperationException();\n\n    public InvalidOperationException(string? message);\n\n    public InvalidOperationException(\n        string? message,\n        Exception? innerException\n    );\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "The exception, and three safe alternatives",
