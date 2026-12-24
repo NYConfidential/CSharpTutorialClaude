@@ -7,10 +7,11 @@ import { hasTopicPractice } from "../assessments/hasTopicPractice";
 import { SectionPractice } from "../assessments/SectionPractice";
 import { TopicPractice } from "../assessments/TopicPractice";
 import { useTopicPractice } from "../assessments/useTopicPractice";
-import { selectSelectedPage } from "../curriculum/curriculumSlice";
+import { menuRevealRequested, nodeSelected, selectSelectedPage } from "../curriculum/curriculumSlice";
 import { LevelLabel } from "../curriculum/LevelLabel";
 import { levelPath } from "../curriculum/levelLabels";
 import { anchorElementId, showDeepLinkTarget } from "../discuss/deepLinks";
+import { leaveMenuStep } from "../navigation/history";
 import { restoreScroll } from "../navigation/scrollPosition";
 import { BackToTop } from "./BackToTop";
 import { LessonOverview } from "./LessonOverview";
@@ -121,17 +122,38 @@ export function LessonPage({ onPick }: { onPick: () => void }) {
 
     const { id, module, lesson, topic } = selected;
 
+    function openLesson() {
+        leaveMenuStep(lesson.id);
+        dispatch(nodeSelected(lesson.id));
+        onPick();
+    }
+
     const title = (
         <>
             <Tag name="Breadcrumb">
                 <p className="breadcrumb level-head">
-                    <LevelLabel id={module.id} reveal /> <span>{breakable(module.title)}</span>
+                    <LevelLabel id={module.id} reveal />{" "}
+                    <Tag name="TitleButton">
+                        <button
+                            type="button"
+                            className="head-title"
+                            title="Show this module in the contents menu"
+                            onClick={() => dispatch(menuRevealRequested(module.id))}
+                        >
+                            {breakable(module.title)}
+                        </button>
+                    </Tag>
                 </p>
             </Tag>
             {topic && (
                 <Tag name="Breadcrumb">
                     <p className="breadcrumb level-head">
-                        <LevelLabel id={lesson.id} reveal /> <span>{breakable(lesson.title)}</span>
+                        <LevelLabel id={lesson.id} reveal />{" "}
+                        <Tag name="TitleButton">
+                            <button type="button" className="head-title" title="Open the lesson page" onClick={openLesson}>
+                                {breakable(lesson.title)}
+                            </button>
+                        </Tag>
                     </p>
                 </Tag>
             )}
