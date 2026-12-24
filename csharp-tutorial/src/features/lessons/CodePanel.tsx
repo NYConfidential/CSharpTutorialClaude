@@ -9,7 +9,7 @@ import { useCommentsFit } from "./useCommentsFit";
 import { useFullScreen } from "./useFullScreen";
 import { type ShowBox, useShowBox } from "./useShowBox";
 import { useShownCode } from "./useShownCode";
-import { type CSSProperties, useRef } from "react";
+import { type CSSProperties, type ReactNode, useRef } from "react";
 
 interface Props {
     example: CodeExample;
@@ -24,7 +24,7 @@ interface Props {
     /** Gives the box a Show box; without it the code is always on the page. */
     showBox?: ShowBox;
     /** Text above the code, as an exercise's description is. */
-    description?: string;
+    description?: ReactNode;
     /** Makes the label a button that opens and closes the box, as a type definition's header is. */
     collapse?: { open: boolean; contentId: string; onToggle: () => void };
 }
@@ -48,7 +48,7 @@ export function CodePanel({ example: given, label, anchorId, discuss, discussKin
         <>
             {description && (
                 <p className="code-description">
-                    <RefText text={description} />
+                    {typeof description === "string" ? <RefText text={description} /> : description}
                 </p>
             )}
             {example.code && <CodeBody example={example} html={html} guide={guide} />}

@@ -84,6 +84,12 @@
                                             "namespace": "react",
                                             "language": "typescript",
                                             "code": "function useEffect(\n    effect: EffectCallback,\n    deps?: DependencyList,\n): void;\n\n// Destructor is the cleanup function: () => void\ntype EffectCallback = () => void | Destructor;\n\ntype DependencyList = readonly unknown[];"
+                                        },
+                                        {
+                                            "type": "useSyncExternalStore",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function useSyncExternalStore<Snapshot>(\n    subscribe: (onStoreChange: () => void) => () => void,\n    getSnapshot: () => Snapshot,\n    getServerSnapshot?: () => Snapshot,\n): Snapshot;"
                                         }
                                     ],
                                     "codeExamples": [
@@ -298,6 +304,26 @@
                                     "title": "Objects and Functions as Dependencies",
                                     "parentId": "4.1.2.1",
                                     "explanation": "An object, array or function created in the component body is **new on every render**.\n\nObject.is sees a different value each time, so an Effect that depends on it re-runs after every render, even when the contents are the same.\n\nWith a subscription or a connection this means constant reconnecting. If the Effect sets state, it can loop.\n\n**Fix it at the source**, in roughly this order:\n\n1. Move the creation inside the Effect and depend on the primitive values it is built from.\n2. Move it outside the component if it uses no props or state.\n3. If an object arrives as a prop, destructure the fields you need during render and depend on those. This also survives a parent that builds the object inline.\n4. If a function arrives as a prop and only needs to be called, not reacted to, wrap it in an **Effect Event**.\n\n**useMemo** and **useCallback** also work, but they are the last resort:\n\n- They only hold if their own dependencies are stable.\n- They move the problem up to whoever creates the value.\n- React documents memoization as a performance optimization, not a correctness guarantee.\n\nReact Compiler memoizes many of these values for you, which hides some loops. Code that is only correct because something happens to be cached is fragile.\n\nThe **hidden versions** catch experienced developers:\n\n- A default such as options = {} in the parameter list is a new object whenever the prop is omitted.\n- A value returned from a custom hook or third-party hook may be rebuilt on every call.\n- An array produced by filter or map is always new.\n\nWhen an Effect runs more often than expected, find which dependency changes: log each one's identity against the previous run, or use the Profiler.\n\nDo not compare them with JSON.stringify inside the array.",
+                                    "declarations": [
+                                        {
+                                            "type": "useCallback",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function useCallback<T extends Function>(\n    callback: T,\n    deps: DependencyList,\n): T;"
+                                        },
+                                        {
+                                            "type": "useMemo",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function useMemo<T>(factory: () => T, deps: DependencyList): T;"
+                                        },
+                                        {
+                                            "type": "JSON",
+                                            "namespace": "lib.es5.d.ts",
+                                            "language": "typescript",
+                                            "code": "interface JSON {\n    parse(\n        text: string,\n        reviver?: (this: any, key: string, value: any) => any,\n    ): any;\n    stringify(\n        value: any,\n        replacer?: (number | string)[] | null,\n        space?: string | number,\n    ): string;\n    // … more overloads\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Depend on the strings, not the object",
@@ -436,6 +462,12 @@
                                             "namespace": "lib.dom.d.ts",
                                             "language": "typescript",
                                             "code": "interface AbortController {\n    readonly signal: AbortSignal;\n    abort(reason?: any): void;\n}"
+                                        },
+                                        {
+                                            "type": "ReturnType<T>",
+                                            "namespace": "lib.es5.d.ts",
+                                            "language": "typescript",
+                                            "code": "type ReturnType<T extends (...args: any) => any> =\n    T extends (...args: any) => infer R ? R : any;"
                                         }
                                     ],
                                     "codeExamples": [
@@ -484,6 +516,12 @@
                                             "namespace": "react",
                                             "language": "typescript",
                                             "code": "const StrictMode: ExoticComponent<{\n    children?: ReactNode | undefined;\n}>;"
+                                        },
+                                        {
+                                            "type": "fetch",
+                                            "namespace": "lib.dom.d.ts",
+                                            "language": "typescript",
+                                            "code": "function fetch(\n    input: RequestInfo | URL,\n    init?: RequestInit,\n): Promise<Response>;"
                                         }
                                     ],
                                     "codeExamples": [
@@ -555,6 +593,12 @@
                                             "namespace": "react",
                                             "language": "typescript",
                                             "code": "function useMemo<T>(factory: () => T, deps: DependencyList): T;"
+                                        },
+                                        {
+                                            "type": "useState",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function useState<S>(\n    initialState: S | (() => S),\n): [S, Dispatch<SetStateAction<S>>];\n\nfunction useState<S = undefined>(): [\n    S | undefined,\n    Dispatch<SetStateAction<S | undefined>>,\n];"
                                         }
                                     ],
                                     "codeExamples": [
@@ -589,6 +633,14 @@
                                     "title": "Handling User Actions in Events",
                                     "parentId": "4.1.3.1",
                                     "explanation": "An Effect **cannot tell why** the component rendered.\n\nIf it sends a request or shows a notification because some state is set, it does so again whenever that state is present again:\n\n- after a reload that restores it\n- after a remount\n- after an undo\n- when the component is shown again by Activity or back navigation\n\nAn **event handler knows the cause**. It runs once for that action, has the event object, and can await the result and react to it.\n\nIf two buttons both add to a cart and notify, write one function and call it from both handlers. Sharing code is a reason for a function, not for an Effect.\n\nHandlers also make **async flows readable**, all in one place and in order:\n\n1. Submit.\n2. Disable the button.\n3. Await the response.\n4. Show the error or navigate.\n\nWith Effects, the same flow becomes flags and watchers spread over the component.\n\nIn React 19, **form actions** and **useActionState** give this shape built-in pending and error state, and transitions keep the screen responsive while the work runs.\n\n**Guard the obvious races** in the handler:\n\n- A double click can submit twice before the disabled state is painted only in unusual cases.\n- A slow network invites a second attempt, so disable while pending and make the server idempotent.\n- Do not rely on the component still being mounted when the await finishes. Setting state after unmount is a harmless no-op, but navigating or showing a toast may not be what the user wants by then.\n\nKeep Effects for work that follows from the component being shown: connecting, subscribing, reporting an impression.\n\nThe quick test: imagine the page reloading with the same state. **Should this happen again?** If not, it belongs in the handler.",
+                                    "declarations": [
+                                        {
+                                            "type": "useActionState",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function useActionState<State, Payload>(\n    action: (\n        state: Awaited<State>,\n        payload: Payload,\n    ) => State | Promise<State>,\n    initialState: Awaited<State>,\n    permalink?: string,\n): [\n    state: Awaited<State>,\n    dispatch: (payload: Payload) => void,\n    isPending: boolean,\n];\n\n// … more overloads"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Shared logic in a function, not an Effect",
@@ -817,6 +869,12 @@
                                             "namespace": "react",
                                             "language": "typescript",
                                             "code": "function useEffectEvent<T extends Function>(callback: T): T;"
+                                        },
+                                        {
+                                            "type": "useCallback",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function useCallback<T extends Function>(\n    callback: T,\n    deps: DependencyList,\n): T;"
                                         }
                                     ],
                                     "codeExamples": [
@@ -1015,6 +1073,12 @@
                                             "namespace": "react",
                                             "language": "typescript",
                                             "code": "function useRef<T>(initialValue: T): RefObject<T>;\n\nfunction useRef<T>(initialValue: T | null): RefObject<T | null>;\n\nfunction useRef<T>(\n    initialValue: T | undefined,\n): RefObject<T | undefined>;"
+                                        },
+                                        {
+                                            "type": "AbortController",
+                                            "namespace": "lib.dom.d.ts",
+                                            "language": "typescript",
+                                            "code": "interface AbortController {\n    readonly signal: AbortSignal;\n    abort(reason?: any): void;\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -1119,6 +1183,14 @@
                                     "title": "Not Reading Refs While Rendering",
                                     "parentId": "4.2.1.2",
                                     "explanation": "Rendering must be a **pure calculation** from props, state and context. A ref is none of these: it can change at any moment without React knowing.\n\n- Reading ref.current during render makes the output depend on something React cannot track, so the screen may be out of date or differ between two renders with identical inputs.\n- Writing it during render is a **side effect**.\n\nThis matters more with **concurrent features**. React may start a render, pause it, discard it or run it again.\n\nA write made during a discarded render stays in the ref, although the user never saw that version.\n\nStrictMode renders twice to surface exactly this, which is why a render counter kept in a ref shows surprising numbers.\n\nReact Compiler assumes the rule as well: it may cache output and skip the code that would have read the newer value. The refs lint rule reports violations.\n\n**Read and write refs** in event handlers, Effects and ref callbacks.\n\nIf the screen needs the value, it is state. If you need the previous value of a prop for rendering, store it in state and adjust it during render, or derive what you need another way.\n\nThe one accepted exception is **lazy creation** that gives the same result every time: if the ref is empty, fill it once.\n\nuseRef(new Player()) calls the constructor on every render and throws away all but the first object, since useRef has no initializer function form. Checking and assigning fixes that.\n\nFor an object that is pure to create, useState(() => new Player()) is a clean alternative.\n\nObjects with **side effects** on creation, such as a socket or an audio context, should not be created in render at all. Create them in an Effect so there is a matching cleanup, or on the first user action.",
+                                    "declarations": [
+                                        {
+                                            "type": "StrictMode",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "const StrictMode: ExoticComponent<{\n    children?: ReactNode | undefined;\n}>;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Lazy creation of an expensive object",
@@ -1168,6 +1240,18 @@
                                             "namespace": "react",
                                             "language": "typescript",
                                             "code": "interface RefObject<T> {\n    current: T;\n}"
+                                        },
+                                        {
+                                            "type": "ComponentProps<T>",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "type ComponentProps<\n    T extends\n        | keyof JSX.IntrinsicElements\n        | JSXElementConstructor<any>,\n> =\n    T extends JSXElementConstructor<infer Props>\n        ? Props\n        : T extends keyof JSX.IntrinsicElements\n          ? JSX.IntrinsicElements[T]\n          : {};"
+                                        },
+                                        {
+                                            "type": "Ref<T>",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "type Ref<T> = RefCallback<T> | RefObject<T | null> | null;"
                                         }
                                     ],
                                     "codeExamples": [
@@ -1232,6 +1316,18 @@
                                             "namespace": "react",
                                             "language": "typescript",
                                             "code": "function useRef<T>(initialValue: T): RefObject<T>;\n\nfunction useRef<T>(initialValue: T | null): RefObject<T | null>;\n\nfunction useRef<T>(\n    initialValue: T | undefined,\n): RefObject<T | undefined>;"
+                                        },
+                                        {
+                                            "type": "forwardRef",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function forwardRef<T, P = {}>(\n    render: ForwardRefRenderFunction<T, PropsWithoutRef<P>>,\n): ForwardRefExoticComponent<\n    PropsWithoutRef<P> & RefAttributes<T>\n>;"
+                                        },
+                                        {
+                                            "type": "ComponentProps<T>",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "type ComponentProps<\n    T extends\n        | keyof JSX.IntrinsicElements\n        | JSXElementConstructor<any>,\n> =\n    T extends JSXElementConstructor<infer Props>\n        ? Props\n        : T extends keyof JSX.IntrinsicElements\n          ? JSX.IntrinsicElements[T]\n          : {};"
                                         }
                                     ],
                                     "codeExamples": [
@@ -1339,6 +1435,12 @@
                                             "namespace": "lib.dom.d.ts",
                                             "language": "typescript",
                                             "code": "interface Element extends Node {\n    readonly clientHeight: number;\n    readonly clientWidth: number;\n    getBoundingClientRect(): DOMRect;\n    scrollIntoView(arg?: boolean | ScrollIntoViewOptions): void;\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "IntersectionObserver",
+                                            "namespace": "lib.dom.d.ts",
+                                            "language": "typescript",
+                                            "code": "interface IntersectionObserver {\n    observe(target: Element): void;\n    unobserve(target: Element): void;\n    disconnect(): void;\n    // … other members\n}\n\ndeclare var IntersectionObserver: {\n    new (\n        callback: IntersectionObserverCallback,\n        options?: IntersectionObserverInit,\n    ): IntersectionObserver;\n    // … other members\n};"
                                         }
                                     ],
                                     "codeExamples": [
@@ -1600,6 +1702,24 @@
                                             "namespace": "react",
                                             "language": "typescript",
                                             "code": "type Ref<T> = RefCallback<T> | RefObject<T | null> | null;"
+                                        },
+                                        {
+                                            "type": "forwardRef",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function forwardRef<T, P = {}>(\n    render: ForwardRefRenderFunction<T, PropsWithoutRef<P>>,\n): ForwardRefExoticComponent<\n    PropsWithoutRef<P> & RefAttributes<T>\n>;"
+                                        },
+                                        {
+                                            "type": "RefObject<T>",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "interface RefObject<T> {\n    current: T;\n}"
+                                        },
+                                        {
+                                            "type": "useRef",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function useRef<T>(initialValue: T): RefObject<T>;\n\nfunction useRef<T>(initialValue: T | null): RefObject<T | null>;\n\nfunction useRef<T>(\n    initialValue: T | undefined,\n): RefObject<T | undefined>;"
                                         }
                                     ],
                                     "codeExamples": [
@@ -1650,6 +1770,14 @@
                                     "title": "Mounting a Third-Party Widget",
                                     "parentId": "4.2.3.2",
                                     "explanation": "Charts, maps, code editors and video players written without React **manage their own DOM**. To mount one:\n\n1. Give it an empty element through a ref.\n2. Create the instance in an Effect.\n3. Destroy it in the cleanup.\n\nRender no React children inside that element, so React and the library never fight over the same nodes.\n\nReact only removes or updates what it created, so content added by the library is invisible to it.\n\nTrouble starts when both touch the same node: React may throw \"Failed to execute removeChild\" after the library has moved an element.\n\nBrowser translation extensions cause the same error by rewriting text nodes, which is worth knowing when it appears in production logs.\n\nThe setup must **survive StrictMode's** setup, cleanup, setup. If destroy leaves behind a canvas, a global listener, a timer or a style tag, you will see two maps or double events.\n\nTest by mounting and unmounting repeatedly. If a library has no destroy method, keep the instance outside the Effect, reuse it, and document that limitation.\n\n**Several practical issues follow:**\n\n- These libraries often touch window at import time, which breaks server rendering. Import them dynamically inside the Effect, and guard against cleanup running before the import resolves.\n- They are often large, so **lazy loading** the component keeps them out of the first bundle.\n- Many measure their container once at creation. Give the element a size in CSS and call their resize method from a ResizeObserver.\n- Watch for hidden tabs where the size is zero.\n\nWrap the integration in **one component or hook** that exposes React-shaped props and callbacks.\n\nThe rest of the application then does not know which library is underneath, and replacing it changes one file.",
+                                    "declarations": [
+                                        {
+                                            "type": "StrictMode",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "const StrictMode: ExoticComponent<{\n    children?: ReactNode | undefined;\n}>;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Create and destroy with the component",
@@ -1849,6 +1977,14 @@
                                     "title": "Keeping Reducers Pure",
                                     "parentId": "4.3.1.1",
                                     "explanation": "A reducer must be **pure**: the same state and action give the same result, with none of these:\n\n- requests, timers or storage writes\n- random numbers or clock reads\n- mutation\n\nReact is free to call it more than once and to throw results away, for instance when a render is interrupted and restarted. In StrictMode it calls reducers twice in development and uses one result, to expose impurity.\n\n**Never modify the state argument.** Return new objects and arrays with spread, map, filter, toSorted and toSpliced.\n\nWatch for methods that mutate in place, such as push, splice, sort and reverse. Map and Set need to be copied before changing.\n\nA **shallow spread** is not enough for nested data: state.user.name = \"x\" after copying the top level still mutates the old user object, which may be held by undo history or a memoized child.\n\nIf nothing changes, return the **same state object** and React can skip the work.\n\nIf something changes, create new objects only along the path that changed, so memoized components and selectors can tell what stayed the same.\n\nPut **non-deterministic values into the action** when you dispatch: ids, timestamps and random choices. The reducer then stays replayable, and tests need no mocks.\n\nThe same applies to information from outside, such as feature flags or the current user.\n\n**Side effects** belong in the event handler that dispatches. If an effect must follow from a state change, such as saving a draft, synchronize the state in an Effect rather than triggering it inside the reducer.\n\nTo check an existing reducer, freeze the input in tests with Object.freeze, applied deeply; any mutation then throws in strict mode code. The immutability lint rule catches many cases statically.",
+                                    "declarations": [
+                                        {
+                                            "type": "StrictMode",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "const StrictMode: ExoticComponent<{\n    children?: ReactNode | undefined;\n}>;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "New arrays, id made by the caller",
@@ -1894,6 +2030,20 @@
                                     "title": "Signs useState Is Straining",
                                     "parentId": "4.3.1.2",
                                     "explanation": "**useState is the right default.** It is short, and the update sits next to the event that causes it.\n\nA reducer starts to earn its ceremony when the symptoms of **scattered update logic** appear:\n\n- Several values change together: setLoading(false), setData(result) and setError(null) appear as a group in several places, and one place forgets a member.\n- Many handlers repeat similar immutable updates on the same structure.\n- The next state depends on the current one in complicated ways, so handlers fill up with nested updaters.\n- Bugs come from combinations that should be impossible, such as loading and error at once, or a selected id that no longer exists.\n- Async responses arrive in states where they should be ignored.\n\nA reducer gathers **every transition in one pure function**. You can read all the ways the state changes in one screen, log each action, and test the rules without rendering.\n\nCode review becomes easier, since a new behaviour is a new action plus a case.\n\nConsider **what a reducer does not solve**:\n\n- **Server data** with caching, refetching and invalidation is better served by a query library.\n- State that belongs in the **URL**, such as filters and page number, should live there so it survives reload and can be shared.\n- **Form state** may fit form actions with useActionState or a form library.\n- State shared widely with frequent updates may need an **external store** with selectors.\n\nFor workflows where transitions are only legal in some states, switch on the current state as well as the action, so a \"resolve\" arriving after \"cancel\" is ignored.\n\nWhen that grows, a **state machine** library makes the chart explicit.",
+                                    "declarations": [
+                                        {
+                                            "type": "useState",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function useState<S>(\n    initialState: S | (() => S),\n): [S, Dispatch<SetStateAction<S>>];\n\nfunction useState<S = undefined>(): [\n    S | undefined,\n    Dispatch<SetStateAction<S | undefined>>,\n];"
+                                        },
+                                        {
+                                            "type": "URL",
+                                            "namespace": "lib.dom.d.ts",
+                                            "language": "typescript",
+                                            "code": "interface URL {\n    href: string;\n    pathname: string;\n    search: string;\n    hash: string;\n    readonly origin: string;\n    readonly searchParams: URLSearchParams;\n    // … other members\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Three values that change as one",
@@ -2035,6 +2185,14 @@
                                     "title": "Typing Payloads",
                                     "parentId": "4.3.2.1",
                                     "explanation": "A **payload** is the data an action carries.\n\n- Name fields for what they mean, such as id, amount or user, rather than a generic payload of type unknown.\n- Include only what the reducer cannot work out from state.\n\nFlat fields next to type are easy to narrow and read. A payload property is a convention some libraries expect, so follow the codebase.\n\n**Send intent, not results.** \"quantity_increased\" with an id lets the reducer compute from the current state, and several queued actions compose correctly.\n\nAn action that carries the whole new array was computed from an older snapshot and can overwrite changes made in between.\n\n**Indexed access types** keep payloads tied to the model: name: Product[\"name\"] changes with the model.\n\nUtility types help for partial edits, but Partial<Product> allows an empty update and, without exactOptionalPropertyTypes, explicit undefined values that erase data when spread.\n\nA **generic field action** is a subtle case. { type: \"changed\"; name: keyof Form; value: Form[keyof Form] } allows any value for any field.\n\nA generic type parameter on one member does not survive inside a union used by a reducer. Build the union by mapping over the keys instead:\n\n{ [K in keyof Form]: { type: \"changed\"; name: K; value: Form[K] } }[keyof Form]\n\nThis produces one member per field, so a string cannot be assigned to a number field.\n\n**Prefer required fields.** If an action sometimes has a field and sometimes not, it is usually two actions, or a discriminated field inside one.\n\nOptional fields force checks in the reducer for combinations that should not exist. Use readonly properties and arrays if you want the compiler to reject a reducer that mutates what it was given.",
+                                    "declarations": [
+                                        {
+                                            "type": "Partial<T>",
+                                            "namespace": "lib.es5.d.ts",
+                                            "language": "typescript",
+                                            "code": "type Partial<T> = {\n    [P in keyof T]?: T[P];\n};"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A typed field update",
@@ -2226,6 +2384,12 @@
                                             "namespace": "immer",
                                             "language": "typescript",
                                             "code": "const produce: IProduce;\n\ninterface IProduce {\n    <Recipe extends AnyFunc>(\n        recipe: Recipe,\n    ): InferCurriedFromRecipe<Recipe, false>;\n    <State>(\n        recipe: (\n            state: Draft<State>,\n        ) => ValidRecipeReturnType<State>,\n    ): (state: State) => State;\n    // … more overloads\n}"
+                                        },
+                                        {
+                                            "type": "useReducer",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function useReducer<S, A extends AnyActionArg>(\n    reducer: (prevState: S, ...args: A) => S,\n    initialState: S,\n): [S, ActionDispatch<A>];\n\nfunction useReducer<S, I, A extends AnyActionArg>(\n    reducer: (prevState: S, ...args: A) => S,\n    initialArg: I,\n    init: (i: I) => S,\n): [S, ActionDispatch<A>];\n\ntype AnyActionArg = [] | [any];\n\ntype ActionDispatch<ActionArg extends AnyActionArg> = (\n    ...args: ActionArg\n) => void;"
                                         }
                                     ],
                                     "codeExamples": [
@@ -2535,6 +2699,12 @@
                                             "namespace": "react",
                                             "language": "typescript",
                                             "code": "function useDeferredValue<T>(value: T, initialValue?: T): T;"
+                                        },
+                                        {
+                                            "type": "useMemo",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function useMemo<T>(factory: () => T, deps: DependencyList): T;"
                                         }
                                     ],
                                     "codeExamples": [
@@ -2648,6 +2818,18 @@
                                             "namespace": "react",
                                             "language": "typescript",
                                             "code": "function useMemo<T>(factory: () => T, deps: DependencyList): T;"
+                                        },
+                                        {
+                                            "type": "StrictMode",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "const StrictMode: ExoticComponent<{\n    children?: ReactNode | undefined;\n}>;"
+                                        },
+                                        {
+                                            "type": "useDeferredValue",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function useDeferredValue<T>(value: T, initialValue?: T): T;"
                                         }
                                     ],
                                     "codeExamples": [
@@ -2832,6 +3014,12 @@
                                             "namespace": "react",
                                             "language": "typescript",
                                             "code": "function useCallback<T extends Function>(\n    callback: T,\n    deps: DependencyList,\n): T;"
+                                        },
+                                        {
+                                            "type": "Promise<T>",
+                                            "namespace": "lib.es2015.promise.d.ts",
+                                            "language": "typescript",
+                                            "code": "interface Promise<T> {\n    then<TResult1 = T, TResult2 = never>(\n        onfulfilled?:\n            | ((value: T) => TResult1 | PromiseLike<TResult1>)\n            | undefined\n            | null,\n        onrejected?:\n            | ((reason: any) => TResult2 | PromiseLike<TResult2>)\n            | undefined\n            | null,\n    ): Promise<TResult1 | TResult2>;\n    catch<TResult = never>(\n        onrejected?:\n            | ((reason: any) => TResult | PromiseLike<TResult>)\n            | undefined\n            | null,\n    ): Promise<T | TResult>;\n    // … other members\n}\n\ninterface PromiseConstructor {\n    all<T extends readonly unknown[] | []>(\n        values: T,\n    ): Promise<{ -readonly [P in keyof T]: Awaited<T[P]> }>;\n    // … more overloads\n    // … other members\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -2896,6 +3084,18 @@
                                             "namespace": "react",
                                             "language": "typescript",
                                             "code": "function memo<P extends object>(\n    Component: FunctionComponent<P>,\n    propsAreEqual?: (\n        prevProps: Readonly<P>,\n        nextProps: Readonly<P>,\n    ) => boolean,\n): NamedExoticComponent<P>;\n\n// … more overloads"
+                                        },
+                                        {
+                                            "type": "useCallback",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function useCallback<T extends Function>(\n    callback: T,\n    deps: DependencyList,\n): T;"
+                                        },
+                                        {
+                                            "type": "useMemo",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function useMemo<T>(factory: () => T, deps: DependencyList): T;"
                                         }
                                     ],
                                     "codeExamples": [
@@ -3023,6 +3223,14 @@
                                     "title": "When to Keep Manual Memoization",
                                     "parentId": "4.4.3.2",
                                     "explanation": "With the compiler on, **write plain code first**. New components normally need no useMemo, useCallback or memo, and adding them adds noise and dependency lists to maintain.\n\nFor **existing code**, leave manual memoization in place unless you test its removal. The compiler preserves what you wrote where it can, and removing a hook can change which values are cached and how often an Effect runs.\n\nDelete gradually, with a profile and tests, not in one sweeping commit.\n\nManual memoization **still has a place**:\n\n- A value's identity carries meaning you want to state explicitly, typically an Effect dependency that must not change needlessly.\n- Code the compiler skips, such as components wrapping an incompatible library, or files opted out.\n- Work shared across components, which per-component memoization never covers: use a module-level cache or a data library.\n\n**React.memo** with a custom comparison function remains a manual tool too, to be used sparingly: a comparison that ignores a function prop leaves the child calling a stale one.\n\nIn all cases, **caching stays an optimization**. An Effect must still be correct if it runs more often than expected, and a render must be correct if everything is recomputed.\n\nCode that works only because a value happens to be cached will break after an innocent refactor or a compiler upgrade.\n\nThe compiler **does not change architecture decisions**:\n\n- State placed too high still re-renders what reads it.\n- A context value that changes on every keystroke still re-renders every consumer.\n- Long lists still need virtualization.\n- Slow updates still benefit from transitions.\n\nWhen something is slow with the compiler on, the **Profiler** is still the first step. Find which component rendered and why, check whether it was compiled, then decide whether the fix is structural.",
+                                    "declarations": [
+                                        {
+                                            "type": "Profiler",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "const Profiler: ExoticComponent<ProfilerProps>;\n\ninterface ProfilerProps {\n    children?: ReactNode | undefined;\n    id: string;\n    onRender: ProfilerOnRenderCallback;\n}\n\ntype ProfilerOnRenderCallback = (\n    id: string,\n    phase: \"mount\" | \"update\" | \"nested-update\",\n    actualDuration: number,\n    baseDuration: number,\n    startTime: number,\n    commitTime: number,\n) => void;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Explicit control for an Effect dependency",
@@ -3113,6 +3321,14 @@
                                     "title": "Naming with use",
                                     "parentId": "4.5.1.1",
                                     "explanation": "Hook names start with **use** followed by a capital letter, as in useOnlineStatus. This convention has tooling behind it:\n\n- The linter applies the Rules of Hooks and dependency checks to such functions.\n- React Compiler treats them as hooks.\n- Readers know the function may hold state and must be called at the top level.\n\nA function that **calls no hooks** should not use the prefix, so it can be called anywhere: in loops, conditions and event handlers. Naming a pure sorting helper useSorted forbids all of that for no reason.\n\nThe reasonable exception is a placeholder that will soon use hooks, such as a useAuth stub in early development.\n\nThe converse is **more dangerous**. A function that calls hooks but lacks the prefix, such as getTheme calling useContext, can be called conditionally without any warning, and fails at run time when the hook order changes.\n\nThe **capital letter** matters: user and useful are not hooks, and username() is checked as an ordinary function. The API named **use** is a special case, a React function that may be called conditionally.\n\nName hooks for **what they provide** or keep in step, such as useChatRoom, useDocumentTitle or useCartTotal, not for when they run, such as useOnMount.\n\nA good name lets a reader predict the arguments and the return value. If you cannot find one, the hook probably does too much or is not yet a real concept.\n\nFactories that create hooks, and passing hooks as props or values, break the assumption that a call site always runs the same hook, so React advises against both.\n\nDeclare hooks at module level and call them directly. In TypeScript the name alone enforces nothing; the lint plugin in CI is what makes the convention real.",
+                                    "declarations": [
+                                        {
+                                            "type": "use",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function use<T>(usable: Usable<T>): T;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A hook and a plain helper",
@@ -3320,6 +3536,14 @@
                                     "title": "Generic Hook Parameters",
                                     "parentId": "4.5.2.1",
                                     "explanation": "A **generic hook** works with any type while preserving it. useList<T>(initial: T[]) returns a list of T and functions that accept T, so a list of users cannot receive a product.\n\nTypeScript usually infers T from the arguments, and callers write no type argument.\n\n**Constrain T** when the hook needs something from it, such as T extends { id: string } to select or remove by id. Constraints document the requirement and give a clear error at the call site.\n\nAn alternative that imposes nothing on the data is to accept a getKey: (item: T) => string function.\n\nWhen the argument **cannot reveal the type**, the caller must supply it:\n\n- useList([]) infers never[]: write useList<User>([]).\n- useStored(key, null) infers null: write useStored<User | null>(key, null).\n\nA related surprise is **literal widening**: useToggleState(\"on\") infers string, not the union you meant, unless the caller provides it or you use a const type parameter. NoInfer<T> can stop a second argument, such as a fallback, from widening what the first established.\n\nA generic type parameter is a promise about relationships between types, **not a runtime check**. useStored<User> that does JSON.parse and returns it as T claims something it has not verified.\n\nWhere data comes from outside, accept a validator or schema, (raw: unknown) => T, and let T be inferred from what it returns. Then the type and the check cannot disagree.\n\nA type parameter that appears **only once** usually checks nothing and is a disguised cast.\n\nIn .tsx files, write a generic arrow function as <T,> so it is not read as JSX, or use a function declaration. Functions returned to callers keep T, so memoize them as usual and the caller's types flow through.",
+                                    "declarations": [
+                                        {
+                                            "type": "NoInfer<T>",
+                                            "namespace": "lib.es5.d.ts",
+                                            "language": "typescript",
+                                            "code": "// Built into the compiler.\ntype NoInfer<T> = intrinsic;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A selection hook for any item with an id",
@@ -3439,6 +3663,14 @@
                                     "title": "Returning a Status Union",
                                     "parentId": "4.5.2.2",
                                     "explanation": "A hook that does asynchronous work should say **which situation it is in**. Return a discriminated union:\n\n- { status: \"loading\" }\n- { status: \"success\", data }\n- { status: \"error\", error }\n\nCallers then cannot read data that is not there. Three independent fields allow eight combinations, and every caller has to guess which are real.\n\nDeclare the union as the return type. After checking status, TypeScript **narrows** the object and offers exactly the fields of that case.\n\nDestructuring status and data keeps the link with a const destructuring in current TypeScript, but a let, or an intermediate copy, loses it. A switch with a never check in the default ensures a new status is handled everywhere.\n\n**Design the statuses from what the screen must show:**\n\n- Is there an idle state before any request, for a search box with no query?\n- Should a refresh keep showing the old data while loading?\n\nGive the loading or success case the fields to express that, such as isRefreshing on success, rather than falling back to a spinner that erases the page.\n\nA subtle problem appears **when the input changes**. The first render with a new id still holds the old success result until the Effect sets loading.\n\nStore which input the result belongs to and derive the status during render: if it does not match the current id, report loading. That removes the stale frame without an extra Effect.\n\nType the error as **unknown**, since anything can be thrown, and narrow it before use.\n\nLibraries make different choices. **TanStack Query** exposes a status union and separate flags such as isFetching, because \"has data\" and \"is fetching\" are independent.\n\nWith **Suspense** and use, loading and error move out of the component to boundaries, and the hook can simply return the data.",
+                                    "declarations": [
+                                        {
+                                            "type": "Suspense",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "const Suspense: ExoticComponent<SuspenseProps>;\n\ninterface SuspenseProps {\n    children?: ReactNode | undefined;\n    fallback?: ReactNode;\n    name?: string | undefined;\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A status the caller must check",
@@ -3498,6 +3730,12 @@
                                             "namespace": "react",
                                             "language": "typescript",
                                             "code": "function useReducer<S, A extends AnyActionArg>(\n    reducer: (prevState: S, ...args: A) => S,\n    initialState: S,\n): [S, ActionDispatch<A>];\n\nfunction useReducer<S, I, A extends AnyActionArg>(\n    reducer: (prevState: S, ...args: A) => S,\n    initialArg: I,\n    init: (i: I) => S,\n): [S, ActionDispatch<A>];\n\ntype AnyActionArg = [] | [any];\n\ntype ActionDispatch<ActionArg extends AnyActionArg> = (\n    ...args: ActionArg\n) => void;"
+                                        },
+                                        {
+                                            "type": "useCallback",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function useCallback<T extends Function>(\n    callback: T,\n    deps: DependencyList,\n): T;"
                                         }
                                     ],
                                     "codeExamples": [
@@ -3821,6 +4059,14 @@
                                     "title": "Avoiding Lifecycle Wrappers",
                                     "parentId": "4.5.4.1",
                                     "explanation": "Hooks such as **useMount**, **useUnmount** or **useUpdateEffect** try to bring class lifecycle thinking back. They look tidy and work against how Effects are designed.\n\nAn Effect describes **synchronization with given values**: start with these, stop, start again with others. A lifecycle wrapper describes a moment.\n\n- useMount(() => connect(roomId)) runs once and never reconnects when roomId changes.\n- The linter cannot warn, because the wrapper takes a callback and no dependency array.\n- useUnmount often captures values from the first render and cleans up the wrong thing.\n\n**useUpdateEffect**, which skips the first run with a ref, breaks in StrictMode and with Activity. The simulated unmount and remount reuse the ref, so the Effect runs when it should have been skipped.\n\nThe need usually means the code reacts to an event, \"when the user changes the filter, reset the page\", which belongs in the handler that changes the filter.\n\n**Write hooks around a purpose** instead: useChatRoom(options), useWindowEvent(type, listener), useDocumentTitle(title).\n\nCall useEffect directly inside them with honest dependencies, and use an Effect Event for callbacks that should not restart the work.\n\nFor work that truly happens **once per application**, such as initializing a client library, do it at module level or in the entry file, outside any component.\n\nIn a codebase that already has these wrappers, replace them one call site at a time:\n\n1. Inline the Effect.\n2. Let the linter list the missing values.\n3. Decide for each whether it should restart the work.\n\nThat exercise often uncovers real bugs.",
+                                    "declarations": [
+                                        {
+                                            "type": "StrictMode",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "const StrictMode: ExoticComponent<{\n    children?: ReactNode | undefined;\n}>;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Purpose instead of lifecycle",

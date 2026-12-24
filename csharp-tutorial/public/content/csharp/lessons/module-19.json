@@ -29,6 +29,14 @@
                                     "title": "Constructor Injection",
                                     "parentId": "19.1.1.1",
                                     "explanation": "**Constructor injection** means a class declares what it needs as constructor parameters and never builds or looks up those collaborators itself.\n\nThe dependency arrow turns around: instead of OrderService choosing SqlOrderStore, whoever creates OrderService chooses, and the class only knows the IOrderStore contract.\n\nThat is **inversion of control** in its most ordinary form. It needs no container at all.\n\nThe reason to prefer the constructor over properties or method parameters is that it makes **requirements explicit** and enforced by the compiler:\n\n- An object cannot exist half-wired.\n- Dependencies can be stored in readonly fields, so there is no temporal coupling of the \"call Initialize first\" kind.\n- A test can see at a glance what it has to supply.\n\nA long constructor is also useful feedback: eight parameters usually mean the class has several jobs, and hiding them behind a locator or a property bag only hides the problem.\n\nInject things that are **volatile** or that you want to replace: anything that does I/O, reads the clock, generates randomness, or has several implementations.\n\nDo not inject stable values and pure helpers. An interface for every class adds indirection with no benefit, and a mock of a pure function tests nothing.\n\nSince .NET 8, **TimeProvider** gives you an injectable clock, so a hand-written IClock is rarely needed.\n\nC# 12 primary constructors make injection terse, but know the difference: a captured primary-constructor parameter is a mutable hidden field, not a readonly one. Assign it to a readonly field if reassignment must be impossible.\n\nAlso decide where argument checks live. With nullable reference types and a container that throws when it cannot resolve a parameter, null checks inside the application add little, while a public library class still benefits from ArgumentNullException.ThrowIfNull.\n\nConstructors should only store what they are given. Work done there runs whenever the graph is built, cannot be awaited, and turns a missing database into a confusing activation exception.\n\nPut I/O in methods, or in a hosted service that runs at startup (M19.L4.T2).\n\nWhen a dependency is needed by only one method and varies per call, such as the current user or a cancellation token, pass it as a method argument. It is data for the operation, not a collaborator of the object.",
+                                    "declarations": [
+                                        {
+                                            "type": "TimeProvider",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic abstract class TimeProvider\n{\n    protected TimeProvider();\n\n    public virtual TimeZoneInfo LocalTimeZone { get; }\n    public static TimeProvider System { get; }\n    public virtual long TimestampFrequency { get; }\n\n    public virtual ITimer CreateTimer(\n        TimerCallback callback,\n        object? state,\n        TimeSpan dueTime,\n        TimeSpan period\n    );\n\n    public TimeSpan GetElapsedTime(long startingTimestamp);\n\n    public TimeSpan GetElapsedTime(\n        long startingTimestamp,\n        long endingTimestamp\n    );\n\n    public DateTimeOffset GetLocalNow();\n\n    public virtual long GetTimestamp();\n\n    public virtual DateTimeOffset GetUtcNow();\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Wiring by hand, no container",
@@ -72,6 +80,14 @@
                                     "title": "Composition Root",
                                     "parentId": "19.1.1.1",
                                     "explanation": "The **composition root** is the single place where an application decides which implementations to use and how they connect. In a console app or worker it is Program.cs, between creating the builder and calling Build.\n\nEverything else receives its collaborators and stays unaware that a container exists.\n\nKeeping composition in one place pays off in three ways:\n\n- You can read the whole object graph and its lifetimes in one spot, which is where lifetime bugs are found.\n- Swapping an implementation for a test or an environment changes one line.\n- And your domain and application assemblies need no reference to the DI package, so they stay usable with another host, another container or plain new.\n\nA large Program.cs is usually split into extension methods on IServiceCollection, one per feature: AddOrdering, AddBilling.\n\nThese are still part of the composition root, because only the entry point calls them. They let an assembly keep its implementations internal and expose one registration method.\n\nFollow the framework convention: name the method AddSomething, return the IServiceCollection so calls chain, and use TryAdd inside **libraries** so the application can override defaults (M19.L1.T2.S1.Ss1).\n\nLibraries should not build their own root.\n\nA library that calls BuildServiceProvider creates a second container with separate singletons, so a cache or connection pool that should be shared is silently duplicated.\n\nThe same happens if you call BuildServiceProvider while registering in order to read a setting. Use the factory overloads, which receive the real provider, or the options pattern (M19.L2.T2), which defers reading until the value is needed.\n\nThe root provider also owns **disposal**. In a hosted app the host disposes it at shutdown.\n\nIn a tool that builds a provider by hand, you must dispose it, preferably with await using, or buffered log providers may never flush and disposable singletons never clean up.\n\nWhen should you skip the container?\n\nA small command-line tool with five objects is clearer wired by hand, sometimes called **pure DI**: the compiler checks every dependency and there is nothing to learn.\n\nThe container earns its place when graphs are deep, lifetimes matter, and framework features such as logging, options and hosted services plug into it.",
+                                    "declarations": [
+                                        {
+                                            "type": "IServiceCollection",
+                                            "namespace": "Microsoft.Extensions.DependencyInjection",
+                                            "language": "csharp",
+                                            "code": "namespace Microsoft.Extensions.DependencyInjection;\n\npublic interface IServiceCollection\n    : ICollection<ServiceDescriptor>,\n        IEnumerable<ServiceDescriptor>,\n        IEnumerable,\n        IList<ServiceDescriptor> { }"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "One registration method per feature",
@@ -143,6 +159,18 @@
                                             "namespace": "Microsoft.Extensions.DependencyInjection",
                                             "language": "csharp",
                                             "code": "namespace Microsoft.Extensions.DependencyInjection;\n\npublic interface IServiceCollection\n    : ICollection<ServiceDescriptor>,\n        IEnumerable<ServiceDescriptor>,\n        IEnumerable,\n        IList<ServiceDescriptor> { }"
+                                        },
+                                        {
+                                            "type": "IEnumerable<T>",
+                                            "namespace": "System.Collections.Generic",
+                                            "language": "csharp",
+                                            "code": "namespace System.Collections.Generic;\n\npublic interface IEnumerable<out T> : IEnumerable\n    where T : allows ref struct\n{\n    IEnumerator<T> GetEnumerator();\n}"
+                                        },
+                                        {
+                                            "type": "SystemClock",
+                                            "namespace": "Microsoft.AspNetCore.Authentication",
+                                            "language": "csharp",
+                                            "code": "namespace Microsoft.AspNetCore.Authentication;\n\npublic class SystemClock : ISystemClock\n{\n    public SystemClock();\n\n    public DateTimeOffset UtcNow { get; }\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -253,6 +281,14 @@
                                     "title": "Open Generic Registrations",
                                     "parentId": "19.1.2.1",
                                     "explanation": "An **open generic registration** maps a generic type definition to a generic implementation: services.AddSingleton(typeof(IRepository<>), typeof(Repository<>)). One line then serves IRepository<Order>, IRepository<Customer> and every other closed type, each created on first request.\n\nA singleton open generic is a **singleton per closed type**, so Repository<Order> and Repository<Customer> are two objects with separate state.\n\nLogging relies on exactly this: ILogger<T> is an open generic registration.\n\nBoth types must be open definitions written with typeof, with the same number of type parameters, and the implementation's parameters must map straight onto the service's. A partially closed mapping, such as IHandler<T, int> to some class with one parameter, is not supported.\n\nYou cannot use a factory or an instance with an open service type, because neither can produce a different closed type per request.\n\nWhen both an open and a closed registration match, the **closed one wins** for a single resolution even if the open one was added later. That gives a clean way to special-case one type. Asking for IEnumerable returns both.\n\nGeneric constraints take part too: if an implementation says where T : IAggregate, the container leaves it out of the enumerable for type arguments that do not satisfy the constraint.\n\nThis makes constraints a lightweight way to apply a pipeline step, such as validation, only to certain requests.\n\nThere are limits to keep in mind:\n\n- Build validation does not construct open generic registrations, because there is no closed type to construct, so a missing dependency of Repository<T> appears only when the first closed version is resolved. A test that resolves each closed type you actually use closes that gap.\n- In **Native AOT** and trimmed apps, a closed type over a value type that is only created through reflection may have no compiled code, and resolution can fail at run time; prefer reference type arguments or explicit closed registrations there.\n\nFinally, do not let an open generic become an excuse for a generic repository that exposes every operation for every type. The registration feature is convenient, but the design question of whether all those types really share behavior is separate.",
+                                    "declarations": [
+                                        {
+                                            "type": "ILogger<TCategoryName>",
+                                            "namespace": "Microsoft.Extensions.Logging",
+                                            "language": "csharp",
+                                            "code": "namespace Microsoft.Extensions.Logging;\n\npublic interface ILogger<out TCategoryName> : ILogger { }"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A closed registration overrides the open one",
@@ -503,6 +539,12 @@
                                             "namespace": "Microsoft.Extensions.DependencyInjection",
                                             "language": "csharp",
                                             "code": "namespace Microsoft.Extensions.DependencyInjection;\n\npublic interface IServiceScope : IDisposable\n{\n    IServiceProvider ServiceProvider { get; }\n}"
+                                        },
+                                        {
+                                            "type": "IAsyncDisposable",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic interface IAsyncDisposable\n{\n    ValueTask DisposeAsync();\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -602,6 +644,12 @@
                                             "namespace": "Microsoft.Extensions.DependencyInjection",
                                             "language": "csharp",
                                             "code": "namespace Microsoft.Extensions.DependencyInjection;\n\npublic sealed class ServiceProvider\n    : IKeyedServiceProvider,\n        IServiceProvider,\n        IAsyncDisposable,\n        IDisposable\n{\n    public void Dispose();\n\n    public ValueTask DisposeAsync();\n\n    public object? GetKeyedService(Type serviceType, object? serviceKey);\n\n    public object GetRequiredKeyedService(Type serviceType, object? serviceKey);\n\n    public object? GetService(Type serviceType);\n}"
+                                        },
+                                        {
+                                            "type": "AggregateException",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic class AggregateException : Exception\n{\n    public ReadOnlyCollection<Exception> InnerExceptions { get; }\n\n    public AggregateException Flatten();\n\n    public void Handle(Func<Exception, bool> predicate);\n\n    // … other members\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -663,6 +711,26 @@
                                     "title": "Service Locator Anti-Pattern",
                                     "parentId": "19.1.4.1",
                                     "explanation": "A **service locator** is an object that code asks for its dependencies: IServiceProvider injected into a business class, a static Services property, or a helper that resolves by type on demand.\n\nThe container is the same; what changes is **who pulls**.\n\n- With injection the class states its needs and receives them.\n- With location the class reaches out, so its needs are invisible from outside.\n\nThat **invisibility** is the cost:\n\n- The constructor no longer documents what the class requires.\n- A test cannot tell what to provide without reading every method, and fails at run time when a new lookup is added.\n- Build validation cannot check lookups, so a missing registration is found in production on the code path that uses it.\n\nLifetime rules are bypassed too: a singleton that calls GetRequiredService on the root provider gets root instances of scoped services, which is the captive dependency problem again, only harder to see.\n\nA subtler version is injecting a factory or a Func<T> that simply calls the provider for any requested type. It looks like a dependency but behaves like a locator.\n\nUsing the provider is not always wrong. Infrastructure whose job is to create things has to: a factory registration, a hosted service creating a scope and resolving its handler, a message dispatcher that maps a message type to a handler type, a plug-in loader.\n\nThe difference is position. These are part of the **composition layer**, small, few and tested, and what they resolve is the thing they were written to create, not their own collaborators.\n\nActivatorUtilities and IServiceScopeFactory belong to the same category.\n\nWhen a class seems to need the locator, look for the real reason:\n\n- Too many dependencies means split the class.\n- A dependency used on only one rare path can be injected as Lazy of the service only if you register that yourself, but often the rare path belongs in its own class.\n- A run-time choice between implementations is a keyed lookup or a strategy dictionary wrapped in a typed resolver (M19.L1.T2.S2.Ss2).\n- A lifetime mismatch needs a scope factory and one well-defined handler per unit of work.\n\nA static accessor added to reach services from extension methods or static helpers usually means those helpers should be instance services.",
+                                    "declarations": [
+                                        {
+                                            "type": "Func<in T, out TResult>",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic delegate out TResult Func<in T, out TResult>(T arg) where T : allows ref struct where TResult : allows ref struct;"
+                                        },
+                                        {
+                                            "type": "IServiceProvider",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic interface IServiceProvider\n{\n    object? GetService(Type serviceType);\n}"
+                                        },
+                                        {
+                                            "type": "ActivatorUtilities",
+                                            "namespace": "Microsoft.Extensions.DependencyInjection",
+                                            "language": "csharp",
+                                            "code": "namespace Microsoft.Extensions.DependencyInjection;\n\npublic static class ActivatorUtilities\n{\n    public static object CreateInstance(\n        IServiceProvider provider,\n        Type instanceType,\n        params object[] parameters\n    );\n\n    public static T CreateInstance<T>(\n        IServiceProvider provider,\n        params object[] parameters\n    );\n\n    public static object GetServiceOrCreateInstance(\n        IServiceProvider provider,\n        Type type\n    );\n\n    public static T GetServiceOrCreateInstance<T>(IServiceProvider provider);\n\n    // … other members\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Hidden versus stated dependencies",
@@ -906,6 +974,12 @@
                                             "namespace": "Microsoft.Extensions.Configuration",
                                             "language": "csharp",
                                             "code": "namespace Microsoft.Extensions.Configuration;\n\npublic interface IConfigurationSource\n{\n    IConfigurationProvider Build(IConfigurationBuilder builder);\n}"
+                                        },
+                                        {
+                                            "type": "Environment",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic static class Environment\n{\n    public static string CurrentDirectory { get; set; }\n\n    public static string GetFolderPath(Environment.SpecialFolder folder);\n\n    public static string GetFolderPath(\n        Environment.SpecialFolder folder,\n        Environment.SpecialFolderOption option\n    );\n\n    // … other members\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -1032,6 +1106,24 @@
                                             "namespace": "Microsoft.Extensions.Configuration",
                                             "language": "csharp",
                                             "code": "namespace Microsoft.Extensions.Configuration;\n\npublic static class ConfigurationBinder\n{\n    public static void Bind(\n        this IConfiguration configuration,\n        object? instance\n    );\n\n    public static void Bind(\n        this IConfiguration configuration,\n        object? instance,\n        Action<BinderOptions>? configureOptions\n    );\n\n    public static void Bind(\n        this IConfiguration configuration,\n        string key,\n        object? instance\n    );\n\n    public static object? Get(this IConfiguration configuration, Type type);\n\n    public static object? Get(\n        this IConfiguration configuration,\n        Type type,\n        Action<BinderOptions>? configureOptions\n    );\n\n    public static T? Get<T>(this IConfiguration configuration);\n\n    public static T? Get<T>(\n        this IConfiguration configuration,\n        Action<BinderOptions>? configureOptions\n    );\n\n    public static object? GetValue(\n        this IConfiguration configuration,\n        Type type,\n        string key\n    );\n\n    public static object? GetValue(\n        this IConfiguration configuration,\n        Type type,\n        string key,\n        object? defaultValue\n    );\n\n    public static T? GetValue<T>(this IConfiguration configuration, string key);\n\n    public static T? GetValue<T>(\n        this IConfiguration configuration,\n        string key,\n        T defaultValue\n    );\n}"
+                                        },
+                                        {
+                                            "type": "Uri",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic class Uri : IEquatable<Uri>, IFormattable, ISpanFormattable, ISerializable\n{\n    public Uri(string uriString);\n    public Uri(string uriString, in UriCreationOptions creationOptions);\n    public Uri(string uriString, UriKind uriKind);\n    // … more overloads\n\n    public static readonly string SchemeDelimiter;\n    public static readonly string UriSchemeData;\n    public static readonly string UriSchemeFile;\n    public static readonly string UriSchemeFtp;\n    public static readonly string UriSchemeFtps;\n    public static readonly string UriSchemeGopher;\n    public static readonly string UriSchemeHttp;\n    public static readonly string UriSchemeHttps;\n    public static readonly string UriSchemeMailto;\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "Guid",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic readonly struct Guid\n    : IComparable,\n        IComparable<Guid>,\n        IEquatable<Guid>,\n        IFormattable,\n        IParsable<Guid>,\n        ISpanFormattable,\n        ISpanParsable<Guid>,\n        IUtf8SpanFormattable,\n        IUtf8SpanParsable<Guid>\n{\n    public static readonly Guid Empty;\n\n    public static Guid CreateVersion7();\n    public static Guid CreateVersion7(DateTimeOffset timestamp);\n\n    public static Guid NewGuid();\n\n    public Guid(byte[] b);\n    public Guid(int a, short b, short c, byte d, byte e, byte f, byte g, byte h, byte i, byte j, byte k);\n    public Guid(int a, short b, short c, byte[] d);\n    // … more overloads\n\n    public int CompareTo(Guid value);\n    public int CompareTo(object? value);\n\n    public static Guid Parse(ReadOnlySpan<byte> utf8Text);\n    public static Guid Parse(ReadOnlySpan<byte> utf8Text, IFormatProvider? provider);\n    public static Guid Parse(ReadOnlySpan<char> input);\n    // … more overloads\n\n    public static Guid ParseExact(ReadOnlySpan<char> input, ReadOnlySpan<char> format);\n    public static Guid ParseExact(string input, string format);\n\n    public byte[] ToByteArray();\n    public byte[] ToByteArray(bool bigEndian);\n\n    public bool TryFormat(Span<byte> utf8Destination, out int bytesWritten, ReadOnlySpan<char> format = default(ReadOnlySpan<char>));\n    public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default(ReadOnlySpan<char>));\n\n    public static bool TryParse(ReadOnlySpan<byte> utf8Text, out Guid result);\n    public static bool TryParse(ReadOnlySpan<byte> utf8Text, IFormatProvider? provider, out Guid result);\n    public static bool TryParse(ReadOnlySpan<char> input, out Guid result);\n    // … more overloads\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "TimeSpan",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic readonly struct TimeSpan\n    : IComparable,\n        IComparable<TimeSpan>,\n        IEquatable<TimeSpan>,\n        IFormattable,\n        IParsable<TimeSpan>,\n        ISpanFormattable,\n        ISpanParsable<TimeSpan>,\n        IUtf8SpanFormattable\n{\n    public static readonly TimeSpan Zero;\n\n    public static TimeSpan FromDays(double value);\n    public static TimeSpan FromDays(int days);\n    public static TimeSpan FromDays(int days, int hours = 0, long minutes = 0, long seconds = 0, long milliseconds = 0, long microseconds = 0);\n\n    public static TimeSpan FromHours(double value);\n    public static TimeSpan FromHours(int hours);\n    public static TimeSpan FromHours(int hours, long minutes = 0, long seconds = 0, long milliseconds = 0, long microseconds = 0);\n\n    public static TimeSpan FromMilliseconds(double value);\n    public static TimeSpan FromMilliseconds(long milliseconds);\n    public static TimeSpan FromMilliseconds(long milliseconds, long microseconds);\n\n    public static TimeSpan FromMinutes(double value);\n    public static TimeSpan FromMinutes(long minutes);\n    public static TimeSpan FromMinutes(long minutes, long seconds = 0, long milliseconds = 0, long microseconds = 0);\n\n    public static TimeSpan FromTicks(long value);\n\n    public TimeSpan(int hours, int minutes, int seconds);\n    public TimeSpan(int days, int hours, int minutes, int seconds);\n    public TimeSpan(int days, int hours, int minutes, int seconds, int milliseconds);\n    // … more overloads\n\n    public const int HoursPerDay = 24;\n    public static readonly TimeSpan MaxValue;\n    public const long MicrosecondsPerDay = 86400000000;\n\n    // … other members\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -1095,6 +1187,12 @@
                                             "namespace": "Microsoft.Extensions.Options",
                                             "language": "csharp",
                                             "code": "namespace Microsoft.Extensions.Options;\n\npublic interface IOptionsMonitor<out TOptions>\n{\n    TOptions CurrentValue { get; }\n\n    TOptions Get(string? name);\n    IDisposable? OnChange(Action<TOptions, string?> listener);\n}"
+                                        },
+                                        {
+                                            "type": "OptionsValidationException",
+                                            "namespace": "Microsoft.Extensions.Options",
+                                            "language": "csharp",
+                                            "code": "namespace Microsoft.Extensions.Options;\n\npublic class OptionsValidationException : Exception\n{\n    public OptionsValidationException(string optionsName, Type optionsType, IEnumerable<string>? failureMessages);\n\n    public IEnumerable<string> Failures { get; }\n    public override string Message { get; }\n    public string OptionsName { get; }\n    public Type OptionsType { get; }\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -1244,6 +1342,12 @@
                                             "namespace": "Microsoft.Extensions.Logging",
                                             "language": "csharp",
                                             "code": "namespace Microsoft.Extensions.Logging;\n\npublic enum LogLevel\n{\n    Trace = 0,\n    Debug = 1,\n    Information = 2,\n    Warning = 3,\n    Error = 4,\n    Critical = 5,\n    None = 6,\n}"
+                                        },
+                                        {
+                                            "type": "EventId",
+                                            "namespace": "Microsoft.Extensions.Logging",
+                                            "language": "csharp",
+                                            "code": "namespace Microsoft.Extensions.Logging;\n\npublic readonly struct EventId : IEquatable<EventId>\n{\n    public EventId(int id, string? name = null);\n\n    public int Id { get; }\n    public string? Name { get; }\n\n    public bool Equals(EventId other);\n    public override bool Equals(object? obj);\n\n    public override int GetHashCode();\n\n    public override string ToString();\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -1290,6 +1394,12 @@
                                             "namespace": "Microsoft.Extensions.Logging",
                                             "language": "csharp",
                                             "code": "namespace Microsoft.Extensions.Logging;\n\npublic class LoggerFilterOptions\n{\n    public LoggerFilterOptions();\n\n    public bool CaptureScopes { get; set; }\n    public LogLevel MinLevel { get; set; }\n    public IList<LoggerFilterRule> Rules { get; }\n}"
+                                        },
+                                        {
+                                            "type": "Console",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic static class Console\n{\n    public static void Write(int value);\n\n    public static void Write(string? value);\n\n    public static void Write(object? value);\n    // … more overloads\n    public static void WriteLine();\n\n    public static void WriteLine(int value);\n\n    public static void WriteLine(string? value);\n    // … more overloads\n\n    // … other members\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -1400,6 +1510,12 @@
                                             "namespace": "Microsoft.Extensions.Logging",
                                             "language": "csharp",
                                             "code": "namespace Microsoft.Extensions.Logging;\n\npublic interface ILogger\n{\n    IDisposable? BeginScope<TState>(TState state)\n        where TState : notnull;\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "Activity",
+                                            "namespace": "System.Diagnostics",
+                                            "language": "csharp",
+                                            "code": "namespace System.Diagnostics;\n\npublic class Activity : IDisposable\n{\n    public static Activity? Current { get; set; }\n    public ActivityTraceId TraceId { get; }\n    public ActivitySpanId SpanId { get; }\n\n    public Activity SetTag(string key, object? value);\n\n    public Activity SetStatus(\n        ActivityStatusCode code,\n        string? description = null\n    );\n\n    // … other members\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -1462,6 +1578,18 @@
                                             "namespace": "Microsoft.Extensions.Logging",
                                             "language": "csharp",
                                             "code": "namespace Microsoft.Extensions.Logging;\n\npublic interface ILogger\n{\n    bool IsEnabled(LogLevel logLevel);\n    void Log<TState>(\n        LogLevel logLevel,\n        EventId eventId,\n        TState state,\n        Exception? exception,\n        Func<TState, Exception?, string> formatter\n    );\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "LoggerMessage",
+                                            "namespace": "Microsoft.Extensions.Logging",
+                                            "language": "csharp",
+                                            "code": "namespace Microsoft.Extensions.Logging;\n\npublic static class LoggerMessage\n{\n    public static Action<ILogger, Exception?> Define(LogLevel logLevel, EventId eventId, string formatString);\n    public static Action<ILogger, Exception?> Define(LogLevel logLevel, EventId eventId, string formatString, LogDefineOptions? options);\n    public static Action<ILogger, T1, Exception?> Define<T1>(LogLevel logLevel, EventId eventId, string formatString);\n    // … more overloads\n\n    public static Func<ILogger, IDisposable?> DefineScope(string formatString);\n    public static Func<ILogger, T1, IDisposable?> DefineScope<T1>(string formatString);\n    public static Func<ILogger, T1, T2, IDisposable?> DefineScope<T1, T2>(string formatString);\n    // … more overloads\n}"
+                                        },
+                                        {
+                                            "type": "LogLevel",
+                                            "namespace": "Microsoft.Extensions.Logging",
+                                            "language": "csharp",
+                                            "code": "namespace Microsoft.Extensions.Logging;\n\npublic enum LogLevel\n{\n    Trace = 0,\n    Debug = 1,\n    Information = 2,\n    Warning = 3,\n    Error = 4,\n    Critical = 5,\n    None = 6,\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -1513,6 +1641,12 @@
                                             "namespace": "Microsoft.Extensions.Logging",
                                             "language": "csharp",
                                             "code": "namespace Microsoft.Extensions.Logging;\n\npublic sealed class LoggerMessageAttribute : Attribute\n{\n    public LoggerMessageAttribute();\n\n    public LoggerMessageAttribute(string message);\n\n    public LoggerMessageAttribute(LogLevel level);\n    // … more overloads\n\n    public int EventId { get; set; }\n    public string? EventName { get; set; }\n    public LogLevel Level { get; set; }\n    public string Message { get; set; }\n    public bool SkipEnabledCheck { get; set; }\n}"
+                                        },
+                                        {
+                                            "type": "Exception",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic class Exception : ISerializable\n{\n    public Exception();\n\n    public Exception(string? message);\n\n    public Exception(string? message, Exception? innerException);\n\n    public virtual string Message { get; }\n    public virtual string? StackTrace { get; }\n    public virtual IDictionary Data { get; }\n    public Exception? InnerException { get; }\n    public virtual string? Source { get; set; }\n    public int HResult { get; set; }\n\n    public override string ToString();\n\n    // … other members\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -1754,6 +1888,12 @@
                                             "namespace": "Microsoft.Extensions.Hosting",
                                             "language": "csharp",
                                             "code": "namespace Microsoft.Extensions.Hosting;\n\npublic static class HostEnvironmentEnvExtensions\n{\n    public static bool IsDevelopment(this IHostEnvironment hostEnvironment);\n\n    public static bool IsEnvironment(\n        this IHostEnvironment hostEnvironment,\n        string environmentName\n    );\n\n    public static bool IsProduction(this IHostEnvironment hostEnvironment);\n\n    public static bool IsStaging(this IHostEnvironment hostEnvironment);\n}"
+                                        },
+                                        {
+                                            "type": "Environment",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic static class Environment\n{\n    public static string CurrentDirectory { get; set; }\n\n    public static string GetFolderPath(Environment.SpecialFolder folder);\n\n    public static string GetFolderPath(\n        Environment.SpecialFolder folder,\n        Environment.SpecialFolderOption option\n    );\n\n    // … other members\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -1827,6 +1967,12 @@
                                             "namespace": "Microsoft.Extensions.Hosting",
                                             "language": "csharp",
                                             "code": "namespace Microsoft.Extensions.Hosting;\n\npublic abstract class BackgroundService : IHostedService, IDisposable\n{\n    protected BackgroundService();\n\n    public virtual Task? ExecuteTask { get; }\n\n    public virtual void Dispose();\n\n    protected abstract Task ExecuteAsync(CancellationToken stoppingToken);\n\n    public virtual Task StartAsync(CancellationToken cancellationToken);\n\n    public virtual Task StopAsync(CancellationToken cancellationToken);\n}"
+                                        },
+                                        {
+                                            "type": "Task",
+                                            "namespace": "System.Threading.Tasks",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading.Tasks;\n\npublic class Task : IAsyncResult, IDisposable\n{\n    public static Task CompletedTask { get; }\n\n    public static Task<TResult> FromResult<TResult>(TResult result);\n\n    public static Task FromException(Exception exception);\n\n    public static Task<TResult> FromException<TResult>(Exception exception);\n\n    public static Task FromCanceled(CancellationToken cancellationToken);\n\n    public static Task<TResult> FromCanceled<TResult>(\n        CancellationToken cancellationToken\n    );\n\n    public static Task Delay(int millisecondsDelay);\n\n    public static Task Delay(TimeSpan delay);\n\n    public static Task Delay(\n        int millisecondsDelay,\n        CancellationToken cancellationToken\n    );\n    // … more overloads\n\n    // … other members\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -1954,6 +2100,12 @@
                                             "namespace": "Microsoft.Extensions.Hosting",
                                             "language": "csharp",
                                             "code": "namespace Microsoft.Extensions.Hosting;\n\npublic class HostOptions\n{\n    public HostOptions();\n\n    public BackgroundServiceExceptionBehavior BackgroundServiceExceptionBehavior { get; set; }\n    public bool ServicesStartConcurrently { get; set; }\n    public bool ServicesStopConcurrently { get; set; }\n    public TimeSpan ShutdownTimeout { get; set; }\n    public TimeSpan StartupTimeout { get; set; }\n}"
+                                        },
+                                        {
+                                            "type": "OperationCanceledException",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic class OperationCanceledException : SystemException\n{\n    public OperationCanceledException();\n\n    public OperationCanceledException(string? message);\n\n    public OperationCanceledException(CancellationToken token);\n    // … more overloads\n\n    public CancellationToken CancellationToken { get; }\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -2010,6 +2162,12 @@
                                             "namespace": "System.Threading",
                                             "language": "csharp",
                                             "code": "namespace System.Threading;\n\npublic sealed class PeriodicTimer : IDisposable\n{\n    public PeriodicTimer(TimeSpan period);\n\n    public PeriodicTimer(TimeSpan period, TimeProvider timeProvider);\n\n    public TimeSpan Period { get; set; }\n\n    public void Dispose();\n\n    public ValueTask<bool> WaitForNextTickAsync(\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n}"
+                                        },
+                                        {
+                                            "type": "Timer",
+                                            "namespace": "System.Threading",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading;\n\npublic sealed class Timer\n    : MarshalByRefObject,\n        IAsyncDisposable,\n        IDisposable,\n        ITimer\n{\n    public Timer(TimerCallback callback);\n\n    public Timer(\n        TimerCallback callback,\n        object? state,\n        int dueTime,\n        int period\n    );\n\n    public Timer(\n        TimerCallback callback,\n        object? state,\n        long dueTime,\n        long period\n    );\n    // … more overloads\n\n    public bool Change(int dueTime, int period);\n\n    public bool Change(long dueTime, long period);\n\n    public bool Change(TimeSpan dueTime, TimeSpan period);\n\n    public bool Change(uint dueTime, uint period);\n\n    public void Dispose();\n\n    public bool Dispose(WaitHandle notifyObject);\n\n    public ValueTask DisposeAsync();\n\n    // … other members\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -2131,6 +2289,18 @@
                                             "namespace": "System.Runtime.InteropServices",
                                             "language": "csharp",
                                             "code": "namespace System.Runtime.InteropServices;\n\npublic sealed class PosixSignalRegistration : IDisposable\n{\n    public static PosixSignalRegistration Create(\n        PosixSignal signal,\n        Action<PosixSignalContext> handler\n    );\n\n    public void Dispose();\n}"
+                                        },
+                                        {
+                                            "type": "Environment",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic static class Environment\n{\n    public static string CurrentDirectory { get; set; }\n\n    public static string GetFolderPath(Environment.SpecialFolder folder);\n\n    public static string GetFolderPath(\n        Environment.SpecialFolder folder,\n        Environment.SpecialFolderOption option\n    );\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "ConsoleLifetime",
+                                            "namespace": "Microsoft.Extensions.Hosting.Internal",
+                                            "language": "csharp",
+                                            "code": "namespace Microsoft.Extensions.Hosting.Internal;\n\npublic class ConsoleLifetime : IHostLifetime, IDisposable\n{\n    public ConsoleLifetime(IOptions<ConsoleLifetimeOptions> options, IHostEnvironment environment, IHostApplicationLifetime applicationLifetime, IOptions<HostOptions> hostOptions);\n    public ConsoleLifetime(IOptions<ConsoleLifetimeOptions> options, IHostEnvironment environment, IHostApplicationLifetime applicationLifetime, IOptions<HostOptions> hostOptions, ILoggerFactory loggerFactory);\n\n    public void Dispose();\n\n    public Task StopAsync(CancellationToken cancellationToken);\n\n    public Task WaitForStartAsync(CancellationToken cancellationToken);\n}"
                                         }
                                     ],
                                     "codeExamples": [

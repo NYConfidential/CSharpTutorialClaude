@@ -71,6 +71,20 @@
                                     "title": "Testing Through the Host",
                                     "parentId": "25.1.1.1",
                                     "explanation": "**Testing through the host** means building the application the way production does, with the same registration code, configuration binding and options validation, and then replacing only the parts that leave the process.\n\nWiring bugs live exactly there:\n\n- a missing registration\n- a singleton that captures a scoped service\n- a configuration key spelled differently\n\nA test that news up OrderService by hand can see none of them.\n\nThe design that makes this possible is small:\n\n1. Keep registrations in extension methods such as AddOrdering that both the application and the tests call.\n2. In the test, call them.\n3. Replace the edges with ServiceDescriptor replacements: the mail sender, the payment gateway, the clock.\n\nLater registrations win when a single service is resolved, but **Replace** states the intent and also removes the original from IEnumerable<T> resolution.\n\nThe generic host **validates scopes** and, with **ValidateOnBuild**, constructs a call site for every registration. Host.CreateApplicationBuilder turns both on only in the Development environment.\n\nSet the environment name explicitly in tests, or enable them through ConfigureContainer, otherwise a lifetime bug stays hidden. Validation has limits: it cannot see into factory lambdas, and open generics are checked only when closed.\n\nTrade-offs matter. Each host you build costs startup time, so test classes usually share one through a **fixture**, which then makes shared singletons a source of test coupling. Resolve scoped services from a new scope per test, just as each request or message gets its own.\n\nFor web applications the same idea is **WebApplicationFactory<TEntryPoint>**, which boots the real pipeline in memory. That belongs to ASP.NET Core, which the separate Web API tutorial covers.\n\nWorkers and console services use the generic host shown here. Lifetimes themselves are covered with dependency injection earlier in this tutorial.",
+                                    "declarations": [
+                                        {
+                                            "type": "IEnumerable<T>",
+                                            "namespace": "System.Collections.Generic",
+                                            "language": "csharp",
+                                            "code": "namespace System.Collections.Generic;\n\npublic interface IEnumerable<out T> : IEnumerable\n    where T : allows ref struct\n{\n    IEnumerator<T> GetEnumerator();\n}"
+                                        },
+                                        {
+                                            "type": "Host",
+                                            "namespace": "Microsoft.Extensions.Hosting",
+                                            "language": "csharp",
+                                            "code": "namespace Microsoft.Extensions.Hosting;\n\npublic static class Host\n{\n    public static HostApplicationBuilder CreateApplicationBuilder();\n\n    public static HostApplicationBuilder CreateApplicationBuilder(\n        HostApplicationBuilderSettings? settings\n    );\n\n    public static HostApplicationBuilder CreateApplicationBuilder(\n        string[]? args\n    );\n\n    // … other members\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Real registrations, one replaced edge",
@@ -250,6 +264,20 @@
                                     "title": "Stubbing HTTP Calls",
                                     "parentId": "25.1.2.2",
                                     "explanation": "You rarely want tests to call a third party: it is slow, costs money, rate limits you, and will not fail on demand. Yet the code around the call (status handling, retries, timeouts, parsing) is where the bugs are.\n\nA **stub** plays the remote side so that you can choose its behaviour. There are two levels.\n\nThe first replaces **HttpMessageHandler**, the object that HttpClient delegates to. It is in process, fast and needs no packages, and it can record requests and return any status or throw.\n\nWhat it skips is everything below:\n\n- URL encoding over the wire\n- headers added by the socket handler\n- decompression\n- connection limits and real timeouts\n\nThe second level runs a real HTTP server on a local port. **WireMock.Net**:\n\n- matches requests by path, method, headers and body\n- returns scripted responses and keeps a log of what arrived\n- models sequences with scenarios, for example fail once and then succeed\n- can delay a response or break the connection, which is how you prove that a timeout or resilience policy works\n\nYour code only needs a configurable base address.\n\nDo not mock HttpClient itself: its convenience methods are not virtual, and a mock of the handler's protected SendAsync is brittle compared with a ten line fake.\n\nThe limit of any stub is that it encodes **your belief** about the other service. When the provider renames a field, your tests stay green.\n\nClose that gap with something that runs against the real contract:\n\n- a scheduled smoke test against the provider's sandbox\n- schema checks against their published OpenAPI document\n- **consumer-driven contract tests**, where the provider verifies your expectations in its own build\n\nRecorded responses help too, but scrub tokens and personal data before committing them, and refresh them on a schedule.",
+                                    "declarations": [
+                                        {
+                                            "type": "HttpMessageHandler",
+                                            "namespace": "System.Net.Http",
+                                            "language": "csharp",
+                                            "code": "namespace System.Net.Http;\n\npublic abstract class HttpMessageHandler : IDisposable\n{\n    protected HttpMessageHandler();\n\n    public void Dispose();\n    protected virtual void Dispose(bool disposing);\n}"
+                                        },
+                                        {
+                                            "type": "HttpClient",
+                                            "namespace": "System.Net.Http",
+                                            "language": "csharp",
+                                            "code": "namespace System.Net.Http;\n\npublic class HttpClient : HttpMessageInvoker\n{\n    public HttpClient();\n\n    public HttpClient(HttpMessageHandler handler);\n\n    public HttpClient(HttpMessageHandler handler, bool disposeHandler);\n\n    public Uri? BaseAddress { get; set; }\n    public TimeSpan Timeout { get; set; }\n\n    public Task<HttpResponseMessage> GetAsync(string? requestUri);\n\n    public Task<HttpResponseMessage> GetAsync(Uri? requestUri);\n\n    public Task<HttpResponseMessage> GetAsync(\n        string? requestUri,\n        HttpCompletionOption completionOption\n    );\n    // … more overloads\n    public Task<HttpResponseMessage> PostAsync(\n        string? requestUri,\n        HttpContent? content\n    );\n\n    public Task<HttpResponseMessage> PostAsync(\n        string? requestUri,\n        HttpContent? content,\n        CancellationToken cancellationToken\n    );\n\n    public Task<HttpResponseMessage> PostAsync(\n        Uri? requestUri,\n        HttpContent? content\n    );\n\n    public Task<HttpResponseMessage> PostAsync(\n        Uri? requestUri,\n        HttpContent? content,\n        CancellationToken cancellationToken\n    );\n\n    public Task<HttpResponseMessage> SendAsync(HttpRequestMessage request);\n\n    public Task<HttpResponseMessage> SendAsync(\n        HttpRequestMessage request,\n        HttpCompletionOption completionOption\n    );\n\n    public Task<HttpResponseMessage> SendAsync(\n        HttpRequestMessage request,\n        HttpCompletionOption completionOption,\n        CancellationToken cancellationToken\n    );\n\n    public override Task<HttpResponseMessage> SendAsync(\n        HttpRequestMessage request,\n        CancellationToken cancellationToken\n    );\n\n    // … other members\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A handler stub that records requests",
@@ -524,7 +552,11 @@
                                     },
                                     "quiz": [],
                                     "sources": [
-                                        { "name": "Verify", "url": "https://github.com/VerifyTests/Verify", "license": "MIT" }
+                                        {
+                                            "name": "Verify",
+                                            "url": "https://github.com/VerifyTests/Verify",
+                                            "license": "MIT"
+                                        }
                                     ]
                                 }
                             ]
@@ -740,6 +772,20 @@
                                     "title": "Causes of Flakiness",
                                     "parentId": "25.3.2.1",
                                     "explanation": "A **flaky test** passes and fails without any change to the code. Its damage is larger than one red build: once people expect random failures, they re-run until green, and real defects get through. Treat flakiness as a bug with a cause, because it nearly always has one.\n\nThe common causes:\n\n- **Shared state** is the most common. Static fields, singletons, environment variables, files and database rows carry one test's leftovers into another, so results depend on order.\n- **Time**: assertions on the current date that break at midnight, at month end or in another time zone, and fixed delays that are too short on a busy build agent.\n- **Environment**: current culture changing number and date formats, line endings, file system case sensitivity, and fixed ports.\n- **Unordered results**: a query without ORDER BY, or enumeration of a HashSet, has no promised order even if it usually looks stable.\n- **Real dependencies**: networks and third parties.\n\nxUnit runs test classes in **parallel** by default, each class being its own collection, while tests inside a class run one at a time. Version 4.0 adds a mode that runs all tests in parallel, which exposes dependencies that were hidden before.\n\nSometimes the test is right and the product is wrong. A **race condition** shows up as intermittent failure, and adding a retry hides a real defect.\n\nTo diagnose:\n\n- Run the test alone and then repeatedly.\n- Run the suite in a different order.\n- Lower or raise parallelism, and limit CPU to mimic a slow agent.\n- Log the seed for anything random.\n\nFor policy, **quarantine** a flaky test so it does not block others, but give it an owner and a deadline, and keep running it.\n\nAutomatic retries are acceptable only if the retry is reported and counted; a silent retry turns a one in ten failure into one in a thousand, not into a fix.",
+                                    "declarations": [
+                                        {
+                                            "type": "Environment",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic static class Environment\n{\n    public static string CurrentDirectory { get; set; }\n\n    public static string GetFolderPath(Environment.SpecialFolder folder);\n\n    public static string GetFolderPath(\n        Environment.SpecialFolder folder,\n        Environment.SpecialFolderOption option\n    );\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "DateTime",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic readonly struct DateTime\n    : IComparable,\n        IComparable<DateTime>,\n        IConvertible,\n        IEquatable<DateTime>,\n        IFormattable,\n        IParsable<DateTime>,\n        ISpanFormattable,\n        ISpanParsable<DateTime>,\n        IUtf8SpanFormattable,\n        ISerializable\n{\n    public DateTime(long ticks);\n\n    public DateTime(DateOnly date, TimeOnly time);\n\n    public DateTime(long ticks, DateTimeKind kind);\n    // … more overloads\n\n    public static DateTime Now { get; }\n    public static DateTime UtcNow { get; }\n    public static DateTime Today { get; }\n    public DateTimeKind Kind { get; }\n\n    public static DateTime SpecifyKind(DateTime value, DateTimeKind kind);\n\n    public DateTime ToUniversalTime();\n\n    public DateTime ToLocalTime();\n\n    // … other members\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Order dependence through static state",
@@ -800,6 +846,18 @@
                                             "namespace": "System",
                                             "language": "csharp",
                                             "code": "namespace System;\n\npublic abstract class TimeProvider\n{\n    public static TimeProvider System { get; }\n\n    public virtual DateTimeOffset GetUtcNow();\n\n    public virtual ITimer CreateTimer(\n        TimerCallback callback,\n        object? state,\n        TimeSpan dueTime,\n        TimeSpan period\n    );\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "Task",
+                                            "namespace": "System.Threading.Tasks",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading.Tasks;\n\npublic class Task : IAsyncResult, IDisposable\n{\n    public static Task CompletedTask { get; }\n\n    public static Task<TResult> FromResult<TResult>(TResult result);\n\n    public static Task FromException(Exception exception);\n\n    public static Task<TResult> FromException<TResult>(Exception exception);\n\n    public static Task FromCanceled(CancellationToken cancellationToken);\n\n    public static Task<TResult> FromCanceled<TResult>(\n        CancellationToken cancellationToken\n    );\n\n    public static Task Delay(int millisecondsDelay);\n\n    public static Task Delay(TimeSpan delay);\n\n    public static Task Delay(\n        int millisecondsDelay,\n        CancellationToken cancellationToken\n    );\n    // … more overloads\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "FakeTimeProvider",
+                                            "namespace": "Microsoft.Extensions.Time.Testing",
+                                            "language": "csharp",
+                                            "code": "namespace Microsoft.Extensions.Time.Testing;\n\npublic class FakeTimeProvider : TimeProvider\n{\n    public FakeTimeProvider();\n\n    public FakeTimeProvider(DateTimeOffset startDateTime);\n\n    public DateTimeOffset Start { get; }\n    public TimeSpan AutoAdvanceAmount { get; set; }\n    public override TimeZoneInfo LocalTimeZone { get; }\n    public override long TimestampFrequency { get; }\n\n    public override DateTimeOffset GetUtcNow();\n\n    public void SetUtcNow(DateTimeOffset value);\n\n    public void Advance(TimeSpan delta);\n\n    public void AdjustTime(DateTimeOffset value);\n\n    public override long GetTimestamp();\n\n    public void SetLocalTimeZone(TimeZoneInfo localTimeZone);\n\n    public override string ToString();\n\n    public override ITimer CreateTimer(\n        TimerCallback callback,\n        object? state,\n        TimeSpan dueTime,\n        TimeSpan period\n    );\n}"
                                         }
                                     ],
                                     "codeExamples": [

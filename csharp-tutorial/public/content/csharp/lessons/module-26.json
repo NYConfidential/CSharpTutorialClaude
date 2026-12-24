@@ -66,6 +66,44 @@
                                     "title": "Substitution and Interface Segregation",
                                     "parentId": "26.1.1.1",
                                     "explanation": "**Liskov Substitution** says code written against a base type must keep working with any subtype. It is a promise about **behaviour**, not signatures, and the compiler checks only the signatures.\n\nA subtype breaks it when it:\n\n- demands more than the base did (rejects inputs the base accepted)\n- promises less (returns null where the base never did)\n- breaks an invariant or history rule (an immutable-looking object that changes)\n\nThe classic .NET case is that an array implements IList<T> but Add throws NotSupportedException. The framework documents this and exposes IsReadOnly, so callers must check: that is a contract with a hole in it, and you should not copy the pattern.\n\nThe symptom in a codebase is a **type test**: if (repository is ReadOnlyRepository) skip the save. Each such check means the abstraction is lying, and every new caller has to learn the exception. The usual repair is not a cleverer hierarchy but a smaller interface.\n\nThat is **Interface Segregation**: a client should not depend on members it does not use. .NET's collection interfaces show it: IEnumerable<T>, IReadOnlyCollection<T>, IReadOnlyList<T>.\n\n- A method that only iterates should ask for IEnumerable<T>.\n- One that needs the count should ask for IReadOnlyCollection<T> and not enumerate twice.\n\nA wide interface couples every implementer to every client: adding a member for one consumer breaks all implementers and every test fake.\n\nThe trade-off is **fragmentation**. Twenty one-method interfaces make it hard to see what a component offers, and constructors fill with parameters. Segregate by role, meaning by what a particular client needs together, rather than one method each. A delegate is often enough when the role is a single operation.\n\n**Default interface members** (C# 8 and later) let you add a member without breaking implementers, but they do not repair a wide interface. A default that throws NotSupportedException is a substitution violation created on purpose.\n\nA real situation: a reporting job is handed the same repository interface as the write path, and against the read replica Delete fails at run time. Giving the job a read-only interface turns that production error into a compile error.",
+                                    "declarations": [
+                                        {
+                                            "type": "IEnumerable<T>",
+                                            "namespace": "System.Collections.Generic",
+                                            "language": "csharp",
+                                            "code": "namespace System.Collections.Generic;\n\npublic interface IEnumerable<out T> : IEnumerable\n    where T : allows ref struct\n{\n    IEnumerator<T> GetEnumerator();\n}"
+                                        },
+                                        {
+                                            "type": "IReadOnlyCollection<T>",
+                                            "namespace": "System.Collections.Generic",
+                                            "language": "csharp",
+                                            "code": "namespace System.Collections.Generic;\n\npublic interface IReadOnlyCollection<out T> : IEnumerable<out T>, IEnumerable\n{\n    int Count { get; }\n}"
+                                        },
+                                        {
+                                            "type": "IReadOnlyList<T>",
+                                            "namespace": "System.Collections.Generic",
+                                            "language": "csharp",
+                                            "code": "namespace System.Collections.Generic;\n\npublic interface IReadOnlyList<out T> : IEnumerable<out T>, IEnumerable, IReadOnlyCollection<out T>\n{\n    T this[int index] { get; }\n}"
+                                        },
+                                        {
+                                            "type": "IList<T>",
+                                            "namespace": "System.Collections.Generic",
+                                            "language": "csharp",
+                                            "code": "namespace System.Collections.Generic;\n\npublic interface IList<T> : ICollection<T>, IEnumerable<T>, IEnumerable\n{\n    T this[int index] { get; set; }\n\n    int IndexOf(T item);\n    void Insert(int index, T item);\n    void RemoveAt(int index);\n}"
+                                        },
+                                        {
+                                            "type": "NotSupportedException",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic class NotSupportedException : SystemException\n{\n    public NotSupportedException();\n    public NotSupportedException(string? message);\n    public NotSupportedException(string? message, Exception? innerException);\n}"
+                                        },
+                                        {
+                                            "type": "List<T>",
+                                            "namespace": "System.Collections.Generic",
+                                            "language": "csharp",
+                                            "code": "namespace System.Collections.Generic;\n\npublic class List<T>\n    : ICollection<T>,\n        IEnumerable<T>,\n        IEnumerable,\n        IList<T>,\n        IReadOnlyCollection<T>,\n        IReadOnlyList<T>,\n        ICollection,\n        IList\n{\n    public bool Contains(T item);\n\n    public int IndexOf(T item);\n\n    public int IndexOf(T item, int index);\n\n    public int IndexOf(T item, int index, int count);\n\n    public T? Find(Predicate<T> match);\n\n    public int FindIndex(int startIndex, int count, Predicate<T> match);\n\n    public int FindIndex(int startIndex, Predicate<T> match);\n\n    public int FindIndex(Predicate<T> match);\n\n    public List<T> FindAll(Predicate<T> match);\n\n    public bool Exists(Predicate<T> match);\n\n    public int BinarySearch(\n        int index,\n        int count,\n        T item,\n        IComparer<T>? comparer\n    );\n\n    public int BinarySearch(T item);\n\n    public int BinarySearch(T item, IComparer<T>? comparer);\n\n    // … other members\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Ask only for the role you need",
@@ -110,6 +148,20 @@
                                     "title": "Dependency Inversion",
                                     "parentId": "26.1.1.1",
                                     "explanation": "**Dependency Inversion** says high-level policy should not depend on low-level detail; both should depend on an abstraction, and the **policy should own** that abstraction.\n\nThe second half is what people miss:\n\n- An IEmailClient that mirrors the SMTP library's options, declared next to the SMTP code, inverts nothing. Your order logic still changes when the library does.\n- An INotifyCustomer declared with the order logic, in the order logic's words, does invert it.\n\nThe dependency arrow in the project graph now points from infrastructure to the core.\n\nIt is easy to confuse three things:\n\n- **Dependency Inversion** is a design rule about which way source code depends.\n- **Dependency injection** is a technique: something else passes in the collaborators (M19.L1).\n- A **container** is a library that automates that passing.\n\nYou can inject a concrete SqlConnection and invert nothing, or follow the principle with plain constructor calls and no container.\n\nThe benefits are that policy can be tested without the database, and the detail can be replaced.\n\nThe second is usually oversold, since few teams swap databases. The first is real, and so is keeping vendor types out of domain code so that an SDK upgrade stays in one project.\n\nThe costs:\n\n- Every abstraction adds a jump when reading.\n- A fake can pass tests while the real implementation behaves differently (case sensitivity in queries, transaction rules).\n\nDo not abstract what is stable and cheap to use for real, such as string formatting or List<T>. For time, .NET 8 already gives you **TimeProvider**, and for HTTP you can replace the handler under HttpClient, so home-made wrappers are rarely needed.\n\nA common failure is the **leaky port**: an interface that returns IQueryable<T>. The high-level code now depends on the query provider's translation rules, and a harmless-looking expression fails only against the real database. Return results in domain terms instead.\n\nIn a large solution, enforce the direction by **project references**: the domain project references no infrastructure package, so a violation does not compile.",
+                                    "declarations": [
+                                        {
+                                            "type": "IQueryable<T>",
+                                            "namespace": "System.Linq",
+                                            "language": "csharp",
+                                            "code": "namespace System.Linq;\n\npublic interface IQueryable<out T> : IEnumerable<out T>, IEnumerable, IQueryable\n{\n}"
+                                        },
+                                        {
+                                            "type": "TimeProvider",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic abstract class TimeProvider\n{\n    protected TimeProvider();\n\n    public virtual TimeZoneInfo LocalTimeZone { get; }\n    public static TimeProvider System { get; }\n    public virtual long TimestampFrequency { get; }\n\n    public virtual ITimer CreateTimer(\n        TimerCallback callback,\n        object? state,\n        TimeSpan dueTime,\n        TimeSpan period\n    );\n\n    public TimeSpan GetElapsedTime(long startingTimestamp);\n\n    public TimeSpan GetElapsedTime(\n        long startingTimestamp,\n        long endingTimestamp\n    );\n\n    public DateTimeOffset GetLocalNow();\n\n    public virtual long GetTimestamp();\n\n    public virtual DateTimeOffset GetUtcNow();\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "The policy owns the abstraction",
@@ -168,6 +220,50 @@
                                     "title": "Strategy and Decorator",
                                     "parentId": "26.1.2.1",
                                     "explanation": "**Strategy** swaps an algorithm behind one contract; **Decorator** wraps an object that has the same contract to add behaviour around it. They look alike in a diagram and differ in intent: a strategy replaces what happens, a decorator adds to it and passes the call on.\n\nIn modern C# a single-method strategy is often just a **delegate**: Comparison<T>, Func<Order, decimal>, or an IComparer<T> when it needs state or a name.\n\nDefine an interface when the strategy:\n\n- has several members\n- needs its own dependencies\n- must be discovered through the container\n\n**Keyed services** (.NET 8) let you register several implementations under keys and resolve by name, which replaces many hand-written factories, though resolving by key inside business code is still service location.\n\nDecorators are how **cross-cutting** behaviour stays out of the core: caching, retries, logging, authorisation, metrics. The framework is full of them: a BufferedStream or GZipStream wraps a Stream, and a DelegatingHandler wraps the next HTTP handler.\n\n**Order matters** and is part of the behaviour:\n\n- Retry outside logging records each logical call once; logging inside retry records each attempt.\n- Caching outside authorisation can serve one user's data to another, which is a real security bug.\n\nThe built-in container has no first-class decorate method, so you register a factory that builds the chain, or use a library. Lifetimes must agree: a singleton decorator around a scoped service captures the scope (M19.L1).\n\nThe costs:\n\n- Stack traces get longer.\n- A wide interface makes every decorator forward many members, and one forgotten forward silently drops behaviour.\n- Identity changes: a type test for the inner class fails once it is wrapped.\n\nIf an interface has twelve methods, a decorator is a sign to split it first.\n\nA real situation: a product lookup gained caching, then retries, then tracing, all inside one method with flags. Splitting into three decorators made each testable alone and made the order an explicit line in the composition root, where a reviewer can see and question it.",
+                                    "declarations": [
+                                        {
+                                            "type": "Stream",
+                                            "namespace": "System.IO",
+                                            "language": "csharp",
+                                            "code": "namespace System.IO;\n\npublic abstract class Stream : MarshalByRefObject, IAsyncDisposable, IDisposable\n{\n    public Task<int> ReadAsync(byte[] buffer, int offset, int count);\n\n    public virtual Task<int> ReadAsync(\n        byte[] buffer,\n        int offset,\n        int count,\n        CancellationToken cancellationToken\n    );\n\n    public virtual ValueTask<int> ReadAsync(\n        Memory<byte> buffer,\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n\n    public Task WriteAsync(byte[] buffer, int offset, int count);\n\n    public virtual Task WriteAsync(\n        byte[] buffer,\n        int offset,\n        int count,\n        CancellationToken cancellationToken\n    );\n\n    public virtual ValueTask WriteAsync(\n        ReadOnlyMemory<byte> buffer,\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n\n    public Task CopyToAsync(Stream destination);\n\n    public Task CopyToAsync(Stream destination, int bufferSize);\n\n    public virtual Task CopyToAsync(\n        Stream destination,\n        int bufferSize,\n        CancellationToken cancellationToken\n    );\n\n    public Task CopyToAsync(\n        Stream destination,\n        CancellationToken cancellationToken\n    );\n\n    public Task FlushAsync();\n\n    public virtual Task FlushAsync(CancellationToken cancellationToken);\n\n    public ValueTask ReadExactlyAsync(\n        byte[] buffer,\n        int offset,\n        int count,\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n\n    public ValueTask ReadExactlyAsync(\n        Memory<byte> buffer,\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "BufferedStream",
+                                            "namespace": "System.IO",
+                                            "language": "csharp",
+                                            "code": "namespace System.IO;\n\npublic sealed class BufferedStream : Stream\n{\n    public BufferedStream(Stream stream);\n    public BufferedStream(Stream stream, int bufferSize);\n\n    public override IAsyncResult BeginRead(byte[] buffer, int offset, int count, AsyncCallback? callback, object? state);\n\n    public override IAsyncResult BeginWrite(byte[] buffer, int offset, int count, AsyncCallback? callback, object? state);\n\n    public override void CopyTo(Stream destination, int bufferSize);\n\n    public override Task CopyToAsync(Stream destination, int bufferSize, CancellationToken cancellationToken);\n\n    protected override void Dispose(bool disposing);\n\n    public override ValueTask DisposeAsync();\n\n    public override int EndRead(IAsyncResult asyncResult);\n\n    public override void EndWrite(IAsyncResult asyncResult);\n\n    public override void Flush();\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "GZipStream",
+                                            "namespace": "System.IO.Compression",
+                                            "language": "csharp",
+                                            "code": "namespace System.IO.Compression;\n\npublic class GZipStream : Stream\n{\n    public GZipStream(Stream stream, CompressionLevel compressionLevel);\n\n    public GZipStream(Stream stream, CompressionMode mode);\n\n    public GZipStream(\n        Stream stream,\n        CompressionLevel compressionLevel,\n        bool leaveOpen\n    );\n    // … more overloads\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "Func<in T, out TResult>",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic delegate out TResult Func<in T, out TResult>(T arg) where T : allows ref struct where TResult : allows ref struct;"
+                                        },
+                                        {
+                                            "type": "DelegatingHandler",
+                                            "namespace": "System.Net.Http",
+                                            "language": "csharp",
+                                            "code": "namespace System.Net.Http;\n\npublic abstract class DelegatingHandler : HttpMessageHandler\n{\n    protected DelegatingHandler();\n\n    protected DelegatingHandler(HttpMessageHandler innerHandler);\n\n    public HttpMessageHandler? InnerHandler { get; set; }\n\n    protected override void Dispose(bool disposing);\n\n    protected internal override HttpResponseMessage Send(\n        HttpRequestMessage request,\n        CancellationToken cancellationToken\n    );\n\n    protected internal override Task<HttpResponseMessage> SendAsync(\n        HttpRequestMessage request,\n        CancellationToken cancellationToken\n    );\n}"
+                                        },
+                                        {
+                                            "type": "IComparer<T>",
+                                            "namespace": "System.Collections.Generic",
+                                            "language": "csharp",
+                                            "code": "namespace System.Collections.Generic;\n\npublic interface IComparer<in T>\n    where T : allows ref struct\n{\n    int Compare(T? x, T? y);\n}"
+                                        },
+                                        {
+                                            "type": "Comparison<in T>",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic delegate int Comparison<in T>(T x, T y)\n    where T : allows ref struct;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Decorator order changes what you observe",
@@ -217,6 +313,14 @@
                                     "title": "Factory and Builder",
                                     "parentId": "26.1.2.1",
                                     "explanation": "A **factory** owns the decision of which object to create and how. A **builder** assembles one complex object step by step.\n\nBoth exist because constructors stop working when creation needs a runtime choice, many optional parts, or validation across parts.\n\nBefore writing either, check what C# already gives you:\n\n- **Object initializers**, required members and init accessors cover most optional-parts cases with compile-time checking. A required property that is not set is a compile error, while a forgotten builder call is at best a runtime error.\n- **Records** with with-expressions cover small variations.\n- A **static factory method** with a clear name (TimeSpan.FromSeconds) beats overloaded constructors. It can return a cached instance or a subtype, and can be async, which a constructor cannot.\n\nIn a DI application the container is already a factory. You need your own when the choice depends on **runtime data**, such as creating a payment provider from the order's country.\n\nInject a factory interface or a Func rather than IServiceProvider, so dependencies stay visible.\n\nIf the factory creates disposable objects, decide who disposes them: the container does not track instances your factory news up, and it does track transients it resolves, which can pile up in the root provider (M19.L1).\n\nBuilders earn their place when construction has stages or produces an immutable result: StringBuilder, the host builder, a query or test-data builder.\n\nThe design questions are whether Build can be called twice, and whether later mutation of the builder affects objects already built. Copy collections in Build; handing out the builder's own list is a classic aliasing bug.\n\n**Validation** belongs in Build or the factory method, so an invalid object never exists. Report all problems together when the input comes from a user or configuration.\n\nThe cost of builders is ceremony and a second API that must be kept in step with the type.\n\nA **test-data builder** is often worth it, because hundreds of tests stop depending on the constructor's exact parameter list. A production builder for a type with three fields is not.",
+                                    "declarations": [
+                                        {
+                                            "type": "IServiceProvider",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic interface IServiceProvider\n{\n    object? GetService(Type serviceType);\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A builder that copies on Build",
@@ -261,6 +365,26 @@
                                     "title": "Mediator and Observer",
                                     "parentId": "26.1.2.1",
                                     "explanation": "**Observer** lets an object announce that something happened without knowing who listens. **Mediator** moves the conversation between several objects into one place, so they do not reference each other.\n\n.NET has observer built in three ways:\n\n- **Events** are the lightweight form: synchronous, run on the publisher's thread, in subscription order. An exception in one handler stops the remaining handlers and surfaces in the publisher.\n- **IObservable<T>** and IObserver<T> add completion, errors and unsubscription through IDisposable, and are the base for Reactive Extensions.\n- **System.Threading.Channels** (M11) decouples in time: the publisher writes, a consumer reads at its own pace, and a bounded channel applies back-pressure.\n\nThe main hazard of events is **lifetime**. A subscription is a reference from publisher to subscriber, so a long-lived publisher keeps every subscriber alive until it unsubscribes. That is the most common managed memory leak in UI and singleton code.\n\nAn **async void** handler is the second hazard: the publisher cannot await it, and its exception escapes to the synchronisation context or crashes the process.\n\nIn .NET applications \"mediator\" usually means a library where you send a request object and a handler runs, with behaviours around it for validation or logging. It gives a uniform pipeline and keeps controllers thin.\n\nThe price is **indirection**: \"go to definition\" lands on an interface, a missing handler fails at run time, and the call graph disappears.\n\nIf each request has exactly one handler, calling that class directly does the same with less machinery, and decorators can provide the pipeline. MediatR, the best known library, moved to commercial licensing in 2025, so check the licence before adopting or upgrading it.\n\nA mediator can also become a **god object** when coordination rules collect in it. Keep it routing, not deciding.\n\nChoose by how far the message must travel:\n\n- **Events** inside a component.\n- A **channel or queue** when the work can happen later.\n- A **durable message broker** when it must survive a restart (M26.L3).\n\nAn in-memory publish is not reliable delivery: a crash loses whatever was not yet handled.",
+                                    "declarations": [
+                                        {
+                                            "type": "IObservable<T>",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic interface IObservable<out T>\n{\n    IDisposable Subscribe(IObserver<T> observer);\n}"
+                                        },
+                                        {
+                                            "type": "IObserver<T>",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic interface IObserver<in T>\n{\n    void OnCompleted();\n    void OnError(Exception error);\n    void OnNext(T value);\n}"
+                                        },
+                                        {
+                                            "type": "IDisposable",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic interface IDisposable\n{\n    void Dispose();\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "One failing handler stops the others",
@@ -311,6 +435,14 @@
                                     "title": "When a Pattern Hurts",
                                     "parentId": "26.1.2.2",
                                     "explanation": "A **pattern** is a named solution to a recurring problem. Without the problem it is only extra structure. The cost is paid on every read: more types, more jumps, more places a bug can hide, and a new colleague must learn which parts are essential.\n\nSigns that a pattern is hurting:\n\n- an interface with exactly one implementation and no test fake\n- a factory that only calls new\n- layers that map one object into an identical one\n- a generic repository over an ORM that hides Include, projections and transactions until everyone adds escape hatches\n- a mediator where stepping into a request takes five frames of behaviour\n- a simple feature that needs edits in eight files that always change together\n\nThe last is high coupling spread out, not separation.\n\nSome patterns are **already in the language** or runtime. Iterator is yield return, observer is events, a singleton is a container lifetime. Hand-writing them adds bugs: the classic double-checked lock is better written as Lazy<T> or a static readonly field.\n\nThe **singleton** deserves care. A static Instance property is global mutable state: tests share it, order starts to matter, and the dependency is invisible in constructors. A singleton lifetime in the container gives one instance without those problems.\n\nHow to judge: **name the change** the structure makes cheaper, and estimate how often it happens. If you cannot name one, remove the structure.\n\nPrefer the simplest code that expresses today's rules and can be refactored safely, which needs tests at the behaviour level rather than one per class. Refactoring toward a pattern when the second variant appears is usually cheap with modern tooling.\n\nThe **opposite failure** is real too. A 600 line method with flags, or the same switch repeated in ten places, is asking for a strategy. Judgment is matching structure to the pressure the code is actually under.\n\nIn review, ask \"what would break if we deleted this layer?\" and in interviews be ready to name a pattern you removed and what it bought you.",
+                                    "declarations": [
+                                        {
+                                            "type": "Lazy<T>",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic class Lazy<T>\n{\n    public Lazy();\n    public Lazy(bool isThreadSafe);\n    public Lazy(Func<T> valueFactory);\n    // … more overloads\n\n    public bool IsValueCreated { get; }\n    public T Value { get; }\n\n    public override string? ToString();\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "The same behaviour with and without ceremony",
@@ -373,6 +505,14 @@
                                     "title": "Layered and Clean Architecture",
                                     "parentId": "26.2.1.1",
                                     "explanation": "**Layered architecture** splits code by technical role: presentation, business logic and data access. Calls go downward, and so do compile-time dependencies, so business logic references the data project.\n\nIt is easy to understand and fine for simple systems. Its weakness is that the database sits at the bottom of the graph: entity shapes leak upward, and testing a rule usually drags persistence along.\n\n**Clean architecture** (also called onion or hexagonal, with differences of emphasis) reverses that one arrow:\n\n- Domain and application logic sit in the centre and declare the interfaces they need.\n- Infrastructure implements them and references inward.\n- The web project is the **composition root**: it references both and wires them together.\n\nThe call still goes from a use case to the database at run time, but the source dependency points the other way (M26.L1).\n\nThe benefits are testable rules, vendor types kept at the edge, and compile-time enforcement through project references.\n\nThe costs are mapping between models, more projects and more navigation. For a service that is mostly reads and writes of records with a few checks, the centre is nearly empty and the rings are pure overhead.\n\nThe usual failures are of **discipline**:\n\n- The application layer exposes IQueryable<T> or the ORM's change tracker, so the boundary is cosmetic.\n- The domain project is full of property bags while all rules live in services, which gives the ceremony of a domain model without its benefit.\n- A shared \"Common\" project that everything references becomes a back door between layers.\n\nA **pragmatic line**:\n\n1. Start with one project and folders.\n2. Keep dependencies pointing inward by convention and an architecture test.\n3. Split projects when a boundary is being violated or a second host (an API and a worker) needs the same core.\n\nSplitting later is mechanical if the arrows were already right.\n\nAn interviewer usually wants you to say **what each boundary protects**. \"The domain does not reference the database\" is a rule with a purpose; \"we have four projects\" is not.",
+                                    "declarations": [
+                                        {
+                                            "type": "IQueryable<T>",
+                                            "namespace": "System.Linq",
+                                            "language": "csharp",
+                                            "code": "namespace System.Linq;\n\npublic interface IQueryable<out T> : IEnumerable<out T>, IEnumerable, IQueryable\n{\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "The use case owns the port it needs",
@@ -508,6 +648,20 @@
                                     "title": "Entities and Value Objects",
                                     "parentId": "26.2.2.1",
                                     "explanation": "Domain modelling starts by asking how two things are told apart.\n\n- An **entity** has identity: an order stays the same order when its lines and status change, so equality is by ID.\n- A **value object** has no identity: ten euros is interchangeable with any other ten euros, so equality is by all its components, and it should be immutable so that sharing it is safe.\n\nValue objects pay off where primitives lose meaning. A method taking (decimal, string, string) invites swapped arguments; a Money or EmailAddress type carries its rules and validates once, at creation. After that every holder knows it is valid.\n\nIn C# a **record** gives value equality cheaply, with limits worth knowing:\n\n- Equality compares each field with its default comparer, so a record holding a List<T> compares the list reference, not the contents.\n- With-expressions copy the fields and can bypass constructor validation when a property has an init accessor.\n- A record struct avoids allocation but always has a default value that skipped every constructor.\n\nIf an invariant matters, keep properties get-only and validate in the constructor, or validate inside the init accessor using field (C# 14).\n\n**Entities** need more care with equality. Comparing by ID breaks down before the ID is assigned: two new entities with ID 0 look equal.\n\nClient-generated IDs such as **Guid.CreateVersion7()** (.NET 9 and later) avoid that window. Version 7 values are time ordered, which is kinder to database indexes than random ones, although each database orders GUID bytes its own way, so measure.\n\nHash codes must not change while the object is in a set, so base them on the immutable ID only.\n\nThe trade-off is **mapping effort**: the persistence layer must convert value objects to columns. Use them where rules or confusion exist (money, identifiers, ranges), not for every string.\n\n**Typed IDs** such as record struct OrderId(Guid Value) are a cheap, high-value case.",
+                                    "declarations": [
+                                        {
+                                            "type": "List<T>",
+                                            "namespace": "System.Collections.Generic",
+                                            "language": "csharp",
+                                            "code": "namespace System.Collections.Generic;\n\npublic class List<T>\n    : ICollection<T>,\n        IEnumerable<T>,\n        IEnumerable,\n        IList<T>,\n        IReadOnlyCollection<T>,\n        IReadOnlyList<T>,\n        ICollection,\n        IList\n{\n    public bool Contains(T item);\n\n    public int IndexOf(T item);\n\n    public int IndexOf(T item, int index);\n\n    public int IndexOf(T item, int index, int count);\n\n    public T? Find(Predicate<T> match);\n\n    public int FindIndex(int startIndex, int count, Predicate<T> match);\n\n    public int FindIndex(int startIndex, Predicate<T> match);\n\n    public int FindIndex(Predicate<T> match);\n\n    public List<T> FindAll(Predicate<T> match);\n\n    public bool Exists(Predicate<T> match);\n\n    public int BinarySearch(\n        int index,\n        int count,\n        T item,\n        IComparer<T>? comparer\n    );\n\n    public int BinarySearch(T item);\n\n    public int BinarySearch(T item, IComparer<T>? comparer);\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "Guid",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic readonly struct Guid\n    : IComparable,\n        IComparable<Guid>,\n        IEquatable<Guid>,\n        IFormattable,\n        IParsable<Guid>,\n        ISpanFormattable,\n        ISpanParsable<Guid>,\n        IUtf8SpanFormattable,\n        IUtf8SpanParsable<Guid>\n{\n    public static readonly Guid Empty;\n\n    public static Guid CreateVersion7();\n    public static Guid CreateVersion7(DateTimeOffset timestamp);\n\n    public static Guid NewGuid();\n\n    public Guid(byte[] b);\n    public Guid(int a, short b, short c, byte d, byte e, byte f, byte g, byte h, byte i, byte j, byte k);\n    public Guid(int a, short b, short c, byte[] d);\n    // … more overloads\n\n    public int CompareTo(Guid value);\n    public int CompareTo(object? value);\n\n    public static Guid Parse(ReadOnlySpan<byte> utf8Text);\n    public static Guid Parse(ReadOnlySpan<byte> utf8Text, IFormatProvider? provider);\n    public static Guid Parse(ReadOnlySpan<char> input);\n    // … more overloads\n\n    public static Guid ParseExact(ReadOnlySpan<char> input, ReadOnlySpan<char> format);\n    public static Guid ParseExact(string input, string format);\n\n    public byte[] ToByteArray();\n    public byte[] ToByteArray(bool bigEndian);\n\n    public bool TryFormat(Span<byte> utf8Destination, out int bytesWritten, ReadOnlySpan<char> format = default(ReadOnlySpan<char>));\n    public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default(ReadOnlySpan<char>));\n\n    public static bool TryParse(ReadOnlySpan<byte> utf8Text, out Guid result);\n    public static bool TryParse(ReadOnlySpan<byte> utf8Text, IFormatProvider? provider, out Guid result);\n    public static bool TryParse(ReadOnlySpan<char> input, out Guid result);\n    // … more overloads\n\n    // … other members\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Value equality, and where records stop",
@@ -1067,6 +1221,26 @@
                                     "title": "Naming and Framework Guidelines",
                                     "parentId": "26.4.1.1",
                                     "explanation": "A public API is read far more often than it is written, and every name is a **promise** you cannot easily withdraw.\n\nThe .NET **framework design guidelines** exist so that callers can guess:\n\n- PascalCase for types and members, camelCase for parameters\n- interfaces starting with I, generic parameters starting with T\n- methods as verbs, types as nouns\n- booleans phrased as assertions (IsEmpty, CanSeek)\n- methods that return awaitables end in Async\n- two-letter acronyms stay capital (IOStream) while longer ones are cased as words (HtmlParser)\n\nNaming is only part of the shape.\n\n- Accept the least specific type you need (IEnumerable<T>, ReadOnlySpan<char>).\n- Return something specific enough to be useful but not so specific that you cannot change it; returning IReadOnlyList<T> lets you swap the backing collection.\n- Throw the standard exceptions, with the parameter name, and offer a **Try pattern** where failure is normal.\n- Make invalid states hard to express: an options object or enum reads better than three booleans, since Connect(true, false, true) tells a reviewer nothing.\n\nEvery public or protected member is a **commitment**, including protected members of unsealed classes.\n\nStart internal and publish on demand; adding is compatible far more often than removing. Seal classes you have not designed for inheritance. Prefer extension points you chose (an interface, a delegate) over accidental virtual methods.\n\nInterfaces and abstract classes **age differently**. A class can gain a new virtual member safely in most cases. An interface member added without a default implementation breaks every implementer, and default members have their own limits, including for ref struct implementers.\n\n**Tooling** carries the rules so review does not have to: .editorconfig naming rules, the built-in analyzers, XML documentation warnings, and public API tracking that makes every change to the surface show up in a diff.\n\nConsistency with the platform matters more than your own taste: if the BCL calls it Count, do not call it Size.",
+                                    "declarations": [
+                                        {
+                                            "type": "IEnumerable<T>",
+                                            "namespace": "System.Collections.Generic",
+                                            "language": "csharp",
+                                            "code": "namespace System.Collections.Generic;\n\npublic interface IEnumerable<out T> : IEnumerable\n    where T : allows ref struct\n{\n    IEnumerator<T> GetEnumerator();\n}"
+                                        },
+                                        {
+                                            "type": "IReadOnlyList<T>",
+                                            "namespace": "System.Collections.Generic",
+                                            "language": "csharp",
+                                            "code": "namespace System.Collections.Generic;\n\npublic interface IReadOnlyList<out T> : IEnumerable<out T>, IEnumerable, IReadOnlyCollection<out T>\n{\n    T this[int index] { get; }\n}"
+                                        },
+                                        {
+                                            "type": "ReadOnlySpan<T>",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic readonly ref struct ReadOnlySpan<T>\n{\n    public ReadOnlySpan(void* pointer, int length);\n\n    public ReadOnlySpan(ref readonly T reference);\n\n    public ReadOnlySpan(T[]? array);\n\n    public ReadOnlySpan(T[]? array, int start, int length);\n\n    public int Length { get; }\n    public ref readonly T this[int index] { get; }\n\n    public ReadOnlySpan<T> Slice(int start);\n\n    public ReadOnlySpan<T> Slice(int start, int length);\n\n    public T[] ToArray();\n\n    // … other members\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A shape callers can guess",
@@ -1109,6 +1283,32 @@
                                     "title": "Async and Cancellation in APIs",
                                     "parentId": "26.4.1.1",
                                     "explanation": "An async API should follow the **task-based pattern** exactly, because callers rely on it without reading your code:\n\n- Name it with the Async suffix.\n- Return Task, Task<T> or ValueTask.\n- Accept a CancellationToken as the last parameter, usually optional on public library methods.\n\nValidate arguments **before the first await** if you want misuse to fail at the call site. Inside an async method, the exception is stored in the returned task instead, so split into a non-async wrapper and an async core when eager failure matters.\n\n**Cancellation is cooperative.**\n\n- Pass the token to everything you call and check it between units of CPU work.\n- When you honour it, let OperationCanceledException propagate. Do not catch it and return a partial or default result, which the caller cannot distinguish from success.\n- Do not cancel after the side effect has happened: once a write is committed, finishing is more honest than reporting cancellation.\n\nIn library code use **ConfigureAwait(false)**, so your continuations do not require the caller's synchronisation context, and never block on async work with .Result.\n\nDo not wrap synchronous CPU work in Task.Run and call it async; it only moves the work to another pool thread, and the caller can do that themselves. Likewise do not offer a synchronous method that blocks over the async one.\n\n**ValueTask** avoids allocations when results are often already available, but a ValueTask must be awaited only once and not concurrently, so it is a sharper tool; default to Task.\n\nFor streams of results return **IAsyncEnumerable<T>** and mark the token parameter with EnumeratorCancellation so WithCancellation works.\n\n**Timeouts** belong to the caller in most designs: they can create a linked CancellationTokenSource with CancelAfter. A separate timeout parameter duplicates that.\n\nAdding a token to an existing method later is a binary break if you change the signature, so add an overload, or include the token from the first release. TimeProvider (.NET 8) makes delays testable.",
+                                    "declarations": [
+                                        {
+                                            "type": "OperationCanceledException",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic class OperationCanceledException : SystemException\n{\n    public OperationCanceledException();\n\n    public OperationCanceledException(string? message);\n\n    public OperationCanceledException(CancellationToken token);\n    // … more overloads\n\n    public CancellationToken CancellationToken { get; }\n}"
+                                        },
+                                        {
+                                            "type": "Task<TResult>",
+                                            "namespace": "System.Threading.Tasks",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading.Tasks;\n\npublic class Task<TResult> : Task\n{\n    public TResult Result { get; }\n\n    public TaskAwaiter<TResult> GetAwaiter();\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "IAsyncEnumerable<T>",
+                                            "namespace": "System.Collections.Generic",
+                                            "language": "csharp",
+                                            "code": "namespace System.Collections.Generic;\n\npublic interface IAsyncEnumerable<out T>\n    where T : allows ref struct\n{\n    IAsyncEnumerator<T> GetAsyncEnumerator(\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n}"
+                                        },
+                                        {
+                                            "type": "ValueTask",
+                                            "namespace": "System.Threading.Tasks",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading.Tasks;\n\npublic readonly struct ValueTask : IEquatable<ValueTask>\n{\n    public ValueTask(IValueTaskSource source, short token);\n\n    public ValueTask(Task task);\n\n    public Task AsTask();\n\n    // … other members\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Eager validation and honoured cancellation",

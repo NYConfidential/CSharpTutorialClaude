@@ -134,6 +134,14 @@
                                     "title": "Allow Lists and Canonical Form",
                                     "parentId": "24.1.2.1",
                                     "explanation": "Validation has two shapes:\n\n- A **deny list** names what is bad and lets everything else through.\n- An **allow list** names what is good and rejects the rest.\n\nDeny lists lose because the attacker needs only one spelling you did not think of: another encoding, another case, a Unicode look-alike, a new operator in the next version of the parser.\n\nAn allow list is bounded: a product code is 3 to 12 uppercase ASCII letters or digits, a sort column is one of four names, a quantity is between 1 and 500.\n\nCheck in this order:\n\n1. type\n2. length\n3. format\n4. business rules\n\nLength comes early because it bounds the cost of everything after it.\n\n**Canonical form** matters because the same resource has many spellings:\n\n- A path can contain .. segments.\n- A URL can percent-encode characters.\n- Unicode can write é as one code point or as e followed by a combining accent.\n\nDecide on one form, convert to it, and only then validate and use the converted value. Validating first and decoding afterwards is a classic bypass.\n\nPath.GetFullPath resolves relative segments, and string.Normalize applies a Unicode normalization form.\n\n.NET has traps here:\n\n- char.IsDigit and the regex class \\d accept digits from every script, so use [0-9] or char.IsAsciiDigit when you mean ASCII.\n- $ in a regex also matches before a final newline; use \\z.\n- Parsing and case mapping follow the current culture unless you pass CultureInfo.InvariantCulture or use ordinal comparison. In the Turkish culture \"i\".ToUpper() is not \"I\".\n\n**Regular expressions** are also an attack surface. A backtracking pattern with nested quantifiers can take seconds on a few dozen characters.\n\nSet a match timeout, or use RegexOptions.NonBacktracking, which guarantees linear time at the price of some features such as backreferences and lookarounds.\n\nValidation is **not** the defense against injection. A surname like O'Brien is valid and must be stored intact.\n\nValidation shrinks the input space; parameterization and encoding, covered next, keep data from becoming code.",
+                                    "declarations": [
+                                        {
+                                            "type": "Path",
+                                            "namespace": "System.IO",
+                                            "language": "csharp",
+                                            "code": "namespace System.IO;\n\npublic static class Path\n{\n    public static ReadOnlySpan<char> GetFileName(ReadOnlySpan<char> path);\n\n    public static string? GetFileName(string? path);\n\n    public static ReadOnlySpan<char> GetFileNameWithoutExtension(\n        ReadOnlySpan<char> path\n    );\n\n    public static string? GetFileNameWithoutExtension(string? path);\n\n    public static ReadOnlySpan<char> GetExtension(ReadOnlySpan<char> path);\n\n    public static string? GetExtension(string? path);\n\n    public static ReadOnlySpan<char> GetDirectoryName(ReadOnlySpan<char> path);\n\n    public static string? GetDirectoryName(string? path);\n\n    public static string? ChangeExtension(string? path, string? extension);\n\n    // … other members\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Where the obvious checks are wrong",
@@ -189,6 +197,14 @@
                                     "title": "SQL Injection",
                                     "parentId": "24.1.2.2",
                                     "explanation": "**SQL injection** happens when text from outside becomes part of the statement the database parses.\n\nThe fix is to send the statement and the values separately: the SQL holds placeholders, and each value travels as a typed **parameter**. The database compiles the statement first and never reads the value as syntax, so there is nothing to escape.\n\nParameters also let the server reuse one plan. Giving them the right type and size avoids implicit conversions that can stop an index being used.\n\nHow each library does it:\n\n- With **ADO.NET** you add to command.Parameters.\n- Micro ORMs such as **Dapper** do it for you when you pass an object.\n- **EF Core** LINQ is parameterized, and FromSql takes an interpolated string and turns each hole into a parameter.\n- **FromSqlRaw** with a concatenated string does not.\n\nThe last two look almost identical in review, which is why the difference is worth knowing. EF itself belongs to the separate ASP.NET Web API tutorial.\n\nThe interpolated form works because a method can receive a **FormattableString**, or an interpolated string handler, and see the literal parts and the values separately. Assign the interpolation to a string first and that information is gone.\n\nParameters can replace **values only**, not identifiers or keywords. A table name, a column in ORDER BY, or ASC and DESC cannot be a parameter. Map the user's choice through an allow list to text you wrote yourself.\n\nStored procedures are not automatically safe either: one that builds dynamic SQL by concatenation is injectable, and needs sp_executesql with parameters.\n\n**LIKE** is a smaller trap. A parameterized pattern cannot break out of the statement, but the user can still type % and match everything. Escape the wildcards when you mean a literal search.\n\n**Second-order injection** is the one that survives review: a value is stored safely, then later concatenated into another query by a job that trusts its own database.\n\nParameterize every query, whatever the source. A least-privileged login limits the damage when someone forgets.",
+                                    "declarations": [
+                                        {
+                                            "type": "FormattableString",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic abstract class FormattableString : IFormattable\n{\n    protected FormattableString();\n\n    public static string CurrentCulture(FormattableString formattable);\n\n    public abstract object? GetArgument(int index);\n\n    public abstract object?[] GetArguments();\n\n    public static string Invariant(FormattableString formattable);\n\n    public abstract int ArgumentCount { get; }\n    public abstract string Format { get; }\n\n    public override string ToString();\n    public abstract string ToString(IFormatProvider? formatProvider);\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Concatenation against parameters",
@@ -236,6 +252,14 @@
                                     "title": "Command and Path Injection",
                                     "parentId": "24.1.2.2",
                                     "explanation": "**Command injection** is SQL injection against a shell. If you build one command line and pass it to cmd.exe or /bin/sh, characters such as &, |, ; and $() in the input start new commands.\n\nThe fix has two parts:\n\n1. **Do not use a shell**: start the program directly with UseShellExecute left false, which is the default in modern .NET.\n2. **Do not build an argument string**: add each value to ProcessStartInfo.**ArgumentList**, which handles quoting for you, so a value with spaces or quotes stays one argument.\n\n.NET 11 adds helpers such as Process.RunAndCaptureTextAsync that take the arguments as a list in the same way.\n\nThat still leaves **argument injection**. A file name that begins with a dash may be read as an option by the program you call. Put -- before positional values when the tool supports it, or prefix relative paths with ./.\n\nOn Windows, running a .bat or .cmd file goes through cmd.exe with its own parsing rules, so avoid passing untrusted values to batch files at all.\n\n**Path injection**, or traversal, uses .. or an absolute path to leave the folder you meant.\n\n- Path.Combine does not protect you: if a later argument is rooted, everything before it is silently discarded.\n- Path.Join keeps it, but keeps .. too.\n\nThe reliable check:\n\n1. Resolve the full path with Path.GetFullPath.\n2. Confirm that it starts with the full root followed by a directory separator, using a comparison that matches the file system.\n\nWithout the separator, /data/files-secret passes a prefix test for /data/files.\n\nEven that does not follow **symbolic links**. If users can create links inside the folder, resolve them with FileSystemInfo.ResolveLinkTarget, or do not let user content create links at all.\n\nThe simplest design avoids the problem: generate the file name on the server, for example a GUID, and keep the name the user gave as data in a table. Then nothing they type ever reaches the file system API.",
+                                    "declarations": [
+                                        {
+                                            "type": "ProcessStartInfo",
+                                            "namespace": "System.Diagnostics",
+                                            "language": "csharp",
+                                            "code": "namespace System.Diagnostics;\n\npublic sealed class ProcessStartInfo\n{\n    public string Arguments { get; set; }\n\n    public ProcessStartInfo();\n    public ProcessStartInfo(string fileName);\n    public ProcessStartInfo(string fileName, string? arguments);\n    // … more overloads\n\n    public Collection<string> ArgumentList { get; }\n    public bool CreateNewProcessGroup { get; set; }\n    public bool CreateNoWindow { get; set; }\n    public string Domain { get; set; }\n    public IDictionary<string, string?> Environment { get; }\n    public StringDictionary EnvironmentVariables { get; }\n    public bool ErrorDialog { get; set; }\n    public nint ErrorDialogParentHandle { get; set; }\n\n    // … other members\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Contain a path, and pass arguments as a list",
@@ -295,6 +319,18 @@
                                             "namespace": "System.Text.Encodings.Web",
                                             "language": "csharp",
                                             "code": "namespace System.Text.Encodings.Web;\n\npublic abstract class TextEncoder\n{\n    public virtual string Encode(string value);\n\n    public void Encode(TextWriter output, string value);\n\n    public virtual void Encode(\n        TextWriter output,\n        string value,\n        int startIndex,\n        int characterCount\n    );\n    // … more overloads\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "JavaScriptEncoder",
+                                            "namespace": "System.Text.Encodings.Web",
+                                            "language": "csharp",
+                                            "code": "namespace System.Text.Encodings.Web;\n\npublic abstract class JavaScriptEncoder : TextEncoder\n{\n    protected JavaScriptEncoder();\n\n    public static JavaScriptEncoder Create(TextEncoderSettings settings);\n    public static JavaScriptEncoder Create(params UnicodeRange[] allowedRanges);\n\n    public static JavaScriptEncoder Default { get; }\n    public static JavaScriptEncoder UnsafeRelaxedJsonEscaping { get; }\n}"
+                                        },
+                                        {
+                                            "type": "UrlEncoder",
+                                            "namespace": "System.Text.Encodings.Web",
+                                            "language": "csharp",
+                                            "code": "namespace System.Text.Encodings.Web;\n\npublic abstract class UrlEncoder : TextEncoder\n{\n    public static UrlEncoder Default { get; }\n\n    protected UrlEncoder();\n\n    public static UrlEncoder Create(TextEncoderSettings settings);\n    public static UrlEncoder Create(params UnicodeRange[] allowedRanges);\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -360,6 +396,14 @@
                                     "title": "Dangerous Deserialization",
                                     "parentId": "24.1.3.1",
                                     "explanation": "**Deserialization** turns bytes into objects. It becomes dangerous when the data, not your code, chooses which types get created, because constructors, property setters and callbacks then run with arguments the attacker picked.\n\nChains of ordinary framework types, called **gadgets**, have turned that into remote code execution.\n\n**BinaryFormatter** is the classic case: its payload names the types to build, and no setting makes it safe for untrusted input.\n\nSince .NET 9 the in-box implementation is removed and its methods always throw. There is a compatibility package that restores it, which restores the vulnerability too.\n\nMove to a format that describes data rather than types: System.Text.Json, Protocol Buffers or MessagePack with a fixed contract. To read old payloads during migration, **System.Formats.Nrbf** can decode the binary format without instantiating the types it names.\n\nThe same flaw appears wherever **type names come from the payload**:\n\n- Json.NET with TypeNameHandling other than None\n- any code that passes a string from a message to Type.GetType and then Activator.CreateInstance\n\n**System.Text.Json** is safe by design here because you name the target type, and polymorphism is opt-in. With JsonDerivedType you list the allowed subtypes and their discriminator strings, so the payload picks from your closed list and can never name an arbitrary type.\n\nA closed hierarchy in C# 15 lets .NET 11 infer that list.\n\nSafe parsing is not the whole job. A well-formed object can still be **hostile**:\n\n- a negative quantity\n- an isAdmin property bound onto your domain entity\n- two properties with the same name read differently by two services\n\nDeserialize into a small request type that has only the fields a client may set, then validate it.\n\nJsonUnmappedMemberHandling.Disallow rejects unknown fields. In .NET 10 AllowDuplicateProperties can be set to false, or you can start from JsonSerializerOptions.Strict.\n\nThe trade-off of strictness is **compatibility**: a consumer that rejects unknown fields breaks when a producer adds one, so choose per boundary.",
+                                    "declarations": [
+                                        {
+                                            "type": "BinaryFormatter",
+                                            "namespace": "System.Runtime.Serialization.Formatters.Binary",
+                                            "language": "csharp",
+                                            "code": "namespace System.Runtime.Serialization.Formatters.Binary;\n\npublic sealed class BinaryFormatter : IFormatter\n{\n    public BinaryFormatter();\n    public BinaryFormatter(ISurrogateSelector? selector, StreamingContext context);\n\n    public object Deserialize(Stream serializationStream);\n\n    public void Serialize(Stream serializationStream, object graph);\n\n    public FormatterAssemblyStyle AssemblyFormat { get; set; }\n    public SerializationBinder? Binder { get; set; }\n    public StreamingContext Context { get; set; }\n    public TypeFilterLevel FilterLevel { get; set; }\n    public ISurrogateSelector? SurrogateSelector { get; set; }\n    public FormatterTypeStyle TypeFormat { get; set; }\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "The payload can choose only from your list",
@@ -413,6 +457,12 @@
                                             "namespace": "System.Xml",
                                             "language": "csharp",
                                             "code": "namespace System.Xml;\n\npublic sealed class XmlReaderSettings\n{\n    public XmlReaderSettings();\n\n    public DtdProcessing DtdProcessing { get; set; }\n    public long MaxCharactersInDocument { get; set; }\n    public long MaxCharactersFromEntities { get; set; }\n    public XmlResolver? XmlResolver { set; }\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "DtdProcessing",
+                                            "namespace": "System.Xml",
+                                            "language": "csharp",
+                                            "code": "namespace System.Xml;\n\npublic enum DtdProcessing\n{\n    Prohibit = 0,\n    Ignore = 1,\n    Parse = 2,\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -866,6 +916,14 @@
                                     "title": "Keeping Secrets Out of Code",
                                     "parentId": "24.3.1.1",
                                     "explanation": "A secret in source code is shared with everyone who can ever read the repository: colleagues, contractors, CI jobs, anyone who forks it, and anyone who later steals a clone.\n\nDeleting it in a new commit does not help, because **history keeps it**. Treat a committed secret as leaked: revoke and replace it first, then clean up if you want to. Rewriting history without rotating changes nothing for copies already made.\n\nFor local development, the **Secret Manager** tool stores values in your user profile, outside the project folder. It keeps them out of git, but it does not encrypt them, so it is for development values only.\n\nThe configuration system from M19.L3 reads them alongside other sources, so code asks for a key and does not care where it came from.\n\nIn deployment, **environment variables** are better than files in the image but are not a vault. They are inherited by child processes, show up in diagnostics and container inspection, and are easy to dump by mistake. Files mounted by the platform, or a vault reference, are usually better.\n\nNever bake secrets into container images or pass them as build arguments, which stay in image metadata or layers; use build secrets instead.\n\nSecrets also **leak at run time**. The usual routes:\n\n- logging a whole configuration or request object\n- exception messages that include connection strings\n- crash dumps and telemetry\n\nWrap sensitive values in a type whose ToString hides them, and be aware that a record prints all its members by default.\n\nDo not reach for **SecureString**: Microsoft advises against it for new code, because it does not encrypt on most platforms and the value must become plain text to be used. Keeping secrets short-lived is worth far more.\n\nFinally, **automate detection**. Turn on push protection or a secret scanner so a key is stopped before it reaches the server. Keep a tested rotation procedure: the day you need it is a bad day to learn that changing the password takes an outage.",
+                                    "declarations": [
+                                        {
+                                            "type": "SecureString",
+                                            "namespace": "System.Security",
+                                            "language": "csharp",
+                                            "code": "namespace System.Security;\n\npublic sealed class SecureString : IDisposable\n{\n    public SecureString();\n    public unsafe SecureString(char* value, int length);\n\n    public void AppendChar(char c);\n\n    public void Clear();\n\n    public SecureString Copy();\n\n    public void Dispose();\n\n    public void InsertAt(int index, char c);\n\n    public bool IsReadOnly();\n\n    public void MakeReadOnly();\n\n    public void RemoveAt(int index);\n\n    public void SetAt(int index, char c);\n\n    // … other members\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A record prints its secrets unless you stop it",
@@ -999,6 +1057,12 @@
                                             "namespace": "System.Security.Cryptography",
                                             "language": "csharp",
                                             "code": "namespace System.Security.Cryptography;\n\npublic static class CryptographicOperations\n{\n    public static bool FixedTimeEquals(ReadOnlySpan<byte> source, byte value);\n\n    public static bool FixedTimeEquals(\n        ReadOnlySpan<byte> left,\n        ReadOnlySpan<byte> right\n    );\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "HMAC",
+                                            "namespace": "System.Security.Cryptography",
+                                            "language": "csharp",
+                                            "code": "namespace System.Security.Cryptography;\n\npublic abstract class HMAC : KeyedHashAlgorithm\n{\n    protected HMAC();\n\n    protected override void Dispose(bool disposing);\n\n    protected override void HashCore(byte[] rgb, int ib, int cb);\n    protected override void HashCore(ReadOnlySpan<byte> source);\n\n    protected override byte[] HashFinal();\n\n    public override void Initialize();\n\n    protected override bool TryHashFinal(Span<byte> destination, out int bytesWritten);\n\n    protected int BlockSizeValue { get; set; }\n    public string HashName { get; set; }\n    public override byte[] Key { get; set; }\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -1060,6 +1124,12 @@
                                             "namespace": "System.Security.Cryptography",
                                             "language": "csharp",
                                             "code": "namespace System.Security.Cryptography;\n\npublic abstract class ECDsa : ECAlgorithm\n{\n    public static ECDsa Create();\n\n    public static ECDsa Create(ECCurve curve);\n\n    public static ECDsa Create(ECParameters parameters);\n\n    public virtual byte[] SignData(\n        byte[] data,\n        HashAlgorithmName hashAlgorithm\n    );\n\n    public virtual byte[] SignData(\n        Stream data,\n        HashAlgorithmName hashAlgorithm\n    );\n\n    public byte[] SignData(\n        ReadOnlySpan<byte> data,\n        HashAlgorithmName hashAlgorithm\n    );\n    // … more overloads\n    public bool VerifyData(\n        byte[] data,\n        byte[] signature,\n        HashAlgorithmName hashAlgorithm\n    );\n\n    public bool VerifyData(\n        Stream data,\n        byte[] signature,\n        HashAlgorithmName hashAlgorithm\n    );\n\n    public virtual bool VerifyData(\n        ReadOnlySpan<byte> data,\n        ReadOnlySpan<byte> signature,\n        HashAlgorithmName hashAlgorithm\n    );\n    // … more overloads\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "DSASignatureFormat",
+                                            "namespace": "System.Security.Cryptography",
+                                            "language": "csharp",
+                                            "code": "namespace System.Security.Cryptography;\n\npublic enum DSASignatureFormat\n{\n    IeeeP1363FixedFieldConcatenation = 0,\n    Rfc3279DerSequence = 1,\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -1178,6 +1248,18 @@
                                             "namespace": "System.Security.Cryptography",
                                             "language": "csharp",
                                             "code": "namespace System.Security.Cryptography;\n\npublic abstract class RandomNumberGenerator : IDisposable\n{\n    public abstract void GetBytes(byte[] data);\n\n    public virtual void GetBytes(byte[] data, int offset, int count);\n\n    public static byte[] GetBytes(int count);\n\n    public virtual void GetBytes(Span<byte> data);\n\n    public static int GetInt32(int toExclusive);\n\n    public static int GetInt32(int fromInclusive, int toExclusive);\n\n    public static void Fill(Span<byte> data);\n\n    public static string GetHexString(int stringLength, bool lowercase = false);\n\n    public static void GetHexString(\n        Span<char> destination,\n        bool lowercase = false\n    );\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "Guid",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic readonly struct Guid\n    : IComparable,\n        IComparable<Guid>,\n        IEquatable<Guid>,\n        IFormattable,\n        IParsable<Guid>,\n        ISpanFormattable,\n        ISpanParsable<Guid>,\n        IUtf8SpanFormattable,\n        IUtf8SpanParsable<Guid>\n{\n    public static readonly Guid Empty;\n\n    public static Guid CreateVersion7();\n    public static Guid CreateVersion7(DateTimeOffset timestamp);\n\n    public static Guid NewGuid();\n\n    public Guid(byte[] b);\n    public Guid(int a, short b, short c, byte d, byte e, byte f, byte g, byte h, byte i, byte j, byte k);\n    public Guid(int a, short b, short c, byte[] d);\n    // … more overloads\n\n    public int CompareTo(Guid value);\n    public int CompareTo(object? value);\n\n    public static Guid Parse(ReadOnlySpan<byte> utf8Text);\n    public static Guid Parse(ReadOnlySpan<byte> utf8Text, IFormatProvider? provider);\n    public static Guid Parse(ReadOnlySpan<char> input);\n    // … more overloads\n\n    public static Guid ParseExact(ReadOnlySpan<char> input, ReadOnlySpan<char> format);\n    public static Guid ParseExact(string input, string format);\n\n    public byte[] ToByteArray();\n    public byte[] ToByteArray(bool bigEndian);\n\n    public bool TryFormat(Span<byte> utf8Destination, out int bytesWritten, ReadOnlySpan<char> format = default(ReadOnlySpan<char>));\n    public bool TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format = default(ReadOnlySpan<char>));\n\n    public static bool TryParse(ReadOnlySpan<byte> utf8Text, out Guid result);\n    public static bool TryParse(ReadOnlySpan<byte> utf8Text, IFormatProvider? provider, out Guid result);\n    public static bool TryParse(ReadOnlySpan<char> input, out Guid result);\n    // … more overloads\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "Random",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic class Random\n{\n    public static Random Shared { get; }\n\n    public Random();\n    public Random(int Seed);\n\n    public string GetHexString(int stringLength, bool lowercase = false);\n    public void GetHexString(Span<char> destination, bool lowercase = false);\n\n    public T[] GetItems<T>(ReadOnlySpan<T> choices, int length);\n    public void GetItems<T>(ReadOnlySpan<T> choices, Span<T> destination);\n    public T[] GetItems<T>(T[] choices, int length);\n\n    public string GetString(ReadOnlySpan<char> choices, int length);\n\n    public virtual int Next();\n    public virtual int Next(int maxValue);\n    public virtual int Next(int minValue, int maxValue);\n\n    public T NextBinaryFloat<T>()\n        where T : IBinaryFloatingPointIeee754<T>;\n\n    public virtual void NextBytes(byte[] buffer);\n    public virtual void NextBytes(Span<byte> buffer);\n\n    public virtual double NextDouble();\n\n    public virtual long NextInt64();\n    public virtual long NextInt64(long maxValue);\n    public virtual long NextInt64(long minValue, long maxValue);\n\n    // … other members\n}"
                                         }
                                     ],
                                     "codeExamples": [

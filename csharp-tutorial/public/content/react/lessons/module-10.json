@@ -29,6 +29,20 @@
                                     "title": "Fibers and Units of Work",
                                     "parentId": "10.1.1.1",
                                     "explanation": "React does not render your component tree with plain recursion. For every element it keeps a **fiber**, a mutable JavaScript object holding:\n\n- the component type and the key\n- the current and pending props\n- the state (a linked list of hook records for function components)\n- pending updates with their priority\n- pointers to the first child, the next sibling and the parent\n\nA fiber is both a node in the tree and one **unit of work**.\n\nThe reason is control. With recursion the JavaScript call stack holds the progress, and a call stack cannot be paused, resumed or thrown away halfway.\n\nWith fibers, progress is just a variable pointing at the next node. React runs a loop:\n\n1. Take a fiber and begin it: call the component and reconcile its children.\n2. Move to the child.\n3. When there is no child, complete it and move to the sibling or back to the parent.\n\nBetween two units React can stop, let the browser handle input, and continue later. It can also abandon the work and start again with newer data.\n\nReact keeps two versions of the tree:\n\n- The **current tree** matches the screen.\n- A render builds a **work-in-progress tree**, reusing the alternate fiber of each node where it can.\n\nNothing the user sees changes until commit, when the work-in-progress tree becomes current. This **double buffering** is why an interrupted render is harmless.\n\nThe trade-off is memory and bookkeeping: every element has a long-lived object, often two, plus its hooks.\n\nVery large trees cost heap space even when nothing updates, which is one argument for virtualization.\n\nThe edge to remember is **granularity**. React can yield between components, never inside one.\n\nA single component that spends 200 ms filtering an array blocks the main thread for 200 ms no matter how the update was scheduled.\n\nFibers are an implementation detail with no public API. Tools such as React DevTools read them.\n\nApplication code that reaches for internal properties like __reactFiber on a DOM node breaks without warning between versions. Use the knowledge to reason about behavior, not to depend on it.",
+                                    "declarations": [
+                                        {
+                                            "type": "startTransition",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function startTransition(scope: TransitionFunction): void;"
+                                        },
+                                        {
+                                            "type": "Profiler",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "const Profiler: ExoticComponent<ProfilerProps>;\n\ninterface ProfilerProps {\n    children?: ReactNode | undefined;\n    id: string;\n    onRender: ProfilerOnRenderCallback;\n}\n\ntype ProfilerOnRenderCallback = (\n    id: string,\n    phase: \"mount\" | \"update\" | \"nested-update\",\n    actualDuration: number,\n    baseDuration: number,\n    startTime: number,\n    commitTime: number,\n) => void;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A work loop in miniature",
@@ -172,6 +186,14 @@
                                     "title": "Where State Actually Lives",
                                     "parentId": "10.1.1.2",
                                     "explanation": "**State** is not stored in your function and not in the element you return. It lives on the fiber that React created for a position in the render tree.\n\nThe function is called again for every render and finds its state because React is working on that particular fiber.\n\nHooks are read in **call order** from a linked list attached to it. This is why hooks cannot be conditional.\n\nA **position** is identified by the parent, the slot or key, and the type. From that follow the preservation rules:\n\n- State survives as long as the same type stays at the same position, even if every prop changes.\n- State is destroyed when the type at the position changes, when the key changes, or when the node is removed.\n- Removal includes the case where a node goes only because a parent wrapper changed type.\n\nThe practical consequences surprise experienced people:\n\n- Two JSX tags in different branches of a ternary that land in the same slot share state: swapping <Counter team=\"a\" /> for <Counter team=\"b\" /> keeps the count.\n- Two identical tags in separate && expressions occupy separate slots and have separate state.\n- Moving a component to a different depth resets it even though \"the same component\" is on screen. An example is a layout switching from one column to two by adding a wrapper.\n\nWhen state must survive such changes you have four honest options:\n\n1. Keep the tree shape stable and hide with CSS.\n2. **Lift the state** above the part that changes.\n3. Store it outside React in a store, the URL or storage.\n4. Wrap the subtree in **Activity**, available since React 19.2, which hides it while keeping state and DOM, and runs Effect cleanups while hidden.\n\nWhere you place state also decides the cost of updating it. An update marks the fiber and re-renders from there down.\n\nSo state held near the root re-renders far more than state held beside the component that uses it. **Colocation** is usually a better first fix than memoization.\n\nA related edge: **refs** are stored the same way. A ref holding a timer id or a socket is lost on remount, and its cleanup must run in an Effect.",
+                                    "declarations": [
+                                        {
+                                            "type": "Activity",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "const Activity: ExoticComponent<ActivityProps>;\n\ninterface ActivityProps {\n    mode?: \"hidden\" | \"visible\" | undefined;\n    name?: string | undefined;\n    children: ReactNode;\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Same slot, shared state",
@@ -394,6 +416,14 @@
                                     "title": "Time Slicing and Yielding",
                                     "parentId": "10.1.2.1",
                                     "explanation": "The browser runs JavaScript, input handlers, style, layout and paint on one **main thread**. While your code runs, nothing else can.\n\n**Time slicing** is React's way of sharing that thread during a non-blocking render:\n\n1. It processes fibers one at a time.\n2. After a short budget, currently about 5 milliseconds in the scheduler package, it returns control to the browser.\n3. It schedules itself again.\n\nReact uses a **MessageChannel** message to continue. setTimeout is clamped to longer delays when nested, and requestAnimationFrame would tie work to frames and pause in background tabs.\n\nThis is **cooperative scheduling**. Nothing preempts your code, and React can only check the clock between units of work.\n\nSo the guarantee is \"roughly 5 ms plus however long the current component takes\". One 80 ms component produces an 80 ms block; a thousand 1 ms components produce many short slices with gaps where input can be handled.\n\nThe benefit is **latency, not throughput**. A 300 ms transition still takes at least 300 ms, slightly more with yielding, but a keystroke typed in the middle waits only until the next gap.\n\nThe cost is that the data the tree was built from can change between slices. This is the root of tearing for external stores and the reason render functions must be pure.\n\nSlicing also does not apply everywhere:\n\n- Commit, browser layout and paint are not sliced.\n- Neither are blocking updates: clicks and default-priority updates render without yielding.\n\nTo avoid **starving** low-priority work, a lane that has waited too long expires and is then rendered without yielding.\n\nThe wait is a few seconds for transitions in current versions; treat these numbers as internals that may change.\n\nTo get the benefit, make units small:\n\n- Split a heavy component into child components.\n- Keep per-item work inside the item.\n- Memoize what does not change.\n\nFor work that is not rendering, such as parsing a large file in an event handler, React's scheduler does nothing for you. Use scheduler.yield where supported or a web worker.",
+                                    "declarations": [
+                                        {
+                                            "type": "setTimeout",
+                                            "namespace": "lib.dom.d.ts",
+                                            "language": "typescript",
+                                            "code": "function setTimeout(\n    handler: TimerHandler,\n    timeout?: number,\n    ...arguments: any[]\n): number;\n\nfunction clearTimeout(id: number | undefined): void;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Make each item its own unit",
@@ -716,6 +746,12 @@
                                             "namespace": "react",
                                             "language": "typescript",
                                             "code": "function useSyncExternalStore<Snapshot>(\n    subscribe: (onStoreChange: () => void) => () => void,\n    getSnapshot: () => Snapshot,\n    getServerSnapshot?: () => Snapshot,\n): Snapshot;"
+                                        },
+                                        {
+                                            "type": "useMemo",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function useMemo<T>(factory: () => T, deps: DependencyList): T;"
                                         }
                                     ],
                                     "codeExamples": [
@@ -875,6 +911,20 @@
                                     "title": "Subscriptions, Timers and Closures",
                                     "parentId": "10.2.1.1",
                                     "explanation": "JavaScript frees memory by **reachability**: an object survives as long as some chain of references leads to it from a root.\n\nA **leak** in a web app is therefore never memory the engine forgot; it is a reference somebody still holds. In a single-page application the page is rarely reloaded, so small leaks accumulate for hours.\n\nThe usual holder is something that outlives the component. window, document, a socket, a store, a timer, an observer or a module-level array keeps a reference to your callback.\n\nThe callback keeps its **closure**: state, props, large response bodies, and often DOM nodes.\n\nAfter unmount React drops the fiber, but the outside object does not know that:\n\n- The listener keeps running.\n- Updates to the unmounted component are silently ignored.\n- Nothing in the console tells you.\n\nReact 18 removed the old warning about setting state on an unmounted component because it was misleading, so absence of warnings means nothing.\n\nThe rule is **symmetry**: every Effect that acquires something returns a cleanup that releases exactly that.\n\n- removeEventListener needs the same function reference and the same capture flag.\n- An **AbortController** solves this neatly: pass its signal to fetch and to addEventListener, and abort once.\n- Observers need disconnect, sockets close, intervals clearInterval, and subscriptions whatever their unsubscribe is.\n\n**Async work** is the subtle case. A promise or a setTimeout that resolves later retains its closure only until it finishes, which is a delay rather than a leak.\n\nA promise that never settles, or a request on a dead socket, retains it indefinitely.\n\nAn Effect with an async setup can also finish after cleanup already ran and then create a subscription that nothing will remove. Check a cancelled flag after each await.\n\nClosures are subtler than they look. In some engines, functions created in the same scope can share one captured environment.\n\nSo a small long-lived callback may keep a large variable alive because a sibling closure used it. Create long-lived callbacks in a narrow scope.\n\n**StrictMode**'s extra setup and cleanup cycle catches many of these early.",
+                                    "declarations": [
+                                        {
+                                            "type": "StrictMode",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "const StrictMode: ExoticComponent<{\n    children?: ReactNode | undefined;\n}>;"
+                                        },
+                                        {
+                                            "type": "AbortController",
+                                            "namespace": "lib.dom.d.ts",
+                                            "language": "typescript",
+                                            "code": "interface AbortController {\n    readonly signal: AbortSignal;\n    abort(reason?: any): void;\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "One abort releases everything",
@@ -934,6 +984,12 @@
                                             "namespace": "lib.es2015.collection.d.ts",
                                             "language": "typescript",
                                             "code": "interface Map<K, V> {\n    get(key: K): V | undefined;\n    set(key: K, value: V): this;\n    has(key: K): boolean;\n    delete(key: K): boolean;\n    clear(): void;\n    readonly size: number;\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "useMemo",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function useMemo<T>(factory: () => T, deps: DependencyList): T;"
                                         }
                                     ],
                                     "codeExamples": [
@@ -1103,6 +1159,12 @@
                                             "namespace": "lib.dom.d.ts",
                                             "language": "typescript",
                                             "code": "interface Worker extends EventTarget {\n    postMessage(message: any, transfer: Transferable[]): void;\n    postMessage(\n        message: any,\n        options?: StructuredSerializeOptions,\n    ): void;\n    terminate(): void;\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "postMessage",
+                                            "namespace": "lib.dom.d.ts",
+                                            "language": "typescript",
+                                            "code": "function postMessage(\n    message: any,\n    targetOrigin: string,\n    transfer?: Transferable[],\n): void;\n\n// … more overloads\n\ninterface MessageEvent<T = any> extends Event {\n    readonly data: T;\n    readonly origin: string;\n    readonly source: MessageEventSource | null;\n    // … other members\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -1166,6 +1228,12 @@
                                             "namespace": "lib.dom.d.ts",
                                             "language": "typescript",
                                             "code": "interface AbortSignal extends EventTarget {\n    readonly aborted: boolean;\n    readonly reason: any;\n    throwIfAborted(): void;\n    // … other members\n}\n\ndeclare var AbortSignal: {\n    abort(reason?: any): AbortSignal;\n    any(signals: AbortSignal[]): AbortSignal;\n    timeout(milliseconds: number): AbortSignal;\n    // … other members\n};"
+                                        },
+                                        {
+                                            "type": "Promise<T>",
+                                            "namespace": "lib.es2015.promise.d.ts",
+                                            "language": "typescript",
+                                            "code": "interface Promise<T> {\n    then<TResult1 = T, TResult2 = never>(\n        onfulfilled?:\n            | ((value: T) => TResult1 | PromiseLike<TResult1>)\n            | undefined\n            | null,\n        onrejected?:\n            | ((reason: any) => TResult2 | PromiseLike<TResult2>)\n            | undefined\n            | null,\n    ): Promise<TResult1 | TResult2>;\n    catch<TResult = never>(\n        onrejected?:\n            | ((reason: any) => TResult | PromiseLike<TResult>)\n            | undefined\n            | null,\n    ): Promise<T | TResult>;\n    // … other members\n}\n\ninterface PromiseConstructor {\n    all<T extends readonly unknown[] | []>(\n        values: T,\n    ): Promise<{ -readonly [P in keyof T]: Awaited<T[P]> }>;\n    // … more overloads\n    // … other members\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -1636,6 +1704,14 @@
                                     "title": "Stylesheets with Precedence",
                                     "parentId": "10.3.2.1",
                                     "explanation": "Since React 19 a component can declare the stylesheet it needs: <link rel=\"stylesheet\" href=\"...\" precedence=\"...\"> anywhere in the tree.\n\nWith the **precedence** prop, React takes over:\n\n- It places the link in the document head.\n- It keeps a single copy however many components render it.\n- It orders it among other managed stylesheets.\n- It **suspends** the component until the sheet has loaded, so the content never appears unstyled.\n\nprecedence is not a CSS feature. It is a name React uses to group sheets: the first value it encounters is lowest, later values are higher, and sheets with the same value sit together.\n\nSince later rules win at equal specificity, this gives a predictable **cascade** regardless of which component rendered first. Your app must establish the order early, for instance by rendering the reset and theme levels at the root.\n\nSuspension is the part with design consequences. A new stylesheet revealed during navigation delays that subtree.\n\nInside a transition the previous screen stays visible; otherwise the nearest Suspense fallback shows. Put boundaries accordingly, or preinit the sheet when the user shows intent.\n\nThe caveats are specific:\n\n- Without precedence the link is rendered where you wrote it, with none of this behavior.\n- Adding onLoad, onError or disabled also opts out, because you are then managing loading yourself.\n- React ignores later changes to the props.\n- React may leave the sheet in the document after the component unmounts.\n\nSo this is not a way to toggle a theme by unmounting; use a class or custom properties for that. Removed rules cannot be relied on, so scope selectors.\n\nInline styles get the same treatment with <style href=\"unique-id\" precedence=\"...\">: React **deduplicates** by href and hoists.\n\nUse a href that changes when the content changes, since a second style with the same href is ignored.\n\nCompared with importing CSS in a module, this loads styles with the component that needs them, at the cost of possible waterfalls if nothing preloads them.",
+                                    "declarations": [
+                                        {
+                                            "type": "Suspense",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "const Suspense: ExoticComponent<SuspenseProps>;\n\ninterface SuspenseProps {\n    children?: ReactNode | undefined;\n    fallback?: ReactNode;\n    name?: string | undefined;\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A component that brings its CSS",

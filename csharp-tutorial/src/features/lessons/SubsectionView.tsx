@@ -14,18 +14,22 @@ import { Quiz } from "../quiz/Quiz";
 import { RefText } from "../refs/RefText";
 import { BackToTop } from "./BackToTop";
 import { CodePanel } from "./CodePanel";
-import { RichText } from "./RichText";
+import { richText } from "./RichText";
 import { SkipButton } from "./SkipButton";
-import { typeNamed, visitType } from "./topicTypes";
+import { visitType } from "./topicTypes";
+import { typeMentions } from "./typeMentions";
 import { useHeaderHeight } from "./useHeaderHeight";
+import type { ReactNode } from "react";
 
 interface Props {
     node: SubsectionNode;
+    /** The topic's types, listed at the top of its page. */
+    topicTypes: TypeDeclaration[];
     /** Called after a pick, as for a pick in the contents menu. */
     onPick: () => void;
 }
 
-export function SubsectionView({ node, onPick }: Props) {
+export function SubsectionView({ node, topicTypes, onPick }: Props) {
     const hasContent = node.explanation.trim().length > 0;
     const listen = hasContent && canSpeak;
     const practice = useHasTopicPractice(node.id);
@@ -47,6 +51,41 @@ export function SubsectionView({ node, onPick }: Props) {
             </button>
         );
     }
+
+    // Each type is linked where this subsection first names it.
+    const linked = new Set<TypeDeclaration>();
+
+    /** A run of prose with type names and cross-references as links. */
+    function prose(text: string): ReactNode {
+        const pieces: ReactNode[] = [];
+        let end = 0;
+
+        for (const mention of typeMentions(text, topicTypes, linked)) {
+            // What is written straight after a name, such as a comma or ".Count", stays on its line.
+            const tail = /^[^\s*]{0,12}(?=\s|$)/.exec(text.slice(mention.end))?.[0] ?? "";
+            const link = typeLink(mention.declaration, text.slice(mention.start, mention.end), mention.start);
+            pieces.push(<RefText key={end} text={text.slice(end, mention.start)} />);
+            pieces.push(
+                tail ? (
+                    <span key={`${mention.start}-tail`} className="type-link-run">
+                        {link}
+                        {tail}
+                    </span>
+                ) : (
+                    link
+                ),
+            );
+            end = mention.end + tail.length;
+        }
+
+        pieces.push(<RefText key={end + 1} text={text.slice(end)} />);
+        return pieces;
+    }
+
+    // Read in the order shown: the explanation, then the pitfalls, then the exercise.
+    const explanation = hasContent ? richText(node.explanation, (text) => prose(text)) : null;
+    const pitfalls = node.pitfalls.map((pitfall) => <li key={pitfall}>{prose(pitfall)}</li>);
+    const exercise = node.exercise.prompt ? prose(node.exercise.prompt) : null;
 
     return (
         <article className="subsection" id={node.id} ref={ref}>
@@ -78,19 +117,7 @@ export function SubsectionView({ node, onPick }: Props) {
 
             <SkipButton id={node.id} onPick={onPick} />
 
-            {hasContent ? (
-                <div className="explanation">
-                    <RichText
-                        text={node.explanation}
-                        link={(bold, key) => {
-                            const named = typeNamed(bold, types);
-                            return named ? typeLink(named, bold, key) : null;
-                        }}
-                    />
-                </div>
-            ) : (
-                <p className="muted">Content coming soon.</p>
-            )}
+            {hasContent ? <div className="explanation">{explanation}</div> : <p className="muted">Content coming soon.</p>}
 
             {types.length > 0 && (
                 <p className="type-refs">
@@ -115,13 +142,7 @@ export function SubsectionView({ node, onPick }: Props) {
             {node.pitfalls.length > 0 && (
                 <section>
                     <h5>Pitfalls</h5>
-                    <ul>
-                        {node.pitfalls.map((pitfall) => (
-                            <li key={pitfall}>
-                                <RefText text={pitfall} />
-                            </li>
-                        ))}
-                    </ul>
+                    <ul>{pitfalls}</ul>
                 </section>
             )}
 
@@ -129,7 +150,7 @@ export function SubsectionView({ node, onPick }: Props) {
                 <CodePanel
                     label="Exercise"
                     example={{ title: "", language: tutorial.codeLanguage, code: node.exercise.starterCode }}
-                    description={node.exercise.prompt}
+                    description={exercise}
                     showBox={{ id: node.id, kind: "exercise" }}
                     discuss={(mode) => buildExercisePrompt(mode, node.exercise)}
                 />

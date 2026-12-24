@@ -35,6 +35,12 @@
                                             "namespace": "react-dom/server",
                                             "language": "typescript",
                                             "code": "function renderToPipeableStream(\n    children: ReactNode,\n    options?: RenderToPipeableStreamOptions,\n): PipeableStream;\n\ninterface PipeableStream {\n    abort: (reason?: unknown) => void;\n    pipe: <Writable extends NodeJS.WritableStream>(\n        destination: Writable,\n    ) => Writable;\n}"
+                                        },
+                                        {
+                                            "type": "Suspense",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "const Suspense: ExoticComponent<SuspenseProps>;\n\ninterface SuspenseProps {\n    children?: ReactNode | undefined;\n    fallback?: ReactNode;\n    name?: string | undefined;\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -84,6 +90,12 @@
                                             "namespace": "react-dom/server",
                                             "language": "typescript",
                                             "code": "function renderToReadableStream(\n    children: ReactNode,\n    options?: RenderToReadableStreamOptions,\n): Promise<ReactDOMServerReadableStream>;\n\ninterface ReactDOMServerReadableStream extends ReadableStream {\n    allReady: Promise<void>;\n}"
+                                        },
+                                        {
+                                            "type": "AbortSignal",
+                                            "namespace": "lib.dom.d.ts",
+                                            "language": "typescript",
+                                            "code": "interface AbortSignal extends EventTarget {\n    readonly aborted: boolean;\n    readonly reason: any;\n    throwIfAborted(): void;\n    // … other members\n}\n\ndeclare var AbortSignal: {\n    abort(reason?: any): AbortSignal;\n    any(signals: AbortSignal[]): AbortSignal;\n    timeout(milliseconds: number): AbortSignal;\n    // … other members\n};"
                                         }
                                     ],
                                     "codeExamples": [
@@ -195,6 +207,20 @@
                                     "title": "Suspense Boundaries as Stream Points",
                                     "parentId": "11.1.2.1",
                                     "explanation": "During a streaming render, each **Suspense boundary** is a point where React may split the HTML.\n\n1. The server first sends the shell with a fallback wherever a child is waiting.\n2. When that child's data arrives, React appends the finished markup later in the stream.\n3. An inline script that follows moves it into the fallback's place.\n\nThe browser can paint the page long before the last byte.\n\nOnly data read from a **Suspense-enabled source** activates a boundary:\n\n- a promise read with use\n- an async Server Component\n- lazy code\n\nA fetch inside useEffect suspends nothing, so the server renders the loading state and stops there.\n\nBoundaries are therefore a **product decision** expressed in code. Each one says \"this part may arrive later, and this is what the page looks like meanwhile\".\n\n- Too few, and a slow recommendation query holds back the headline.\n- Too many, and the page pops in piece by piece, shifting as it goes.\n\nGroup things that should appear together under one boundary, nest boundaries from large layout down to slow detail, and give fallbacks the size of the content they stand in for.\n\n**Nesting** gives an order. An inner boundary cannot be revealed before its parent. Siblings resolve independently, in whatever order their data arrives.\n\nReact 19.2 also **batches reveals** of server-rendered boundaries for a very short time so that several appear together. It stops batching as the page approaches the 2.5 second Largest Contentful Paint threshold.\n\nThe most common performance bug is not in the boundaries at all but in how the promises are created. If a parent awaits one query before it even starts the next, streaming cannot help: the work is **serialized**.\n\nStart independent requests together, pass the promises down, and let each boundary wait on its own.\n\nKeep the promises **stable** too. A promise created during render in a Client Component is new on every attempt and suspends for ever. Create it on the server, in a cache or in a data library.",
+                                    "declarations": [
+                                        {
+                                            "type": "useEffect",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function useEffect(\n    effect: EffectCallback,\n    deps?: DependencyList,\n): void;\n\n// Destructor is the cleanup function: () => void\ntype EffectCallback = () => void | Destructor;\n\ntype DependencyList = readonly unknown[];"
+                                        },
+                                        {
+                                            "type": "Suspense",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "const Suspense: ExoticComponent<SuspenseProps>;\n\ninterface SuspenseProps {\n    children?: ReactNode | undefined;\n    fallback?: ReactNode;\n    name?: string | undefined;\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Independent boundaries for independent data",
@@ -296,6 +322,12 @@
                                             "namespace": "react-dom/client",
                                             "language": "typescript",
                                             "code": "function hydrateRoot(\n    container: Element | Document,\n    initialChildren: React.ReactNode,\n    options?: HydrationOptions,\n): Root;"
+                                        },
+                                        {
+                                            "type": "startTransition",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function startTransition(scope: TransitionFunction): void;"
                                         }
                                     ],
                                     "codeExamples": [
@@ -381,6 +413,12 @@
                                             "namespace": "react",
                                             "language": "typescript",
                                             "code": "function useId(): string;"
+                                        },
+                                        {
+                                            "type": "use",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function use<T>(usable: Usable<T>): T;"
                                         }
                                     ],
                                     "codeExamples": [
@@ -585,6 +623,14 @@
                                     "title": "Passing Server Content Through Client Components",
                                     "parentId": "11.2.1.2",
                                     "explanation": "A Client Component **cannot import** a Server Component: the import would turn it into client code. It can still display one.\n\nA server module renders the element and passes it to the client component as **children** or as any other prop.\n\nThe client component receives finished output, a placeholder in the tree that it can position, show or hide, but cannot inspect or re-render with new props.\n\nThis is why **composition** matters more here than in a client-only app:\n\n- An interactive shell, such as a tabbed panel, a collapsible sidebar or a modal, stays small and generic.\n- The content inside it remains on the server, keeps direct data access and adds nothing to the bundle.\n- The parent that knows both, a Server Component, wires them together.\n\n**Named slots** follow the same idea. A layout component can take header, sidebar and footer props and place each one, without caring whether they came from the server or the client.\n\nThere are limits to know. The server content is rendered before the client component decides what to do with it, so a hidden tab's data has already been fetched and sent.\n\nIf that is expensive, make the tab a route or a server-side choice driven by the URL, so only the selected content is rendered.\n\nA client component also cannot pass **state** to server content through props. To change it in response to interaction, change something the server reads, usually the URL, and let the framework fetch a new payload.\n\nCloning the server element to inject props does not work as it would with a client element and couples the two sides.\n\n**Context** does not flow from server code to server code either: Server Components cannot read context. Share values between them by passing props or by calling a cached function, which is simple and keeps data dependencies visible.",
+                                    "declarations": [
+                                        {
+                                            "type": "Context<T>",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "interface Context<T> extends Provider<T> {\n    Provider: Provider<T>;\n    Consumer: Consumer<T>;\n    displayName?: string | undefined;\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A client shell that takes server content as children",
@@ -631,6 +677,14 @@
                                     "title": "Streaming Promises to the Client",
                                     "parentId": "11.2.1.2",
                                     "explanation": "A Server Component can start a request without awaiting it and **pass the promise** to a Client Component, which reads it with **use**.\n\n1. The server's part of the page renders and streams immediately.\n2. The client component suspends on the promise and the nearest Suspense fallback shows.\n3. The value streams in later within the same response.\n\nPromises are one of the serializable types, which is what makes this possible.\n\nIt is the middle choice between two others:\n\n- **Awaiting in the server component** blocks everything below that await but keeps the data handling entirely on the server.\n- **Fetching in the client** after load keeps the server fast but adds a round trip after the JavaScript arrives.\n- **Passing a promise** starts the work at the earliest possible moment and lets the screen fill in as it completes.\n\nUse it for content below the fold or secondary to the page: comments, related items, slow counts.\n\nThe promise must be created **on the server**. A promise created during a client render is a new one on every attempt, so use never sees it settle. A server promise keeps its identity across client re-renders.\n\n**Errors** need a plan. If the promise rejects, use throws in the client component, so an error boundary must sit above it.\n\nIn production the client does not receive the original message, so render a generic fallback and log the detail on the server.\n\nAlternatively catch on the server and resolve to a value that describes the failure, which lets the component show something specific.\n\nThe value still crosses the boundary, so the **serialization and privacy** rules apply to it exactly as to props. Resolve to the small shape the component needs.\n\nAnd do not forget the fallback: without a boundary close to the consumer, a suspension bubbles up and can replace much more of the page than you intended.",
+                                    "declarations": [
+                                        {
+                                            "type": "use",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function use<T>(usable: Usable<T>): T;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Start on the server, read on the client",
@@ -693,6 +747,14 @@
                                     "title": "Async Components and Waterfalls",
                                     "parentId": "11.2.2.1",
                                     "explanation": "An **async Server Component** fetches its data where it is used. There is no loading state to manage and no Effect: the component awaits, and React streams the result when it is ready.\n\nCo-locating the query with the markup is a real gain in clarity, and the round trip to the database is short because the code already runs next to it.\n\nThe risk is the **waterfall**. A component cannot render its children until its own await has finished.\n\nSo a parent that awaits and then renders a child that awaits runs the two requests one after the other. The same happens with two awaits in a row inside one component.\n\nNeither shows up in code review as a performance bug, yet three 200 ms queries in sequence make a 600 ms page.\n\nThere are three fixes:\n\n1. If the requests are independent, start them together and await with **Promise.all**, or Promise.allSettled when one failure should not discard the other.\n2. If they belong to different components, render them as **siblings**, which React can work on in parallel.\n3. If a child needs data early but must be rendered later, call its cached loader in the parent without awaiting, the **preload pattern**, so the request is in flight when the child asks.\n\nSome sequences are real: the orders query needs the user's ID. Then shorten the chain by joining in the database, or accept it and put a Suspense boundary between the steps so the first result is visible while the second runs.\n\nWatch for the list version too. Rendering fifty rows that each await their own query is the **N plus 1** problem in component form.\n\nRequest memoization removes exact duplicates but not fifty different keys. Load the batch in the parent, or use a loader that collects keys into one query.\n\nMeasure with server traces; guessing from the component tree is unreliable.",
+                                    "declarations": [
+                                        {
+                                            "type": "Promise<T>",
+                                            "namespace": "lib.es2015.promise.d.ts",
+                                            "language": "typescript",
+                                            "code": "interface Promise<T> {\n    then<TResult1 = T, TResult2 = never>(\n        onfulfilled?:\n            | ((value: T) => TResult1 | PromiseLike<TResult1>)\n            | undefined\n            | null,\n        onrejected?:\n            | ((reason: any) => TResult2 | PromiseLike<TResult2>)\n            | undefined\n            | null,\n    ): Promise<TResult1 | TResult2>;\n    catch<TResult = never>(\n        onrejected?:\n            | ((reason: any) => TResult | PromiseLike<TResult>)\n            | undefined\n            | null,\n    ): Promise<T | TResult>;\n    // … other members\n}\n\ninterface PromiseConstructor {\n    all<T extends readonly unknown[] | []>(\n        values: T,\n    ): Promise<{ -readonly [P in keyof T]: Awaited<T[P]> }>;\n    // … more overloads\n    // … other members\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Sequential against parallel",
@@ -740,6 +802,12 @@
                                             "namespace": "react",
                                             "language": "typescript",
                                             "code": "function cache<CachedFunction extends Function>(\n    fn: CachedFunction,\n): CachedFunction;"
+                                        },
+                                        {
+                                            "type": "preload",
+                                            "namespace": "react-dom",
+                                            "language": "typescript",
+                                            "code": "function preload(href: string, options?: PreloadOptions): void;"
                                         }
                                     ],
                                     "codeExamples": [
@@ -784,6 +852,12 @@
                                             "namespace": "react",
                                             "language": "typescript",
                                             "code": "function cacheSignal(): null | CacheSignal;"
+                                        },
+                                        {
+                                            "type": "AbortSignal",
+                                            "namespace": "lib.dom.d.ts",
+                                            "language": "typescript",
+                                            "code": "interface AbortSignal extends EventTarget {\n    readonly aborted: boolean;\n    readonly reason: any;\n    throwIfAborted(): void;\n    // … other members\n}\n\ndeclare var AbortSignal: {\n    abort(reason?: any): AbortSignal;\n    any(signals: AbortSignal[]): AbortSignal;\n    timeout(milliseconds: number): AbortSignal;\n    // … other members\n};"
                                         }
                                     ],
                                     "codeExamples": [
@@ -848,6 +922,26 @@
                                     "title": "Declaring use server",
                                     "parentId": "11.2.3.1",
                                     "explanation": "A **Server Function** is an async server function that client code can call. Mark it with 'use server' in one of two places:\n\n- at the top of the function body, when it is defined inside a Server Component\n- at the top of a file, which marks every export\n\nClient files can only import them from a file with the module-level directive.\n\nThe framework replaces the function on the client with a reference. Calling it sends a POST request with the serialized arguments, runs the function on the server and returns the serialized result.\n\nA Server Function used to submit a form or run inside a transition is often called a **Server Action**. Call them inside startTransition, or through form action, useActionState or useOptimistic, so pending state and errors are handled.\n\nThey are meant for **mutations**. Using them to read data is possible but poor: they are not cached, and in Next.js they are dispatched one at a time per client, so reads would queue behind each other.\n\nArguments and return values must be **serializable**, much as with props. FormData is allowed, while JSX, events and class instances are rejected as arguments.\n\nThe convenience hides an important fact: this is a **public HTTP endpoint**. Anyone can call it with any arguments, whether or not your interface ever does. The TypeScript types on its parameters are not checked at run time.\n\nFunctions defined inside a component can **close over** variables. Those values travel to the client and back.\n\nNext.js encrypts them, but React itself leaves this to the framework, and relying on it for secrets is unwise. Prefer passing an ID and loading the sensitive data again on the server.\n\n**Deployments** add a subtlety: a page loaded before a release holds references to the old functions. Expect the call to fail, handle it, and configure your platform's version skew protection if it has one.",
+                                    "declarations": [
+                                        {
+                                            "type": "FormData",
+                                            "namespace": "lib.dom.d.ts",
+                                            "language": "typescript",
+                                            "code": "interface FormData {\n    append(name: string, value: string | Blob): void;\n    delete(name: string): void;\n    get(name: string): FormDataEntryValue | null;\n    getAll(name: string): FormDataEntryValue[];\n    has(name: string): boolean;\n    set(name: string, value: string | Blob): void;\n    // … more overloads\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "useOptimistic",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function useOptimistic<State>(\n    passthrough: State,\n): [\n    State,\n    (action: State | ((pendingState: State) => State)) => void,\n];\n\nfunction useOptimistic<State, Action>(\n    passthrough: State,\n    reducer: (state: State, action: Action) => State,\n): [State, (action: Action) => void];"
+                                        },
+                                        {
+                                            "type": "startTransition",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function startTransition(scope: TransitionFunction): void;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A file of Server Functions",
@@ -895,6 +989,12 @@
                                             "namespace": "react",
                                             "language": "typescript",
                                             "code": "function useActionState<State, Payload>(\n    action: (\n        state: Awaited<State>,\n        payload: Payload,\n    ) => State | Promise<State>,\n    initialState: Awaited<State>,\n    permalink?: string,\n): [\n    state: Awaited<State>,\n    dispatch: (payload: Payload) => void,\n    isPending: boolean,\n];\n\n// … more overloads"
+                                        },
+                                        {
+                                            "type": "useFormStatus",
+                                            "namespace": "react-dom",
+                                            "language": "typescript",
+                                            "code": "function useFormStatus(): FormStatus;\n\ntype FormStatus = FormStatusPending | FormStatusNotPending;\n\ninterface FormStatusPending {\n    pending: true;\n    data: FormData;\n    method: string;\n    action: string | ((formData: FormData) => void | Promise<void>);\n}\n\ninterface FormStatusNotPending {\n    pending: false;\n    data: null;\n    method: null;\n    action: null;\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -1112,6 +1212,14 @@
                                     "title": "Layouts, Pages and Loading States",
                                     "parentId": "11.3.1.1",
                                     "explanation": "In the Next.js **App Router**, folders under app define URL segments and special files define what each segment does:\n\n- **page.tsx** makes a route reachable.\n- **layout.tsx** wraps the segment and everything below it.\n- **loading.tsx** gives a fallback.\n- **error.tsx** gives an error boundary and not-found.tsx the missing case.\n\nComponents are Server Components unless a file says otherwise.\n\n**Layouts persist.** On navigation between sibling pages the shared layout does not re-render, so its client state and scroll position survive.\n\nThe price is that a layout cannot read the current search params or pathname, which would go stale. Read those in a page, or in a Client Component with useSearchParams or usePathname.\n\nIf you do want a fresh instance on every navigation, **template.tsx** is the variant that remounts. In current versions params and searchParams are promises that you await.\n\nloading.tsx is a **Suspense boundary** the framework writes for you. It wraps the page and nested layouts, but not the layout in the same folder.\n\nSo an await on cookies or a slow query in that layout is not covered by it, and navigation waits. Move such work into the page or give it its own Suspense boundary.\n\nerror.tsx must be a **Client Component**. It wraps the page, loading and nested segments, not the layout beside it.\n\nSo put it one level up to catch layout errors, and use global-error.tsx for the root.\n\nIn production, errors from Server Components arrive with a generic message and a **digest** that you match against server logs.\n\nDo not treat layouts as **guards**. Because they do not re-render on navigation, a session check placed there will not run again as the user moves between pages.\n\nCheck access where the data is read. The same applies to **proxy.ts**, the file formerly called middleware: good for redirects and headers, not the only authorization.",
+                                    "declarations": [
+                                        {
+                                            "type": "Suspense",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "const Suspense: ExoticComponent<SuspenseProps>;\n\ninterface SuspenseProps {\n    children?: ReactNode | undefined;\n    fallback?: ReactNode;\n    name?: string | undefined;\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "app/products/[id]/page.tsx",
@@ -1329,6 +1437,14 @@
                                     "title": "Choosing SSR, SPA or Prerendering",
                                     "parentId": "11.3.2.1",
                                     "explanation": "React Router framework mode can produce three kinds of output from the same route modules, chosen in react-router.config.ts:\n\n- With **ssr** true, the default, the server renders each request.\n- With **prerender**, listed URLs are rendered at build time, loaders running during the build, and served as files.\n- With ssr false and no prerender list you get **SPA mode**: one HTML file containing only the root route, with child routes resolved in the browser.\n\nThe options **combine**. An app can server render most routes and prerender the marketing pages.\n\nIt can also set ssr false and prerender a set of paths. That gives static hosting with real HTML for those and a fallback file for everything else, which the host must be configured to serve instead of a 404.\n\nWithout a **runtime server** the rules tighten, and the build enforces them:\n\n- action and headers exports are not allowed.\n- In SPA mode a loader is allowed only on the root route.\n- With prerendering, loaders are allowed on routes matched by a prerendered path.\n\nData for other routes comes from **clientLoader**, against an API you host elsewhere, which then needs its own CORS and authentication design.\n\nChoose from requirements:\n\n- Public content that must be found and shared favours prerendering when the set of pages is known and changes rarely.\n- It favours SSR when the set is large, personal or fresh.\n- A signed-in tool behind a login gains little from SSR, and SPA mode saves you from running a server, at the cost of a blank first paint until the script loads.\n\n**Migration** is a practical reason too: an existing client-rendered app can adopt framework mode in SPA mode, gaining route modules and type generation, and switch individual concerns to the server later.\n\nNote that server code paths do not exist in the browser build, so switching modes is not only a flag flip.",
+                                    "declarations": [
+                                        {
+                                            "type": "prerender",
+                                            "namespace": "react-dom/static",
+                                            "language": "typescript",
+                                            "code": "function prerender(\n    reactNode: ReactNode,\n    options?: PrerenderOptions,\n): Promise<PrerenderResult>;\n\ninterface PrerenderResult {\n    postponed: null | PostponedState;\n    prelude: ReadableStream<Uint8Array>;\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "react-router.config.ts: static host with some HTML",

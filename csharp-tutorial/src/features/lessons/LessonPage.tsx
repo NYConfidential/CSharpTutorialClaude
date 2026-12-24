@@ -1,6 +1,6 @@
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import { StatusMessage } from "../../components/StatusMessage";
-import type { ContentNode } from "../../types/lesson";
+import type { ContentNode, TypeDeclaration } from "../../types/lesson";
 import { hasTopicPractice } from "../assessments/hasTopicPractice";
 import { SectionPractice } from "../assessments/SectionPractice";
 import { TopicPractice } from "../assessments/TopicPractice";
@@ -16,13 +16,21 @@ import { fetchModuleContent, findNode, selectModuleEntry } from "./lessonsSlice"
 import { PageNav } from "./PageNav";
 import { SubsectionView } from "./SubsectionView";
 import { TopicTypes } from "./TopicTypes";
+import { topicTypes } from "./topicTypes";
 import { useKeepPlace } from "./useKeepPlace";
 import { useScrollSpy } from "./useScrollSpy";
 import { useEffect, useRef } from "react";
 
-function NodeView({ node, onPick }: { node: ContentNode; onPick: () => void }) {
+interface NodeProps {
+    node: ContentNode;
+    /** The types listed at the top of the topic's page. */
+    types: TypeDeclaration[];
+    onPick: () => void;
+}
+
+function NodeView({ node, types, onPick }: NodeProps) {
     if (node.level === "subsection") {
-        return <SubsectionView node={node} onPick={onPick} />;
+        return <SubsectionView node={node} topicTypes={types} onPick={onPick} />;
     }
 
     return (
@@ -31,7 +39,7 @@ function NodeView({ node, onPick }: { node: ContentNode; onPick: () => void }) {
                 <LevelLabel id={node.id} reveal /> {node.title}
             </h3>
             {node.children.map((child) => (
-                <NodeView key={child.id} node={child} onPick={onPick} />
+                <NodeView key={child.id} node={child} types={types} onPick={onPick} />
             ))}
             {node.level === "section" && <BackToTop id={node.id} />}
         </section>
@@ -147,6 +155,8 @@ export function LessonPage({ onPick }: { onPick: () => void }) {
         );
     }
 
+    const types = topic ? topicTypes(node) : [];
+
     return (
         <div className="lesson-page" ref={pageRef}>
             {title}
@@ -155,7 +165,7 @@ export function LessonPage({ onPick }: { onPick: () => void }) {
                     <SectionPractice id={id} />
                     <TopicTypes key={`types-${id}`} topic={node} />
                     {node.children.map((child) => (
-                        <NodeView key={child.id} node={child} onPick={onPick} />
+                        <NodeView key={child.id} node={child} types={types} onPick={onPick} />
                     ))}
                     <BackToTop id={id} />
                     {hasTopicPractice(module) && (

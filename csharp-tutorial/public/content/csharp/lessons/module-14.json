@@ -29,6 +29,20 @@
                                     "title": "What it means for a thread to block",
                                     "parentId": "14.1.1.1",
                                     "explanation": "A thread **blocks** when it sits idle waiting for something outside the CPU: a file read, a network reply, a database query, a timer.\n\nWhile it waits it does no work, yet it still holds:\n\n- a **stack** (about 1 MB reserved on most platforms)\n- a slot in the **thread pool** or, worse, the **UI thread**\n\nCalls such as Thread.Sleep, stream.Read, task.Wait() and task.Result are all **blocking**: the thread cannot do anything else until they return.\n\n**Asynchronous code** turns the wait inside out. Instead of parking a thread until the result arrives, an asynchronous method:\n\n1. starts the operation\n2. hands back a Task that represents the work still in progress\n3. returns the thread to its caller\n4. runs the rest of the method once the operating system signals that the I/O is done\n\nDuring the wait, no thread is dedicated to the operation at all.\n\nThe compiler and the Task type make this look almost like ordinary sequential code.\n\nYou mark a method async, call an asynchronous API, and put **await** in front of the returned task.\n\nThe code reads top to bottom, but each await is a point where the method can pause without blocking.\n\nThe cost of a blocked thread is more than its memory:\n\n- The operating system has to switch it out and later switch it back in.\n- The thread pool sees a worker that is busy although it computes nothing.\n\nThe pool keeps a minimum number of threads ready, by default the number of processors, and above that it adds threads cautiously.\n\nRecent .NET versions react faster when they see a pool thread blocked in Task.Wait or .Result, but that is damage limitation, not capacity.\n\nA burst of blocking calls still produces queued work, rising latency and timeouts while the CPU looks idle.\n\nNot every asynchronous-looking API is free of blocking:\n\n- **Network I/O** in .NET is truly asynchronous on all platforms.\n- Regular **file I/O** is different. Windows supports overlapped file reads, but on Linux the runtime has no equivalent for ordinary files, so asynchronous file calls run the blocking read on a pool thread.\n- Third-party drivers can also implement an Async method by wrapping a synchronous one.\n\nWhen a service stalls under load, check what the call actually does.\n\ndotnet-counters shows the thread pool queue length and thread count: both climbing at low CPU is the classic signature of blocked threads.\n\nA memory dump or a stack sample then shows where they are parked.",
+                                    "declarations": [
+                                        {
+                                            "type": "Task",
+                                            "namespace": "System.Threading.Tasks",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading.Tasks;\n\npublic class Task : IAsyncResult, IDisposable\n{\n    public static Task CompletedTask { get; }\n\n    public static Task<TResult> FromResult<TResult>(TResult result);\n\n    public static Task FromException(Exception exception);\n\n    public static Task<TResult> FromException<TResult>(Exception exception);\n\n    public static Task FromCanceled(CancellationToken cancellationToken);\n\n    public static Task<TResult> FromCanceled<TResult>(\n        CancellationToken cancellationToken\n    );\n\n    public static Task Delay(int millisecondsDelay);\n\n    public static Task Delay(TimeSpan delay);\n\n    public static Task Delay(\n        int millisecondsDelay,\n        CancellationToken cancellationToken\n    );\n    // … more overloads\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "Thread",
+                                            "namespace": "System.Threading",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading;\n\npublic sealed class Thread : CriticalFinalizerObject\n{\n    public void Start();\n\n    public void Start(object? parameter);\n\n    public void Join();\n\n    public bool Join(int millisecondsTimeout);\n\n    public bool Join(TimeSpan timeout);\n\n    public static void Sleep(int millisecondsTimeout);\n\n    public static void Sleep(TimeSpan timeout);\n\n    public static bool Yield();\n\n    // … other members\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Blocking wait vs. asynchronous wait",
@@ -88,6 +102,20 @@
                                     "title": "I/O-bound work and scalability",
                                     "parentId": "14.1.1.1",
                                     "explanation": "The benefit of asynchronous code depends on the kind of work.\n\n- **I/O-bound work** spends most of its time waiting on devices or the network: HTTP calls, database queries, reading files, waiting for a message.\n- **CPU-bound work** spends its time calculating: resizing images, parsing large documents, running a simulation.\n\nAsynchrony is a tool for the first kind.\n\nIn a server, every blocked request holds one thread-pool thread. If a thousand requests each wait 200 ms on a database, a synchronous server needs about a thousand threads to serve them at once.\n\nThe thread pool grows slowly, so under a burst, requests queue up even though the CPU is nearly idle. This is **thread-pool starvation**.\n\nAn asynchronous server releases each thread at its await, so a handful of threads can keep thousands of requests in flight. That is why ASP.NET Core, Entity Framework Core and HttpClient all expose async APIs.\n\nIn a desktop or mobile app, the problem is **responsiveness** rather than scale.\n\nThe **UI thread** processes input and painting. If it blocks for half a second on a network call, the window freezes.\n\nAwaiting the call lets the UI thread keep pumping messages, and the code after the await runs back on the UI thread when the data arrives.\n\nThe arithmetic is worth being able to do in an interview:\n\n- Threads in use equal arrival rate multiplied by the time each request holds a thread.\n- At 500 requests per second with a 200 ms database call, a synchronous design holds about 100 threads all the time.\n- If the database slows to 2 seconds, the same traffic suddenly needs 1,000. The pool cannot add them fast enough, and requests that never touch the database start failing too.\n\nAsynchronous I/O removes the thread from that equation, so a slow dependency stays a slow dependency instead of taking the whole process down.\n\nIt does not remove the other limits. Ten thousand requests in flight still need:\n\n- database connections and sockets\n- memory for their state\n- a downstream service able to take the load\n\nAsync code often moves the bottleneck to the connection pool, where you see timeouts waiting for a connection instead of thread starvation.\n\nThat calls for limits and **back-pressure** (lesson 14.4), not more concurrency.\n\nFor a single request with no contention, the asynchronous version is slightly slower than the blocking one, because of the extra allocations and scheduling.\n\nYou accept that for throughput and stability under load. A batch tool that processes one file and exits gains little from being asynchronous, unless it wants several operations to overlap.",
+                                    "declarations": [
+                                        {
+                                            "type": "HttpClient",
+                                            "namespace": "System.Net.Http",
+                                            "language": "csharp",
+                                            "code": "namespace System.Net.Http;\n\npublic class HttpClient : HttpMessageInvoker\n{\n    public HttpClient();\n\n    public HttpClient(HttpMessageHandler handler);\n\n    public HttpClient(HttpMessageHandler handler, bool disposeHandler);\n\n    public Uri? BaseAddress { get; set; }\n    public TimeSpan Timeout { get; set; }\n\n    public Task<HttpResponseMessage> GetAsync(string? requestUri);\n\n    public Task<HttpResponseMessage> GetAsync(Uri? requestUri);\n\n    public Task<HttpResponseMessage> GetAsync(\n        string? requestUri,\n        HttpCompletionOption completionOption\n    );\n    // … more overloads\n    public Task<HttpResponseMessage> PostAsync(\n        string? requestUri,\n        HttpContent? content\n    );\n\n    public Task<HttpResponseMessage> PostAsync(\n        string? requestUri,\n        HttpContent? content,\n        CancellationToken cancellationToken\n    );\n\n    public Task<HttpResponseMessage> PostAsync(\n        Uri? requestUri,\n        HttpContent? content\n    );\n\n    public Task<HttpResponseMessage> PostAsync(\n        Uri? requestUri,\n        HttpContent? content,\n        CancellationToken cancellationToken\n    );\n\n    public Task<HttpResponseMessage> SendAsync(HttpRequestMessage request);\n\n    public Task<HttpResponseMessage> SendAsync(\n        HttpRequestMessage request,\n        HttpCompletionOption completionOption\n    );\n\n    public Task<HttpResponseMessage> SendAsync(\n        HttpRequestMessage request,\n        HttpCompletionOption completionOption,\n        CancellationToken cancellationToken\n    );\n\n    public override Task<HttpResponseMessage> SendAsync(\n        HttpRequestMessage request,\n        CancellationToken cancellationToken\n    );\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "Parallel",
+                                            "namespace": "System.Threading.Tasks",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading.Tasks;\n\npublic static class Parallel\n{\n    public static ParallelLoopResult For(\n        int fromInclusive,\n        int toExclusive,\n        Action<int, ParallelLoopState> body\n    );\n\n    public static ParallelLoopResult For(\n        int fromInclusive,\n        int toExclusive,\n        Action<int> body\n    );\n\n    public static ParallelLoopResult For(\n        long fromInclusive,\n        long toExclusive,\n        Action<long, ParallelLoopState> body\n    );\n    // … more overloads\n    public static ParallelLoopResult ForEach<TSource>(\n        OrderablePartitioner<TSource> source,\n        Action<TSource, ParallelLoopState, long> body\n    );\n\n    public static ParallelLoopResult ForEach<TSource>(\n        Partitioner<TSource> source,\n        Action<TSource, ParallelLoopState> body\n    );\n\n    public static ParallelLoopResult ForEach<TSource>(\n        Partitioner<TSource> source,\n        Action<TSource> body\n    );\n    // … more overloads\n\n    // … other members\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Many concurrent waits on few threads",
@@ -147,6 +175,20 @@
                                     "title": "Concurrency without extra threads",
                                     "parentId": "14.1.1.2",
                                     "explanation": "It is common to think that async means \"runs on another thread\". It does not.\n\nAn async method begins on the caller's thread and runs synchronously until it reaches an await on a task that has not finished. Only then does it return to its caller.\n\nNothing in the async keyword creates a thread.\n\n- Asynchrony gives you **Concurrency**: several operations can be in progress at the same time, overlapping their waits.\n- **Parallelism** is a different thing: several pieces of CPU work executing at the same instant on different cores.\n\nA single thread can manage many overlapping asynchronous operations, much as one cook can have pasta boiling, bread in the oven and sauce simmering while only working with their hands on one dish at a time.\n\nIf you need parallel CPU work, you ask for threads explicitly with Task.Run, Parallel.ForEachAsync or PLINQ.\n\nThe result is still a Task, so you can await it. That is how the two ideas combine: the CPU work runs on pool threads, and the caller awaits it without blocking.\n\nThe **synchronous prefix** of an async method has practical consequences. All of these happen on the caller's thread before the first Task comes back:\n\n- argument checks and serialization\n- building a large request\n- a blocking DNS lookup inside a badly written library\n\nIn a UI app that can freeze the window even though the method is async.\n\nIt also matters when you start many operations in a loop. Each call runs its prefix before the next one starts, so a slow prefix makes the fan-out effectively sequential.\n\nConcurrency without threads also does not mean without **races**.\n\nIn a console app or ASP.NET Core, two async methods that are both in flight resume on whatever pool threads are free, and their code after await can execute truly in parallel.\n\nA List<T> or Dictionary<TKey,TValue> shared by those continuations needs the same protection as in multithreaded code.\n\nOnly a single-threaded context, such as a UI thread, guarantees that continuations take turns.\n\nEven there the state can change between before and after an await, because other code ran in between.\n\nRe-check assumptions after each await: a button can be clicked twice, or a form closed, while the first operation is still waiting.",
+                                    "declarations": [
+                                        {
+                                            "type": "List<T>",
+                                            "namespace": "System.Collections.Generic",
+                                            "language": "csharp",
+                                            "code": "namespace System.Collections.Generic;\n\npublic class List<T>\n    : ICollection<T>,\n        IEnumerable<T>,\n        IEnumerable,\n        IList<T>,\n        IReadOnlyCollection<T>,\n        IReadOnlyList<T>,\n        ICollection,\n        IList\n{\n    public bool Contains(T item);\n\n    public int IndexOf(T item);\n\n    public int IndexOf(T item, int index);\n\n    public int IndexOf(T item, int index, int count);\n\n    public T? Find(Predicate<T> match);\n\n    public int FindIndex(int startIndex, int count, Predicate<T> match);\n\n    public int FindIndex(int startIndex, Predicate<T> match);\n\n    public int FindIndex(Predicate<T> match);\n\n    public List<T> FindAll(Predicate<T> match);\n\n    public bool Exists(Predicate<T> match);\n\n    public int BinarySearch(\n        int index,\n        int count,\n        T item,\n        IComparer<T>? comparer\n    );\n\n    public int BinarySearch(T item);\n\n    public int BinarySearch(T item, IComparer<T>? comparer);\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "Dictionary<TKey, TValue>",
+                                            "namespace": "System.Collections.Generic",
+                                            "language": "csharp",
+                                            "code": "namespace System.Collections.Generic;\n\npublic class Dictionary<TKey, TValue>\n    : ICollection<KeyValuePair<TKey, TValue>>,\n        IEnumerable<KeyValuePair<TKey, TValue>>,\n        IEnumerable,\n        IDictionary<TKey, TValue>,\n        IReadOnlyCollection<KeyValuePair<TKey, TValue>>,\n        IReadOnlyDictionary<TKey, TValue>,\n        ICollection,\n        IDictionary,\n        IDeserializationCallback,\n        ISerializable\n    where TKey : notnull\n{\n    public Dictionary();\n\n    public Dictionary(int capacity);\n\n    public Dictionary(IDictionary<TKey, TValue> dictionary);\n    // … more overloads\n\n    public int Count { get; }\n    public TValue this[TKey key] { get; set; }\n\n    public void Add(TKey key, TValue value);\n\n    public bool TryAdd(TKey key, TValue value);\n\n    public bool Remove(TKey key);\n\n    public bool Remove(TKey key, out TValue value);\n\n    public bool ContainsKey(TKey key);\n\n    // … other members\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "An async method runs synchronously until its first real await",
@@ -199,6 +241,20 @@
                                     "title": "Choosing between async and Task.Run",
                                     "parentId": "14.1.1.2",
                                     "explanation": "A simple decision rule covers most code: ask what the operation spends its time doing.\n\n- **I/O**: call the library's async method and await it, for example HttpClient.GetStringAsync, File.ReadAllTextAsync, DbContext.SaveChangesAsync or Stream.ReadAsync.\n- **CPU**, where blocking matters (such as a UI event handler): use await Task.Run(() => Compute()). That moves the computation to a pool thread and lets the UI stay responsive.\n\nDo not wrap I/O calls in Task.Run. They already release the thread, and wrapping only adds a pointless hop to the pool.\n\nIn a server, Task.Run for CPU work usually does not help, because the request was already on a pool thread. It just swaps one pool thread for another.\n\n**Library code** should not hide Task.Run inside a method that looks asynchronous.\n\nA method named ComputeAsync that internally calls Task.Run lies about its nature: callers think it is I/O-friendly when it is really consuming a pool thread.\n\nExpose CPU-bound work as a synchronous method and let the caller decide whether to offload it.\n\nThe rule changes with the kind of application:\n\n- **Desktop app**: wrapping CPU work in Task.Run is the normal way to keep the UI responsive.\n- **ASP.NET Core**: await Task.Run around CPU work hands the same work to another pool thread while the first one is released. The number of busy threads is the same, and you have added queueing and a context switch.\n\nFor heavy CPU work in a server, limit how many run at once, or move the work to a background worker or another service.\n\nWhere you put Task.Run is a design decision. A library should expose **honest signatures**: synchronous for CPU work, asynchronous for I/O.\n\nThe caller knows whether it is on a UI thread and can offload if it needs to.\n\nA library that hides Task.Run takes that choice away and uses up pool threads that a server caller never wanted to spend.\n\nMixed work is common: download a file, then parse it.\n\nAwait the download directly, and put only the parsing inside Task.Run if it takes long enough to matter.\n\nA rough guide for UI code is that anything over about 50 ms is noticeable.\n\nFor work that runs for a long time or blocks, Task.Run is a poor fit because it occupies a pool thread throughout.\n\nTaskCreationOptions.LongRunning or a dedicated thread is better for a synchronous loop that lives as long as the app.",
+                                    "declarations": [
+                                        {
+                                            "type": "Stream",
+                                            "namespace": "System.IO",
+                                            "language": "csharp",
+                                            "code": "namespace System.IO;\n\npublic abstract class Stream : MarshalByRefObject, IAsyncDisposable, IDisposable\n{\n    public Task<int> ReadAsync(byte[] buffer, int offset, int count);\n\n    public virtual Task<int> ReadAsync(\n        byte[] buffer,\n        int offset,\n        int count,\n        CancellationToken cancellationToken\n    );\n\n    public virtual ValueTask<int> ReadAsync(\n        Memory<byte> buffer,\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n\n    public Task WriteAsync(byte[] buffer, int offset, int count);\n\n    public virtual Task WriteAsync(\n        byte[] buffer,\n        int offset,\n        int count,\n        CancellationToken cancellationToken\n    );\n\n    public virtual ValueTask WriteAsync(\n        ReadOnlyMemory<byte> buffer,\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n\n    public Task CopyToAsync(Stream destination);\n\n    public Task CopyToAsync(Stream destination, int bufferSize);\n\n    public virtual Task CopyToAsync(\n        Stream destination,\n        int bufferSize,\n        CancellationToken cancellationToken\n    );\n\n    public Task CopyToAsync(\n        Stream destination,\n        CancellationToken cancellationToken\n    );\n\n    public Task FlushAsync();\n\n    public virtual Task FlushAsync(CancellationToken cancellationToken);\n\n    public ValueTask ReadExactlyAsync(\n        byte[] buffer,\n        int offset,\n        int count,\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n\n    public ValueTask ReadExactlyAsync(\n        Memory<byte> buffer,\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "File",
+                                            "namespace": "System.IO",
+                                            "language": "csharp",
+                                            "code": "namespace System.IO;\n\npublic static class File\n{\n    public static string ReadAllText(string path);\n\n    public static string ReadAllText(string path, Encoding encoding);\n\n    public static string[] ReadAllLines(string path);\n\n    public static string[] ReadAllLines(string path, Encoding encoding);\n\n    public static IEnumerable<string> ReadLines(string path);\n\n    public static IEnumerable<string> ReadLines(string path, Encoding encoding);\n\n    public static void WriteAllText(string path, ReadOnlySpan<char> contents);\n\n    public static void WriteAllText(\n        string path,\n        ReadOnlySpan<char> contents,\n        Encoding encoding\n    );\n\n    public static void WriteAllText(string path, string? contents);\n\n    public static void WriteAllText(\n        string path,\n        string? contents,\n        Encoding encoding\n    );\n\n    public static void WriteAllLines(string path, IEnumerable<string> contents);\n\n    public static void WriteAllLines(\n        string path,\n        IEnumerable<string> contents,\n        Encoding encoding\n    );\n\n    public static void WriteAllLines(string path, string[] contents);\n\n    public static void WriteAllLines(\n        string path,\n        string[] contents,\n        Encoding encoding\n    );\n\n    public static void AppendAllText(string path, ReadOnlySpan<char> contents);\n\n    public static void AppendAllText(\n        string path,\n        ReadOnlySpan<char> contents,\n        Encoding encoding\n    );\n\n    public static void AppendAllText(string path, string? contents);\n\n    public static void AppendAllText(\n        string path,\n        string? contents,\n        Encoding encoding\n    );\n\n    public static byte[] ReadAllBytes(string path);\n\n    public static Task<string> ReadAllTextAsync(\n        string path,\n        Encoding encoding,\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n\n    public static Task<string> ReadAllTextAsync(\n        string path,\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n\n    // … other members\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "I/O: await directly. CPU: offload with Task.Run",
@@ -266,6 +322,38 @@
                                     "title": "Declaring an async method",
                                     "parentId": "14.1.2.1",
                                     "explanation": "An **async method** is an ordinary method with the async modifier, which enables the **await** operator in its body.\n\nBy convention its name ends in Async, and it returns one of these:\n\n- Task (no value) or Task<T> (a value of type T)\n- ValueTask or ValueTask<T>\n- in special cases covered later, void or IAsyncEnumerable<T>\n\nInside the method you write return value as if the method returned T directly; the compiler wraps the value in the Task<T> it hands to the caller.\n\nA method declared async Task returns nothing at all, or uses a bare return;.\n\nThe same applies to lambdas and local functions: async () => await Something() is a perfectly valid lambda whose type is Func<Task>.\n\nThe async modifier is not part of the method's signature from the caller's point of view.\n\nAn interface method declared Task<int> GetCountAsync() can be implemented by an async method or by an ordinary method that returns a task some other way. Callers cannot tell the difference, which is why interfaces never mention async.\n\nThe **return type** is the contract, and changing it later is a breaking change.\n\nTask says the operation can be awaited and can fail. void says neither, which is why async void is reserved for event handlers (lesson 14.1.4).\n\nA lambda takes its shape from the target delegate. The same text async () => await SaveAsync() becomes:\n\n- async void when assigned to Action\n- async Task when assigned to Func<Task>\n\nSo look at the parameter type of the API you pass it to.\n\nThe modifier has limits worth knowing:\n\n- Async methods cannot have ref, in or out parameters, because the parameters have to be stored for later and a reference to the caller's stack may be gone by then.\n- Since C# 13 you may declare ref locals and ref struct locals such as Span<T> inside an async method, but they cannot live across an await.\n- To return two things, return a tuple or a record instead of an out parameter.\n\nThe **CS1998** warning for a missing await usually points to a real mistake, often a forgotten await on the line that should have been asynchronous.\n\nIf an interface forces a Task return and there is nothing to await, drop async and return Task.CompletedTask or Task.FromResult instead.\n\nRemember that this changes exception behaviour: the non-async version throws directly at the call.",
+                                    "declarations": [
+                                        {
+                                            "type": "Action<in T>",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic delegate void Action<in T>(T obj)\n    where T : allows ref struct;"
+                                        },
+                                        {
+                                            "type": "Func<in T, out TResult>",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic delegate out TResult Func<in T, out TResult>(T arg) where T : allows ref struct where TResult : allows ref struct;"
+                                        },
+                                        {
+                                            "type": "Span<T>",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic readonly ref struct Span<T>\n{\n    public Span(void* pointer, int length);\n\n    public Span(ref T reference);\n\n    public Span(T[]? array);\n\n    public Span(T[]? array, int start, int length);\n\n    public int Length { get; }\n    public ref T this[int index] { get; }\n\n    public Span<T> Slice(int start);\n\n    public Span<T> Slice(int start, int length);\n\n    public void Clear();\n\n    public void Fill(T value);\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "IAsyncEnumerable<T>",
+                                            "namespace": "System.Collections.Generic",
+                                            "language": "csharp",
+                                            "code": "namespace System.Collections.Generic;\n\npublic interface IAsyncEnumerable<out T>\n    where T : allows ref struct\n{\n    IAsyncEnumerator<T> GetAsyncEnumerator(\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n}"
+                                        },
+                                        {
+                                            "type": "ValueTask<TResult>",
+                                            "namespace": "System.Threading.Tasks",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading.Tasks;\n\npublic readonly struct ValueTask<TResult> : IEquatable<ValueTask<TResult>>\n{\n    public ValueTask(IValueTaskSource<TResult> source, short token);\n\n    public ValueTask(Task<TResult> task);\n\n    public ValueTask(TResult result);\n\n    public bool IsCompleted { get; }\n    public bool IsCompletedSuccessfully { get; }\n    public TResult Result { get; }\n\n    public Task<TResult> AsTask();\n\n    public ValueTaskAwaiter<TResult> GetAwaiter();\n\n    // … other members\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Async methods, lambdas and local functions",
@@ -330,6 +418,14 @@
                                     "title": "What await does to control flow",
                                     "parentId": "14.1.2.1",
                                     "explanation": "When execution reaches await task, the runtime first checks whether the task has already completed.\n\n- If it has, execution simply continues: the result is unwrapped and no pause happens.\n- If it has not, the method registers the rest of itself as a **continuation** on the task and returns to its caller.\n\nFor the first await in a method, the caller receives the method's own Task, still incomplete.\n\nWhen the awaited task finishes, the continuation is scheduled. The method resumes just after the await with all its local variables intact, exactly as if it had never left.\n\nWhat await does next depends on how the task ended:\n\n- produced a value: await evaluates to that value\n- faulted: await rethrows its exception\n- canceled: await throws OperationCanceledException\n\nThis is why an await works like a resumable bookmark.\n\nCode before it and after it may run at different times and, depending on context, on different threads, but within the method the order of statements is preserved.\n\nLoops, try/catch/finally, and using blocks all keep working across awaits.\n\nThe check for completion is why the same method can behave differently from run to run.\n\nA cache hit, or a socket that already has data, **completes synchronously** and the whole method may run without ever yielding.\n\nA test with fake dependencies that return completed tasks therefore does not exercise the suspension path at all.\n\nBugs that depend on a real pause only appear in production, such as:\n\n- touching a disposed object\n- a changed thread\n- a race with another operation\n\nMaking a fake yield with await Task.Yield() is a cheap way to cover that path.\n\nA long loop that awaits already-completed operations can also hold on to a thread without ever releasing it, which surprises people who expect every await to give others a turn.\n\nIn the other direction, a continuation may be run inline by the thread that completes the task.\n\nSo the code after your await can execute on an I/O completion path, and blocking there delays whatever that thread had to do next.\n\nWhat the compiler forbids follows from the mechanics:\n\n- A lock, including the System.Threading.Lock type from .NET 9, is owned by a thread, so await cannot appear inside it.\n- await is allowed in catch and finally blocks, which makes asynchronous cleanup and compensation possible.\n\nUse try/finally around a SemaphoreSlim so that the release happens even when the awaited call throws or is canceled.",
+                                    "declarations": [
+                                        {
+                                            "type": "SemaphoreSlim",
+                                            "namespace": "System.Threading",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading;\n\npublic class SemaphoreSlim : IDisposable\n{\n    public SemaphoreSlim(int initialCount);\n\n    public SemaphoreSlim(int initialCount, int maxCount);\n\n    public int CurrentCount { get; }\n\n    public void Wait();\n\n    public bool Wait(int millisecondsTimeout);\n\n    public void Wait(CancellationToken cancellationToken);\n    // … more overloads\n    public Task WaitAsync();\n\n    public Task<bool> WaitAsync(int millisecondsTimeout);\n\n    public Task WaitAsync(CancellationToken cancellationToken);\n    // … more overloads\n    public int Release();\n\n    public int Release(int releaseCount);\n\n    // … other members\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Following the order of execution",
@@ -553,6 +649,12 @@
                                             "type": "AddLaterAsync state machine",
                                             "language": "csharp",
                                             "code": "// Generated for AddLaterAsync. The real names can't be typed in C#.\n// Release builds make a struct, Debug builds a class.\nstruct AddLaterAsyncStateMachine : IAsyncStateMachine\n{\n    public int state;\n    public AsyncTaskMethodBuilder<int> builder;\n    // parameters and locals that live across await\n    public int a;\n    public int b;\n    private int total;\n    private TaskAwaiter awaiter;\n\n    public void MoveNext();\n\n    public void SetStateMachine(IAsyncStateMachine stateMachine);\n}"
+                                        },
+                                        {
+                                            "type": "AsyncTaskMethodBuilder<TResult>",
+                                            "namespace": "System.Runtime.CompilerServices",
+                                            "language": "csharp",
+                                            "code": "namespace System.Runtime.CompilerServices;\n\npublic struct AsyncTaskMethodBuilder<TResult>\n{\n    public void AwaitOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter awaiter, ref TStateMachine stateMachine)\n        where TAwaiter : INotifyCompletion\n        where TStateMachine : IAsyncStateMachine;\n\n    public void AwaitUnsafeOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter awaiter, ref TStateMachine stateMachine)\n        where TAwaiter : ICriticalNotifyCompletion\n        where TStateMachine : IAsyncStateMachine;\n\n    public static AsyncTaskMethodBuilder<TResult> Create();\n\n    public void SetException(Exception exception);\n\n    public void SetResult(TResult result);\n\n    public void SetStateMachine(IAsyncStateMachine stateMachine);\n\n    public void Start<TStateMachine>(ref TStateMachine stateMachine)\n        where TStateMachine : IAsyncStateMachine;\n\n    public Task<TResult> Task { get; }\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -629,6 +731,42 @@
                                             "namespace": "System.Runtime.CompilerServices",
                                             "language": "csharp",
                                             "code": "namespace System.Runtime.CompilerServices;\n\npublic interface INotifyCompletion\n{\n    void OnCompleted(Action continuation);\n}"
+                                        },
+                                        {
+                                            "type": "ConfiguredTaskAwaitable",
+                                            "namespace": "System.Runtime.CompilerServices",
+                                            "language": "csharp",
+                                            "code": "namespace System.Runtime.CompilerServices;\n\npublic readonly struct ConfiguredTaskAwaitable\n{\n    public ConfiguredTaskAwaiter GetAwaiter();\n}"
+                                        },
+                                        {
+                                            "type": "TimeSpan",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic readonly struct TimeSpan\n    : IComparable,\n        IComparable<TimeSpan>,\n        IEquatable<TimeSpan>,\n        IFormattable,\n        IParsable<TimeSpan>,\n        ISpanFormattable,\n        ISpanParsable<TimeSpan>,\n        IUtf8SpanFormattable\n{\n    public static readonly TimeSpan Zero;\n\n    public static TimeSpan FromDays(double value);\n    public static TimeSpan FromDays(int days);\n    public static TimeSpan FromDays(int days, int hours = 0, long minutes = 0, long seconds = 0, long milliseconds = 0, long microseconds = 0);\n\n    public static TimeSpan FromHours(double value);\n    public static TimeSpan FromHours(int hours);\n    public static TimeSpan FromHours(int hours, long minutes = 0, long seconds = 0, long milliseconds = 0, long microseconds = 0);\n\n    public static TimeSpan FromMilliseconds(double value);\n    public static TimeSpan FromMilliseconds(long milliseconds);\n    public static TimeSpan FromMilliseconds(long milliseconds, long microseconds);\n\n    public static TimeSpan FromMinutes(double value);\n    public static TimeSpan FromMinutes(long minutes);\n    public static TimeSpan FromMinutes(long minutes, long seconds = 0, long milliseconds = 0, long microseconds = 0);\n\n    public static TimeSpan FromTicks(long value);\n\n    public TimeSpan(int hours, int minutes, int seconds);\n    public TimeSpan(int days, int hours, int minutes, int seconds);\n    public TimeSpan(int days, int hours, int minutes, int seconds, int milliseconds);\n    // … more overloads\n\n    public const int HoursPerDay = 24;\n    public static readonly TimeSpan MaxValue;\n    public const long MicrosecondsPerDay = 86400000000;\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "TaskCompletionSource",
+                                            "namespace": "System.Threading.Tasks",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading.Tasks;\n\npublic class TaskCompletionSource\n{\n    public TaskCompletionSource();\n\n    public TaskCompletionSource(object? state);\n\n    public TaskCompletionSource(\n        object? state,\n        TaskCreationOptions creationOptions\n    );\n\n    public TaskCompletionSource(TaskCreationOptions creationOptions);\n\n    public Task Task { get; }\n\n    public void SetCanceled();\n\n    public void SetCanceled(CancellationToken cancellationToken);\n\n    public void SetException(IEnumerable<Exception> exceptions);\n\n    public void SetException(Exception exception);\n\n    public void SetFromTask(Task completedTask);\n\n    public void SetResult();\n\n    public bool TrySetCanceled();\n\n    public bool TrySetCanceled(CancellationToken cancellationToken);\n\n    public bool TrySetException(IEnumerable<Exception> exceptions);\n\n    public bool TrySetException(Exception exception);\n\n    public bool TrySetFromTask(Task completedTask);\n\n    public bool TrySetResult();\n}"
+                                        },
+                                        {
+                                            "type": "ICriticalNotifyCompletion",
+                                            "namespace": "System.Runtime.CompilerServices",
+                                            "language": "csharp",
+                                            "code": "namespace System.Runtime.CompilerServices;\n\npublic interface ICriticalNotifyCompletion : INotifyCompletion\n{\n    void UnsafeOnCompleted(Action continuation);\n}"
+                                        },
+                                        {
+                                            "type": "ExecutionContext",
+                                            "namespace": "System.Threading",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading;\n\npublic sealed class ExecutionContext : IDisposable, ISerializable\n{\n    public static ExecutionContext? Capture();\n\n    public static void Run(\n        ExecutionContext executionContext,\n        ContextCallback callback,\n        object? state\n    );\n\n    public static AsyncFlowControl SuppressFlow();\n\n    public static void RestoreFlow();\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "ValueTask",
+                                            "namespace": "System.Threading.Tasks",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading.Tasks;\n\npublic readonly struct ValueTask : IEquatable<ValueTask>\n{\n    public ValueTask(IValueTaskSource source, short token);\n\n    public ValueTask(Task task);\n\n    public Task AsTask();\n\n    // … other members\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -719,6 +857,30 @@
                                             "namespace": "System.Runtime.CompilerServices",
                                             "language": "csharp",
                                             "code": "namespace System.Runtime.CompilerServices;\n\npublic readonly struct YieldAwaitable\n{\n    public YieldAwaitable.YieldAwaiter GetAwaiter();\n\n    public struct YieldAwaiter { }\n}"
+                                        },
+                                        {
+                                            "type": "ThreadLocal<T>",
+                                            "namespace": "System.Threading",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading;\n\npublic class ThreadLocal<T> : IDisposable\n{\n    public ThreadLocal();\n\n    public ThreadLocal(bool trackAllValues);\n\n    public ThreadLocal(Func<T> valueFactory);\n\n    public ThreadLocal(Func<T> valueFactory, bool trackAllValues);\n\n    public T Value { get; set; }\n    public IList<T> Values { get; }\n    public bool IsValueCreated { get; }\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "TaskScheduler",
+                                            "namespace": "System.Threading.Tasks",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading.Tasks;\n\npublic abstract class TaskScheduler\n{\n    public static event EventHandler<UnobservedTaskExceptionEventArgs>? UnobservedTaskException;\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "SynchronizationContext",
+                                            "namespace": "System.Threading",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading;\n\npublic class SynchronizationContext\n{\n    public static SynchronizationContext? Current { get; }\n\n    public virtual void Post(SendOrPostCallback d, object? state);\n\n    public virtual void Send(SendOrPostCallback d, object? state);\n\n    public static void SetSynchronizationContext(\n        SynchronizationContext? syncContext\n    );\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "AsyncLocal<T>",
+                                            "namespace": "System.Threading",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading;\n\npublic sealed class AsyncLocal<T>\n{\n    public AsyncLocal();\n\n    public AsyncLocal(\n        Action<AsyncLocalValueChangedArgs<T>>? valueChangedHandler\n    );\n\n    public T Value { get; set; }\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -805,6 +967,38 @@
                                     "title": "try/catch around await",
                                     "parentId": "14.1.4.1",
                                     "explanation": "Exceptions thrown inside an async method are caught by the method's builder and stored in the returned Task, which moves to the **Faulted** state. Nothing is thrown at the call site.\n\nThe exception reappears when someone awaits the task: await **rethrows** the stored exception, with its original stack trace preserved and the async frames added.\n\nThat means ordinary try/catch/finally works naturally across await.\n\nUnlike Task.Wait() and task.Result, which wrap failures in an AggregateException, await throws the actual exception type. You write catch (HttpRequestException) instead of digging into InnerExceptions.\n\nIf you must block, GetAwaiter().GetResult() also throws the unwrapped exception, though it still blocks.\n\n**Cancellation** follows the same path:\n\n- An operation that observes a canceled token throws OperationCanceledException (or its subclass TaskCanceledException).\n- The task ends in the Canceled state, and await rethrows the exception.\n- Catch OperationCanceledException, not TaskCanceledException, so that both forms are handled.\n\nWhere you place the try decides what you can handle:\n\n- The catch has to surround the await, not only the call. If you start a task inside try and await it later outside, the handler never sees the failure. This matters in concurrent code, where tasks are started in one place and awaited in another.\n- A method that is not async can throw directly from the call. So for a method you do not control, keep both the call and the await inside the try.\n\nawait rethrows using ExceptionDispatchInfo, so the stack trace shows the original throw point followed by the awaiting methods.\n\nCatching and writing throw ex; destroys that trail. Use throw; or wrap the exception and keep it as the inner exception.\n\n**Exception filters** are useful for separating cancellation from failure:\n\n- catch (OperationCanceledException) when (token.IsCancellationRequested) handles your own cancellation.\n- An HttpClient timeout, which also surfaces as TaskCanceledException with a TimeoutException inside, falls through to your error handling.\n\nA task that faults and is never observed does not crash the process.\n\nWhen it is garbage collected, TaskScheduler.**UnobservedTaskException** is raised, at an unpredictable time and possibly never before shutdown.\n\nSubscribing to it is useful for logging as a safety net, but it is a symptom. Every task should have an owner that awaits it or deliberately observes it.",
+                                    "declarations": [
+                                        {
+                                            "type": "OperationCanceledException",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic class OperationCanceledException : SystemException\n{\n    public OperationCanceledException();\n\n    public OperationCanceledException(string? message);\n\n    public OperationCanceledException(CancellationToken token);\n    // … more overloads\n\n    public CancellationToken CancellationToken { get; }\n}"
+                                        },
+                                        {
+                                            "type": "HttpClient",
+                                            "namespace": "System.Net.Http",
+                                            "language": "csharp",
+                                            "code": "namespace System.Net.Http;\n\npublic class HttpClient : HttpMessageInvoker\n{\n    public HttpClient();\n\n    public HttpClient(HttpMessageHandler handler);\n\n    public HttpClient(HttpMessageHandler handler, bool disposeHandler);\n\n    public Uri? BaseAddress { get; set; }\n    public TimeSpan Timeout { get; set; }\n\n    public Task<HttpResponseMessage> GetAsync(string? requestUri);\n\n    public Task<HttpResponseMessage> GetAsync(Uri? requestUri);\n\n    public Task<HttpResponseMessage> GetAsync(\n        string? requestUri,\n        HttpCompletionOption completionOption\n    );\n    // … more overloads\n    public Task<HttpResponseMessage> PostAsync(\n        string? requestUri,\n        HttpContent? content\n    );\n\n    public Task<HttpResponseMessage> PostAsync(\n        string? requestUri,\n        HttpContent? content,\n        CancellationToken cancellationToken\n    );\n\n    public Task<HttpResponseMessage> PostAsync(\n        Uri? requestUri,\n        HttpContent? content\n    );\n\n    public Task<HttpResponseMessage> PostAsync(\n        Uri? requestUri,\n        HttpContent? content,\n        CancellationToken cancellationToken\n    );\n\n    public Task<HttpResponseMessage> SendAsync(HttpRequestMessage request);\n\n    public Task<HttpResponseMessage> SendAsync(\n        HttpRequestMessage request,\n        HttpCompletionOption completionOption\n    );\n\n    public Task<HttpResponseMessage> SendAsync(\n        HttpRequestMessage request,\n        HttpCompletionOption completionOption,\n        CancellationToken cancellationToken\n    );\n\n    public override Task<HttpResponseMessage> SendAsync(\n        HttpRequestMessage request,\n        CancellationToken cancellationToken\n    );\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "TaskCanceledException",
+                                            "namespace": "System.Threading.Tasks",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading.Tasks;\n\npublic class TaskCanceledException : OperationCanceledException\n{\n    public TaskCanceledException();\n    public TaskCanceledException(string? message);\n    public TaskCanceledException(string? message, Exception? innerException);\n    // … more overloads\n\n    public Task? Task { get; }\n}"
+                                        },
+                                        {
+                                            "type": "AggregateException",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic class AggregateException : Exception\n{\n    public ReadOnlyCollection<Exception> InnerExceptions { get; }\n\n    public AggregateException Flatten();\n\n    public void Handle(Func<Exception, bool> predicate);\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "TimeoutException",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic class TimeoutException : SystemException\n{\n    public TimeoutException();\n    public TimeoutException(string? message);\n    public TimeoutException(string? message, Exception? innerException);\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "await throws the real exception; Wait wraps it",
@@ -875,6 +1069,24 @@
                                             "namespace": "System.Threading.Tasks",
                                             "language": "csharp",
                                             "code": "namespace System.Threading.Tasks;\n\npublic class Task : IAsyncResult, IDisposable\n{\n    public AggregateException? Exception { get; }\n\n    public static Task WhenAll(IEnumerable<Task> tasks);\n\n    public static Task WhenAll(params ReadOnlySpan<Task> tasks);\n\n    public static Task WhenAll(params Task[] tasks);\n    // … more overloads\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "Parallel",
+                                            "namespace": "System.Threading.Tasks",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading.Tasks;\n\npublic static class Parallel\n{\n    public static ParallelLoopResult For(\n        int fromInclusive,\n        int toExclusive,\n        Action<int, ParallelLoopState> body\n    );\n\n    public static ParallelLoopResult For(\n        int fromInclusive,\n        int toExclusive,\n        Action<int> body\n    );\n\n    public static ParallelLoopResult For(\n        long fromInclusive,\n        long toExclusive,\n        Action<long, ParallelLoopState> body\n    );\n    // … more overloads\n    public static ParallelLoopResult ForEach<TSource>(\n        OrderablePartitioner<TSource> source,\n        Action<TSource, ParallelLoopState, long> body\n    );\n\n    public static ParallelLoopResult ForEach<TSource>(\n        Partitioner<TSource> source,\n        Action<TSource, ParallelLoopState> body\n    );\n\n    public static ParallelLoopResult ForEach<TSource>(\n        Partitioner<TSource> source,\n        Action<TSource> body\n    );\n    // … more overloads\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "Exception",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic class Exception : ISerializable\n{\n    public Exception();\n\n    public Exception(string? message);\n\n    public Exception(string? message, Exception? innerException);\n\n    public virtual string Message { get; }\n    public virtual string? StackTrace { get; }\n    public virtual IDictionary Data { get; }\n    public Exception? InnerException { get; }\n    public virtual string? Source { get; set; }\n    public int HResult { get; set; }\n\n    public override string ToString();\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "CancellationTokenSource",
+                                            "namespace": "System.Threading",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading;\n\npublic class CancellationTokenSource : IDisposable\n{\n    public CancellationTokenSource();\n\n    public CancellationTokenSource(int millisecondsDelay);\n\n    public CancellationTokenSource(TimeSpan delay);\n\n    public CancellationTokenSource(TimeSpan delay, TimeProvider timeProvider);\n\n    public void CancelAfter(int millisecondsDelay);\n\n    public void CancelAfter(TimeSpan delay);\n\n    public static CancellationTokenSource CreateLinkedTokenSource(\n        CancellationToken token\n    );\n\n    public static CancellationTokenSource CreateLinkedTokenSource(\n        CancellationToken token1,\n        CancellationToken token2\n    );\n\n    public static CancellationTokenSource CreateLinkedTokenSource(\n        params ReadOnlySpan<CancellationToken> tokens\n    );\n\n    public static CancellationTokenSource CreateLinkedTokenSource(\n        params CancellationToken[] tokens\n    );\n\n    public bool TryReset();\n\n    // … other members\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -941,6 +1153,38 @@
                                     "title": "Why async void is dangerous",
                                     "parentId": "14.1.4.2",
                                     "explanation": "An async method can return void, but only **event handlers** should.\n\nAn **async void** method gives the caller no Task, so the caller:\n\n- cannot await it\n- cannot know when it finished\n- cannot catch its exceptions\n\nWhen an async void method throws, the exception is raised directly on the synchronization context that was active when it started.\n\nIn a console app or ASP.NET Core, with no context, that means the thread pool, and an unhandled exception there terminates the process.\n\nEvent handlers are the exception because their signature is fixed by the delegate type (void Click(object sender, EventArgs e)).\n\nUI frameworks also have a synchronization context that reports the error through their own unhandled-exception events. Even then, wrap the body in try/catch so a failure does not crash the app.\n\nLambdas can turn into async void by accident. Passing an async lambda to a parameter of type Action, such as List<T>.ForEach or a timer callback, makes it async void.\n\nThe compiler accepts it because the lambda has no return value to give.\n\nPrefer parameters of type Func<Task>, and use a regular foreach with await instead of ForEach.\n\nThe compiler gives almost no help here, which is why this bug reaches production. A lambda passed to Action compiles without a warning.\n\nThe caller continues immediately, so when the exception is thrown:\n\n- a surrounding try/catch has already been left\n- a using block may dispose the object the lambda still needs\n- a test passes before the assertions inside the lambda have run\n\nIn a web service the visible symptom can be a process restart with an ObjectDisposedException or a database error in the crash log, far from any request handler.\n\nCommon traps are:\n\n- Timer and System.Timers.Timer callbacks\n- event subscriptions written as lambdas\n- List<T>.ForEach\n- library methods that take Action or Action<T>\n\nFor timers in async code, use **PeriodicTimer** with a loop around await timer.WaitForNextTickAsync(token), which never overlaps ticks and ends cleanly on cancellation.\n\nWhen you must have async void, keep it to a thin shell: the handler contains only a try/catch around an await of a normal async Task method.\n\nThe logic stays testable, because tests can await the Task method, and the one place that swallows errors is visible and logs them.\n\nAlso guard against **re-entrancy**: a UI can raise the same event again while the first handler is still awaiting, so disable the button or keep a flag until it finishes.",
+                                    "declarations": [
+                                        {
+                                            "type": "Action<in T>",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic delegate void Action<in T>(T obj)\n    where T : allows ref struct;"
+                                        },
+                                        {
+                                            "type": "List<T>",
+                                            "namespace": "System.Collections.Generic",
+                                            "language": "csharp",
+                                            "code": "namespace System.Collections.Generic;\n\npublic class List<T>\n    : ICollection<T>,\n        IEnumerable<T>,\n        IEnumerable,\n        IList<T>,\n        IReadOnlyCollection<T>,\n        IReadOnlyList<T>,\n        ICollection,\n        IList\n{\n    public bool Contains(T item);\n\n    public int IndexOf(T item);\n\n    public int IndexOf(T item, int index);\n\n    public int IndexOf(T item, int index, int count);\n\n    public T? Find(Predicate<T> match);\n\n    public int FindIndex(int startIndex, int count, Predicate<T> match);\n\n    public int FindIndex(int startIndex, Predicate<T> match);\n\n    public int FindIndex(Predicate<T> match);\n\n    public List<T> FindAll(Predicate<T> match);\n\n    public bool Exists(Predicate<T> match);\n\n    public int BinarySearch(\n        int index,\n        int count,\n        T item,\n        IComparer<T>? comparer\n    );\n\n    public int BinarySearch(T item);\n\n    public int BinarySearch(T item, IComparer<T>? comparer);\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "Func<in T, out TResult>",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic delegate out TResult Func<in T, out TResult>(T arg) where T : allows ref struct where TResult : allows ref struct;"
+                                        },
+                                        {
+                                            "type": "PeriodicTimer",
+                                            "namespace": "System.Threading",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading;\n\npublic sealed class PeriodicTimer : IDisposable\n{\n    public PeriodicTimer(TimeSpan period);\n\n    public PeriodicTimer(TimeSpan period, TimeProvider timeProvider);\n\n    public TimeSpan Period { get; set; }\n\n    public void Dispose();\n\n    public ValueTask<bool> WaitForNextTickAsync(\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n}"
+                                        },
+                                        {
+                                            "type": "Timer",
+                                            "namespace": "System.Threading",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading;\n\npublic sealed class Timer\n    : MarshalByRefObject,\n        IAsyncDisposable,\n        IDisposable,\n        ITimer\n{\n    public Timer(TimerCallback callback);\n\n    public Timer(\n        TimerCallback callback,\n        object? state,\n        int dueTime,\n        int period\n    );\n\n    public Timer(\n        TimerCallback callback,\n        object? state,\n        long dueTime,\n        long period\n    );\n    // … more overloads\n\n    public bool Change(int dueTime, int period);\n\n    public bool Change(long dueTime, long period);\n\n    public bool Change(TimeSpan dueTime, TimeSpan period);\n\n    public bool Change(uint dueTime, uint period);\n\n    public void Dispose();\n\n    public bool Dispose(WaitHandle notifyObject);\n\n    public ValueTask DisposeAsync();\n\n    // … other members\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "async void cannot be awaited, so the caller moves on",
@@ -1000,6 +1244,14 @@
                                     "title": "Fire-and-forget done safely",
                                     "parentId": "14.1.4.2",
                                     "explanation": "Sometimes you do not want to wait: sending telemetry, warming a cache, or writing an audit record while returning a response.\n\nSimply calling the async method and discarding its task (_ = SendAsync();) is legal, but has risks:\n\n- Exceptions go unobserved.\n- Nothing tracks when the work ends.\n- In a server the work may be cut off when the app shuts down.\n\nIf you discard a task, at least observe its failures. A small helper that awaits the task inside try/catch and logs the error is enough for simple cases.\n\nThe task is still running independently, but errors are no longer lost.\n\nFor work that must complete reliably, do not **fire and forget** at all. Hand it to a component built for background processing:\n\n- **ASP.NET Core**: a **hosted service** (BackgroundService) reading from a Channel<T>\n- **Desktop app**: a dedicated queue\n\nThese give you ordering, back-pressure, graceful shutdown and a single place for error handling. Lesson 14.4 shows how channels make this straightforward.\n\nA helper that logs errors solves only the visibility problem.\n\nThe process can still stop while the work is half done: a deployment, a scale-in or a crash ends it with no retry.\n\nIn a web app the request's dependency injection scope is disposed when the response finishes, and HttpContext must not be touched afterwards.\n\nCopy the values you need into local variables, and create a new scope with IServiceScopeFactory inside the background work.\n\nDecide what losing the work would mean:\n\n- A lost cache warm-up costs a few milliseconds later, and discarding is fine.\n- A lost order confirmation or audit record is a defect, so it needs something **durable**.\n\nFor durable work, write it to the database in the same transaction as the change (an **outbox**), or publish it to a message broker, and let a worker retry until it succeeds.\n\nAn in-memory channel gives ordering and limits, but it is not durable.\n\nAlso bound the amount of fire-and-forget work. Starting one task per incoming event has no back-pressure, so a slow dependency leads to thousands of pending tasks holding memory and connections.\n\nA bounded channel with a few consumers (lesson 14.4) makes the limit explicit.\n\nIn .NET 8 and later, await task.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing) lets you wait for a background task at shutdown without rethrowing, but it is only valid on a non-generic Task and it observes nothing for your logs.",
+                                    "declarations": [
+                                        {
+                                            "type": "Channel<TWrite, TRead>",
+                                            "namespace": "System.Threading.Channels",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading.Channels;\n\npublic abstract class Channel<TWrite, TRead>\n{\n    protected Channel();\n\n    public ChannelReader<TRead> Reader { get; protected set; }\n    public ChannelWriter<TWrite> Writer { get; protected set; }\n\n    public static implicit operator ChannelReader<TRead>(\n        Channel<TWrite, TRead> channel\n    );\n\n    public static implicit operator ChannelWriter<TWrite>(\n        Channel<TWrite, TRead> channel\n    );\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A Forget helper that observes exceptions",
@@ -1233,6 +1485,36 @@
                                             "namespace": "System.Threading.Tasks",
                                             "language": "csharp",
                                             "code": "namespace System.Threading.Tasks;\n\npublic readonly struct ValueTask : IEquatable<ValueTask>\n{\n    public ValueTask(IValueTaskSource source, short token);\n\n    public ValueTask(Task task);\n\n    public Task AsTask();\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "Stream",
+                                            "namespace": "System.IO",
+                                            "language": "csharp",
+                                            "code": "namespace System.IO;\n\npublic abstract class Stream : MarshalByRefObject, IAsyncDisposable, IDisposable\n{\n    public Task<int> ReadAsync(byte[] buffer, int offset, int count);\n\n    public virtual Task<int> ReadAsync(\n        byte[] buffer,\n        int offset,\n        int count,\n        CancellationToken cancellationToken\n    );\n\n    public virtual ValueTask<int> ReadAsync(\n        Memory<byte> buffer,\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n\n    public Task WriteAsync(byte[] buffer, int offset, int count);\n\n    public virtual Task WriteAsync(\n        byte[] buffer,\n        int offset,\n        int count,\n        CancellationToken cancellationToken\n    );\n\n    public virtual ValueTask WriteAsync(\n        ReadOnlyMemory<byte> buffer,\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n\n    public Task CopyToAsync(Stream destination);\n\n    public Task CopyToAsync(Stream destination, int bufferSize);\n\n    public virtual Task CopyToAsync(\n        Stream destination,\n        int bufferSize,\n        CancellationToken cancellationToken\n    );\n\n    public Task CopyToAsync(\n        Stream destination,\n        CancellationToken cancellationToken\n    );\n\n    public Task FlushAsync();\n\n    public virtual Task FlushAsync(CancellationToken cancellationToken);\n\n    public ValueTask ReadExactlyAsync(\n        byte[] buffer,\n        int offset,\n        int count,\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n\n    public ValueTask ReadExactlyAsync(\n        Memory<byte> buffer,\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "IAsyncEnumerator<T>",
+                                            "namespace": "System.Collections.Generic",
+                                            "language": "csharp",
+                                            "code": "namespace System.Collections.Generic;\n\npublic interface IAsyncEnumerator<out T> : IAsyncDisposable\n    where T : allows ref struct\n{\n    T Current { get; }\n\n    ValueTask<bool> MoveNextAsync();\n}"
+                                        },
+                                        {
+                                            "type": "Memory<T>",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic readonly struct Memory<T> : IEquatable<Memory<T>>\n{\n    public Memory(T[]? array);\n\n    public Memory(T[]? array, int start, int length);\n\n    public int Length { get; }\n    public Span<T> Span { get; }\n\n    public Memory<T> Slice(int start);\n\n    public Memory<T> Slice(int start, int length);\n\n    public MemoryHandle Pin();\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "IAsyncDisposable",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic interface IAsyncDisposable\n{\n    ValueTask DisposeAsync();\n}"
+                                        },
+                                        {
+                                            "type": "IValueTaskSource<out TResult>",
+                                            "namespace": "System.Threading.Tasks.Sources",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading.Tasks.Sources;\n\npublic interface IValueTaskSource<out TResult>\n{\n    TResult GetResult(short token);\n\n    ValueTaskSourceStatus GetStatus(short token);\n\n    void OnCompleted(Action<object?> continuation, object? state, short token, ValueTaskSourceOnCompletedFlags flags);\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -1288,6 +1570,18 @@
                                             "namespace": "System.Runtime.CompilerServices",
                                             "language": "csharp",
                                             "code": "namespace System.Runtime.CompilerServices;\n\npublic sealed class AsyncMethodBuilderAttribute : Attribute\n{\n    public AsyncMethodBuilderAttribute(Type builderType);\n\n    public Type BuilderType { get; }\n}"
+                                        },
+                                        {
+                                            "type": "IAsyncEnumerable<T>",
+                                            "namespace": "System.Collections.Generic",
+                                            "language": "csharp",
+                                            "code": "namespace System.Collections.Generic;\n\npublic interface IAsyncEnumerable<out T>\n    where T : allows ref struct\n{\n    IAsyncEnumerator<T> GetAsyncEnumerator(\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n}"
+                                        },
+                                        {
+                                            "type": "PoolingAsyncValueTaskMethodBuilder<TResult>",
+                                            "namespace": "System.Runtime.CompilerServices",
+                                            "language": "csharp",
+                                            "code": "namespace System.Runtime.CompilerServices;\n\npublic struct PoolingAsyncValueTaskMethodBuilder<TResult>\n{\n    public void AwaitOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter awaiter, ref TStateMachine stateMachine)\n        where TAwaiter : INotifyCompletion\n        where TStateMachine : IAsyncStateMachine;\n\n    public void AwaitUnsafeOnCompleted<TAwaiter, TStateMachine>(ref TAwaiter awaiter, ref TStateMachine stateMachine)\n        where TAwaiter : ICriticalNotifyCompletion\n        where TStateMachine : IAsyncStateMachine;\n\n    public static PoolingAsyncValueTaskMethodBuilder<TResult> Create();\n\n    public void SetException(Exception exception);\n\n    public void SetResult(TResult result);\n\n    public void SetStateMachine(IAsyncStateMachine stateMachine);\n\n    public void Start<TStateMachine>(ref TStateMachine stateMachine)\n        where TStateMachine : IAsyncStateMachine;\n\n    public ValueTask<TResult> Task { get; }\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -1405,6 +1699,24 @@
                                             "namespace": "System.Threading.Tasks",
                                             "language": "csharp",
                                             "code": "namespace System.Threading.Tasks;\n\npublic class Task : IAsyncResult, IDisposable\n{\n    public static Task WhenAll(IEnumerable<Task> tasks);\n\n    public static Task WhenAll(params ReadOnlySpan<Task> tasks);\n\n    public static Task WhenAll(params Task[] tasks);\n    // … more overloads\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "Channel",
+                                            "namespace": "System.Threading.Channels",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading.Channels;\n\npublic static class Channel\n{\n    public static Channel<T> CreateUnbounded<T>();\n\n    public static Channel<T> CreateUnbounded<T>(\n        UnboundedChannelOptions options\n    );\n\n    public static Channel<T> CreateBounded<T>(int capacity);\n\n    public static Channel<T> CreateBounded<T>(BoundedChannelOptions options);\n\n    public static Channel<T> CreateBounded<T>(\n        BoundedChannelOptions options,\n        Action<T>? itemDropped\n    );\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "SemaphoreSlim",
+                                            "namespace": "System.Threading",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading;\n\npublic class SemaphoreSlim : IDisposable\n{\n    public SemaphoreSlim(int initialCount);\n\n    public SemaphoreSlim(int initialCount, int maxCount);\n\n    public int CurrentCount { get; }\n\n    public void Wait();\n\n    public bool Wait(int millisecondsTimeout);\n\n    public void Wait(CancellationToken cancellationToken);\n    // … more overloads\n    public Task WaitAsync();\n\n    public Task<bool> WaitAsync(int millisecondsTimeout);\n\n    public Task WaitAsync(CancellationToken cancellationToken);\n    // … more overloads\n    public int Release();\n\n    public int Release(int releaseCount);\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "Parallel",
+                                            "namespace": "System.Threading.Tasks",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading.Tasks;\n\npublic static class Parallel\n{\n    public static ParallelLoopResult For(\n        int fromInclusive,\n        int toExclusive,\n        Action<int, ParallelLoopState> body\n    );\n\n    public static ParallelLoopResult For(\n        int fromInclusive,\n        int toExclusive,\n        Action<int> body\n    );\n\n    public static ParallelLoopResult For(\n        long fromInclusive,\n        long toExclusive,\n        Action<long, ParallelLoopState> body\n    );\n    // … more overloads\n    public static ParallelLoopResult ForEach<TSource>(\n        OrderablePartitioner<TSource> source,\n        Action<TSource, ParallelLoopState, long> body\n    );\n\n    public static ParallelLoopResult ForEach<TSource>(\n        Partitioner<TSource> source,\n        Action<TSource, ParallelLoopState> body\n    );\n\n    public static ParallelLoopResult ForEach<TSource>(\n        Partitioner<TSource> source,\n        Action<TSource> body\n    );\n    // … more overloads\n\n    // … other members\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -1467,6 +1779,24 @@
                                             "namespace": "System.Threading.Tasks",
                                             "language": "csharp",
                                             "code": "namespace System.Threading.Tasks;\n\npublic class Task : IAsyncResult, IDisposable\n{\n    public static Task<Task> WhenAny(IEnumerable<Task> tasks);\n\n    public static Task<Task> WhenAny(params ReadOnlySpan<Task> tasks);\n\n    public static Task<Task> WhenAny(params Task[] tasks);\n    // … more overloads\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "OperationCanceledException",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic class OperationCanceledException : SystemException\n{\n    public OperationCanceledException();\n\n    public OperationCanceledException(string? message);\n\n    public OperationCanceledException(CancellationToken token);\n    // … more overloads\n\n    public CancellationToken CancellationToken { get; }\n}"
+                                        },
+                                        {
+                                            "type": "IAsyncEnumerable<T>",
+                                            "namespace": "System.Collections.Generic",
+                                            "language": "csharp",
+                                            "code": "namespace System.Collections.Generic;\n\npublic interface IAsyncEnumerable<out T>\n    where T : allows ref struct\n{\n    IAsyncEnumerator<T> GetAsyncEnumerator(\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n}"
+                                        },
+                                        {
+                                            "type": "CancellationToken",
+                                            "namespace": "System.Threading",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading;\n\npublic readonly struct CancellationToken : IEquatable<CancellationToken>\n{\n    public static CancellationToken None { get; }\n    public bool IsCancellationRequested { get; }\n    public bool CanBeCanceled { get; }\n\n    public void ThrowIfCancellationRequested();\n\n    public CancellationTokenRegistration Register(Action callback);\n\n    public CancellationTokenRegistration Register(\n        Action<object?, CancellationToken> callback,\n        object? state\n    );\n\n    public CancellationTokenRegistration Register(\n        Action<object?> callback,\n        object? state\n    );\n    // … more overloads\n\n    // … other members\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -1535,6 +1865,36 @@
                                             "namespace": "System.Threading",
                                             "language": "csharp",
                                             "code": "namespace System.Threading;\n\npublic class CancellationTokenSource : IDisposable\n{\n    public void CancelAfter(int millisecondsDelay);\n\n    public void CancelAfter(TimeSpan delay);\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "TimeSpan",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic readonly struct TimeSpan\n    : IComparable,\n        IComparable<TimeSpan>,\n        IEquatable<TimeSpan>,\n        IFormattable,\n        IParsable<TimeSpan>,\n        ISpanFormattable,\n        ISpanParsable<TimeSpan>,\n        IUtf8SpanFormattable\n{\n    public static readonly TimeSpan Zero;\n\n    public static TimeSpan FromDays(double value);\n    public static TimeSpan FromDays(int days);\n    public static TimeSpan FromDays(int days, int hours = 0, long minutes = 0, long seconds = 0, long milliseconds = 0, long microseconds = 0);\n\n    public static TimeSpan FromHours(double value);\n    public static TimeSpan FromHours(int hours);\n    public static TimeSpan FromHours(int hours, long minutes = 0, long seconds = 0, long milliseconds = 0, long microseconds = 0);\n\n    public static TimeSpan FromMilliseconds(double value);\n    public static TimeSpan FromMilliseconds(long milliseconds);\n    public static TimeSpan FromMilliseconds(long milliseconds, long microseconds);\n\n    public static TimeSpan FromMinutes(double value);\n    public static TimeSpan FromMinutes(long minutes);\n    public static TimeSpan FromMinutes(long minutes, long seconds = 0, long milliseconds = 0, long microseconds = 0);\n\n    public static TimeSpan FromTicks(long value);\n\n    public TimeSpan(int hours, int minutes, int seconds);\n    public TimeSpan(int days, int hours, int minutes, int seconds);\n    public TimeSpan(int days, int hours, int minutes, int seconds, int milliseconds);\n    // … more overloads\n\n    public const int HoursPerDay = 24;\n    public static readonly TimeSpan MaxValue;\n    public const long MicrosecondsPerDay = 86400000000;\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "HttpClient",
+                                            "namespace": "System.Net.Http",
+                                            "language": "csharp",
+                                            "code": "namespace System.Net.Http;\n\npublic class HttpClient : HttpMessageInvoker\n{\n    public HttpClient();\n\n    public HttpClient(HttpMessageHandler handler);\n\n    public HttpClient(HttpMessageHandler handler, bool disposeHandler);\n\n    public Uri? BaseAddress { get; set; }\n    public TimeSpan Timeout { get; set; }\n\n    public Task<HttpResponseMessage> GetAsync(string? requestUri);\n\n    public Task<HttpResponseMessage> GetAsync(Uri? requestUri);\n\n    public Task<HttpResponseMessage> GetAsync(\n        string? requestUri,\n        HttpCompletionOption completionOption\n    );\n    // … more overloads\n    public Task<HttpResponseMessage> PostAsync(\n        string? requestUri,\n        HttpContent? content\n    );\n\n    public Task<HttpResponseMessage> PostAsync(\n        string? requestUri,\n        HttpContent? content,\n        CancellationToken cancellationToken\n    );\n\n    public Task<HttpResponseMessage> PostAsync(\n        Uri? requestUri,\n        HttpContent? content\n    );\n\n    public Task<HttpResponseMessage> PostAsync(\n        Uri? requestUri,\n        HttpContent? content,\n        CancellationToken cancellationToken\n    );\n\n    public Task<HttpResponseMessage> SendAsync(HttpRequestMessage request);\n\n    public Task<HttpResponseMessage> SendAsync(\n        HttpRequestMessage request,\n        HttpCompletionOption completionOption\n    );\n\n    public Task<HttpResponseMessage> SendAsync(\n        HttpRequestMessage request,\n        HttpCompletionOption completionOption,\n        CancellationToken cancellationToken\n    );\n\n    public override Task<HttpResponseMessage> SendAsync(\n        HttpRequestMessage request,\n        CancellationToken cancellationToken\n    );\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "TaskCanceledException",
+                                            "namespace": "System.Threading.Tasks",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading.Tasks;\n\npublic class TaskCanceledException : OperationCanceledException\n{\n    public TaskCanceledException();\n    public TaskCanceledException(string? message);\n    public TaskCanceledException(string? message, Exception? innerException);\n    // … more overloads\n\n    public Task? Task { get; }\n}"
+                                        },
+                                        {
+                                            "type": "TimeoutException",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic class TimeoutException : SystemException\n{\n    public TimeoutException();\n    public TimeoutException(string? message);\n    public TimeoutException(string? message, Exception? innerException);\n}"
+                                        },
+                                        {
+                                            "type": "Func<in T, out TResult>",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic delegate out TResult Func<in T, out TResult>(T arg) where T : allows ref struct where TResult : allows ref struct;"
                                         }
                                     ],
                                     "codeExamples": [
@@ -1606,6 +1966,12 @@
                                             "namespace": "System.Threading.Tasks",
                                             "language": "csharp",
                                             "code": "namespace System.Threading.Tasks;\n\npublic class TaskCompletionSource<TResult>\n{\n    public TaskCompletionSource();\n\n    public TaskCompletionSource(object? state);\n\n    public TaskCompletionSource(\n        object? state,\n        TaskCreationOptions creationOptions\n    );\n\n    public TaskCompletionSource(TaskCreationOptions creationOptions);\n\n    public Task<TResult> Task { get; }\n\n    public void SetResult(TResult result);\n\n    public bool TrySetResult(TResult result);\n\n    public void SetException(IEnumerable<Exception> exceptions);\n\n    public void SetException(Exception exception);\n\n    public bool TrySetException(IEnumerable<Exception> exceptions);\n\n    public bool TrySetException(Exception exception);\n\n    public void SetCanceled();\n\n    public void SetCanceled(CancellationToken cancellationToken);\n\n    public bool TrySetCanceled();\n\n    public bool TrySetCanceled(CancellationToken cancellationToken);\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "Task<TResult>",
+                                            "namespace": "System.Threading.Tasks",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading.Tasks;\n\npublic class Task<TResult> : Task\n{\n    public TResult Result { get; }\n\n    public TaskAwaiter<TResult> GetAwaiter();\n\n    // … other members\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -1740,6 +2106,12 @@
                                             "namespace": "System.Threading",
                                             "language": "csharp",
                                             "code": "namespace System.Threading;\n\npublic readonly struct CancellationToken : IEquatable<CancellationToken>\n{\n    public bool IsCancellationRequested { get; }\n\n    public void ThrowIfCancellationRequested();\n\n    public CancellationTokenRegistration Register(Action callback);\n\n    public CancellationTokenRegistration Register(\n        Action<object?, CancellationToken> callback,\n        object? state\n    );\n\n    public CancellationTokenRegistration Register(\n        Action<object?> callback,\n        object? state\n    );\n    // … more overloads\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "OperationCanceledException",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic class OperationCanceledException : SystemException\n{\n    public OperationCanceledException();\n\n    public OperationCanceledException(string? message);\n\n    public OperationCanceledException(CancellationToken token);\n    // … more overloads\n\n    public CancellationToken CancellationToken { get; }\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -1811,6 +2183,12 @@
                                             "namespace": "System",
                                             "language": "csharp",
                                             "code": "namespace System;\n\npublic class Progress<T> : IProgress<T>\n{\n    public Progress();\n\n    public Progress(Action<T> handler);\n\n    protected virtual void OnReport(T value);\n\n    public event EventHandler<T>? ProgressChanged;\n}"
+                                        },
+                                        {
+                                            "type": "SynchronizationContext",
+                                            "namespace": "System.Threading",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading;\n\npublic class SynchronizationContext\n{\n    public static SynchronizationContext? Current { get; }\n\n    public virtual void Post(SendOrPostCallback d, object? state);\n\n    public virtual void Send(SendOrPostCallback d, object? state);\n\n    public static void SetSynchronizationContext(\n        SynchronizationContext? syncContext\n    );\n\n    // … other members\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -1914,6 +2292,30 @@
                                             "namespace": "System.Collections.Generic",
                                             "language": "csharp",
                                             "code": "namespace System.Collections.Generic;\n\npublic interface IAsyncEnumerator<out T> : IAsyncDisposable\n    where T : allows ref struct\n{\n    T Current { get; }\n\n    ValueTask<bool> MoveNextAsync();\n}"
+                                        },
+                                        {
+                                            "type": "Task<TResult>",
+                                            "namespace": "System.Threading.Tasks",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading.Tasks;\n\npublic class Task<TResult> : Task\n{\n    public TResult Result { get; }\n\n    public TaskAwaiter<TResult> GetAwaiter();\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "List<T>",
+                                            "namespace": "System.Collections.Generic",
+                                            "language": "csharp",
+                                            "code": "namespace System.Collections.Generic;\n\npublic class List<T>\n    : ICollection<T>,\n        IEnumerable<T>,\n        IEnumerable,\n        IList<T>,\n        IReadOnlyCollection<T>,\n        IReadOnlyList<T>,\n        ICollection,\n        IList\n{\n    public bool Contains(T item);\n\n    public int IndexOf(T item);\n\n    public int IndexOf(T item, int index);\n\n    public int IndexOf(T item, int index, int count);\n\n    public T? Find(Predicate<T> match);\n\n    public int FindIndex(int startIndex, int count, Predicate<T> match);\n\n    public int FindIndex(int startIndex, Predicate<T> match);\n\n    public int FindIndex(Predicate<T> match);\n\n    public List<T> FindAll(Predicate<T> match);\n\n    public bool Exists(Predicate<T> match);\n\n    public int BinarySearch(\n        int index,\n        int count,\n        T item,\n        IComparer<T>? comparer\n    );\n\n    public int BinarySearch(T item);\n\n    public int BinarySearch(T item, IComparer<T>? comparer);\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "IEnumerable<T>",
+                                            "namespace": "System.Collections.Generic",
+                                            "language": "csharp",
+                                            "code": "namespace System.Collections.Generic;\n\npublic interface IEnumerable<out T> : IEnumerable\n    where T : allows ref struct\n{\n    IEnumerator<T> GetEnumerator();\n}"
+                                        },
+                                        {
+                                            "type": "ValueTask<TResult>",
+                                            "namespace": "System.Threading.Tasks",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading.Tasks;\n\npublic readonly struct ValueTask<TResult> : IEquatable<ValueTask<TResult>>\n{\n    public ValueTask(IValueTaskSource<TResult> source, short token);\n\n    public ValueTask(Task<TResult> task);\n\n    public ValueTask(TResult result);\n\n    public bool IsCompleted { get; }\n    public bool IsCompletedSuccessfully { get; }\n    public TResult Result { get; }\n\n    public Task<TResult> AsTask();\n\n    public ValueTaskAwaiter<TResult> GetAwaiter();\n\n    // … other members\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -2129,6 +2531,12 @@
                                             "namespace": "System.Threading.Tasks",
                                             "language": "csharp",
                                             "code": "namespace System.Threading.Tasks;\n\npublic static class TaskAsyncEnumerableExtensions\n{\n    public static ConfiguredCancelableAsyncEnumerable<T> WithCancellation<T>(\n        this IAsyncEnumerable<T> source,\n        CancellationToken cancellationToken\n    )\n        where T : allows ref struct;\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "CancellationToken",
+                                            "namespace": "System.Threading",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading;\n\npublic readonly struct CancellationToken : IEquatable<CancellationToken>\n{\n    public static CancellationToken None { get; }\n    public bool IsCancellationRequested { get; }\n    public bool CanBeCanceled { get; }\n\n    public void ThrowIfCancellationRequested();\n\n    public CancellationTokenRegistration Register(Action callback);\n\n    public CancellationTokenRegistration Register(\n        Action<object?, CancellationToken> callback,\n        object? state\n    );\n\n    public CancellationTokenRegistration Register(\n        Action<object?> callback,\n        object? state\n    );\n    // … more overloads\n\n    // … other members\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -2178,6 +2586,18 @@
                                             "namespace": "System.Threading.Tasks",
                                             "language": "csharp",
                                             "code": "namespace System.Threading.Tasks;\n\npublic static class TaskAsyncEnumerableExtensions\n{\n    public static ConfiguredAsyncDisposable ConfigureAwait(\n        this IAsyncDisposable source,\n        bool continueOnCapturedContext\n    );\n\n    public static ConfiguredCancelableAsyncEnumerable<T> ConfigureAwait<T>(\n        this IAsyncEnumerable<T> source,\n        bool continueOnCapturedContext\n    )\n        where T : allows ref struct;\n\n    public static ConfiguredCancelableAsyncEnumerable<T> WithCancellation<T>(\n        this IAsyncEnumerable<T> source,\n        CancellationToken cancellationToken\n    )\n        where T : allows ref struct;\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "ConfiguredCancelableAsyncEnumerable<T>",
+                                            "namespace": "System.Runtime.CompilerServices",
+                                            "language": "csharp",
+                                            "code": "namespace System.Runtime.CompilerServices;\n\npublic readonly struct ConfiguredCancelableAsyncEnumerable<T>\n    where T : allows ref struct\n{\n    public ConfiguredCancelableAsyncEnumerable<T> ConfigureAwait(bool continueOnCapturedContext);\n\n    public Enumerator GetAsyncEnumerator();\n\n    public ConfiguredCancelableAsyncEnumerable<T> WithCancellation(CancellationToken cancellationToken);\n}"
+                                        },
+                                        {
+                                            "type": "IAsyncEnumerable<T>",
+                                            "namespace": "System.Collections.Generic",
+                                            "language": "csharp",
+                                            "code": "namespace System.Collections.Generic;\n\npublic interface IAsyncEnumerable<out T>\n    where T : allows ref struct\n{\n    IAsyncEnumerator<T> GetAsyncEnumerator(\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -2235,6 +2655,42 @@
                                             "namespace": "System",
                                             "language": "csharp",
                                             "code": "namespace System;\n\npublic interface IAsyncDisposable\n{\n    ValueTask DisposeAsync();\n}"
+                                        },
+                                        {
+                                            "type": "Stream",
+                                            "namespace": "System.IO",
+                                            "language": "csharp",
+                                            "code": "namespace System.IO;\n\npublic abstract class Stream : MarshalByRefObject, IAsyncDisposable, IDisposable\n{\n    public Task<int> ReadAsync(byte[] buffer, int offset, int count);\n\n    public virtual Task<int> ReadAsync(\n        byte[] buffer,\n        int offset,\n        int count,\n        CancellationToken cancellationToken\n    );\n\n    public virtual ValueTask<int> ReadAsync(\n        Memory<byte> buffer,\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n\n    public Task WriteAsync(byte[] buffer, int offset, int count);\n\n    public virtual Task WriteAsync(\n        byte[] buffer,\n        int offset,\n        int count,\n        CancellationToken cancellationToken\n    );\n\n    public virtual ValueTask WriteAsync(\n        ReadOnlyMemory<byte> buffer,\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n\n    public Task CopyToAsync(Stream destination);\n\n    public Task CopyToAsync(Stream destination, int bufferSize);\n\n    public virtual Task CopyToAsync(\n        Stream destination,\n        int bufferSize,\n        CancellationToken cancellationToken\n    );\n\n    public Task CopyToAsync(\n        Stream destination,\n        CancellationToken cancellationToken\n    );\n\n    public Task FlushAsync();\n\n    public virtual Task FlushAsync(CancellationToken cancellationToken);\n\n    public ValueTask ReadExactlyAsync(\n        byte[] buffer,\n        int offset,\n        int count,\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n\n    public ValueTask ReadExactlyAsync(\n        Memory<byte> buffer,\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "DbConnection",
+                                            "namespace": "System.Data.Common",
+                                            "language": "csharp",
+                                            "code": "namespace System.Data.Common;\n\npublic abstract class DbConnection : Component, IDbConnection, IDisposable, IAsyncDisposable\n{\n    protected DbConnection();\n\n    protected abstract DbTransaction BeginDbTransaction(IsolationLevel isolationLevel);\n\n    protected virtual ValueTask<DbTransaction> BeginDbTransactionAsync(IsolationLevel isolationLevel, CancellationToken cancellationToken);\n\n    public DbTransaction BeginTransaction();\n    public DbTransaction BeginTransaction(IsolationLevel isolationLevel);\n\n    public ValueTask<DbTransaction> BeginTransactionAsync(IsolationLevel isolationLevel, CancellationToken cancellationToken = default(CancellationToken));\n    public ValueTask<DbTransaction> BeginTransactionAsync(CancellationToken cancellationToken = default(CancellationToken));\n\n    public abstract void ChangeDatabase(string databaseName);\n\n    public virtual Task ChangeDatabaseAsync(string databaseName, CancellationToken cancellationToken = default(CancellationToken));\n\n    public abstract void Close();\n\n    public virtual Task CloseAsync();\n\n    public DbBatch CreateBatch();\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "Utf8JsonWriter",
+                                            "namespace": "System.Text.Json",
+                                            "language": "csharp",
+                                            "code": "namespace System.Text.Json;\n\npublic sealed class Utf8JsonWriter : IAsyncDisposable, IDisposable\n{\n    public Utf8JsonWriter(IBufferWriter<byte> bufferWriter, JsonWriterOptions options = default(JsonWriterOptions));\n    public Utf8JsonWriter(Stream utf8Json, JsonWriterOptions options = default(JsonWriterOptions));\n\n    public void Dispose();\n\n    public ValueTask DisposeAsync();\n\n    public void Flush();\n\n    public Task FlushAsync(CancellationToken cancellationToken = default(CancellationToken));\n\n    public void Reset();\n    public void Reset(IBufferWriter<byte> bufferWriter);\n    public void Reset(IBufferWriter<byte> bufferWriter, JsonWriterOptions options);\n    // … more overloads\n\n    public void WriteBase64String(ReadOnlySpan<byte> utf8PropertyName, ReadOnlySpan<byte> bytes);\n    public void WriteBase64String(ReadOnlySpan<char> propertyName, ReadOnlySpan<byte> bytes);\n    public void WriteBase64String(string propertyName, ReadOnlySpan<byte> bytes);\n    // … more overloads\n\n    public void WriteBase64StringValue(ReadOnlySpan<byte> bytes);\n\n    public void WriteBoolean(ReadOnlySpan<byte> utf8PropertyName, bool value);\n    public void WriteBoolean(ReadOnlySpan<char> propertyName, bool value);\n    public void WriteBoolean(string propertyName, bool value);\n    // … more overloads\n\n    public void WriteBooleanValue(bool value);\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "FileStream",
+                                            "namespace": "System.IO",
+                                            "language": "csharp",
+                                            "code": "namespace System.IO;\n\npublic class FileStream : Stream\n{\n    public FileStream(string path, FileMode mode);\n\n    public FileStream(string path, FileStreamOptions options);\n\n    public FileStream(SafeFileHandle handle, FileAccess access);\n    // … more overloads\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "StreamWriter",
+                                            "namespace": "System.IO",
+                                            "language": "csharp",
+                                            "code": "namespace System.IO;\n\npublic class StreamWriter : TextWriter\n{\n    public StreamWriter(string path);\n\n    public StreamWriter(Stream stream);\n\n    public StreamWriter(string path, bool append);\n    // … more overloads\n\n    public virtual bool AutoFlush { get; set; }\n\n    public override void Write(string? value);\n\n    public override void Write(char value);\n\n    public override void Write(char[]? buffer);\n    // … more overloads\n    public override void WriteLine(string? value);\n\n    public override void WriteLine(ReadOnlySpan<char> buffer);\n\n    public override void WriteLine(string format, object? arg0);\n    // … more overloads\n    public override void Flush();\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "ValueTask",
+                                            "namespace": "System.Threading.Tasks",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading.Tasks;\n\npublic readonly struct ValueTask : IEquatable<ValueTask>\n{\n    public ValueTask(IValueTaskSource source, short token);\n\n    public ValueTask(Task task);\n\n    public Task AsTask();\n\n    // … other members\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -2289,6 +2745,18 @@
                                             "namespace": "System",
                                             "language": "csharp",
                                             "code": "namespace System;\n\npublic interface IAsyncDisposable\n{\n    ValueTask DisposeAsync();\n}"
+                                        },
+                                        {
+                                            "type": "GC",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic static class GC\n{\n    public static int MaxGeneration { get; }\n\n    public static void Collect();\n\n    public static void Collect(int generation);\n\n    public static void Collect(int generation, GCCollectionMode mode);\n    // … more overloads\n    public static int GetGeneration(object obj);\n\n    public static int GetGeneration(WeakReference wo);\n\n    public static int CollectionCount(int generation);\n\n    public static long GetTotalMemory(bool forceFullCollection);\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "ObjectDisposedException",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic class ObjectDisposedException : InvalidOperationException\n{\n    public static void ThrowIf(bool condition, object instance);\n\n    public static void ThrowIf(bool condition, Type type);\n\n    // … other members\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -2359,6 +2827,36 @@
                                             "namespace": "System.Linq",
                                             "language": "csharp",
                                             "code": "namespace System.Linq;\n\npublic static class AsyncEnumerable\n{\n    public static IAsyncEnumerable<TSource> Where<TSource>(\n        this IAsyncEnumerable<TSource> source,\n        Func<TSource, bool> predicate\n    );\n\n    public static IAsyncEnumerable<TSource> Where<TSource>(\n        this IAsyncEnumerable<TSource> source,\n        Func<TSource, int, bool> predicate\n    );\n\n    public static IAsyncEnumerable<TSource> Where<TSource>(\n        this IAsyncEnumerable<TSource> source,\n        Func<TSource, int, CancellationToken, ValueTask<bool>> predicate\n    );\n\n    public static IAsyncEnumerable<TSource> Where<TSource>(\n        this IAsyncEnumerable<TSource> source,\n        Func<TSource, CancellationToken, ValueTask<bool>> predicate\n    );\n\n    public static IAsyncEnumerable<TResult> Select<TSource, TResult>(\n        this IAsyncEnumerable<TSource> source,\n        Func<TSource, int, CancellationToken, ValueTask<TResult>> selector\n    );\n\n    public static IAsyncEnumerable<TResult> Select<TSource, TResult>(\n        this IAsyncEnumerable<TSource> source,\n        Func<TSource, int, TResult> selector\n    );\n\n    public static IAsyncEnumerable<TResult> Select<TSource, TResult>(\n        this IAsyncEnumerable<TSource> source,\n        Func<TSource, CancellationToken, ValueTask<TResult>> selector\n    );\n\n    public static IAsyncEnumerable<TResult> Select<TSource, TResult>(\n        this IAsyncEnumerable<TSource> source,\n        Func<TSource, TResult> selector\n    );\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "IEnumerable<T>",
+                                            "namespace": "System.Collections.Generic",
+                                            "language": "csharp",
+                                            "code": "namespace System.Collections.Generic;\n\npublic interface IEnumerable<out T> : IEnumerable\n    where T : allows ref struct\n{\n    IEnumerator<T> GetEnumerator();\n}"
+                                        },
+                                        {
+                                            "type": "IAsyncEnumerable<T>",
+                                            "namespace": "System.Collections.Generic",
+                                            "language": "csharp",
+                                            "code": "namespace System.Collections.Generic;\n\npublic interface IAsyncEnumerable<out T>\n    where T : allows ref struct\n{\n    IAsyncEnumerator<T> GetAsyncEnumerator(\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n}"
+                                        },
+                                        {
+                                            "type": "IQueryable<T>",
+                                            "namespace": "System.Linq",
+                                            "language": "csharp",
+                                            "code": "namespace System.Linq;\n\npublic interface IQueryable<out T> : IEnumerable<out T>, IEnumerable, IQueryable\n{\n}"
+                                        },
+                                        {
+                                            "type": "CancellationToken",
+                                            "namespace": "System.Threading",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading;\n\npublic readonly struct CancellationToken : IEquatable<CancellationToken>\n{\n    public static CancellationToken None { get; }\n    public bool IsCancellationRequested { get; }\n    public bool CanBeCanceled { get; }\n\n    public void ThrowIfCancellationRequested();\n\n    public CancellationTokenRegistration Register(Action callback);\n\n    public CancellationTokenRegistration Register(\n        Action<object?, CancellationToken> callback,\n        object? state\n    );\n\n    public CancellationTokenRegistration Register(\n        Action<object?> callback,\n        object? state\n    );\n    // … more overloads\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "ValueTask<TResult>",
+                                            "namespace": "System.Threading.Tasks",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading.Tasks;\n\npublic readonly struct ValueTask<TResult> : IEquatable<ValueTask<TResult>>\n{\n    public ValueTask(IValueTaskSource<TResult> source, short token);\n\n    public ValueTask(Task<TResult> task);\n\n    public ValueTask(TResult result);\n\n    public bool IsCompleted { get; }\n    public bool IsCompletedSuccessfully { get; }\n    public TResult Result { get; }\n\n    public Task<TResult> AsTask();\n\n    public ValueTaskAwaiter<TResult> GetAwaiter();\n\n    // … other members\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -2416,6 +2914,12 @@
                                             "namespace": "System.Linq",
                                             "language": "csharp",
                                             "code": "namespace System.Linq;\n\npublic static class AsyncEnumerable\n{\n    public static ValueTask<List<TSource>> ToListAsync<TSource>(\n        this IAsyncEnumerable<TSource> source,\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n\n    public static ValueTask<TSource[]> ToArrayAsync<TSource>(\n        this IAsyncEnumerable<TSource> source,\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n\n    public static ValueTask<int> CountAsync<TSource>(\n        this IAsyncEnumerable<TSource> source,\n        Func<TSource, bool> predicate,\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n\n    public static ValueTask<int> CountAsync<TSource>(\n        this IAsyncEnumerable<TSource> source,\n        Func<TSource, CancellationToken, ValueTask<bool>> predicate,\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n\n    public static ValueTask<int> CountAsync<TSource>(\n        this IAsyncEnumerable<TSource> source,\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n\n    public static ValueTask<TSource> FirstAsync<TSource>(\n        this IAsyncEnumerable<TSource> source,\n        Func<TSource, bool> predicate,\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n\n    public static ValueTask<TSource> FirstAsync<TSource>(\n        this IAsyncEnumerable<TSource> source,\n        Func<TSource, CancellationToken, ValueTask<bool>> predicate,\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n\n    public static ValueTask<TSource> FirstAsync<TSource>(\n        this IAsyncEnumerable<TSource> source,\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n\n    public static ValueTask<TSource?> FirstOrDefaultAsync<TSource>(\n        this IAsyncEnumerable<TSource> source,\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n\n    public static ValueTask<TSource?> FirstOrDefaultAsync<TSource>(\n        this IAsyncEnumerable<TSource> source,\n        Func<TSource, bool> predicate,\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n\n    public static ValueTask<TSource?> FirstOrDefaultAsync<TSource>(\n        this IAsyncEnumerable<TSource> source,\n        Func<TSource, CancellationToken, ValueTask<bool>> predicate,\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n    // … more overloads\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "Dictionary<TKey, TValue>",
+                                            "namespace": "System.Collections.Generic",
+                                            "language": "csharp",
+                                            "code": "namespace System.Collections.Generic;\n\npublic class Dictionary<TKey, TValue>\n    : ICollection<KeyValuePair<TKey, TValue>>,\n        IEnumerable<KeyValuePair<TKey, TValue>>,\n        IEnumerable,\n        IDictionary<TKey, TValue>,\n        IReadOnlyCollection<KeyValuePair<TKey, TValue>>,\n        IReadOnlyDictionary<TKey, TValue>,\n        ICollection,\n        IDictionary,\n        IDeserializationCallback,\n        ISerializable\n    where TKey : notnull\n{\n    public Dictionary();\n\n    public Dictionary(int capacity);\n\n    public Dictionary(IDictionary<TKey, TValue> dictionary);\n    // … more overloads\n\n    public int Count { get; }\n    public TValue this[TKey key] { get; set; }\n\n    public void Add(TKey key, TValue value);\n\n    public bool TryAdd(TKey key, TValue value);\n\n    public bool Remove(TKey key);\n\n    public bool Remove(TKey key, out TValue value);\n\n    public bool ContainsKey(TKey key);\n\n    // … other members\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -2501,6 +3005,24 @@
                                             "namespace": "System.Threading.Channels",
                                             "language": "csharp",
                                             "code": "namespace System.Threading.Channels;\n\npublic abstract class Channel<TWrite, TRead>\n{\n    protected Channel();\n\n    public ChannelReader<TRead> Reader { get; protected set; }\n    public ChannelWriter<TWrite> Writer { get; protected set; }\n\n    public static implicit operator ChannelReader<TRead>(\n        Channel<TWrite, TRead> channel\n    );\n\n    public static implicit operator ChannelWriter<TWrite>(\n        Channel<TWrite, TRead> channel\n    );\n}"
+                                        },
+                                        {
+                                            "type": "Task",
+                                            "namespace": "System.Threading.Tasks",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading.Tasks;\n\npublic class Task : IAsyncResult, IDisposable\n{\n    public static Task CompletedTask { get; }\n\n    public static Task<TResult> FromResult<TResult>(TResult result);\n\n    public static Task FromException(Exception exception);\n\n    public static Task<TResult> FromException<TResult>(Exception exception);\n\n    public static Task FromCanceled(CancellationToken cancellationToken);\n\n    public static Task<TResult> FromCanceled<TResult>(\n        CancellationToken cancellationToken\n    );\n\n    public static Task Delay(int millisecondsDelay);\n\n    public static Task Delay(TimeSpan delay);\n\n    public static Task Delay(\n        int millisecondsDelay,\n        CancellationToken cancellationToken\n    );\n    // … more overloads\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "ConcurrentQueue<T>",
+                                            "namespace": "System.Collections.Concurrent",
+                                            "language": "csharp",
+                                            "code": "namespace System.Collections.Concurrent;\n\npublic class ConcurrentQueue<T>\n    : IProducerConsumerCollection<T>,\n        IEnumerable<T>,\n        IEnumerable,\n        ICollection,\n        IReadOnlyCollection<T>\n{\n    public int Count { get; }\n    public bool IsEmpty { get; }\n\n    public void Enqueue(T item);\n\n    public bool TryDequeue(out T result);\n\n    public bool TryPeek(out T result);\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "BlockingCollection<T>",
+                                            "namespace": "System.Collections.Concurrent",
+                                            "language": "csharp",
+                                            "code": "namespace System.Collections.Concurrent;\n\npublic class BlockingCollection<T>\n    : IEnumerable<T>,\n        IEnumerable,\n        IReadOnlyCollection<T>,\n        ICollection,\n        IDisposable\n{\n    public BlockingCollection();\n\n    public BlockingCollection(IProducerConsumerCollection<T> collection);\n\n    public BlockingCollection(\n        IProducerConsumerCollection<T> collection,\n        int boundedCapacity\n    );\n\n    public BlockingCollection(int boundedCapacity);\n\n    public void Add(T item);\n\n    public void Add(T item, CancellationToken cancellationToken);\n\n    public T Take();\n\n    public T Take(CancellationToken cancellationToken);\n\n    public bool TryAdd(T item);\n\n    public bool TryAdd(T item, int millisecondsTimeout);\n\n    public bool TryAdd(\n        T item,\n        int millisecondsTimeout,\n        CancellationToken cancellationToken\n    );\n\n    public bool TryAdd(T item, TimeSpan timeout);\n\n    public bool TryTake(out T item);\n\n    public bool TryTake(out T item, int millisecondsTimeout);\n\n    public bool TryTake(\n        out T item,\n        int millisecondsTimeout,\n        CancellationToken cancellationToken\n    );\n\n    public bool TryTake(out T item, TimeSpan timeout);\n\n    // … other members\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -2557,6 +3079,18 @@
                                             "namespace": "System.Threading.Channels",
                                             "language": "csharp",
                                             "code": "namespace System.Threading.Channels;\n\npublic abstract class ChannelWriter<T>\n{\n    public virtual ValueTask WriteAsync(\n        T item,\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n\n    public abstract bool TryWrite(T item);\n    public abstract ValueTask<bool> WaitToWriteAsync(\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n\n    public void Complete(Exception? error = null);\n\n    public virtual bool TryComplete(Exception? error = null);\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "IAsyncEnumerable<T>",
+                                            "namespace": "System.Collections.Generic",
+                                            "language": "csharp",
+                                            "code": "namespace System.Collections.Generic;\n\npublic interface IAsyncEnumerable<out T>\n    where T : allows ref struct\n{\n    IAsyncEnumerator<T> GetAsyncEnumerator(\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n}"
+                                        },
+                                        {
+                                            "type": "ChannelClosedException",
+                                            "namespace": "System.Threading.Channels",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading.Channels;\n\npublic class ChannelClosedException : InvalidOperationException\n{\n    public ChannelClosedException();\n    public ChannelClosedException(Exception? innerException);\n    public ChannelClosedException(string? message);\n    // … more overloads\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -2686,6 +3220,18 @@
                                             "namespace": "System.Threading.Channels",
                                             "language": "csharp",
                                             "code": "namespace System.Threading.Channels;\n\npublic abstract class ChannelWriter<T>\n{\n    public virtual ValueTask WriteAsync(\n        T item,\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n\n    public abstract bool TryWrite(T item);\n    public abstract ValueTask<bool> WaitToWriteAsync(\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "ChannelReader<T>",
+                                            "namespace": "System.Threading.Channels",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading.Channels;\n\npublic abstract class ChannelReader<T>\n{\n    public virtual Task Completion { get; }\n\n    public virtual ValueTask<T> ReadAsync(\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n\n    public abstract bool TryRead(out T item);\n    public abstract ValueTask<bool> WaitToReadAsync(\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n\n    public virtual IAsyncEnumerable<T> ReadAllAsync(\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "CancellationToken",
+                                            "namespace": "System.Threading",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading;\n\npublic readonly struct CancellationToken : IEquatable<CancellationToken>\n{\n    public static CancellationToken None { get; }\n    public bool IsCancellationRequested { get; }\n    public bool CanBeCanceled { get; }\n\n    public void ThrowIfCancellationRequested();\n\n    public CancellationTokenRegistration Register(Action callback);\n\n    public CancellationTokenRegistration Register(\n        Action<object?, CancellationToken> callback,\n        object? state\n    );\n\n    public CancellationTokenRegistration Register(\n        Action<object?> callback,\n        object? state\n    );\n    // … more overloads\n\n    // … other members\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -2745,6 +3291,20 @@
                                     "title": "Fan-out with multiple consumers",
                                     "parentId": "14.4.3.1",
                                     "explanation": "A single channel can feed several consumers. Each item is delivered to **exactly one reader**: consumers compete for items, so the work is shared out.\n\nThis is the simplest way to process a queue with limited, controlled concurrency:\n\n1. Start N consumer tasks that all read from the same ChannelReader<T>.\n2. Await them together with Task.WhenAll to know when the whole batch is done.\n\nBecause each consumer awaits ReadAllAsync (or WaitToReadAsync), all of them exit cleanly when the writer completes and the channel drains.\n\nDo not set SingleReader = true if more than one consumer reads.\n\nThe number of consumers is your **degree of concurrency**:\n\n- **I/O-bound** work, such as calling an API: a handful of consumers keeps several requests in flight without overwhelming the remote service.\n- **CPU-bound** work: a number near Environment.ProcessorCount makes sense.\n\nShared state between consumers, such as a results list, still needs thread-safe access.\n\nSeveral consumers give up **ordering**. Items are taken in the order written, but they finish in whatever order their processing allows, so two updates for the same customer can be applied the wrong way round.\n\nIf order matters per key, create one channel per consumer and route each item by a hash of its key. Items with the same key go to the same consumer, and different keys still run in parallel.\n\nThe price is that one busy key can make one lane long while others sit idle.\n\n**Failure handling** is where hand-written fan-out usually breaks:\n\n- If one consumer throws, its task ends and the others carry on with less capacity.\n- Nothing is reported until WhenAll completes, which may be never in a long-running service.\n- When all consumers have died, the producer fills a bounded channel and hangs.\n\nCatch exceptions per item inside the loop, so that one bad message cannot kill a worker, and send failed items to a dead-letter store.\n\nReserve the loop's outer failure for real infrastructure problems, and let it cancel the whole group.\n\nCompare this with Parallel.ForEachAsync over reader.ReadAllAsync, which gives the same bounded concurrency in a few lines and stops everything on the first failure.\n\nExplicit consumers are worth it when each worker keeps its own state, such as a connection, or when workers have different roles.",
+                                    "declarations": [
+                                        {
+                                            "type": "ChannelReader<T>",
+                                            "namespace": "System.Threading.Channels",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading.Channels;\n\npublic abstract class ChannelReader<T>\n{\n    public virtual Task Completion { get; }\n\n    public virtual ValueTask<T> ReadAsync(\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n\n    public abstract bool TryRead(out T item);\n    public abstract ValueTask<bool> WaitToReadAsync(\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n\n    public virtual IAsyncEnumerable<T> ReadAllAsync(\n        CancellationToken cancellationToken = default(CancellationToken)\n    );\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "Task",
+                                            "namespace": "System.Threading.Tasks",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading.Tasks;\n\npublic class Task : IAsyncResult, IDisposable\n{\n    public static Task CompletedTask { get; }\n\n    public static Task<TResult> FromResult<TResult>(TResult result);\n\n    public static Task FromException(Exception exception);\n\n    public static Task<TResult> FromException<TResult>(Exception exception);\n\n    public static Task FromCanceled(CancellationToken cancellationToken);\n\n    public static Task<TResult> FromCanceled<TResult>(\n        CancellationToken cancellationToken\n    );\n\n    public static Task Delay(int millisecondsDelay);\n\n    public static Task Delay(TimeSpan delay);\n\n    public static Task Delay(\n        int millisecondsDelay,\n        CancellationToken cancellationToken\n    );\n    // … more overloads\n\n    // … other members\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Three workers share a queue of jobs",
@@ -2781,6 +3341,14 @@
                                     "title": "Chaining stages into a pipeline",
                                     "parentId": "14.4.3.1",
                                     "explanation": "Channels compose into **pipelines**: stage one reads from channel A and writes to channel B, stage two reads from B and writes to C, and so on.\n\nEach stage runs concurrently with the others, so while stage two processes item 1, stage one is already working on item 2.\n\nBounded channels between stages keep memory use in check and propagate back-pressure all the way up.\n\nA clean way to write a stage is a method that takes a ChannelReader<TIn> and returns a ChannelReader<TOut>. Inside, it:\n\n1. creates the output channel\n2. starts a task that reads the input and writes transformed items to the output\n3. completes the output when the input ends\n\nWrap the loop in try/catch/finally so that the output is always completed, with the exception if one occurred. Errors then flow downstream, and the final consumer sees them.\n\nThis style keeps each stage small and testable. You can vary the number of workers per stage independently: a slow stage gets several consumers while fast stages keep one.\n\nThe throughput of a pipeline is the throughput of its **slowest stage**. Adding workers elsewhere only fills the buffers in front of the bottleneck.\n\nMeasure the depth of each channel: the one that stays full is directly before the slow stage.\n\nScale that stage. More than one worker in a stage loses order for everything downstream, so restore it with sequence numbers if the output must match the input.\n\nWith several workers in a stage, completion needs a **coordinator**. No single worker may complete the output, because others may still be writing.\n\nStart the workers, await Task.WhenAll on them, and complete the output once, passing the exception if there was one.\n\nErrors have **two directions**:\n\n- **Downstream**: completing with an exception carries a failure forward.\n- **Upstream**: earlier stages keep producing into a channel that nobody reads and eventually block.\n\nShare one linked CancellationTokenSource across the pipeline and cancel it when any stage fails or the final consumer stops early.\n\nAlso keep the stage's task: a fire-and-forget loop that fails outside its try block leaves the pipeline silently stalled.\n\nSystem.Threading.Tasks.Dataflow offers blocks with built-in parallelism, ordering and completion propagation, and is worth considering once a pipeline branches, batches or joins.",
+                                    "declarations": [
+                                        {
+                                            "type": "Func<in T, out TResult>",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic delegate out TResult Func<in T, out TResult>(T arg) where T : allows ref struct where TResult : allows ref struct;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A three-stage text pipeline",
@@ -2830,6 +3398,20 @@
                                     "title": "A background work queue",
                                     "parentId": "14.4.3.2",
                                     "explanation": "A common ASP.NET Core requirement is to accept work in a request and process it later, outside the request.\n\nThe standard solution is a **background queue** with two parts:\n\n- a singleton service wrapping a bounded Channel<T>, which request handlers write to\n- a **BackgroundService** (a hosted service) that reads from it in a loop for the app's lifetime\n\nThe pattern solves the problems of fire-and-forget:\n\n- Work items are processed in order, with controlled concurrency.\n- Exceptions are caught and logged in one place, in the consumer loop.\n- Back-pressure protects the app if work arrives too fast, because writers wait (or are rejected with TryWrite).\n- On shutdown, the host signals the stopping token, the loop stops reading, and the app can finish or abandon the remaining items deliberately.\n\nThe example below shows the core of the pattern without the hosting framework, so it runs as a console program.\n\nIn a real app you would register the queue with AddSingleton and the processor with AddHostedService, and the host would provide the stoppingToken to ExecuteAsync.\n\nThe queue registration has to be a singleton, shared by the endpoints that write and the hosted service that reads.\n\nThe work item should be data, such as a record with ids, instead of a closure that captures request services.\n\nThe request scope is gone by the time the item runs, so the worker creates a scope per item with **CreateAsyncScope** and resolves what it needs there.\n\nThe worker loop needs its own error handling:\n\n- Since .NET 6, an unhandled exception from ExecuteAsync stops the host by default, so catch and log per item.\n- Since .NET 10, all of ExecuteAsync runs on a background thread. Before that, the code up to its first await ran during startup and could delay the whole application.\n\n**Plan the shutdown**:\n\n- ReadAllAsync with the stopping token stops at once and abandons what is still queued.\n- To drain, complete the writer in StopAsync and let the loop finish, inside the host's shutdown timeout.\n\nEven then a crash loses everything in memory. That is acceptable for work that can be recreated, such as cache refreshes or best-effort emails that a nightly job reconciles.\n\nFor anything a user was promised, store the job first, in a database table or a broker, and use the channel only to dispatch it.\n\nLibraries such as Hangfire or Quartz.NET add persistence, retries and scheduling. Running several instances also means each has its own queue.",
+                                    "declarations": [
+                                        {
+                                            "type": "Channel<TWrite, TRead>",
+                                            "namespace": "System.Threading.Channels",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading.Channels;\n\npublic abstract class Channel<TWrite, TRead>\n{\n    protected Channel();\n\n    public ChannelReader<TRead> Reader { get; protected set; }\n    public ChannelWriter<TWrite> Writer { get; protected set; }\n\n    public static implicit operator ChannelReader<TRead>(\n        Channel<TWrite, TRead> channel\n    );\n\n    public static implicit operator ChannelWriter<TWrite>(\n        Channel<TWrite, TRead> channel\n    );\n}"
+                                        },
+                                        {
+                                            "type": "BackgroundService",
+                                            "namespace": "Microsoft.Extensions.Hosting",
+                                            "language": "csharp",
+                                            "code": "namespace Microsoft.Extensions.Hosting;\n\npublic abstract class BackgroundService : IHostedService, IDisposable\n{\n    protected BackgroundService();\n\n    public virtual Task? ExecuteTask { get; }\n\n    public virtual void Dispose();\n\n    protected abstract Task ExecuteAsync(CancellationToken stoppingToken);\n\n    public virtual Task StartAsync(CancellationToken cancellationToken);\n\n    public virtual Task StopAsync(CancellationToken cancellationToken);\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "The shape of a channel-backed background queue",
@@ -2908,6 +3490,12 @@
                                             "namespace": "System.Threading",
                                             "language": "csharp",
                                             "code": "namespace System.Threading;\n\npublic class SynchronizationContext\n{\n    public static SynchronizationContext? Current { get; }\n\n    public virtual void Post(SendOrPostCallback d, object? state);\n\n    public virtual void Send(SendOrPostCallback d, object? state);\n\n    public static void SetSynchronizationContext(\n        SynchronizationContext? syncContext\n    );\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "Task",
+                                            "namespace": "System.Threading.Tasks",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading.Tasks;\n\npublic class Task : IAsyncResult, IDisposable\n{\n    public static Task CompletedTask { get; }\n\n    public static Task<TResult> FromResult<TResult>(TResult result);\n\n    public static Task FromException(Exception exception);\n\n    public static Task<TResult> FromException<TResult>(Exception exception);\n\n    public static Task FromCanceled(CancellationToken cancellationToken);\n\n    public static Task<TResult> FromCanceled<TResult>(\n        CancellationToken cancellationToken\n    );\n\n    public static Task Delay(int millisecondsDelay);\n\n    public static Task Delay(TimeSpan delay);\n\n    public static Task Delay(\n        int millisecondsDelay,\n        CancellationToken cancellationToken\n    );\n    // … more overloads\n\n    // … other members\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -2956,6 +3544,14 @@
                                     "title": "Environments with and without a context",
                                     "parentId": "14.5.1.1",
                                     "explanation": "Whether a context exists changes how your code behaves after await, so it helps to know the common environments.\n\nConsole applications, worker services and ASP.NET Core have **no SynchronizationContext**. After an await, continuations run on the thread pool, and two continuations from different operations can run in parallel.\n\nSome environments do have one:\n\n- **Blazor Server** has a context per circuit, which serializes access, and **Blazor** WebAssembly runs on a single thread.\n- **WinForms, WPF, WinUI and .NET MAUI** all have **UI contexts**.\n- **Classic ASP.NET** on .NET Framework (System.Web) had an AspNetSynchronizationContext that ensured one thread at a time per request.\n\nThat is gone in ASP.NET Core, which was designed context-free.\n\nThis matters when porting old code. Patterns that were safe there because of the context, such as mutating shared request state from parallel continuations, can become races in ASP.NET Core.\n\nConversely, the classic sync-over-async deadlock does not occur in ASP.NET Core, though blocking still harms scalability.\n\n**Library authors** do not know which environment will call them. That is the main reason ConfigureAwait(false) exists: it lets library code behave the same whether or not the caller has a context.\n\nThe difference explains code that works in one host and fails in another.\n\nA method that updates a field without a lock may be safe in a WPF app, where continuations take turns on one thread, and racy in a web service, where two continuations can run at the same instant.\n\nShared mutable state should be protected by design rather than by the host's accidental serialization.\n\nIt also explains test behaviour. A deadlock that appears in a desktop app may not reproduce in a unit test whose framework installs no context, or a different one.\n\nxUnit, NUnit and MSTest differ here, and versions differ too, so do not infer production behaviour from a test unless the test installs the context it cares about.\n\nBlazor is worth a separate mention:\n\n- A Blazor Server circuit has a context that runs one callback at a time, so blocking on a task there can freeze the circuit. Updates from background events must go through InvokeAsync.\n- Blazor WebAssembly runs on a single browser thread, where blocking cannot work at all.\n\nCode migrated from classic ASP.NET to ASP.NET Core loses the request context: deadlocks from .Result become less likely, but the thread cost remains.\n\nHttpContext.Current has no equivalent that flows implicitly. Use IHttpContextAccessor, or better, pass the values you need as parameters.",
+                                    "declarations": [
+                                        {
+                                            "type": "List<T>",
+                                            "namespace": "System.Collections.Generic",
+                                            "language": "csharp",
+                                            "code": "namespace System.Collections.Generic;\n\npublic class List<T>\n    : ICollection<T>,\n        IEnumerable<T>,\n        IEnumerable,\n        IList<T>,\n        IReadOnlyCollection<T>,\n        IReadOnlyList<T>,\n        ICollection,\n        IList\n{\n    public bool Contains(T item);\n\n    public int IndexOf(T item);\n\n    public int IndexOf(T item, int index);\n\n    public int IndexOf(T item, int index, int count);\n\n    public T? Find(Predicate<T> match);\n\n    public int FindIndex(int startIndex, int count, Predicate<T> match);\n\n    public int FindIndex(int startIndex, Predicate<T> match);\n\n    public int FindIndex(Predicate<T> match);\n\n    public List<T> FindAll(Predicate<T> match);\n\n    public bool Exists(Predicate<T> match);\n\n    public int BinarySearch(\n        int index,\n        int count,\n        T item,\n        IComparer<T>? comparer\n    );\n\n    public int BinarySearch(T item);\n\n    public int BinarySearch(T item, IComparer<T>? comparer);\n\n    // … other members\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Parallel continuations without a context",
@@ -3089,6 +3685,12 @@
                                             "namespace": "System.Threading.Tasks",
                                             "language": "csharp",
                                             "code": "namespace System.Threading.Tasks;\n\n[Flags]\npublic enum ConfigureAwaitOptions\n{\n    None = 0,\n    ContinueOnCapturedContext = 1,\n    SuppressThrowing = 2,\n    ForceYielding = 4,\n}"
+                                        },
+                                        {
+                                            "type": "ArgumentOutOfRangeException",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic class ArgumentOutOfRangeException : ArgumentException\n{\n    public static void ThrowIfNegative<T>(T value, string? paramName = null)\n        where T : INumberBase<T>;\n\n    public static void ThrowIfNegativeOrZero<T>(\n        T value,\n        string? paramName = null\n    )\n        where T : INumberBase<T>;\n\n    public static void ThrowIfGreaterThan<T>(\n        T value,\n        T other,\n        string? paramName = null\n    )\n        where T : IComparable<T>;\n\n    public static void ThrowIfLessThan<T>(\n        T value,\n        T other,\n        string? paramName = null\n    )\n        where T : IComparable<T>;\n\n    // … other members\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -3158,6 +3760,14 @@
                                     "title": "How .Result deadlocks under a context",
                                     "parentId": "14.5.3.1",
                                     "explanation": "The best-known async bug looks innocent:\n\n1. A UI event handler (or classic ASP.NET action) calls var data = GetDataAsync().Result;.\n2. Inside GetDataAsync, an await captures the UI context.\n3. Then the UI thread blocks on .Result, waiting for the task.\n4. When the awaited I/O finishes, its continuation is posted to the UI context, but the UI thread is blocked, so the continuation can never run.\n5. The task never completes, and .Result never returns.\n\nNeither side can proceed: a **deadlock**.\n\n**Three ingredients** are required:\n\n- a single-threaded synchronization context\n- a thread in that context blocking on a task\n- that task needing the same context to complete\n\nRemove any one and the deadlock disappears. That is why it does not happen in console apps or ASP.NET Core (no such context), and why ConfigureAwait(false) inside the library avoids it.\n\nThe correct fix is not ConfigureAwait(false) in your own code but **not blocking at all**: make the event handler async and await.\n\nConfigureAwait(false) in libraries is a defense, not a license to block.\n\nThe recognizable symptom is a hang with no CPU use and no exception, often only in one environment.\n\nA dump shows the context's thread inside Task.Wait or GetResultCore, and no other thread working on the request.\n\nThe continuation is not blocked anywhere; it is a delegate in the context's queue. That is why looking only at thread stacks can be misleading, and why the debugger's view of pending tasks helps.\n\nIt is also **intermittent**. If the awaited operation completes synchronously, for example from a cache, no continuation is posted and the blocking call returns normally.\n\nThe code passes in development with a warm cache and hangs in production on the first miss.\n\nAny review finding of .Result on a UI thread or in classic ASP.NET should be treated as a bug even if it has never hung.\n\nThe fixes are not equal:\n\n- Making the caller async removes the cause.\n- ConfigureAwait(false) in the library works only if every await on the path has it, including those in third-party code.\n- Task.Run(() => GetDataAsync()).GetAwaiter().GetResult() avoids the deadlock by starting without a context, but it blocks two threads' worth of capacity, and the code inside can no longer touch context-bound things.\n\nA similar deadlock exists without any context: blocking while holding a SemaphoreSlim that the continuation needs, or waiting on a single-threaded scheduler from its own thread.",
+                                    "declarations": [
+                                        {
+                                            "type": "Task<TResult>",
+                                            "namespace": "System.Threading.Tasks",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading.Tasks;\n\npublic class Task<TResult> : Task\n{\n    public TResult Result { get; }\n\n    public TaskAwaiter<TResult> GetAwaiter();\n\n    // … other members\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Reproducing and fixing the deadlock with a single-threaded context",
@@ -3204,6 +3814,26 @@
                                     "title": "When you truly must block",
                                     "parentId": "14.5.3.1",
                                     "explanation": "Sometimes blocking cannot be avoided:\n\n- an interface you don't own requires a synchronous method\n- a static constructor needs data\n- a legacy framework calls you synchronously\n\nBefore blocking, **check for alternatives**:\n\n- Many libraries offer synchronous APIs alongside async ones (File.ReadAllText, HttpClient.Send since .NET 5).\n- Lazy initialization with **Lazy<Task<T>>** lets you start loading early and await later.\n- An async factory method can replace an async constructor.\n\nIf you must block, block in the safest possible way:\n\n- Use **GetAwaiter().GetResult()** rather than .Result or .Wait() so you get the original exception rather than an AggregateException.\n- If there may be a single-threaded context, ensure the async code doesn't need it: the library uses ConfigureAwait(false), or you run the call with Task.Run, which starts it on the pool without the context.\n- Never block inside a thread-pool callback in a hot path, because each blocked pool thread reduces capacity.\n\nTreat each such call as technical debt. Leave a comment saying why it exists, and remove it when the calling API can become async.\n\nKnow what each blocking form does:\n\n- Wait and Result throw AggregateException; GetAwaiter().GetResult() throws the original exception.\n- The GetAwaiter form accepts no timeout or cancellation token. If the caller needs to give up, use Wait with a token or timeout, and remember that the operation continues afterwards.\n- Blocking on a ValueTask that has not completed is not supported; convert it with AsTask first.\n\nLazy<Task<T>> has a sharp edge: it caches the task, including a failed one. A transient error at first use then repeats for the life of the process.\n\nRecreate the Lazy when the task faults, or use a cache that only stores successful results. Also remember that the factory runs on the thread that first reads Value, up to its first incomplete await.\n\n**Static constructors** are a particularly bad place to block. The runtime holds a lock while a type is being initialized, so if the asynchronous work touches that type from another thread, both wait forever.\n\nLoad such data at startup instead, in an async entry point or an IHostedService, and hand it to the type afterwards.\n\nFor synchronous library calls, HttpClient.Send exists but works only with HTTP/1.x, and many APIs have no synchronous form at all.\n\nWhen you offer your own synchronous method, implement it with real synchronous I/O, not by blocking on the asynchronous one.",
+                                    "declarations": [
+                                        {
+                                            "type": "HttpClient",
+                                            "namespace": "System.Net.Http",
+                                            "language": "csharp",
+                                            "code": "namespace System.Net.Http;\n\npublic class HttpClient : HttpMessageInvoker\n{\n    public HttpClient();\n\n    public HttpClient(HttpMessageHandler handler);\n\n    public HttpClient(HttpMessageHandler handler, bool disposeHandler);\n\n    public Uri? BaseAddress { get; set; }\n    public TimeSpan Timeout { get; set; }\n\n    public Task<HttpResponseMessage> GetAsync(string? requestUri);\n\n    public Task<HttpResponseMessage> GetAsync(Uri? requestUri);\n\n    public Task<HttpResponseMessage> GetAsync(\n        string? requestUri,\n        HttpCompletionOption completionOption\n    );\n    // … more overloads\n    public Task<HttpResponseMessage> PostAsync(\n        string? requestUri,\n        HttpContent? content\n    );\n\n    public Task<HttpResponseMessage> PostAsync(\n        string? requestUri,\n        HttpContent? content,\n        CancellationToken cancellationToken\n    );\n\n    public Task<HttpResponseMessage> PostAsync(\n        Uri? requestUri,\n        HttpContent? content\n    );\n\n    public Task<HttpResponseMessage> PostAsync(\n        Uri? requestUri,\n        HttpContent? content,\n        CancellationToken cancellationToken\n    );\n\n    public Task<HttpResponseMessage> SendAsync(HttpRequestMessage request);\n\n    public Task<HttpResponseMessage> SendAsync(\n        HttpRequestMessage request,\n        HttpCompletionOption completionOption\n    );\n\n    public Task<HttpResponseMessage> SendAsync(\n        HttpRequestMessage request,\n        HttpCompletionOption completionOption,\n        CancellationToken cancellationToken\n    );\n\n    public override Task<HttpResponseMessage> SendAsync(\n        HttpRequestMessage request,\n        CancellationToken cancellationToken\n    );\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "AggregateException",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic class AggregateException : Exception\n{\n    public ReadOnlyCollection<Exception> InnerExceptions { get; }\n\n    public AggregateException Flatten();\n\n    public void Handle(Func<Exception, bool> predicate);\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "Lazy<T>",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic class Lazy<T>\n{\n    public Lazy();\n    public Lazy(bool isThreadSafe);\n    public Lazy(Func<T> valueFactory);\n    // … more overloads\n\n    public bool IsValueCreated { get; }\n    public T Value { get; }\n\n    public override string? ToString();\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Lazy<Task<T>>: start once, await anywhere",
@@ -3284,6 +3914,36 @@
                                             "namespace": "System.Threading",
                                             "language": "csharp",
                                             "code": "namespace System.Threading;\n\npublic sealed class ExecutionContext : IDisposable, ISerializable\n{\n    public static ExecutionContext? Capture();\n\n    public static void Run(\n        ExecutionContext executionContext,\n        ContextCallback callback,\n        object? state\n    );\n\n    public static AsyncFlowControl SuppressFlow();\n\n    public static void RestoreFlow();\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "Task",
+                                            "namespace": "System.Threading.Tasks",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading.Tasks;\n\npublic class Task : IAsyncResult, IDisposable\n{\n    public static Task CompletedTask { get; }\n\n    public static Task<TResult> FromResult<TResult>(TResult result);\n\n    public static Task FromException(Exception exception);\n\n    public static Task<TResult> FromException<TResult>(Exception exception);\n\n    public static Task FromCanceled(CancellationToken cancellationToken);\n\n    public static Task<TResult> FromCanceled<TResult>(\n        CancellationToken cancellationToken\n    );\n\n    public static Task Delay(int millisecondsDelay);\n\n    public static Task Delay(TimeSpan delay);\n\n    public static Task Delay(\n        int millisecondsDelay,\n        CancellationToken cancellationToken\n    );\n    // … more overloads\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "Activity",
+                                            "namespace": "System.Diagnostics",
+                                            "language": "csharp",
+                                            "code": "namespace System.Diagnostics;\n\npublic class Activity : IDisposable\n{\n    public static Activity? Current { get; set; }\n    public ActivityTraceId TraceId { get; }\n    public ActivitySpanId SpanId { get; }\n\n    public Activity SetTag(string key, object? value);\n\n    public Activity SetStatus(\n        ActivityStatusCode code,\n        string? description = null\n    );\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "Capture",
+                                            "namespace": "System.Text.RegularExpressions",
+                                            "language": "csharp",
+                                            "code": "namespace System.Text.RegularExpressions;\n\npublic class Capture\n{\n    public string Value { get; }\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "SynchronizationContext",
+                                            "namespace": "System.Threading",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading;\n\npublic class SynchronizationContext\n{\n    public static SynchronizationContext? Current { get; }\n\n    public virtual void Post(SendOrPostCallback d, object? state);\n\n    public virtual void Send(SendOrPostCallback d, object? state);\n\n    public static void SetSynchronizationContext(\n        SynchronizationContext? syncContext\n    );\n\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "ThreadPool",
+                                            "namespace": "System.Threading",
+                                            "language": "csharp",
+                                            "code": "namespace System.Threading;\n\npublic static class ThreadPool\n{\n    public static bool QueueUserWorkItem(WaitCallback callBack);\n\n    public static bool QueueUserWorkItem(WaitCallback callBack, object? state);\n\n    public static bool QueueUserWorkItem<TState>(\n        Action<TState> callBack,\n        TState state,\n        bool preferLocal\n    );\n\n    public static bool UnsafeQueueUserWorkItem(\n        IThreadPoolWorkItem callBack,\n        bool preferLocal\n    );\n\n    public static bool UnsafeQueueUserWorkItem(\n        WaitCallback callBack,\n        object? state\n    );\n\n    public static bool UnsafeQueueUserWorkItem<TState>(\n        Action<TState> callBack,\n        TState state,\n        bool preferLocal\n    );\n\n    // … other members\n}"
                                         }
                                     ],
                                     "codeExamples": [

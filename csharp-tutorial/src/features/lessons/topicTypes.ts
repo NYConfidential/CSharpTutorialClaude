@@ -157,7 +157,7 @@ function bareName(name: string, namespace?: string): string {
     return short.replace(/<.*>$/, "");
 }
 
-/** The declared type a bold run of prose names, if any; a generic type before a plain one of the same name. */
+/** The declared type a name in prose stands for, if any; a generic type before a plain one of the same name. */
 export function typeNamed(text: string, declarations: TypeDeclaration[]): TypeDeclaration | undefined {
     const named = declarations.filter((d) => bareName(text, d.namespace) === bareName(d.type));
     return named.find((d) => d.type === text) ?? named.find((d) => d.type.includes("<")) ?? named[0];

@@ -29,6 +29,14 @@
                                     "title": "Shape Over Name",
                                     "parentId": "9.1.1.1",
                                     "explanation": "TypeScript compares types by their **members**, not by their names.\n\nA value of type B is assignable to type A when B has every property A requires, with compatible types. Where the two were declared, and whether they share a name or an extends clause, does not matter.\n\nThis is **structural typing**. It follows from the language's job: it describes JavaScript, where code routinely passes object literals and duck-typed values that never declare which interface they satisfy.\n\nThe practical rule is that **extra members are fine**.\n\nA function that asks for { id: string } accepts a User, a Product or a database row, because each can do everything the function needs. This is what lets React components accept a richer object than their props mention, and lets you write a test double without building the whole class it replaces.\n\nThe same rule has sharp edges.\n\n- Two types that mean different things but have the same shape are one type to the checker, such as a UserId and an OrderId that are both strings.\n- An empty interface matches every object, and even primitives, because nothing is required of them.\n\nClasses follow the same rule with one exception.\n\n- **Private and protected members** make a class nominal: a type is compatible only if its private member comes from the same declaration.\n- So two classes with identical public and private fields are not interchangeable.\n- A second copy of a library in node_modules can produce the puzzling message that types have separate declarations of a private property.\n\n**Functions** compare structurally too.\n\n- A callback that declares fewer parameters is assignable where more are expected, which is why items.map(item => item.id) is legal although map passes three arguments.\n- A return type of void in a function type means the caller ignores the result, so a function that returns a value still fits.\n\nIn review, ask what an API really depends on and type exactly that. Narrow parameter types make functions reusable and tests cheap.\n\nWhere identity matters, such as ids, sanitised strings or units, structural typing will not protect you, and you need a brand or a class with a private field.",
+                                    "declarations": [
+                                        {
+                                            "type": "Record<K, T>",
+                                            "namespace": "lib.es5.d.ts",
+                                            "language": "typescript",
+                                            "code": "type Record<K extends keyof any, T> = {\n    [P in K]: T;\n};"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Extra members are accepted",
@@ -227,6 +235,14 @@
                                     "title": "Method and Function Parameter Checks",
                                     "parentId": "9.1.1.2",
                                     "explanation": "Under **strictFunctionTypes**, part of strict, function type parameters are checked contravariantly.\n\nThere is one deliberate exception: a member written with **method syntax** is still checked bivariantly.\n\n- interface A { handle(event: Dog): void } also accepts the unsafe direction.\n- interface B { handle: (event: Dog) => void } accepts only the safe one.\n\nThe two look like the same declaration and are not.\n\nThe reason is compatibility with the standard library and the DOM.\n\nArray<Dog> has methods such as push(item: Dog) and indexOf(item: Dog). If those parameters were checked strictly, Array<Dog> would no longer be assignable to Array<Animal>, which would break enormous amounts of code.\n\nMethod bivariance keeps the covariance of arrays and many other built-in shapes, at the price of soundness.\n\nThe consequence for your own types is a design choice.\n\n- For a callback that receives values, prefer the **property form** with an arrow type. You get the strict check.\n- Keep **method syntax** for members that behave like class methods, or when you knowingly need the loose check.\n\nReact does the latter in its event handler types, so a handler annotated with a more specific event or element is accepted.\n\nThat is convenient and it is also why a wrong element annotation in an onClick handler can go unnoticed.\n\nThe @typescript-eslint rule method-signature-style enforces the property form where you want it.\n\nParameter **count** is checked separately from parameter types.\n\n- A function with fewer parameters is assignable to a type with more, because JavaScript ignores extra arguments.\n- A function that requires more parameters than the type provides is rejected.\n- Optional parameters are compared loosely in both directions, so a callback that declares an optional second argument will accept whatever the caller happens to pass there.\n\nThe classic bug is [\"1\", \"2\", \"3\"].map(parseInt). It type checks, but map supplies an index as parseInt's radix.\n\nWhen reviewing a shared component library, look at how callback props are declared. It decides whether a consumer's mistake fails the build or fails in production.",
+                                    "declarations": [
+                                        {
+                                            "type": "Array<T>",
+                                            "namespace": "lib.es5.d.ts",
+                                            "language": "typescript",
+                                            "code": "interface Array<T> {\n    length: number;\n    push(...items: T[]): number;\n    concat(...items: (T | ConcatArray<T>)[]): T[];\n    slice(start?: number, end?: number): T[];\n    splice(start: number, deleteCount?: number): T[];\n    sort(compareFn?: (a: T, b: T) => number): this;\n    reverse(): T[];\n    map<U>(\n        callbackfn: (\n            value: T,\n            index: number,\n            array: T[],\n        ) => U,\n        thisArg?: any,\n    ): U[];\n    filter(\n        predicate: (\n            value: T,\n            index: number,\n            array: T[],\n        ) => unknown,\n        thisArg?: any,\n    ): T[];\n    // … more overloads\n    // … other members\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Method syntax against property syntax",
@@ -758,6 +774,12 @@
                                             "namespace": "lib.es5.d.ts",
                                             "language": "typescript",
                                             "code": "// Built into the compiler.\ntype NoInfer<T> = intrinsic;"
+                                        },
+                                        {
+                                            "type": "create",
+                                            "namespace": "zustand",
+                                            "language": "typescript",
+                                            "code": "const create: Create;\n\ntype Create = {\n    <T, Mos extends [StoreMutatorIdentifier, unknown][] = []>(\n        initializer: StateCreator<T, [], Mos>,\n    ): UseBoundStore<Mutate<StoreApi<T>, Mos>>;\n\n    // … more overloads\n};\n\ntype UseBoundStore<S extends ReadonlyStoreApi<unknown>> = {\n    (): ExtractState<S>;\n    <U>(selector: (state: ExtractState<S>) => U): U;\n} & S;"
                                         }
                                     ],
                                     "codeExamples": [
@@ -1006,6 +1028,14 @@
                                     "title": "Naming and Flattening Types",
                                     "parentId": "9.2.2.2",
                                     "explanation": "The type a developer hovers over is **part of your API**.\n\nAn intersection of five helpers shows up as Omit<A, \"x\"> & Pick<B, \"y\"> & { z: string }, and an error message quotes the whole thing.\n\nTwo habits fix most of it: **name** the types that matter and **flatten** the ones that are computed.\n\nNaming helps people and the compiler.\n\n- An interface or a named alias appears by name in errors and in generated declarations, instead of being printed out in full.\n- The TypeScript performance guide recommends naming a complex conditional return type: a named alias can be cached, whereas an anonymous conditional return type is recomputed at each use.\n- Explicit return types on exported functions have the same effect and keep .d.ts output stable.\n\nFlattening is a small idiom: type **Prettify**<T> = { [K in keyof T]: T[K] } & {}.\n\n- It maps the intersection into a single object type, so hovers show the fields.\n- It costs a mapped type per use, so apply it at the public edge.\n- It drops call signatures, so it is for plain data only.\n\nFor composing object shapes, prefer **interface extends** over long intersections. Interfaces:\n\n- create a single flat type\n- report conflicting properties where they occur\n- display better and have their relationships cached\n\nType aliases remain the right tool for unions, tuples and computed types.\n\nName types after the **domain**, not the construction.\n\nUserDraft says what it is, PartialUserWithoutId describes how it was built and becomes wrong the day the recipe changes. Export the types that callers need to mention, such as props and results, and keep intermediate helpers private so you can rewrite them.",
+                                    "declarations": [
+                                        {
+                                            "type": "Pick<T, K>",
+                                            "namespace": "lib.es5.d.ts",
+                                            "language": "typescript",
+                                            "code": "type Pick<T, K extends keyof T> = {\n    [P in K]: T[P];\n};"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Flattening at the public edge",

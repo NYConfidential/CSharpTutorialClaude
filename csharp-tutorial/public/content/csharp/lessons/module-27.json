@@ -97,6 +97,24 @@
                                             "namespace": "System.Diagnostics.Metrics",
                                             "language": "csharp",
                                             "code": "namespace System.Diagnostics.Metrics;\n\npublic sealed class Histogram<T> : Instrument<T>\n    where T : struct\n{\n    public void Record(T value);\n\n    public void Record(T value, KeyValuePair<string, object?> tag);\n\n    public void Record(T value, in TagList tagList);\n    // … more overloads\n}"
+                                        },
+                                        {
+                                            "type": "Gauge<T>",
+                                            "namespace": "System.Diagnostics.Metrics",
+                                            "language": "csharp",
+                                            "code": "namespace System.Diagnostics.Metrics;\n\npublic sealed class Gauge<T> : Instrument<T>\n    where T : struct\n{\n    public void Record(T value);\n    public void Record(T value, KeyValuePair<string, object?> tag);\n    public void Record(T value, KeyValuePair<string, object?> tag1, KeyValuePair<string, object?> tag2);\n    // … more overloads\n}"
+                                        },
+                                        {
+                                            "type": "UpDownCounter<T>",
+                                            "namespace": "System.Diagnostics.Metrics",
+                                            "language": "csharp",
+                                            "code": "namespace System.Diagnostics.Metrics;\n\npublic sealed class UpDownCounter<T> : Instrument<T>\n    where T : struct\n{\n    public void Add(T delta);\n    public void Add(T delta, KeyValuePair<string, object?> tag);\n    public void Add(T delta, KeyValuePair<string, object?> tag1, KeyValuePair<string, object?> tag2);\n    // … more overloads\n}"
+                                        },
+                                        {
+                                            "type": "IMeterFactory",
+                                            "namespace": "System.Diagnostics.Metrics",
+                                            "language": "csharp",
+                                            "code": "namespace System.Diagnostics.Metrics;\n\npublic interface IMeterFactory : IDisposable\n{\n    Meter Create(MeterOptions options);\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -187,6 +205,14 @@
                                     "title": "OpenTelemetry Export",
                                     "parentId": "27.1.1.2",
                                     "explanation": "**OpenTelemetry** is the vendor-neutral layer that collects what your code publishes through ILogger, Meter and ActivitySource and sends it somewhere.\n\n.NET uses its own APIs for instrumentation, so OpenTelemetry mostly configures:\n\n- which meters and sources to subscribe to\n- which automatic instrumentation to add\n- how to sample\n- which exporter to use\n\nThe usual exporter speaks **OTLP**, the OpenTelemetry protocol, over gRPC or HTTP. Point it at a **collector** rather than straight at a vendor when you can. A collector:\n\n- batches, retries, filters and redacts in one place\n- can do **tail sampling** (deciding after seeing the whole trace, so errors are kept)\n- lets you change backend without redeploying services\n\nConfigure it through the standard environment variables such as OTEL_EXPORTER_OTLP_ENDPOINT, OTEL_SERVICE_NAME and OTEL_RESOURCE_ATTRIBUTES. The same build can then run on a laptop with the Aspire dashboard and in production with a collector.\n\n**Resource attributes** such as service name, version and environment are what let you compare a new release with the old one, so set them deliberately.\n\nThe failure that catches teams is **silence**. A meter or ActivitySource that you forgot to register with AddMeter or AddSource is simply not collected, with no error.\n\nAn unreachable endpoint does not crash the app either: exporters work in the background and drop data when their queue fills. That is the right behaviour, since telemetry must not take down the service, but it means you should verify export in each environment and watch the collector itself.\n\nOn shutdown, let the host dispose the providers so buffered data is flushed, which short-lived jobs often miss.\n\n**Sampling** is the other decision. Head sampling is cheap and chosen at the root, and downstream services should honour the parent's decision so traces are not full of holes. It cannot know which traces will fail.\n\nASP.NET Core instrumentation belongs to the Web API tutorial; the pipeline below is the same for a worker service.",
+                                    "declarations": [
+                                        {
+                                            "type": "ILogger",
+                                            "namespace": "Microsoft.Extensions.Logging",
+                                            "language": "csharp",
+                                            "code": "namespace Microsoft.Extensions.Logging;\n\npublic interface ILogger\n{\n    IDisposable? BeginScope<TState>(TState state)\n        where TState : notnull;\n    bool IsEnabled(LogLevel logLevel);\n    void Log<TState>(\n        LogLevel logLevel,\n        EventId eventId,\n        TState state,\n        Exception? exception,\n        Func<TState, Exception?, string> formatter\n    );\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A worker service exporting over OTLP",
@@ -563,6 +589,14 @@
                                     "title": "Configuration and Limits",
                                     "parentId": "27.2.2.1",
                                     "explanation": "One image should run in every environment, so **configuration arrives from outside**: environment variables, mounted files and secret stores.\n\nIn .NET configuration, a double underscore in an environment variable name maps to a section separator, so Billing__Retries overrides Billing:Retries.\n\nEnvironment variables are fixed for the life of the process. Mounted ConfigMap files can change while it runs, and only code that reads through reloadable options notices. Options and secrets handling are covered in the earlier configuration modules.\n\n**Limits** are where containers surprise people. A **memory limit** is enforced by the kernel: exceed it and the process is killed with no exception and no chance to log.\n\nThe .NET GC reads the limit and by default caps the managed heap at 75 percent of it (with a 20 MB minimum), leaving room for stacks, JIT code and native allocations. If native memory is large, lower the percentage with DOTNET_GCHeapHardLimitPercent.\n\nNote that environment variable values for these GC settings are read as **hexadecimal**, so 0x3C or 3C means 60.\n\nA **CPU limit** is different: exceeding it throttles rather than kills.\n\n- The runtime derives Environment.ProcessorCount from the limit, which sizes the thread pool and the number of server GC heaps.\n- A limit of one core on a 64-core node therefore changes behaviour.\n- Very low limits show up as latency spikes, because the process is paused for the rest of each scheduling period.\n\nDATAS, on by default since .NET 9, makes server GC adapt its heap count to the live data size, which suits small containers.\n\nIn Kubernetes, **requests** decide where a pod is placed and **limits** cap what it may use. Setting memory request equal to limit avoids nodes promising more memory than they have.\n\nWhether to set a CPU limit at all is a genuine trade-off between predictable neighbours and unused capacity. Decide from load tests of the real container, not from a developer laptop.",
+                                    "declarations": [
+                                        {
+                                            "type": "GC",
+                                            "namespace": "System",
+                                            "language": "csharp",
+                                            "code": "namespace System;\n\npublic static class GC\n{\n    public static int MaxGeneration { get; }\n\n    public static void Collect();\n\n    public static void Collect(int generation);\n\n    public static void Collect(int generation, GCCollectionMode mode);\n    // … more overloads\n    public static int GetGeneration(object obj);\n\n    public static int GetGeneration(WeakReference wo);\n\n    public static int CollectionCount(int generation);\n\n    public static long GetTotalMemory(bool forceFullCollection);\n\n    // … other members\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "What the runtime sees",
@@ -1182,6 +1216,20 @@
                                     "title": "What Does Not Carry Over",
                                     "parentId": "27.4.2.1",
                                     "explanation": "Moving from .NET Framework is a **port**, not a version upgrade, because .NET is a different runtime and some technologies were intentionally left behind. Find these first: they decide the cost, and no amount of retargeting fixes them.\n\n- **Application domains** cannot be created; AppDomain.CreateDomain throws PlatformNotSupportedException. Isolate with separate processes or containers, and use AssemblyLoadContext to load and unload plug-ins.\n- **Remoting** is gone, and so are delegate BeginInvoke and EndInvoke, which fail at run time, not at compile time. Replace them with tasks, and cross-process calls with HTTP, gRPC or pipes.\n- **Code Access Security** and security transparency are not security boundaries any more; rely on the operating system and containers.\n- **COM+** (System.EnterpriseServices), **Windows Workflow Foundation** and XSLT script blocks are unavailable. There are community projects, CoreWF for workflows and CoreWCF for hosting WCF services.\n\nBeyond that list, whole **application models** differ:\n\n- ASP.NET Web Forms has no equivalent in ASP.NET Core and needs a rewrite of the UI.\n- MVC and Web API move to ASP.NET Core with real changes to startup, configuration and the request pipeline, and HttpContext.Current no longer exists.\n- web.config application settings give way to the configuration system.\n- Windows Forms and WPF do run on modern .NET, on Windows only.\n\n**BinaryFormatter** is the trap hiding in data: the implementation was removed in .NET 9 because it cannot be made safe, so anything stored with it needs a migration plan.\n\nBehaviour also shifts quietly. Culture comparison uses ICU instead of Windows NLS, the default Encoding is UTF-8, and code pages need a provider.\n\n**Inventory dependencies** early. A third-party library with no .NET version can block everything. The Microsoft.Windows.Compatibility package brings back many Windows APIs, but code that uses it stays tied to Windows.",
+                                    "declarations": [
+                                        {
+                                            "type": "BinaryFormatter",
+                                            "namespace": "System.Runtime.Serialization.Formatters.Binary",
+                                            "language": "csharp",
+                                            "code": "namespace System.Runtime.Serialization.Formatters.Binary;\n\npublic sealed class BinaryFormatter : IFormatter\n{\n    public BinaryFormatter();\n    public BinaryFormatter(ISurrogateSelector? selector, StreamingContext context);\n\n    public object Deserialize(Stream serializationStream);\n\n    public void Serialize(Stream serializationStream, object graph);\n\n    public FormatterAssemblyStyle AssemblyFormat { get; set; }\n    public SerializationBinder? Binder { get; set; }\n    public StreamingContext Context { get; set; }\n    public TypeFilterLevel FilterLevel { get; set; }\n    public ISurrogateSelector? SurrogateSelector { get; set; }\n    public FormatterTypeStyle TypeFormat { get; set; }\n}"
+                                        },
+                                        {
+                                            "type": "HttpContext",
+                                            "namespace": "Microsoft.AspNetCore.Http",
+                                            "language": "csharp",
+                                            "code": "namespace Microsoft.AspNetCore.Http;\n\npublic abstract class HttpContext\n{\n    protected HttpContext();\n\n    public abstract void Abort();\n\n    public abstract IFeatureCollection Features { get; }\n    public abstract HttpRequest Request { get; }\n    public abstract HttpResponse Response { get; }\n    public abstract ConnectionInfo Connection { get; }\n    public abstract WebSocketManager WebSockets { get; }\n    public abstract ClaimsPrincipal User { get; set; }\n    public abstract IDictionary<object, object?> Items { get; set; }\n    public abstract IServiceProvider RequestServices { get; set; }\n\n    // … other members\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Replacing a delegate BeginInvoke",

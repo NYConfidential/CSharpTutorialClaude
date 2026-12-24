@@ -469,6 +469,14 @@
                                     "title": "String Literal Variants",
                                     "parentId": "2.1.3.1",
                                     "explanation": "A prop typed as string accepts any text. The component must then decide what to do with 'primray' at run time, usually by silently doing nothing.\n\nA **union of string literals**, such as 'primary' | 'danger', moves that decision to the compiler:\n\n- callers get completion\n- a typo fails the build\n- renaming a variant shows every call site that must change\n\nThe usual design question is **where the list lives**.\n\n- If the component needs the values at run time (to look up a class, render a picker or validate input), declare an object or array **as const** and derive the type with keyof typeof or (typeof list)[number]. There is then one source of truth.\n- If you only need the type, a plain union is shorter and reads better in editor hovers.\n- To check the list against a union you already have, such as one generated from an API schema, use **satisfies** Record<Tone, string>. A missing or extra key is an error, and values keep their narrow types.\n\nThe sharp edge is **widening**. In const props = { tone: 'info', text: 'Hi' }, tone has type string, so spreading props into the component fails even though the value is valid. Fix it where the value is created, with satisfies, an annotation or as const, not with an assertion at the call site.\n\nTypes also **stop at the boundary** of your program. A tone read from a URL, a CMS or local storage is only a string, and tones[value] can be undefined. Narrow it with a type guard such as value in tones (or **Object.hasOwn**, which ignores inherited keys like toString) and choose a fallback.\n\nIn a shared design system, removing a member is a **breaking change** for consumers. Adding one is not for callers, though it can break a consumer that switches exhaustively over your exported type.",
+                                    "declarations": [
+                                        {
+                                            "type": "Record<K, T>",
+                                            "namespace": "lib.es5.d.ts",
+                                            "language": "typescript",
+                                            "code": "type Record<K extends keyof any, T> = {\n    [P in K]: T;\n};"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "One list for types and values",
@@ -506,6 +514,14 @@
                                     "title": "Mutually Exclusive Props",
                                     "parentId": "2.1.3.1",
                                     "explanation": "Optional props describe each field on its own. So href?: string and onPress?: () => void allow four combinations, including both and neither. The component then needs run-time checks and a precedence rule that nobody can see from outside.\n\nA **discriminated union** lists only the legal shapes, and TypeScript rejects the rest where the component is used.\n\nGive every member a literal field such as **kind**. Checking it narrows the whole object, so href exists in one branch and onPress in the other.\n\n**Destructuring is the catch.** You can't destructure href from the union in the parameter list, because it is not a property of every member. Keep props whole until you have narrowed, or destructure only shared fields.\n\nA discriminant is not the only design. To keep the call short (no kind):\n\n- Declare the forbidden field in each member as onPress?: **never** or href?: never.\n- This matters because excess property checking on unions is lenient: without a discriminant or never fields, an object holding both href and onPress can be accepted.\n- The never version also lets you destructure all fields, at the price of longer types and vaguer errors.\n\nWatch **utility types**. Omit and Pick work on the keys common to all members, so Omit<ActionProps, 'label'> collapses the union and loses href and onPress. A wrapper needs a distributive version: type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never.\n\nThe cost of a union is **friction** for callers that compute the variant at run time: they must build a complete shape per branch. Use it where an illegal mix would cause a real bug, such as controlled versus uncontrolled inputs or single versus multiple selection, not for every pair of cosmetic options.",
+                                    "declarations": [
+                                        {
+                                            "type": "Omit<T, K>",
+                                            "namespace": "lib.es5.d.ts",
+                                            "language": "typescript",
+                                            "code": "type Omit<T, K extends keyof any> = Pick<\n    T,\n    Exclude<keyof T, K>\n>;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A link or a button, never both",
@@ -589,6 +605,26 @@
                                     "title": "Typing Event Callbacks",
                                     "parentId": "2.1.3.2",
                                     "explanation": "A **function prop** is the child's outgoing interface. Type it by what the parent needs to know, not by how the child detects it:\n\n- () => void for a notice\n- (id: string) => void when there is data\n\nA parent written against onRemove(id) keeps working when the child swaps a button for a swipe gesture or keyboard shortcut.\n\nPass the **DOM event** only when the parent must act on it, such as calling preventDefault or reading a modifier key.\n\n- Use React's types: MouseEvent<HTMLButtonElement>, ChangeEvent<HTMLInputElement>, MouseEventHandler and friends.\n- They describe React's **synthetic event**, not the DOM type of the same name, so import them from react.\n- In a handler written inline in JSX, the parameter is inferred.\n\nThe **void return type** has a subtlety. A function returning anything, including a Promise, is assignable to () => void. So onSave={async () => { await api.save() }} type-checks, and if it rejects, nothing catches it: an unhandled rejection that no error boundary sees.\n\nIf the child should wait, say so: onSave: () => Promise<void>. Have it show a pending state and handle failure, or use a **React Action** (module 6). The typescript-eslint rule no-misused-promises catches the accidental case.\n\nArguments are checked too. Under **strictFunctionTypes**, a property written as onPick: (item: Item) => void can't receive a handler that demands a narrower subtype. The method form onPick(item: Item): void is checked loosely. Prefer the property form for callbacks.\n\nA new inline function on each render is normally harmless. It matters only when a memoized child or an effect depends on its identity, and **React Compiler** (module 4) handles much of that for you.",
+                                    "declarations": [
+                                        {
+                                            "type": "ChangeEvent<T>",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "interface ChangeEvent<\n    CurrentTarget = Element,\n    Target = Element,\n> extends SyntheticEvent<CurrentTarget> {\n    target: EventTarget & CurrentTarget;\n}"
+                                        },
+                                        {
+                                            "type": "MouseEvent<T>",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "interface MouseEvent<T = Element, E = NativeMouseEvent>\n    extends UIEvent<T, E> {\n    altKey: boolean;\n    button: number;\n    clientX: number;\n    clientY: number;\n    ctrlKey: boolean;\n    metaKey: boolean;\n    shiftKey: boolean;\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "Promise<T>",
+                                            "namespace": "lib.es2015.promise.d.ts",
+                                            "language": "typescript",
+                                            "code": "interface Promise<T> {\n    then<TResult1 = T, TResult2 = never>(\n        onfulfilled?:\n            | ((value: T) => TResult1 | PromiseLike<TResult1>)\n            | undefined\n            | null,\n        onrejected?:\n            | ((reason: any) => TResult2 | PromiseLike<TResult2>)\n            | undefined\n            | null,\n    ): Promise<TResult1 | TResult2>;\n    catch<TResult = never>(\n        onrejected?:\n            | ((reason: any) => TResult | PromiseLike<TResult>)\n            | undefined\n            | null,\n    ): Promise<T | TResult>;\n    // … other members\n}\n\ninterface PromiseConstructor {\n    all<T extends readonly unknown[] | []>(\n        values: T,\n    ): Promise<{ -readonly [P in keyof T]: Awaited<T[P]> }>;\n    // … more overloads\n    // … other members\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A callback with data and one with an event",
@@ -632,6 +668,18 @@
                                             "namespace": "react",
                                             "language": "typescript",
                                             "code": "function useState<S>(\n    initialState: S | (() => S),\n): [S, Dispatch<SetStateAction<S>>];\n\nfunction useState<S = undefined>(): [\n    S | undefined,\n    Dispatch<SetStateAction<S | undefined>>,\n];"
+                                        },
+                                        {
+                                            "type": "SetStateAction<S>",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "type SetStateAction<S> = S | ((prevState: S) => S);"
+                                        },
+                                        {
+                                            "type": "Dispatch<A>",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "type Dispatch<A> = (value: A) => void;"
                                         }
                                     ],
                                     "codeExamples": [
@@ -827,6 +875,12 @@
                                             "namespace": "react",
                                             "language": "typescript",
                                             "code": "type Ref<T> = RefCallback<T> | RefObject<T | null> | null;"
+                                        },
+                                        {
+                                            "type": "useImperativeHandle",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function useImperativeHandle<T, R extends T>(\n    ref: Ref<T> | undefined,\n    init: () => R,\n    deps?: DependencyList,\n): void;"
                                         }
                                     ],
                                     "codeExamples": [
@@ -1173,6 +1227,14 @@
                                     "title": "Named Slots Through Props",
                                     "parentId": "2.2.2.1",
                                     "explanation": "When a component has several places for content, give each its own ReactNode prop, such as title, actions and footer. These are often called **slots**.\n\n- The **component** owns layout, spacing and accessibility.\n- The **caller** owns what goes in each place.\n\nThe alternative, props like actionLabel, onAction and actionIcon, forces the component to predict every need and grows with each new one.\n\nSlots work because **an element is just a description**. actions={<button onClick={save}>Save</button>} is created by the parent, so its handlers close over the parent's state and the toolbar needs to know nothing about them. Creating the element costs little, and the component inside does not run unless the slot is rendered.\n\nTwo consequences follow:\n\n- **State lives with the position in the tree.** If a layout renders the same slot in different wrappers on phone and desktop, React may remount it and lose what the user typed.\n- **An element created by the parent keeps its identity** when only the toolbar's own state changes, so React can skip re-rendering it. That is a useful optimisation without memo.\n\nBe careful with **presence checks**.\n\n- actions && <div> hides the wrapper for undefined, null, false and '', but renders a stray 0 for the number 0.\n- An element whose component returns null is still truthy, so the empty wrapper appears. The parent has to decide not to pass it, or CSS can use :empty.\n\nWhen the slot needs data from the component, such as a list asking how to draw one row, pass a function instead: renderItem={(item) => <Row item={item} />}. That is a **render prop**. It is more flexible, but the content is rebuilt on each render and the function can't cross the Server Component boundary.",
+                                    "declarations": [
+                                        {
+                                            "type": "ReactNode",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "type ReactNode =\n    | ReactElement\n    | string\n    | number\n    | bigint\n    | Iterable<ReactNode>\n    | ReactPortal\n    | boolean\n    | null\n    | undefined\n    | Promise<AwaitedReactNode>;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A toolbar with slots",
@@ -1223,6 +1285,12 @@
                                             "namespace": "react",
                                             "language": "typescript",
                                             "code": "function cloneElement<P>(\n    element: FunctionComponentElement<P>,\n    props?: Partial<P> & Attributes,\n    ...children: ReactNode[]\n): FunctionComponentElement<P>;\n\n// … more overloads"
+                                        },
+                                        {
+                                            "type": "ReactElement<P>",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "interface ReactElement<\n    P = unknown,\n    T extends string | JSXElementConstructor<any> =\n        | string\n        | JSXElementConstructor<any>,\n> {\n    type: T;\n    props: P;\n    key: string | null;\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -1347,6 +1415,14 @@
                                     "title": "Reducing Prop Drilling",
                                     "parentId": "2.2.2.2",
                                     "explanation": "**Prop drilling** means components receive data only to hand it further down. The cost is coupling: renaming or retyping the value touches every layer, and the middle components can't be reused without it.\n\nA few levels of explicit props are fine and are the easiest data flow to trace. Treat drilling as a problem only when the middle layers are truly indifferent.\n\n**The first remedy is restructuring, not context.** Let the component that has the data build the element that needs it, and pass that element down as children or a slot. The middle layers then deal only in ReactNode. It also helps rendering: an element created above a component is not recreated when that component's state changes, so React can skip it.\n\nComposition stops working when many components at unpredictable depths need the value, such as the current user, theme or locale. **Context** fits that, with its own price:\n\n- The dependency becomes invisible in the props.\n- A component fails or falls back to a default without a provider.\n- Every consumer re-renders when the value changes identity, even if it reads one field.\n\nSplitting contexts by how often they change, and memoizing the provided object where the compiler does not, keeps that manageable (module 5).\n\n- For state that changes often and is read selectively, an **external store** with selectors (module 5) re-renders only readers of the changed slice.\n- For server data, a **query cache** lets each component ask for what it needs by key.\n\nIn an interview, give the order and name the cost of each step:\n\n1. Keep state low.\n2. Pass props.\n3. Compose.\n4. Use context or a store.",
+                                    "declarations": [
+                                        {
+                                            "type": "Context<T>",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "interface Context<T> extends Provider<T> {\n    Provider: Provider<T>;\n    Consumer: Consumer<T>;\n    displayName?: string | undefined;\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Passing the element, not the data",
@@ -1512,6 +1588,20 @@
                                     "title": "Colocating Types and Styles",
                                     "parentId": "2.2.3.2",
                                     "explanation": "Keep a component's **props type** in its file, just above it, and put its **CSS module and test** beside it. A reader finds everything in one place, and deleting the component leaves no orphans.\n\n**Export the props type only when another module needs it.**\n\n- Callers can usually derive it with ComponentProps<typeof Button>, which stays correct without a second export.\n- A library should export named types, for better documentation and error messages.\n- Move a type out when several modules share it and it describes the domain, such as Order.\n\nTypes generated from an API schema belong with the generator output. Components should take what they display, perhaps Pick<Order, 'id' | 'total'>, so they are not tied to the whole server shape.\n\nWith **verbatimModuleSyntax**, which the Vite React TypeScript template enables, an import used only as a type must use import type or the type modifier. What you write as a value import stays, and type imports are erased. It matters because Vite transpiles one file at a time and can't know whether a name from another file is a type.\n\nWatch what else a component file **exports**. Fast Refresh preserves state only when a module's exports are all components. Adding a constant or helper can turn an edit into a full reload of the module's importers. Type exports are erased, so they are safe. Put shared runtime constants in their own file; the react-refresh lint rule points at the cases.\n\nColocation is a default, not a law: a theme or design token used everywhere should stay central.",
+                                    "declarations": [
+                                        {
+                                            "type": "ComponentProps<T>",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "type ComponentProps<\n    T extends\n        | keyof JSX.IntrinsicElements\n        | JSXElementConstructor<any>,\n> =\n    T extends JSXElementConstructor<infer Props>\n        ? Props\n        : T extends keyof JSX.IntrinsicElements\n          ? JSX.IntrinsicElements[T]\n          : {};"
+                                        },
+                                        {
+                                            "type": "Pick<T, K>",
+                                            "namespace": "lib.es5.d.ts",
+                                            "language": "typescript",
+                                            "code": "type Pick<T, K extends keyof T> = {\n    [P in K]: T[P];\n};"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Types beside the component",
@@ -1735,6 +1825,14 @@
                                     "title": "Exhaustive Checks with never",
                                     "parentId": "2.3.1.2",
                                     "explanation": "Narrowing removes union members as you handle them. When none are left, the value has the type **never**, the empty type.\n\nOnly never is assignable to never. So passing the value to a function that takes never compiles only while the switch is complete. Add 'void' to Status and every such line fails to type-check, which turns a codebase search into a list from the compiler.\n\nOther ways to get the same check:\n\n- **satisfies never** in the default branch.\n- A lookup typed **Record<Status, ReactNode>**, which fails when a key is missing and is often shorter for pure mapping.\n- A declared return type such as ReactElement on the function, under strict settings.\n- The typescript-eslint rule **switch-exhaustiveness-check**, with no extra code.\n\n**Decide what the branch does at run time.** Types are erased, and a server deployed before the client can send a status this build has never seen.\n\n- **Throwing** is right for truly impossible internal states, because an error boundary shows the failure.\n- For data from outside it can turn one new value into a blank section for every user with an old tab.\n- There, render a neutral fallback and log the value, keeping the compile-time check: const unknown: never = status.\n\nBetter still, **validate at the boundary** (a schema library or hand-written guard). Map unrecognised values to an explicit 'unknown' member, so the union tells the truth and the UI has a designed state for it.\n\nAvoid a default that returns a plausible label such as \"Draft\". It silences the compiler and shows users wrong information, which is worse than showing nothing.",
+                                    "declarations": [
+                                        {
+                                            "type": "Record<K, T>",
+                                            "namespace": "lib.es5.d.ts",
+                                            "language": "typescript",
+                                            "code": "type Record<K extends keyof any, T> = {\n    [P in K]: T;\n};"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "The compiler finds the missing case",
@@ -2092,6 +2190,14 @@
                                     "title": "Good Sources for Keys",
                                     "parentId": "2.3.3.1",
                                     "explanation": "A good key is:\n\n- **stable** for the life of the item\n- **unique** among its siblings\n- **derived from the item**, not from where it sits\n\nDatabase ids and natural identifiers such as a SKU are ideal. A value users can edit is not: renaming a row would look like one item removed and another added, losing focus on the very input being typed into.\n\nFor items created in the browser, assign the id **once**, when the item is created, and store it in the data.\n\n- **crypto.randomUUID()** is convenient but exists only in secure contexts (https and localhost).\n- So an app served over plain http on a LAN address throws. A counter or a library works there.\n- Don't call **useId** for list keys; it identifies a component instance, not your data.\n\nWhen the server sends no ids, combine fields that are unique together, such as `${order}-${line}`, or attach ids once when the response arrives. Attaching them during render, or in a selector that runs again, creates new keys every time.\n\n**Optimistic updates** need care. Replacing a temporary client id with the server id changes the key when the save returns. That remounts the row and can lose focus or replay an animation. Keep the client id as the render key, stored next to the server id, or let the server accept a client-generated UUID.\n\n**Ids from two sources can collide** after merging, such as a user 7 and a group 7 in one list. Prefix them: user-7 and group-7. Keys are converted to strings, so 1 and '1' are the same key.\n\nIn review, ask what happens to each row's state after insert, delete, sort, filter and refetch. If any of them can change a key for the same item, the key is wrong.",
+                                    "declarations": [
+                                        {
+                                            "type": "useId",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function useId(): string;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Give new items an id once",
@@ -2221,6 +2327,14 @@
                                     "title": "Random Keys and Remounts",
                                     "parentId": "2.3.3.2",
                                     "explanation": "A key from **Math.random()** or randomUUID() in render differs every time. React finds no match, throws away every row and builds new ones.\n\n- All state inside is lost.\n- Inputs lose focus after each keystroke.\n- Effects clean up and run again, refetching and resubscribing.\n- DOM work grows with the list.\n\nA linter may not notice, because a key is present.\n\n**The same trap hides elsewhere:**\n\n- a key built from Date.now()\n- an id added inside a map or selector that runs on each render\n- a component defined inside another, which changes the type rather than the key\n\nUsed deliberately, a changed key **resets a subtree**. <Draft key={userId}> gives each recipient a fresh draft with no effect that clears state. Resetting with an effect renders once with the old draft under the new name, and you must remember every piece of state. A key covers all of it, including children and third-party widgets.\n\n**The cost is a full remount.** DOM is rebuilt, data may be fetched again, and focus moves to the body, which hurts keyboard and screen reader users unless you manage it. Put the key on the smallest subtree that needs resetting. If only one value must reset, store which id it belongs to and compare during render.\n\nIt cuts the other way too: if drafts should be **kept** per recipient, a key is the wrong tool. Lift the drafts into a parent map by id, or keep each mounted and hidden with **Activity**.\n\nA common interview variant: an input loses focus on every character. Look first for a key or component type that changes on each render.",
+                                    "declarations": [
+                                        {
+                                            "type": "Activity",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "const Activity: ExoticComponent<ActivityProps>;\n\ninterface ActivityProps {\n    mode?: \"hidden\" | \"visible\" | undefined;\n    name?: string | undefined;\n    children: ReactNode;\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A key that resets on purpose",
@@ -2555,6 +2669,14 @@
                                     "title": "Mapping Variants to Classes",
                                     "parentId": "2.4.2.1",
                                     "explanation": "When a prop picks a look, **map each value to its classes** in one object.\n\n- Typing it as **Record<Variant, string>** makes the compiler require an entry for every variant, so adding one without a style is an error.\n- **satisfies** does the same check while keeping the values' literal types, which helps when you derive other types from the object.",
+                                    "declarations": [
+                                        {
+                                            "type": "Record<K, T>",
+                                            "namespace": "lib.es5.d.ts",
+                                            "language": "typescript",
+                                            "code": "type Record<K extends keyof any, T> = {\n    [P in K]: T;\n};"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "One table of variants",
@@ -2798,6 +2920,18 @@
                                             "namespace": "lib.dom.d.ts",
                                             "language": "typescript",
                                             "code": "interface Storage {\n    readonly length: number;\n    clear(): void;\n    getItem(key: string): string | null;\n    key(index: number): string | null;\n    removeItem(key: string): void;\n    setItem(key: string, value: string): void;\n}"
+                                        },
+                                        {
+                                            "type": "useSyncExternalStore",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function useSyncExternalStore<Snapshot>(\n    subscribe: (onStoreChange: () => void) => () => void,\n    getSnapshot: () => Snapshot,\n    getServerSnapshot?: () => Snapshot,\n): Snapshot;"
+                                        },
+                                        {
+                                            "type": "matchMedia",
+                                            "namespace": "lib.dom.d.ts",
+                                            "language": "typescript",
+                                            "code": "function matchMedia(query: string): MediaQueryList;\n\ninterface MediaQueryList extends EventTarget {\n    readonly matches: boolean;\n    readonly media: string;\n    // … other members\n}"
                                         }
                                     ],
                                     "codeExamples": [

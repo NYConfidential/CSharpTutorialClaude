@@ -29,6 +29,14 @@
                                     "title": "Generic Function Syntax in TSX",
                                     "parentId": "7.1.1.1",
                                     "explanation": "A **generic component** is a function component with a **type parameter**.\n\n- One implementation serves many data types.\n- Each call site is still checked, because the type parameter is chosen separately for every JSX element.\n\nWith a function declaration the syntax is the same as in any TypeScript file: function List<T>(props: ListProps<T>).\n\nArrow functions need one extra character in .tsx files, because the parser treats <T> as the start of a JSX element.\n\n- Write <T,> or <T extends unknown>. Both mean the same thing.\n- The angle-bracket type assertion (<User>value) is unavailable in TSX for the same reason, which is why components use as instead.\n\nThe type parameter has to sit on the function itself.\n\nReact.FC<Props> and const List: FunctionComponent<...> fix the props type before the function can introduce T.\n\nSo a variable annotation of that kind can only be written with a concrete type or unknown. Annotate the parameter, not the variable.\n\nThe less obvious problem is **higher-order components**.\n\nReact.memo, styled wrappers and other helpers are usually typed in terms of ComponentType<P>, and passing a generic component through them can collapse T to unknown or to its constraint.\n\nCheck a call site after wrapping. If the callback parameter is no longer your type:\n\n- Assert the result back with memo(ListInner) as typeof ListInner.\n- Keep that one assertion next to the component with a comment.\n\nWith the React Compiler you often do not need the memo wrapper at all, which removes the problem.\n\nGenerics exist only at **compile time**. The component cannot ask at runtime what T is, create a T, or branch on it.\n\nWhen behaviour depends on the data, pass that behaviour in as a prop, or add a discriminant that exists as a real value.\n\nIn a shared library, also decide how you export the props type. Exporting ListProps<T> lets wrappers restate the parameter and forward it, so a UserList built on List<User> stays fully typed without copying the prop definitions.",
+                                    "declarations": [
+                                        {
+                                            "type": "render",
+                                            "namespace": "@testing-library/react",
+                                            "language": "typescript",
+                                            "code": "function render(\n    ui: React.ReactNode,\n    options?: Omit<RenderOptions, \"queries\"> | undefined,\n): RenderResult;\n\n// … more overloads"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Declaration and arrow forms",
@@ -69,6 +77,14 @@
                                     "title": "Inferring from Props",
                                     "parentId": "7.1.1.1",
                                     "explanation": "You rarely write the type argument of a generic component. TypeScript **infers** it from the props, exactly as it infers the type argument of a function call.\n\nPass users={users} to a Table<T> and T becomes User, and every callback typed with T is checked against User with no annotation.\n\nInference gathers candidates from every place where T appears, and that is where surprises come from. If options and initial both mention T, a wrong initial value can widen T until the call compiles, or produce an error on the prop you did not expect.\n\n**NoInfer<T>** (TypeScript 5.4 and later) marks a position that is checked against T but contributes nothing to choosing it. Use it for default values, initial values and fallbacks, so the data source stays the single source of truth.\n\n**Literal types** are the second trap.\n\n- A const array declared with as const keeps \"small\" | \"medium\" | \"large\".\n- The same array without it has already been widened to string[] before it reaches the component, and no prop type can recover the literals.\n- A **const type parameter** (function Picker<const T>) keeps literals for arrays written inline in the JSX, but not for a variable declared earlier.\n\nCallbacks matter too. An unannotated arrow function, onPick={(v) => ...}, is **context sensitive**: TypeScript infers T from the other props first and then types v.\n\nAnnotating v with a wider type adds another candidate and can change T.\n\nYou can state the argument explicitly, <Picker<Fruit> ... />, when nothing in the props carries enough information, such as a list that starts empty.\n\nTreat that as documentation: if callers need it often, the API probably lacks a prop that pins the type down.\n\nWhen inference misbehaves, hover the component name at the call site. The editor shows the chosen T, which tells you which prop supplied the unwanted candidate.",
+                                    "declarations": [
+                                        {
+                                            "type": "NoInfer<T>",
+                                            "namespace": "lib.es5.d.ts",
+                                            "language": "typescript",
+                                            "code": "// Built into the compiler.\ntype NoInfer<T> = intrinsic;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Inference, NoInfer and explicit arguments",
@@ -152,6 +168,14 @@
                                     "title": "Typed renderItem Functions",
                                     "parentId": "7.1.1.2",
                                     "explanation": "A generic list owns the repetitive parts:\n\n- the list element\n- keys\n- the empty state\n\nIt leaves the look of each row to a **renderItem** function. Because renderItem is typed (item: T) => **ReactNode**, the parameter is fully typed at the call site, with T inferred from items.\n\nReactNode is the right return type.\n\nIt accepts elements, strings, numbers, booleans, null and arrays, which is everything React can render.\n\nJSX.Element would reject a plain string or a conditional that yields null. In React 19 types ReactNode also includes promises, which matter for Server Components but rarely for a row renderer.\n\nThe key design point is that renderItem is a function you call during your own render, not a component React mounts. Three consequences follow.\n\n- It must be **pure**.\n- It must not call Hooks, because the calls would belong to the list, and their number would change with the number of items.\n- It has no error boundary, state or memoization of its own.\n\nWhen a row needs any of those, return an element of a real component: renderItem={(u) => <UserRow user={u} />}.\n\nThe tempting shortcut of passing a component instead, renderAs={UserRow}, gives each row its own identity and Hooks, but then the list must decide the row's props, which limits callers.\n\nRender functions are more flexible, component props are more uniform.\n\nFor performance, remember that an inline renderItem is a new function on every parent render. That only matters if the list or its rows are memoized.\n\nIf a profiler says it does, memoize the row component with stable props rather than the function alone. The React Compiler does much of this for you.\n\nA compound or children-based API (<List><List.Item/></List>) is the alternative when callers need full control over order and grouping.\n\n**Render props** win when the list must control keys, virtualization or selection, which is why data grids and virtualized lists use them.",
+                                    "declarations": [
+                                        {
+                                            "type": "ReactNode",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "type ReactNode =\n    | ReactElement\n    | string\n    | number\n    | bigint\n    | Iterable<ReactNode>\n    | ReactPortal\n    | boolean\n    | null\n    | undefined\n    | Promise<AwaitedReactNode>;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A generic List with an empty state",
@@ -288,6 +312,14 @@
                                     "title": "Single or Multiple Selection",
                                     "parentId": "7.1.2.1",
                                     "explanation": "Some selects pick one value and some pick several. One prop called multiple can switch the behaviour, but then the types of value and onChange must change with it.\n\nA **discriminated union** expresses that:\n\n- One member has multiple?: false with value: string.\n- The other has multiple: true with value: **readonly** string[].\n\nTesting props.multiple **narrows** the whole props object, so inside each branch onChange has the right signature. Keep the object intact when you rely on this.\n\nTypeScript can follow destructured discriminated unions only when they are destructured together from the same object, with const or an unmodified parameter.\n\nThe link is lost once you separate them through intermediate variables, or apply defaults that change the types.\n\nAccessing props.value and props.onChange is the predictable choice.\n\nThe optional discriminant, multiple?: false, lets single mode be the default.\n\nNote that multiple={flag} with a flag of type boolean matches neither member on its own, since each member wants a literal. That is usually what you want: the caller must know which mode they are in.\n\nTwo subtleties apply to the values.\n\nThe value array is typed readonly, so callers may pass an as const list, and the component builds a new array instead of mutating it.\n\nMutating with push and passing the same reference back would not trigger a render.\n\nGeneric wrappers are where unions bite. Omit<SelectProps, \"options\"> applied to a union keeps only the common keys and destroys the discrimination.\n\nUse a **distributive helper**, type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never, when wrapping such a component.\n\nThe alternative is two components, Select and MultiSelect, sharing internal pieces.\n\n- Choose one component when callers toggle the mode at runtime or the markup is nearly identical.\n- Choose two when the interaction differs, for example a dropdown that closes on pick against one that stays open with chips.",
+                                    "declarations": [
+                                        {
+                                            "type": "Omit<T, K>",
+                                            "namespace": "lib.es5.d.ts",
+                                            "language": "typescript",
+                                            "code": "type Omit<T, K extends keyof any> = Pick<\n    T,\n    Exclude<keyof T, K>\n>;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A discriminated union on multiple",
@@ -528,6 +560,14 @@
                                     "title": "The as Prop",
                                     "parentId": "7.1.3.2",
                                     "explanation": "A **polymorphic component** lets the caller choose the element it renders, usually through a prop named as.\n\nA Text that may be a p, span or h2, or a Button that is sometimes a link, keeps one set of styles while the markup stays semantic.\n\nAt runtime it is simple.\n\n- JSX treats a capitalised name as a variable holding the element type, and a lowercase name as an HTML tag.\n- So destructure as into a capitalised variable: as: Tag = \"span\".\n- The value may be a tag string or a component, such as a router's Link.\n\n**Semantics** matter more than looks, and this is what interviewers probe.\n\n- Navigation should render an a element with an href, so it can be opened in a new tab, copied, followed by crawlers and announced as a link.\n- An action should render a button, which is focusable and responds to Enter and Space.\n- A div with onClick has none of that; adding role and tabIndex and key handlers rebuilds a button badly.\n\nChanging the element changes behaviour, not only appearance:\n\n- A button inside a form submits by default, so set type=\"button\" unless told otherwise.\n- An a element cannot be disabled; the attribute is ignored, so a \"disabled link\" needs a different design.\n- Headings must still form a sensible outline, so choose as=\"h2\" for structure and a separate size prop for looks.\n- Invalid nesting, such as a div inside a p, breaks server rendering hydration.\n\nBecause the element can change between renders, note that switching Tag from \"div\" to \"section\" makes React treat it as a different type: the subtree is remounted and loses state and focus.\n\nChoose the element from stable data, not from hover or viewport state.\n\nThe common alternative in modern libraries is a slot or render prop, where the caller supplies the element and the component merges its props into it.",
+                                    "declarations": [
+                                        {
+                                            "type": "Link",
+                                            "namespace": "react-router",
+                                            "language": "typescript",
+                                            "code": "const Link: React.ForwardRefExoticComponent<\n    LinkProps & React.RefAttributes<HTMLAnchorElement>\n>;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Choosing the element with as",
@@ -580,6 +620,12 @@
                                             "namespace": "react",
                                             "language": "typescript",
                                             "code": "type ComponentPropsWithRef<T extends ElementType> =\n    T extends JSXElementConstructor<infer Props>\n        ? T extends abstract new (args: any) => any\n            ? PropsWithoutRef<Props> &\n                  RefAttributes<InstanceType<T>>\n            : Props\n        : ComponentProps<T>;"
+                                        },
+                                        {
+                                            "type": "Omit<T, K>",
+                                            "namespace": "lib.es5.d.ts",
+                                            "language": "typescript",
+                                            "code": "type Omit<T, K extends keyof any> = Pick<\n    T,\n    Exclude<keyof T, K>\n>;"
                                         }
                                     ],
                                     "codeExamples": [
@@ -678,6 +724,32 @@
                                     "title": "Conditional Types",
                                     "parentId": "7.1.4.1",
                                     "explanation": "A **conditional type** chooses a type from a test: A extends B ? X : Y.\n\nIn component APIs it lets one prop's type depend on another, for example onSelect receiving an array only when multiple is true.\n\nThe test is about assignability, not equality.\n\nWhen the checked type is a naked type parameter and you give it a union:\n\n- The condition is applied to each member separately, and the results are united. This **distribution** is how Exclude and Extract work.\n- It surprises people when string | number becomes string[] | number[] instead of (string | number)[].\n- Wrap both sides in brackets, [T] extends [U], to test the union as a whole.\n\nTwo edge cases follow:\n\n- never is an empty union, so a distributive conditional returns never for it.\n- boolean is true | false, so it distributes too.\n\n**infer** extracts a type from a match: T extends Promise<infer U> ? U : T.\n\nThe built-in ReturnType, Parameters and Awaited use it, and ComponentProps reads a component's props the same way.\n\nThe main limitation is in implementations.\n\nWhile T or Multi is still generic, TypeScript cannot decide which branch applies, and testing props.multiple does not narrow the type parameter.\n\nYou end up with assertions, as in the example, and an assertion can be wrong without any error. Also, if Multi is inferred as boolean, Selection distributes into T | T[], which callers must then handle.\n\nThat is why a **discriminated union** is usually the better tool for \"these props go together\": it narrows inside the component, produces readable errors and needs no casts.\n\nKeep conditional types for deriving a type from another, such as the element type of a data prop or the event payload for a named event, where there is nothing to narrow at runtime.",
+                                    "declarations": [
+                                        {
+                                            "type": "Awaited<T>",
+                                            "namespace": "lib.es5.d.ts",
+                                            "language": "typescript",
+                                            "code": "type Awaited<T> = T extends null | undefined\n    ? T\n    : T extends object & {\n            then(\n                onfulfilled: infer F,\n                ...args: infer _\n            ): any;\n        }\n      ? F extends (value: infer V, ...args: infer _) => any\n          ? Awaited<V>\n          : never\n      : T;"
+                                        },
+                                        {
+                                            "type": "Promise<T>",
+                                            "namespace": "lib.es2015.promise.d.ts",
+                                            "language": "typescript",
+                                            "code": "interface Promise<T> {\n    then<TResult1 = T, TResult2 = never>(\n        onfulfilled?:\n            | ((value: T) => TResult1 | PromiseLike<TResult1>)\n            | undefined\n            | null,\n        onrejected?:\n            | ((reason: any) => TResult2 | PromiseLike<TResult2>)\n            | undefined\n            | null,\n    ): Promise<TResult1 | TResult2>;\n    catch<TResult = never>(\n        onrejected?:\n            | ((reason: any) => TResult | PromiseLike<TResult>)\n            | undefined\n            | null,\n    ): Promise<T | TResult>;\n    // … other members\n}\n\ninterface PromiseConstructor {\n    all<T extends readonly unknown[] | []>(\n        values: T,\n    ): Promise<{ -readonly [P in keyof T]: Awaited<T[P]> }>;\n    // … more overloads\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "ComponentProps<T>",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "type ComponentProps<\n    T extends\n        | keyof JSX.IntrinsicElements\n        | JSXElementConstructor<any>,\n> =\n    T extends JSXElementConstructor<infer Props>\n        ? Props\n        : T extends keyof JSX.IntrinsicElements\n          ? JSX.IntrinsicElements[T]\n          : {};"
+                                        },
+                                        {
+                                            "type": "ReturnType<T>",
+                                            "namespace": "lib.es5.d.ts",
+                                            "language": "typescript",
+                                            "code": "type ReturnType<T extends (...args: any) => any> =\n    T extends (...args: any) => infer R ? R : any;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A callback type that follows a flag",
@@ -731,6 +803,12 @@
                                             "namespace": "lib.es5.d.ts",
                                             "language": "typescript",
                                             "code": "type Record<K extends keyof any, T> = {\n    [P in K]: T;\n};"
+                                        },
+                                        {
+                                            "type": "Pick<T, K>",
+                                            "namespace": "lib.es5.d.ts",
+                                            "language": "typescript",
+                                            "code": "type Pick<T, K extends keyof T> = {\n    [P in K]: T[P];\n};"
                                         }
                                     ],
                                     "codeExamples": [
@@ -958,6 +1036,26 @@
                                     "title": "Errors Boundaries Catch",
                                     "parentId": "7.2.1.1",
                                     "explanation": "An **error boundary** is a component that catches errors thrown below it and renders something else.\n\nIt catches errors thrown anywhere in its subtree:\n\n- during rendering\n- in constructors and class lifecycle methods\n- in Effects, including their cleanup\n\nIt also catches several things that do not look like render errors but become them:\n\n- A rejected promise read with use() is thrown when the component renders again.\n- A lazy component whose chunk fails to load throws during rendering.\n- A Suspense data source that fails.\n- An error thrown inside an Action started with the startTransition from useTransition, or a form action.\n\nThe rule that explains all of these is whether React itself is running the code, or can see its result while working on a specific component. If it can, it knows which part of the tree is affected and can replace that part.\n\nThe error goes to the **closest boundary** above the component that threw, not the closest one in the source file.\n\nBecause location in the rendered tree is what counts, a boundary wrapped around {children} catches errors from whatever the parent passes in, while a boundary inside a component never catches that component's own errors.\n\nA boundary also cannot catch errors in its own render or fallback; those travel to the next boundary up.\n\nWhen a boundary catches, everything below it is unmounted and replaced by the fallback, so state inside is lost. Placement therefore decides how much the user loses, not only how much of the page changes.\n\nA boundary around a whole form means typed input disappears when one field's preview fails.\n\nErrors during server rendering are different: boundaries do not render fallbacks there. With streaming, React sends the nearest Suspense fallback instead and retries that content on the client.",
+                                    "declarations": [
+                                        {
+                                            "type": "useTransition",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function useTransition(): [boolean, TransitionStartFunction];"
+                                        },
+                                        {
+                                            "type": "Suspense",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "const Suspense: ExoticComponent<SuspenseProps>;\n\ninterface SuspenseProps {\n    children?: ReactNode | undefined;\n    fallback?: ReactNode;\n    name?: string | undefined;\n}"
+                                        },
+                                        {
+                                            "type": "startTransition",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function startTransition(scope: TransitionFunction): void;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A boundary contains a failing child",
@@ -1188,6 +1286,12 @@
                                             "namespace": "react-error-boundary",
                                             "language": "typescript",
                                             "code": "type FallbackProps = {\n    error: unknown;\n    resetErrorBoundary: (...args: unknown[]) => void;\n};"
+                                        },
+                                        {
+                                            "type": "Error",
+                                            "namespace": "lib.es5.d.ts",
+                                            "language": "typescript",
+                                            "code": "interface Error {\n    name: string;\n    message: string;\n    stack?: string;\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -1520,6 +1624,26 @@
                                     "title": "Async and Event Handler Errors",
                                     "parentId": "7.2.3.3",
                                     "explanation": "Code that runs after rendering handles its **own** failures.\n\nIn event handlers and async functions, use try/catch and keep a status in state so the interface can show idle, pending, success and failure.\n\nModel the status as a **discriminated union**.\n\nSeparate isLoading, error and data variables can express impossible combinations, such as loading and failed at once, and someone will eventually forget to reset one of them. With a union, the render code switches on one field and the compiler checks that each case is handled.\n\n**fetch** rejects only when no response arrives (network failure, CORS, abort).\n\n- A 404 or 500 resolves normally, so check response.ok and throw.\n- Parsing can fail too: an HTML error page from a proxy makes response.json() reject.\n- A successful response may still have the wrong shape, so validate it.\n\n**Concurrency** is the part that separates senior answers. Two quick submissions can resolve out of order, and the older result can overwrite the newer.\n\n- Cancel the previous request with **AbortController**, or keep a sequence number and ignore stale results.\n- An aborted fetch rejects with an AbortError, which should not be shown as a failure.\n- AbortSignal.timeout() adds a time limit, which plain fetch does not have in any useful form.\n\nDisable or debounce the trigger while pending, and make writes idempotent on the server, since a disabled button does not protect against retries or multiple tabs.\n\nReact 19 covers common form cases with **Actions** and **useActionState**, which track pending state and run submissions in order.\n\nReturn expected errors such as validation messages as state, and let unexpected ones reach a boundary.\n\nFor server data, TanStack Query or a framework loader already manages status, cancellation, retries and races, which is usually better than rewriting them in each component.",
+                                    "declarations": [
+                                        {
+                                            "type": "fetch",
+                                            "namespace": "lib.dom.d.ts",
+                                            "language": "typescript",
+                                            "code": "function fetch(\n    input: RequestInfo | URL,\n    init?: RequestInit,\n): Promise<Response>;"
+                                        },
+                                        {
+                                            "type": "useActionState",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function useActionState<State, Payload>(\n    action: (\n        state: Awaited<State>,\n        payload: Payload,\n    ) => State | Promise<State>,\n    initialState: Awaited<State>,\n    permalink?: string,\n): [\n    state: Awaited<State>,\n    dispatch: (payload: Payload) => void,\n    isPending: boolean,\n];\n\n// … more overloads"
+                                        },
+                                        {
+                                            "type": "AbortController",
+                                            "namespace": "lib.dom.d.ts",
+                                            "language": "typescript",
+                                            "code": "interface AbortController {\n    readonly signal: AbortSignal;\n    abort(reason?: any): void;\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Status as a discriminated union",
@@ -1566,6 +1690,12 @@
                                             "namespace": "react-error-boundary",
                                             "language": "typescript",
                                             "code": "function useErrorBoundary(): {\n    error: unknown | null;\n    resetBoundary: () => void;\n    showBoundary: (error: unknown) => void;\n};"
+                                        },
+                                        {
+                                            "type": "startTransition",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function startTransition(scope: TransitionFunction): void;"
                                         }
                                     ],
                                     "codeExamples": [
@@ -2050,6 +2180,24 @@
                                             "namespace": "react",
                                             "language": "typescript",
                                             "code": "function memo<P extends object>(\n    Component: FunctionComponent<P>,\n    propsAreEqual?: (\n        prevProps: Readonly<P>,\n        nextProps: Readonly<P>,\n    ) => boolean,\n): NamedExoticComponent<P>;\n\n// … more overloads"
+                                        },
+                                        {
+                                            "type": "useEffectEvent",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function useEffectEvent<T extends Function>(callback: T): T;"
+                                        },
+                                        {
+                                            "type": "useCallback",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function useCallback<T extends Function>(\n    callback: T,\n    deps: DependencyList,\n): T;"
+                                        },
+                                        {
+                                            "type": "useMemo",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function useMemo<T>(factory: () => T, deps: DependencyList): T;"
                                         }
                                     ],
                                     "codeExamples": [
@@ -2098,6 +2246,12 @@
                                             "namespace": "react",
                                             "language": "typescript",
                                             "code": "function memo<P extends object>(\n    Component: FunctionComponent<P>,\n    propsAreEqual?: (\n        prevProps: Readonly<P>,\n        nextProps: Readonly<P>,\n    ) => boolean,\n): NamedExoticComponent<P>;\n\n// … more overloads"
+                                        },
+                                        {
+                                            "type": "Context<T>",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "interface Context<T> extends Provider<T> {\n    Provider: Provider<T>;\n    Consumer: Consumer<T>;\n    displayName?: string | undefined;\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -2245,6 +2399,24 @@
                                             "namespace": "react",
                                             "language": "typescript",
                                             "code": "function useTransition(): [boolean, TransitionStartFunction];"
+                                        },
+                                        {
+                                            "type": "Suspense",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "const Suspense: ExoticComponent<SuspenseProps>;\n\ninterface SuspenseProps {\n    children?: ReactNode | undefined;\n    fallback?: ReactNode;\n    name?: string | undefined;\n}"
+                                        },
+                                        {
+                                            "type": "useOptimistic",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function useOptimistic<State>(\n    passthrough: State,\n): [\n    State,\n    (action: State | ((pendingState: State) => State)) => void,\n];\n\nfunction useOptimistic<State, Action>(\n    passthrough: State,\n    reducer: (state: State, action: Action) => State,\n): [State, (action: Action) => void];"
+                                        },
+                                        {
+                                            "type": "useActionState",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function useActionState<State, Payload>(\n    action: (\n        state: Awaited<State>,\n        payload: Payload,\n    ) => State | Promise<State>,\n    initialState: Awaited<State>,\n    permalink?: string,\n): [\n    state: Awaited<State>,\n    dispatch: (payload: Payload) => void,\n    isPending: boolean,\n];\n\n// … more overloads"
                                         }
                                     ],
                                     "codeExamples": [
@@ -2806,6 +2978,12 @@
                                             "namespace": "react-error-boundary",
                                             "language": "typescript",
                                             "code": "class ErrorBoundary extends Component<\n    ErrorBoundaryProps,\n    ErrorBoundaryState\n> {\n    resetErrorBoundary(...args: unknown[]): void;\n    // … other members\n}\n\n// One of fallback, FallbackComponent or fallbackRender,\n// and these:\ntype ErrorBoundarySharedProps = PropsWithChildren<{\n    onError?: (error: unknown, info: ErrorInfo) => void;\n    onReset?: (\n        details:\n            | { reason: \"imperative-api\"; args: unknown[] }\n            | {\n                  reason: \"keys\";\n                  prev: unknown[] | undefined;\n                  next: unknown[] | undefined;\n              },\n    ) => void;\n    resetKeys?: unknown[];\n}>;"
+                                        },
+                                        {
+                                            "type": "useSuspenseQuery",
+                                            "namespace": "@tanstack/react-query",
+                                            "language": "typescript",
+                                            "code": "function useSuspenseQuery<\n    TQueryFnData = unknown,\n    TError = DefaultError,\n    TData = TQueryFnData,\n    TQueryKey extends QueryKey = QueryKey,\n>(\n    options: UseSuspenseQueryOptions<\n        TQueryFnData,\n        TError,\n        TData,\n        TQueryKey\n    >,\n    queryClient?: QueryClient,\n): UseSuspenseQueryResult<TData, TError>;"
                                         }
                                     ],
                                     "codeExamples": [
@@ -2864,6 +3042,12 @@
                                             "namespace": "react",
                                             "language": "typescript",
                                             "code": "const Suspense: ExoticComponent<SuspenseProps>;\n\ninterface SuspenseProps {\n    children?: ReactNode | undefined;\n    fallback?: ReactNode;\n    name?: string | undefined;\n}"
+                                        },
+                                        {
+                                            "type": "startTransition",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function startTransition(scope: TransitionFunction): void;"
                                         }
                                     ],
                                     "codeExamples": [
@@ -2979,6 +3163,18 @@
                                             "namespace": "react",
                                             "language": "typescript",
                                             "code": "function use<T>(usable: Usable<T>): T;"
+                                        },
+                                        {
+                                            "type": "Suspense",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "const Suspense: ExoticComponent<SuspenseProps>;\n\ninterface SuspenseProps {\n    children?: ReactNode | undefined;\n    fallback?: ReactNode;\n    name?: string | undefined;\n}"
+                                        },
+                                        {
+                                            "type": "Promise<T>",
+                                            "namespace": "lib.es2015.promise.d.ts",
+                                            "language": "typescript",
+                                            "code": "interface Promise<T> {\n    then<TResult1 = T, TResult2 = never>(\n        onfulfilled?:\n            | ((value: T) => TResult1 | PromiseLike<TResult1>)\n            | undefined\n            | null,\n        onrejected?:\n            | ((reason: any) => TResult2 | PromiseLike<TResult2>)\n            | undefined\n            | null,\n    ): Promise<TResult1 | TResult2>;\n    catch<TResult = never>(\n        onrejected?:\n            | ((reason: any) => TResult | PromiseLike<TResult>)\n            | undefined\n            | null,\n    ): Promise<T | TResult>;\n    // … other members\n}\n\ninterface PromiseConstructor {\n    all<T extends readonly unknown[] | []>(\n        values: T,\n    ): Promise<{ -readonly [P in keyof T]: Awaited<T[P]> }>;\n    // … more overloads\n    // … other members\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -3025,6 +3221,12 @@
                                             "namespace": "react",
                                             "language": "typescript",
                                             "code": "function cache<CachedFunction extends Function>(\n    fn: CachedFunction,\n): CachedFunction;"
+                                        },
+                                        {
+                                            "type": "useMemo",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function useMemo<T>(factory: () => T, deps: DependencyList): T;"
                                         }
                                     ],
                                     "codeExamples": [
@@ -3081,6 +3283,12 @@
                                             "namespace": "@tanstack/react-query",
                                             "language": "typescript",
                                             "code": "function useSuspenseQuery<\n    TQueryFnData = unknown,\n    TError = DefaultError,\n    TData = TQueryFnData,\n    TQueryKey extends QueryKey = QueryKey,\n>(\n    options: UseSuspenseQueryOptions<\n        TQueryFnData,\n        TError,\n        TData,\n        TQueryKey\n    >,\n    queryClient?: QueryClient,\n): UseSuspenseQueryResult<TData, TError>;"
+                                        },
+                                        {
+                                            "type": "QueryClient",
+                                            "namespace": "@tanstack/query-core",
+                                            "language": "typescript",
+                                            "code": "class QueryClient {\n    constructor(config?: QueryClientConfig);\n    // … other members\n}"
                                         }
                                     ],
                                     "codeExamples": [
@@ -3171,6 +3379,14 @@
                                     "title": "Client, Server and Static Rendering",
                                     "parentId": "7.4.4.1",
                                     "explanation": "With **client rendering** the server sends a nearly empty HTML page and JavaScript builds the interface in the browser.\n\nHosting is trivial and there is one environment to reason about, but the user sees nothing meaningful until the code has downloaded and run, and then often waits again for data.\n\n**Server rendering (SSR)** produces HTML for each request, so content appears sooner and crawlers and link previews can read it.\n\nIt needs a server or edge runtime, adds compute cost, and time to first byte now includes your data fetching. Streaming SSR reduces that by sending the shell first and each Suspense boundary as it becomes ready.\n\n**Static rendering (SSG)** produces HTML at build time and serves it from a CDN: very fast and cheap, but as fresh as the last build.\n\nIncremental regeneration, offered by frameworks, rebuilds pages in the background after a period or on demand.\n\nSSR does not make the page **interactive** sooner by itself.\n\nThe browser still downloads the JavaScript and hydrates, and until then buttons may look ready and do nothing. So it improves first paint and LCP, while interactivity depends on how much JavaScript you ship.\n\nChoose per route.\n\n- Marketing and documentation pages suit static output.\n- Product pages that must be current and indexed suit server rendering with caching.\n- A dashboard behind a login often works well as a client rendered app, because search does not matter and data is personal.\n\nCaching deserves care: personalised server-rendered HTML must never be cached publicly, or one user sees another's page. Server code must also avoid module-level mutable state, which is shared between requests.\n\nA Vite application is client rendered by default. Frameworks such as Next.js and React Router provide the other strategies and let you mix them.",
+                                    "declarations": [
+                                        {
+                                            "type": "Suspense",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "const Suspense: ExoticComponent<SuspenseProps>;\n\ninterface SuspenseProps {\n    children?: ReactNode | undefined;\n    fallback?: ReactNode;\n    name?: string | undefined;\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "The server-side API behind the idea",
