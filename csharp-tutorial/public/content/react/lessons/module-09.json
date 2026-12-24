@@ -172,6 +172,20 @@
                                     "title": "Covariance and Contravariance",
                                     "parentId": "9.1.1.2",
                                     "explanation": "**Variance** answers one question: if Dog is a subtype of Animal, how do two generic types built from them relate?\n\n- **Covariant:** the relation is kept. Producer<Dog> can stand in for Producer<Animal>.\n- **Contravariant:** the relation flips. Consumer<Animal> can stand in for Consumer<Dog>.\n- **Invariant:** neither works.\n- **Bivariant:** both are accepted.\n\nThe direction follows from how T is used.\n\n- **Only gives values out** (a getter, a promise, a return value): handing out dogs satisfies anyone who expects animals.\n- **Only takes values in** (a parameter): a handler for any animal can deal with dogs, while a handler that only understands dogs may receive a cat.\n- **Does both** (a mutable box): only the exact type is safe.\n\nTypeScript does not ask you to declare any of this. It measures variance from the members and caches the result so it can compare two instantiations quickly.\n\nThe notable unsoundness is **mutable arrays and properties**.\n\n- TypeScript treats them as covariant, so Dog[] is assignable to Animal[].\n- Pushing a Cat through the wider reference type checks and then crashes later.\n- The language accepts this because the alternative would reject a great deal of ordinary code that only reads.\n- **readonly T[]** is the honest type for a parameter that only reads: it is covariant and safe, and it also accepts readonly arrays, which T[] does not.\n\nIn React this shows up in **callback props**.\n\nA component that declares onSelect: (item: Animal) => void can be given a handler for Animal or for something wider, but not one that requires Dog, under strictFunctionTypes.\n\nState setters are effectively invariant: Dispatch<SetStateAction<Dog>> is not a Dispatch<SetStateAction<Animal>>, because the setter accepts an updater function that both receives and returns the state.\n\nWhen a generic component rejects a handler that looks obviously compatible, work out in which position the type parameter appears. The fix is usually to make the child's prop ask for less, a callback that only consumes, not to assert.",
+                                    "declarations": [
+                                        {
+                                            "type": "Dispatch<A>",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "type Dispatch<A> = (value: A) => void;"
+                                        },
+                                        {
+                                            "type": "SetStateAction<S>",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "type SetStateAction<S> = S | ((prevState: S) => S);"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Out positions, in positions and the array hole",
@@ -468,6 +482,14 @@
                                     "title": "Exhaustiveness Across Modules",
                                     "parentId": "9.1.2.2",
                                     "explanation": "**Exhaustiveness checking** asks the compiler to prove that every member of a union is handled.\n\nAfter all cases, the remaining type is never; passing it to a parameter typed never, or using satisfies never, fails to compile as soon as someone adds a member. Earlier modules used this inside one reducer or switch.\n\nThe senior problem is keeping it true across modules and versions.\n\nWhen a union is defined in one place and consumed in many, exhaustiveness turns adding a member into a compiler-generated to-do list.\n\n- Consumers must not add a default branch that swallows the unknown case, because it silently disables the check.\n- Put the never assertion in the default, and throw or log there for the run-time case.\n\nThe **run-time case** is real. Types are checked when each side is built, but deployments are not atomic.\n\nA server may send a new status before the browser bundle is refreshed, or a published library may be newer than the types its consumer compiled against. So a value typed never can arrive.\n\nChoose per boundary:\n\n- **Internal invariants:** fail loudly.\n- **Data from a service:** degrade gracefully, showing a neutral state and reporting it.\n\nValidating at the boundary with a schema, or modelling an explicit unknown member, makes the choice visible in the types.\n\nFor **lookup tables**, Record<Status, Config> or satisfies Record<Status, Config> gives the same guarantee without a switch: a missing key is a compile error.\n\nWith noImplicitReturns, or an explicit return type, a switch without default that misses a case is also reported, because a path reaches the end without returning.\n\nDeclaration merging and module augmentation create a special case: a library can expose an interface as a registry that applications extend. A union derived from it with keyof is open, so the library cannot be exhaustive and must handle unknown keys. Only the application that sees all augmentations can check completeness.\n\nPublic libraries face a **versioning** question too.\n\nAdding a member to an exported union breaks consumers who check exhaustively. Decide and document whether that is a major change, or export the type with an open escape such as (string & {}) so consumers are forced to keep a default.",
+                                    "declarations": [
+                                        {
+                                            "type": "Record<K, T>",
+                                            "namespace": "lib.es5.d.ts",
+                                            "language": "typescript",
+                                            "code": "type Record<K extends keyof any, T> = {\n    [P in K]: T;\n};"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "assertNever that also survives run time",
@@ -730,6 +752,14 @@
                                     "title": "Blocking Inference with NoInfer",
                                     "parentId": "9.2.1.2",
                                     "explanation": "When a type parameter appears in several places, TypeScript gathers a candidate from each and picks one that fits them all, sometimes by widening to a union.\n\nOften one position should decide and the others should only be checked.\n\n**NoInfer<T>**, built in since TypeScript 5.4, marks a position as not contributing to inference. Module 7 used it on a component prop; here the point is how inference picks, and when you need it.\n\nThe typical shape is a **source of truth** plus a value that must belong to it:\n\n- options and a default\n- a list of columns and the sort key\n- a state machine's states and its initial state\n\nWithout NoInfer, a typo in the second argument becomes a new member of T, so the mistake type checks. With it, T comes from the source of truth and the second argument is an error.\n\nLimits:\n\n- It does not change what is assignable: NoInfer<T> is T for every purpose except inference.\n- It does not stop inference in other positions.\n- If every occurrence of T is wrapped, TypeScript falls back to the constraint or unknown, which makes the check useless.\n\nBefore 5.4 you needed **workarounds**: a second type parameter, <T extends string, D extends T>, or the intersection trick value & {}.\n\nThose still appear in older code and library types. The extra type parameter is still useful when you want to keep the exact literal of the default in the return type.\n\nRelated controls on inference:\n\n- **Explicit type arguments** are all or nothing, so APIs often split into two calls, create<State>()(initializer).\n- **Default type arguments** apply only when nothing can be inferred.\n- **Return type annotations** on a callback can steer inference of the whole call.",
+                                    "declarations": [
+                                        {
+                                            "type": "NoInfer<T>",
+                                            "namespace": "lib.es5.d.ts",
+                                            "language": "typescript",
+                                            "code": "// Built into the compiler.\ntype NoInfer<T> = intrinsic;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "One argument decides, the other is checked",
@@ -793,6 +823,26 @@
                                     "title": "Indexed Access Types",
                                     "parentId": "9.2.2.1",
                                     "explanation": "An **indexed access type**, T[K], reads the type of a property the way a member expression reads a value.\n\n- User[\"address\"][\"city\"] gives the city type.\n- Items[number] gives the element type of an array.\n\nIt lets one type be the source of truth and the rest be derived, so a change in an API response flows through without edits.\n\nThe index can be a **union**.\n\n- User[\"id\" | \"name\"] is the union of the two property types, and T[keyof T] is every value type.\n- With as const data, typeof roles[number] turns a list into a union of its literals. That removes the classic duplication of a union type next to an array of the same strings.\n\nConstraints that catch people:\n\n- The index must be a type, so user[\"name\"] with a const variable needs typeof key.\n- K must be provably a key of T: write K extends keyof T.\n- Optional properties include undefined, so wrap with **NonNullable** when you want the underlying type.\n\nUnions are easy to misread.\n\n- For a union A | B, (A | B)[\"type\"] is the union of the tags.\n- Reading a property that exists only in A is an error, because indexed access sees only the common keys.\n- Use Extract<Union, { type: \"a\" }>[\"data\"] to get one member first.\n\nnoUncheckedIndexedAccess changes what value reads return but not the type-level element of an array type. It is worth distinguishing those in a discussion.\n\nIn React, indexed access keeps wrappers in step with a library without copying types: ComponentProps<typeof Button>[\"variant\"], or ComponentProps<\"input\">[\"onChange\"].\n\nDeriving from the component means an upgrade that adds a variant updates your wrapper automatically, and one that removes it breaks the build where you rely on it, which is what you want.",
+                                    "declarations": [
+                                        {
+                                            "type": "NonNullable<T>",
+                                            "namespace": "lib.es5.d.ts",
+                                            "language": "typescript",
+                                            "code": "type NonNullable<T> = T & {};"
+                                        },
+                                        {
+                                            "type": "ComponentProps<T>",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "type ComponentProps<\n    T extends\n        | keyof JSX.IntrinsicElements\n        | JSXElementConstructor<any>,\n> =\n    T extends JSXElementConstructor<infer Props>\n        ? Props\n        : T extends keyof JSX.IntrinsicElements\n          ? JSX.IntrinsicElements[T]\n          : {};"
+                                        },
+                                        {
+                                            "type": "Extract<T, U>",
+                                            "namespace": "lib.es5.d.ts",
+                                            "language": "typescript",
+                                            "code": "type Extract<T, U> = T extends U ? T : never;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "One source of truth",
@@ -840,6 +890,20 @@
                                     "title": "Distributive Conditional Types",
                                     "parentId": "9.2.2.1",
                                     "explanation": "A conditional type T extends U ? X : Y **distributes** over unions when T is a naked type parameter: it is applied to each member and the results are unioned.\n\nThat is how Exclude<T, U> = T extends U ? never : T works: every member either survives or becomes never, which vanishes from a union.\n\nDistribution is usually what you want and sometimes a surprise.\n\n- type ToArray<T> = T extends any ? T[] : never turns string | number into string[] | number[].\n- To switch it off, wrap both sides in a tuple: [T] extends [U].\n- **never** is the empty union, so test for it with IsNever<T> = [T] extends [never] ? true : false.\n- **boolean** is true | false, so it distributes too.\n- **any** yields the union of both branches.\n\n**infer** declares a type variable inside the extends clause and captures part of the matched type: T extends (infer E)[] ? E : never.\n\n- You can constrain it: infer E extends string (since 4.7).\n- Several covariant positions are unioned, and contravariant ones, such as parameters, are intersected.\n\nThat is the basis of the UnionToIntersection trick you will see in library code. Recognise it, and avoid writing it in application code.\n\nDistributive types are how you transform discriminated unions member by member: turning a union of events into a union of handlers, or omitting a key from each member.\n\nThe built-in **Omit is not distributive**, so on a union it keeps only the common keys and destroys the discrimination.\n\nA one-line DistributiveOmit fixes it, and it is one of the more useful helpers in a component library.",
+                                    "declarations": [
+                                        {
+                                            "type": "Exclude<T, U>",
+                                            "namespace": "lib.es5.d.ts",
+                                            "language": "typescript",
+                                            "code": "type Exclude<T, U> = T extends U ? never : T;"
+                                        },
+                                        {
+                                            "type": "Omit<T, K>",
+                                            "namespace": "lib.es5.d.ts",
+                                            "language": "typescript",
+                                            "code": "type Omit<T, K extends keyof any> = Pick<\n    T,\n    Exclude<keyof T, K>\n>;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Distribution, and switching it off",
@@ -1489,6 +1553,14 @@
                                     "title": "Module Augmentation",
                                     "parentId": "9.3.2.2",
                                     "explanation": "**Module augmentation** adds declarations to a module that someone else wrote: declare module \"library\" { interface Theme { brand: string } } inside a module file.\n\nIt works because interfaces merge. React's CSSProperties, a router's route map and a styling library's theme are all extended this way.\n\nThe augmenting file must itself be a **module**, with a top-level import or export.\n\n- Without it, you declare a new module of that name, replacing the library's types.\n- An import such as import \"react\"; or export {}; is enough.\n- The augmentation also has to be part of the compilation; a file nobody includes does nothing.\n\nWhat it can and cannot do:\n\n- It can add to existing interfaces and namespaces.\n- It cannot add a new top-level export, nor change the type of an existing property.\n- You cannot augment a type alias, only interfaces, so whether a library exposes an interface decides whether it is extensible at all.\n\nThe effect is **global** to the program.\n\nA CSS custom property added to CSSProperties is allowed on every element in the application, and two packages augmenting the same member with different types conflict.\n\n- Keep augmentations in one well-named file, and keep them small.\n- Do not ship them from a reusable library unless extension is the point, since consumers cannot opt out.\n\nIn React 19 types the JSX namespace lives inside the react module, so adding a custom element means augmenting React.JSX.IntrinsicElements through declare module \"react\", not a global JSX namespace.\n\nBefore augmenting, check whether a generic parameter or a wrapper component would do. A typed wrapper keeps the change local and visible in imports, while an augmentation changes behaviour for code that never mentions it.",
+                                    "declarations": [
+                                        {
+                                            "type": "CSSProperties",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "// CSS.Properties comes from the csstype package.\ninterface CSSProperties\n    extends CSS.Properties<string | number> {}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "CSS variables and a custom element",

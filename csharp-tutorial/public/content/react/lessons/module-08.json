@@ -198,6 +198,14 @@
                                     "title": "Adding Testing Library",
                                     "parentId": "8.1.1.2",
                                     "explanation": "**React Testing Library** renders components into the DOM and gives you queries over it.\n\nInstall these together:\n\n- @testing-library/dom, its peer dependency\n- @testing-library/react\n- @testing-library/user-event for interactions\n- @testing-library/jest-dom for matchers such as toBeInTheDocument and toBeDisabled\n\nThe split is deliberate: the DOM package holds the queries, the React package adds rendering and wraps updates in act, and user-event and jest-dom work with any framework.\n\nThe setup file imports the jest-dom matchers through their Vitest entry, which registers them and also adds their TypeScript types. For the types to reach your tests, the setup file has to be part of the TypeScript project that checks them.\n\nThe setup file also **unmounts** rendered trees after each test.\n\n- Testing Library does that by itself only when a global afterEach exists, and Vitest does not enable globals by default.\n- Without cleanup, the document keeps every earlier render. A test then passes alone and fails in the file with \"found multiple elements\".\n- Cleanup removes what Testing Library mounted, not what you or a library attached elsewhere, and it does not reset module-level stores, caches, timers or localStorage. Reset those yourself.\n\nThe library has few options by design and no way to read component state or call instance methods. If you want one, that usually means the behavior is not visible anywhere, which is worth fixing in the component.\n\nWhere a team needs different defaults, such as a longer async timeout on a slow CI runner or another test ID attribute, set them once with configure in the setup file, not test by test.\n\nKeep the packages' major versions compatible when you upgrade React. A mismatch between react, react-dom and the testing package tends to show up as act warnings or invalid hook call errors rather than a clear version message.",
+                                    "declarations": [
+                                        {
+                                            "type": "render",
+                                            "namespace": "@testing-library/react",
+                                            "language": "typescript",
+                                            "code": "function render(\n    ui: React.ReactNode,\n    options?: Omit<RenderOptions, \"queries\"> | undefined,\n): RenderResult;\n\n// … more overloads"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Install",
@@ -381,6 +389,14 @@
                                     "title": "Clicking and Typing with user-event",
                                     "parentId": "8.1.2.2",
                                     "explanation": "**user-event** simulates whole interactions, not single DOM events.\n\n- A click moves the pointer, presses, focuses and releases.\n- Typing fires key, input and selection events for every character.\n- It also refuses things a person cannot do, such as clicking an element that has pointer-events: none or typing into a disabled field.\n\n**fireEvent** dispatches exactly one event that you construct. That difference hides real bugs.\n\n- fireEvent.click works even if another layer of CSS would block the pointer, and it does not move focus, so code that depends on blur or focus never runs.\n- fireEvent.change sets the value in one step, skipping the keydown handlers that filter characters, submit on Enter or move to the next field.\n\nTo use it:\n\n1. Call userEvent.setup() before rendering.\n2. Use the returned object. It keeps one keyboard and pointer state across actions, and lets you set options such as delay or advanceTimers.\n3. **await** every method, since each returns a promise.\n\nA missing await gives the worst kind of failure: the test passes on a fast machine and fails under load, and a leftover interaction can spill into the next test.\n\nThe simulation has limits.\n\n- It produces untrusted events, so behavior that needs a real user gesture, such as file dialogs, clipboard permissions or native drag and drop, is not reproduced faithfully.\n- Text selection and input methods for languages such as Japanese are only approximated.\n\nCover those paths in a real browser.\n\nTyping character by character also costs time in long forms.\n\nUse user.paste or fill only the fields the test is about. Don't switch the whole suite to fireEvent for speed; keep it for events user-event does not model, such as scroll or a media element's ended event.",
+                                    "declarations": [
+                                        {
+                                            "type": "userEvent",
+                                            "namespace": "@testing-library/user-event",
+                                            "language": "typescript",
+                                            "code": "function setupMain(options?: Options): UserEvent;\n\n// userEvent.setup, click, type and the other actions.\ntype UserEvent = {\n    readonly setup: (\n        ...args: Parameters<typeof setupSub>\n    ) => UserEvent;\n} & {\n    readonly [k in keyof UserEventApi]: (\n        ...args: Parameters<UserEventApi[k]>\n    ) => ReturnType<UserEventApi[k]>;\n};"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Type and submit",
@@ -479,6 +495,14 @@
                                     "title": "Waiting for Async Updates",
                                     "parentId": "8.1.2.2",
                                     "explanation": "UI often changes after the interaction has finished. Wait for the **visible result**, not for a fixed time.\n\n- **findByRole** and **findByText** cover elements that appear.\n- **waitFor** retries a callback until it stops throwing, for conditions such as a mock having been called.\n- **waitForElementToBeRemoved** covers spinners, and it requires the element to be present when you call it.\n\nRules for waitFor:\n\n- It retries on an interval and on DOM changes until the timeout, one second by default.\n- Only a thrown error triggers a retry, so put an expect inside it. A callback that returns false passes immediately.\n- Keep side effects out, since the callback runs an unknown number of times.\n- Keep one assertion in it, so a later failing check is reported at once instead of after the timeout.\n\nWaiting has a blind spot for negatives.\n\nwaitFor around \"the mock was not called\" succeeds on the first try, before the code had any chance to call it. Wait for a positive sign that the flow ended, then assert the absence.\n\nReact batches updates and applies them through its scheduler. Testing Library wraps rendering and user-event calls in **act**, which flushes that queue before your next line runs.\n\nAn \"update was not wrapped in act\" warning usually means state changed after the test stopped looking: a request resolved late, or a timer fired after the last assertion.\n\nWrapping random lines in act hides the message without fixing the test. Wait for the final state instead, or cancel the work when the component unmounts, which the warning may show the component fails to do.\n\nWith Suspense, a component that suspends during the first render needs the test to await an async act around render, or to use a findBy query for the resolved content.",
+                                    "declarations": [
+                                        {
+                                            "type": "act",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function act(callback: () => VoidOrUndefinedOnly): void;\n\nfunction act<T>(callback: () => T | Promise<T>): Promise<T>;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Wait for the result",
@@ -650,6 +674,14 @@
                                     "title": "Testing Hooks with renderHook",
                                     "parentId": "8.1.3.2",
                                     "explanation": "A custom hook with real logic can be tested without inventing a component. **renderHook** mounts it inside a small test component for you.\n\n- **result.current** exposes the latest return value.\n- Wrap calls that change state in **act**, so React applies the update before you assert.\n- **rerender** runs the hook again with new props, and **unmount** lets you check cleanup.\n\nresult.current is refreshed after each render, but any value you copy out of it belongs to the render it came from. That is the same closure behavior as in an app, so a test that stores const toggle = result.current.toggle and calls it later is testing a stale function, which may or may not be a bug worth knowing about.\n\nThe cases worth covering are the ones a single component rarely exercises:\n\n- Change the input props with rerender and check that the hook reacts, for example by ignoring an older response after the id changed.\n- Unmount and verify that subscriptions, timers and listeners are removed.\n- For a hook that reads context, pass a wrapper.\n- Where the returned functions must be stable, assert that the reference survives a rerender. The React Compiler or useCallback makes that true, plain functions do not.\n\nPrefer testing a hook through a component when it exists only to serve that component. The component test proves the behavior users get, and it keeps passing if you inline the hook.\n\nA separate hook test earns its place for reusable hooks whose behavior is a contract of its own, such as useDebounce or useLocalStorage in a shared library.\n\nrenderHook also has a limit: it shows values, not timing on screen. A flash of stale content between two renders is invisible unless you record every value the hook returned or render it into real markup.",
+                                    "declarations": [
+                                        {
+                                            "type": "renderHook",
+                                            "namespace": "@testing-library/react",
+                                            "language": "typescript",
+                                            "code": "function renderHook<Result, Props>(\n    render: (initialProps: Props) => Result,\n    options?: RenderHookOptions<Props> | undefined,\n): RenderHookResult<Result, Props>;\n\ninterface RenderHookResult<Result, Props> {\n    rerender: (props?: Props) => void;\n    result: {\n        current: Result;\n    };\n    unmount: () => void;\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Drive a hook directly",
@@ -699,6 +731,14 @@
                                     "title": "A Custom Render with Providers",
                                     "parentId": "8.1.3.2",
                                     "explanation": "Real components expect context: a theme, a router, a query client, a store.\n\nInstead of repeating the wrappers in every test, write one renderWithProviders helper. Testing Library's wrapper option applies it and keeps the providers in place when you call rerender, which wrapping the element by hand does not.\n\nUse the **real providers** where you can.\n\nA real router on an in-memory history and a real store exercise the same code as production; a mocked useNavigate or useSelector only proves that your component calls a function you invented. Fake what lies beyond them, usually the network.\n\nCreate **fresh instances** inside the helper on each call.\n\n- A shared query client or store carries cached data from one test into the next, which makes results depend on the order of the tests.\n- The bug appears as a test that passes alone and fails in the suite, or worse, one that passes only because an earlier test filled the cache.\n- Turn off query retries, so an error state appears at once instead of after several delayed attempts.\n\nLet callers state their starting point through options, such as a route, a signed-in user or preloaded state.\n\nUse sensible defaults, so each test shows only what matters to it. Return what tests need, for example the store or the userEvent instance, together with the render result.\n\nThe helper is shared infrastructure, and it grows.\n\n- When every test gets every provider, setup becomes slow and a component's real dependencies are hidden.\n- Keep it small, or compose it from options so that a presentational button renders with nothing at all.\n- Compare it with the app's real provider tree now and then: a provider added in production but not in the helper fails loudly, while one configured differently in tests can fail silently.",
+                                    "declarations": [
+                                        {
+                                            "type": "render",
+                                            "namespace": "@testing-library/react",
+                                            "language": "typescript",
+                                            "code": "function render(\n    ui: React.ReactNode,\n    options?: Omit<RenderOptions, \"queries\"> | undefined,\n): RenderResult;\n\n// … more overloads"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A render helper with a provider",
@@ -764,6 +804,14 @@
                                     "title": "Typed Mock Functions",
                                     "parentId": "8.1.4.1",
                                     "explanation": "- **vi.fn** creates a function that records its calls and returns whatever you configure.\n- **vi.spyOn** replaces a method on an existing object. It calls through to the original unless you override it, and can be restored afterwards.\n\nGive a fake a type, by passing an implementation or a type argument such as vi.fn<(id: string) => Promise<User>>().\n\nTyping matters because a fake is a claim about another piece of code.\n\nWhen the real signature changes, a typed fake stops compiling, while an untyped one keeps the test green against a shape that no longer exists.\n\nDerive the type from the source, such as vi.fn<typeof sendMessage>(), rather than writing it a second time. Remember that Vitest does not type-check, so this protection only works if CI runs tsc over the tests.\n\nMock at the boundaries you don't own: analytics, the clock, payment SDKs. Passing a function or an interface as a parameter is the simplest fake of all, and code designed that way needs no module mocking.\n\n**vi.mock** replaces a whole module for the test file.\n\n- It is hoisted above the imports, so its factory cannot use variables declared later in the file. Create those with **vi.hoisted**.\n- Vitest 5 rejects vi.mock anywhere but the top level.\n- It also does not affect calls a module makes to its own functions, which surprises people who expect every reference to change.\n\nKnow the three kinds of reset:\n\n- **Clearing** forgets recorded calls, which Vitest 5 does before each test by default.\n- **Resetting** also removes configured implementations.\n- **Restoring** puts an original method back after spyOn.\n\nA leaked spy is a classic source of failures that depend on test order.\n\nAssert on calls when the call is the outcome, such as an email being sent once with the right address. Where the effect is visible, assert the effect.",
+                                    "declarations": [
+                                        {
+                                            "type": "vi.fn",
+                                            "namespace": "@vitest/spy",
+                                            "language": "typescript",
+                                            "code": "function fn<T extends Procedure | Constructable = Procedure>(\n    originalImplementation?: T,\n): Mock<T>;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A typed fake as a prop",
@@ -813,6 +861,14 @@
                                     "title": "Fake Timers",
                                     "parentId": "8.1.4.1",
                                     "explanation": "Debounces, polling, retries and countdowns make tests slow if they wait for real time, and flaky if they wait for almost enough.\n\n- **vi.useFakeTimers** replaces the timer functions and Date with controlled versions.\n- You move time yourself with **vi.advanceTimersByTime** or its async form.\n- vi.setSystemTime pins the current date, so \"today\" means the same thing on every run and a test written in December still passes in January.\n\nThe sync and async forms differ in one important way.\n\n- A timer callback that awaits something schedules the rest of its work as a **microtask**.\n- **advanceTimersByTime** fires timers without letting those run, so a polling loop that schedules its next timer after a fetch appears to stop after one round.\n- **advanceTimersByTimeAsync** yields between timers.\n- vi.runAllTimers is risky with intervals, which never run out. Prefer advancing by a known amount, which also documents the delay you expect.\n\nWith React and other libraries:\n\n- With React, advance time inside act so the resulting state updates are applied before you assert.\n- With user-event, pass **advanceTimers** to setup, because user-event waits between steps and nothing would move those waits forward.\n- Libraries that detect fake timers differ in which tool they recognize, so a findBy or waitFor under fake timers is worth checking: if it hangs until the test times out, that is the reason.\n\nRestore real timers after each test, or the next one inherits a frozen clock.\n\nNote that not everything is faked by default: nextTick and queueMicrotask are left alone, and the list can be set with the toFake option.\n\nFake time also has limits. It does not speed up a real network response or a CSS transition, and it says nothing about timer throttling in a background tab. Test the logic with fake time and the browser behavior in a browser.",
+                                    "declarations": [
+                                        {
+                                            "type": "VitestUtils",
+                                            "namespace": "vitest",
+                                            "language": "typescript",
+                                            "code": "interface VitestUtils {\n    useFakeTimers: (config?: FakeTimersConfig) => VitestUtils;\n    useRealTimers: () => VitestUtils;\n    advanceTimersByTime: (ms: number) => VitestUtils;\n    advanceTimersByTimeAsync: (ms: number) => Promise<VitestUtils>;\n    // … other members\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Testing a debounce without waiting",
@@ -870,6 +926,20 @@
                                     "title": "Mocking APIs with MSW",
                                     "parentId": "8.1.4.2",
                                     "explanation": "**Mock Service Worker** intercepts requests at the network level, so your code calls fetch or any client library exactly as in production.\n\nIn tests, **setupServer** from msw/node intercepts inside the Node process; in the browser a service worker does it. No real server is started, and the same handlers can serve tests, Storybook and local development.\n\nThe level of interception is the point.\n\n- Mocking your api module skips URL building, headers, serialization, status handling and response parsing, which is where many bugs live.\n- With MSW all of that runs, and replacing fetch with another client does not break a single test.\n\nThe cost is that handlers are your **description** of the server, and nothing forces it to stay true.\n\n- Type the response bodies from the same OpenAPI or shared types the app uses, or validate them with the app's schemas.\n- Keep a few end-to-end tests against the real backend.\n\nMake handlers strict enough to be useful. One that returns success for any body will pass when the client sends the wrong one.\n\nRead the request and answer 400 when it is wrong, or assert on what the user sees after a response that depends on it.\n\nSet up the lifecycle once:\n\n1. listen before all tests\n2. reset handlers after each one\n3. close at the end\n\nUnhandled requests only warn by default. In tests make them errors, so that a new endpoint cannot silently reach a real host.\n\nUse delay() to test loading states rather than racing a response that resolves immediately.\n\nMSW 3 changed several things, so much of what you find online is for the older version:\n\n- Request handlers moved to msw/http (http and HttpResponse).\n- It needs Node 22 or newer.\n- The onUnhandledRequest option was renamed to onUnhandledFrame.\n\nA query library adds its own cache and retries on top, so create a fresh client per test.",
+                                    "declarations": [
+                                        {
+                                            "type": "setupServer",
+                                            "namespace": "msw/node",
+                                            "language": "typescript",
+                                            "code": "function setupServer(\n    ...handlers: Array<AnyHandler>\n): SetupServer;"
+                                        },
+                                        {
+                                            "type": "http",
+                                            "namespace": "msw",
+                                            "language": "typescript",
+                                            "code": "const http: {\n    all: HttpRequestHandler;\n    head: HttpRequestHandler;\n    get: HttpRequestHandler;\n    post: HttpRequestHandler;\n    put: HttpRequestHandler;\n    delete: HttpRequestHandler;\n    patch: HttpRequestHandler;\n    options: HttpRequestHandler;\n};"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A server for the test file",
@@ -2471,6 +2541,14 @@
                                     "title": "Removing Heavy Dependencies",
                                     "parentId": "8.3.1.2",
                                     "explanation": "The cheapest dependency is the one you don't ship.\n\nCheck whether the **platform** already does the job:\n\n- **Intl** formats dates, numbers, lists and relative times.\n- **structuredClone** copies objects.\n- **crypto.randomUUID** makes IDs.\n- **fetch** with AbortSignal.timeout replaces many HTTP client features.\n\nKnow where the built-ins differ before swapping.\n\n- structuredClone cannot copy functions and loses class prototypes.\n- randomUUID exists only in secure contexts, so not on a plain HTTP address other than localhost.\n- Intl formats but does not parse or do date arithmetic.\n\nCheck the browser support your product promises.\n\nOtherwise you can:\n\n- pick a smaller package\n- import only what you use from an ES module build\n- load the heavy part on demand with **import()**, which suits editors, charts, maps, syntax highlighters and PDF tools, as well as large locale or icon sets\n\nMeasure before and after, since a \"tree-shakable\" library may still pull in most of itself.\n\nLazy loading **moves** the cost rather than removing it: the user now waits at the moment of use.\n\nShow a fallback, handle a failed download with an error boundary, and start the import early on hover or focus when the next step is likely. React's lazy caches a rejected import, so retrying usually needs a new lazy component or a reload.\n\nWeigh more than bytes.\n\n- Replacing a mature library for dates, validation or sanitizing with your own code trades kilobytes for edge cases, security fixes and maintenance you now own.\n- A dependency also costs something beyond size: update work, supply chain risk and transitive packages.\n- Before adding one, ask what it does that twenty lines cannot, who maintains it and how it is licensed.\n\nWhen removing one, block its return with a lint rule on restricted imports, or the next pull request may add it back.",
+                                    "declarations": [
+                                        {
+                                            "type": "structuredClone",
+                                            "namespace": "lib.dom.d.ts",
+                                            "language": "typescript",
+                                            "code": "function structuredClone<T = any>(\n    value: T,\n    options?: StructuredSerializeOptions,\n): T;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Load a heavy view only when needed",

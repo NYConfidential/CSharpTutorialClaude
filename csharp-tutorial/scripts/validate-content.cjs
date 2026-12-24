@@ -92,8 +92,8 @@ function checkSubsection(file, node, quizIds) {
     if (node.declarations !== undefined) {
         const list = Array.isArray(node.declarations) ? node.declarations : [null];
 
-        if (list.some((d) => !d || !d.type || !d.code || d.language !== "csharp")) {
-            errors.push(`${where}: declarations must each have a type, language "csharp" and code`);
+        if (list.some((d) => !d || !d.type || !d.code || !["csharp", "typescript"].includes(d.language))) {
+            errors.push(`${where}: declarations must each have a type, a language ("csharp" or "typescript") and code`);
         }
     }
 

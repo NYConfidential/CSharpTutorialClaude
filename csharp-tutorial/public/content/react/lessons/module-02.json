@@ -228,6 +228,14 @@
                                     "title": "Why Not React.FC",
                                     "parentId": "2.1.1.2",
                                     "explanation": "**React.FC<Props>** types a variable as a function component. It works, and its old problem of silently adding children was removed with the React 18 types. It is still not the usual choice.\n\n**Typing the parameter directly** is better:\n\n- It is shorter.\n- It works with function declarations.\n- It lets the component be generic, which FC can't express, because a type parameter has to sit on the function itself.\n\nLet TypeScript infer the return type, or annotate it only when you want to force one.",
+                                    "declarations": [
+                                        {
+                                            "type": "FC<P>",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "type FC<P = {}> = FunctionComponent<P>;\n\ninterface FunctionComponent<P = {}> {\n    (props: P): ReactNode | Promise<ReactNode>;\n    displayName?: string | undefined;\n    // … other members\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Parameter typing supports generics",
@@ -618,6 +626,14 @@
                                     "title": "Passing Data Back to the Parent",
                                     "parentId": "2.1.3.2",
                                     "explanation": "Data flows down, so **a child affects its parent by calling a function it was given**. The parent owns the state, and the child receives the current value and a way to request a change. This keeps one source of truth and makes the child testable with plain props and a spy.\n\n**Report domain values**, not events: onSelect(color) says what happened and hides the markup.\n\nA state setter can be passed straight through when the types match. But exposing Dispatch<SetStateAction<T>> in a reusable component ties callers to useState and lets the child compute updates it has no business knowing. (value: T) => void is the better public type, and a setter still satisfies it.\n\nThe classic bug is **copying the prop into state**: useState(selected) reads the argument only on the first render, so later changes are ignored. Syncing it back with an effect renders twice and shows a stale frame. Instead:\n\n- keep the child fully **controlled**, or\n- make it **uncontrolled** with a clearly named defaultSelected prop, and reset it with a key when the data's identity changes.\n\nLibraries often support both, choosing controlled mode when value is not undefined. A component should not switch modes during its life.\n\n**Think about when the callback fires.** Call it from event handlers. Notifying the parent from an effect after the child's state changes causes an extra render pass, can loop, and loses which user action caused the change. When two state updates belong together, do both in the same handler so React batches them.\n\nIf a distant relative needs the value, **lift state** only as far as the closest common parent. Lifting everything to the root makes every keystroke re-render the tree.",
+                                    "declarations": [
+                                        {
+                                            "type": "useState",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function useState<S>(\n    initialState: S | (() => S),\n): [S, Dispatch<SetStateAction<S>>];\n\nfunction useState<S = undefined>(): [\n    S | undefined,\n    Dispatch<SetStateAction<S | undefined>>,\n];"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "The child reports, the parent remembers",
@@ -672,6 +688,14 @@
                                     "title": "Reusing ComponentProps",
                                     "parentId": "2.1.4.1",
                                     "explanation": "A **wrapper** around a native element should accept whatever the element accepts: type, disabled, form, aria and data attributes, and every event handler. Listing them by hand is always incomplete, and callers later find they can't pass name or autoFocus.\n\n**ComponentProps<'button'>** gives the full JSX prop type from React's definitions, so your component keeps up when @types/react changes.\n\nPick the right type:\n\n- **ComponentProps<'button'>** includes ref; key is separate from it.\n- **ComponentPropsWithoutRef<'button'>** removes ref. It is the honest type when the component does not attach one, or callers pass a ref that silently stays null.\n- **ButtonHTMLAttributes<HTMLButtonElement>** covers button attributes but not ref.\n- **HTMLAttributes<HTMLButtonElement>** misses button-specific ones such as type and disabled.\n- **ComponentProps<typeof Card>** reads your own component's props, useful when a library does not export its props type.\n\nPrefer **interface ButtonProps extends** ComponentProps<'button'> when you only add members. Conflicts are reported at the definition instead of producing never, and large intersections are slower to check and noisier in errors. Use a type alias when you need unions or Omit.\n\nThe trade-off is a **wide public surface**. Callers can pass style, onClick or role and break your design system's guarantees. It is legitimate to expose a curated Pick for a strict component, at the cost of adding attributes on request.\n\nAlso decide **who wins** when your behaviour and a caller's attribute overlap, such as loading and disabled, and write that merge explicitly, as the example does.",
+                                    "declarations": [
+                                        {
+                                            "type": "ComponentProps<T>",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "type ComponentProps<\n    T extends\n        | keyof JSX.IntrinsicElements\n        | JSXElementConstructor<any>,\n> =\n    T extends JSXElementConstructor<infer Props>\n        ? Props\n        : T extends keyof JSX.IntrinsicElements\n          ? JSX.IntrinsicElements[T]\n          : {};"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A button that accepts button attributes",
@@ -710,6 +734,14 @@
                                     "title": "Overriding a Native Prop",
                                     "parentId": "2.1.4.1",
                                     "explanation": "Sometimes your prop shares a name with a native one but not its type:\n\n- size on an input is a number, and you want 'small' | 'large'.\n- onChange receives an event, and you want to hand back a string.\n\nAn intersection does not replace a member, it **requires both**. The result is number & 'large', which is never, or an onChange that must satisfy two incompatible signatures. An interface that extends the element props reports this at the declaration, which is friendlier.\n\n**Remove the native member first**: Omit<ComponentProps<'input'>, 'size'>, then declare yours. Two limits:\n\n- Omit accepts any key, so a misspelling removes nothing and reports nothing.\n- On a union of props it keeps only the common keys, so distribute it over the members.\n\nChanging a familiar name's meaning **has a cost**. People expect onChange to receive an event, and generic code such as form libraries passes handlers on that assumption. react-hook-form's register returns an onChange that reads event.target, so calling it with a string breaks or fails to type-check.\n\nA separate name such as **onValueChange** keeps the native handler available and lets the component call both, the convention in several headless libraries.\n\n**Override** when the native meaning is useless to callers, and **rename** when it is still useful. If you override, make sure the native value can't leak through. After destructuring size, it is no longer in rest. Forget to destructure it and the string lands on the input as an invalid attribute that the browser ignores.",
+                                    "declarations": [
+                                        {
+                                            "type": "Omit<T, K>",
+                                            "namespace": "lib.es5.d.ts",
+                                            "language": "typescript",
+                                            "code": "type Omit<T, K extends keyof any> = Pick<\n    T,\n    Exclude<keyof T, K>\n>;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Replacing the native size and onChange",
@@ -789,6 +821,14 @@
                                     "title": "Accepting a ref Prop",
                                     "parentId": "2.1.4.2",
                                     "explanation": "From React 19, **ref is an ordinary prop** of a function component. Declare it in the props type and pass it to a DOM element. The parent's ref then receives that element, for focus, measurement or scrolling.\n\nReact still handles ref specially on host elements: it assigns it during the commit and clears it on removal. On class components a ref still points at the instance and is not passed as a prop.\n\n- **Ref<HTMLInputElement>** accepts an object ref, a callback ref and null.\n- ComponentProps<'input'> already includes ref, so a wrapper typed that way forwards it through ...rest.\n- React 19 lets a callback ref return a **cleanup function**, called instead of calling the ref with null.\n- So an arrow with an implicit return, ref={(node) => (saved = node)}, is now a type error.\n\n**Timing matters.** Refs are set after the DOM is updated and before effects run. Reading ref.current during render gives the previous value or null, and breaks purity. Read it in handlers or effects. A conditionally rendered input means the ref can be null at any moment, hence input.current?.focus().\n\n**Forwarding the raw element is a generous API**: the parent can restyle, remove or rewrite your DOM, and your markup becomes part of your contract.\n\n- When callers need only a few actions, expose those with **useImperativeHandle**, such as { focus, reset }, and keep the element private.\n- Better still, ask whether a prop would do: autoFocus or open is easier to reason about than a method call.\n\nIn a library that supports both React 18 and 19, the ref prop is not enough, because 18 strips ref before your function sees it.",
+                                    "declarations": [
+                                        {
+                                            "type": "Ref<T>",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "type Ref<T> = RefCallback<T> | RefObject<T | null> | null;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A parent focusing the child's input",
@@ -828,6 +868,14 @@
                                     "title": "Replacing Old forwardRef Code",
                                     "parentId": "2.1.4.2",
                                     "explanation": "Before React 19, function components never received ref. To expose a DOM node you wrapped them in **forwardRef**, which passed the ref as a second argument. It still works in React 19, but the docs say it is no longer necessary and will be deprecated, so it is migration work to schedule rather than an emergency.\n\nThe change is mechanical:\n\n1. Move ref into the props type.\n2. Read it from props.\n3. Delete the wrapper.\n\nThe parts that are **not mechanical** are where review time goes:\n\n- The generic order in forwardRef<Element, Props> is the reverse of what people expect.\n- Generic components lose their type parameter inside forwardRef and often carry casts, which can now be removed.\n- Check code that set displayName or wrapped memo(forwardRef(...)).\n- Code that read element.ref, as some slot and tooltip utilities did, must use **element.props.ref**, because element.ref is deprecated.\n\nThe React 19 upgrade also changes **ref types**: useRef requires an argument and always returns a mutable RefObject, so MutableRefObject is deprecated. The types-react-codemod preset-19 handles many of those changes. Don't assume it rewrites your forwardRef wrappers, and check the diff.\n\nFor a **published library**, compatibility decides. If peerDependencies still include React 18, keep forwardRef. Without it, consumers on 18 get a null ref, a silent breakage that type checks don't reveal. Drop it in a major version that raises the minimum React version.\n\nFor an **application** already on 19, convert as you touch files. Do the shared input, button and dialog primitives first, since many others depend on them.",
+                                    "declarations": [
+                                        {
+                                            "type": "forwardRef",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function forwardRef<T, P = {}>(\n    render: ForwardRefRenderFunction<T, PropsWithoutRef<P>>,\n): ForwardRefExoticComponent<\n    PropsWithoutRef<P> & RefAttributes<T>\n>;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Old and new, side by side",
@@ -892,6 +940,14 @@
                                     "title": "ReactNode for Any Content",
                                     "parentId": "2.2.1.1",
                                     "explanation": "Whatever you put between a component's opening and closing tags arrives as the **children** prop. Type it as **ReactNode** to accept anything React can render:\n\n- elements, strings, numbers and arrays of these\n- null, undefined and booleans, which render nothing\n\nchildren is a normal prop with a special way of writing it. Declare it yourself, or use **PropsWithChildren<Props>**, which adds an optional children to your type.",
+                                    "declarations": [
+                                        {
+                                            "type": "ReactNode",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "type ReactNode =\n    | ReactElement\n    | string\n    | number\n    | bigint\n    | Iterable<ReactNode>\n    | ReactPortal\n    | boolean\n    | null\n    | undefined\n    | Promise<AwaitedReactNode>;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Any content inside a panel",
@@ -931,6 +987,14 @@
                                     "title": "ReactElement for a Single Element",
                                     "parentId": "2.2.1.1",
                                     "explanation": "**ReactElement** is the type of one JSX element, such as <img /> or <Icon />. It excludes strings, numbers, arrays and null. Use it when your component needs exactly one element, for example to place it in a fixed spot or pass it to a tooltip library.\n\n**TypeScript can't tell which element was written**: every JSX expression has the same element type. ReactElement<Props> describes the props you expect, but it does not reject other components at the call site.",
+                                    "declarations": [
+                                        {
+                                            "type": "ReactElement<P>",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "interface ReactElement<\n    P = unknown,\n    T extends string | JSXElementConstructor<any> =\n        | string\n        | JSXElementConstructor<any>,\n> {\n    type: T;\n    props: P;\n    key: string | null;\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Exactly one element",
@@ -1147,6 +1211,20 @@
                                     "title": "Choosing Slots or children",
                                     "parentId": "2.2.2.1",
                                     "explanation": "Use **children** for the content the component is around, and **named props** for secondary places or several areas of equal weight. A good test is how the call reads:\n\n- <Card>text</Card> is natural.\n- <Card body={<p />} /> is noise.\n- <SplitView left={a} right={b} /> says more than relying on the order of two children.\n\n**The types express different contracts.** ReactNode for children accepts text, elements, arrays, null and booleans. It can't enforce exactly two children, or that they are Tab elements. Every JSX expression has the type JSX.Element, so ReactElement<TabProps> is not checked for JSX written by callers. Named props are the reliable way to require specific content.\n\nA component that inspects or clones its children with **Children** or **cloneElement** becomes fragile: wrapping a child in another component or a fragment changes what it sees. The React docs list these as uncommon and suggest props, render props or context instead.\n\n**Compound components** are a third option: <Menu><Menu.Item /></Menu>, where the parts share state through context.\n\n- Callers can reorder and wrap, which slot props don't allow.\n- The valid structure is only documented, not typed.\n- A part used outside its parent fails at run time.\n\nChoose slots for a fixed layout, and compound parts for flexible structure with shared behaviour.\n\nchildren helps **server rendering** too: a Client Component can receive server-rendered content as children or any other ReactNode prop (module 11). The prop name doesn't matter there, only that you pass elements and not component functions.",
+                                    "declarations": [
+                                        {
+                                            "type": "Children",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "const Children: {\n    map<T, C>(\n        children: C | readonly C[],\n        fn: (child: C, index: number) => T,\n    ): C extends null | undefined\n        ? C\n        : Array<Exclude<T, boolean | null | undefined>>;\n    forEach<C>(\n        children: C | readonly C[],\n        fn: (child: C, index: number) => void,\n    ): void;\n    count(children: any): number;\n    only<C>(children: C): C extends any[] ? never : C;\n    toArray(\n        children: ReactNode | ReactNode[],\n    ): Array<Exclude<ReactNode, boolean | null | undefined>>;\n};"
+                                        },
+                                        {
+                                            "type": "cloneElement",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function cloneElement<P>(\n    element: FunctionComponentElement<P>,\n    props?: Partial<P> & Attributes,\n    ...children: ReactNode[]\n): FunctionComponentElement<P>;\n\n// … more overloads"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Main content as children, extras as props",
@@ -1611,6 +1689,14 @@
                                     "title": "Switching on a Union",
                                     "parentId": "2.3.1.2",
                                     "explanation": "**Asynchronous data** has a few distinct states. Separate flags such as isLoading, error and data can describe combinations that never happen, such as success with no data.\n\nA **union with a status field** allows only the real ones. A switch on it narrows the type, so data exists only in the success branch and the message only in the error branch.\n\nA component is allowed to return undefined. So when a new member is added, a component without a declared return type can silently render nothing for it. Add an **exhaustive check**, covered next, to have the compiler report that. Keep the whole request until you have switched, because destructuring names before it fails.\n\n**Model the states your screen really has.**\n\n- A refetch is not a first load: keep showing old data with a subtle indicator, so success may need an isRefreshing field.\n- An error may carry the last good data.\n- Empty is a success with nothing in it and deserves its own message.\n\nData libraries (module 6) expose status and fetching state separately for this reason, and their result types are already discriminated unions.\n\nWith **Suspense** and **error boundaries**, loading and failure move out of the component. It renders only success, and the nearest boundary handles the rest (module 7). That is cleaner for page sections, while a local switch suits small inline widgets that must not suspend their surroundings.\n\nA lookup object instead of switch works for simple label mapping, but it does not narrow other fields, so it can't read message or names safely.",
+                                    "declarations": [
+                                        {
+                                            "type": "Suspense",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "const Suspense: ExoticComponent<SuspenseProps>;\n\ninterface SuspenseProps {\n    children?: ReactNode | undefined;\n    fallback?: ReactNode;\n    name?: string | undefined;\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "One view per status",
@@ -1682,6 +1768,14 @@
                                     "title": "Returning null",
                                     "parentId": "2.3.1.2",
                                     "explanation": "**Returning null** means the component renders no output. It is still **mounted**:\n\n- its function ran\n- its state and refs are kept\n- its effects run\n- it re-renders when its data changes\n\nSo a panel that returns null while closed still holds its draft and keeps its subscription open.\n\nCompare **{show && <Banner />}**. When show is false no Banner element exists, so React unmounts it, runs cleanups and discards state.\n\n**Pick by what should survive:**\n\n- Hide inside the component to keep state.\n- Leave the element out to reset it.\n- **Activity** with mode=\"hidden\" (React 19.2) keeps state and DOM but hides it, and cleans up effects until it is visible again (module 3).\n\nfalse, undefined, null and true render nothing but still **occupy their position** in the tree. So {warning && <Warning />}{<Form />} does not reset the form when the warning disappears. An early return that changes the shape of the tree can move a child and remount it.\n\n**Hooks must run before any conditional return**, in the same order every time. if (!user) return null above a useState call breaks that, and the rules-of-hooks lint reports it.\n\n**Think about who should decide.** The parent can't know that a child returned null, so it may still render a heading, wrapper or gap around nothing. If layout depends on whether there is content, compute the condition in the parent.\n\nKeep **live regions** such as role=\"alert\" in mind: screen readers announce changes more reliably when the container already exists and its text changes.",
+                                    "declarations": [
+                                        {
+                                            "type": "Activity",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "const Activity: ExoticComponent<ActivityProps>;\n\ninterface ActivityProps {\n    mode?: \"hidden\" | \"visible\" | undefined;\n    name?: string | undefined;\n    children: ReactNode;\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A component that may render nothing",
@@ -1737,6 +1831,14 @@
                                     "title": "Turning an Array into Elements",
                                     "parentId": "2.3.2.1",
                                     "explanation": "To show a list, **map** the data to elements. The result is an array, which JSX renders in order. Each element needs a **key** prop that identifies its item among its siblings.\n\n- **map** returns a new array and leaves the data alone, so it fits rendering.\n- **forEach** returns undefined, so using it in JSX shows nothing.",
+                                    "declarations": [
+                                        {
+                                            "type": "Array<T>",
+                                            "namespace": "lib.es5.d.ts",
+                                            "language": "typescript",
+                                            "code": "interface Array<T> {\n    length: number;\n    push(...items: T[]): number;\n    concat(...items: (T | ConcatArray<T>)[]): T[];\n    slice(start?: number, end?: number): T[];\n    splice(start: number, deleteCount?: number): T[];\n    sort(compareFn?: (a: T, b: T) => number): this;\n    reverse(): T[];\n    map<U>(\n        callbackfn: (\n            value: T,\n            index: number,\n            array: T[],\n        ) => U,\n        thisArg?: any,\n    ): U[];\n    filter(\n        predicate: (\n            value: T,\n            index: number,\n            array: T[],\n        ) => unknown,\n        thisArg?: any,\n    ): T[];\n    // … more overloads\n    // … other members\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Data to list items",
@@ -1771,6 +1873,14 @@
                                     "title": "Filtering and Sorting First",
                                     "parentId": "2.3.2.1",
                                     "explanation": "**Filter and sort before mapping**, in plain variables during render. The result is derived from props or state, so it needs no state of its own and can never go stale.\n\n- filter returns a new array.\n- sort changes the array in place, so use **toSorted** or copy first.\n\nFor large lists where this work is measurably slow, memoise it. The React Compiler, covered in module 4, can do that for you.",
+                                    "declarations": [
+                                        {
+                                            "type": "Array<T>",
+                                            "namespace": "lib.es5.d.ts",
+                                            "language": "typescript",
+                                            "code": "interface Array<T> {\n    length: number;\n    push(...items: T[]): number;\n    concat(...items: (T | ConcatArray<T>)[]): T[];\n    slice(start?: number, end?: number): T[];\n    splice(start: number, deleteCount?: number): T[];\n    sort(compareFn?: (a: T, b: T) => number): this;\n    reverse(): T[];\n    map<U>(\n        callbackfn: (\n            value: T,\n            index: number,\n            array: T[],\n        ) => U,\n        thisArg?: any,\n    ): U[];\n    filter(\n        predicate: (\n            value: T,\n            index: number,\n            array: T[],\n        ) => unknown,\n        thisArg?: any,\n    ): T[];\n    // … more overloads\n    // … other members\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Derive, then render",
@@ -2020,6 +2130,14 @@
                                     "title": "Keys on Fragments",
                                     "parentId": "2.3.3.1",
                                     "explanation": "A component returns one value, and a list item is sometimes **several sibling elements**, such as a dt with its dd, or two table rows for one record. A fragment groups them without adding a DOM node. That keeps the HTML valid, and grid or flex layouts apply to the real elements.\n\nThe short form <>...</> **can't take attributes**. So when map returns a fragment, import Fragment and write <Fragment key={id}>. The key belongs there, not on the dt and dd inside. Newer React releases also have an experimental or canary ref on fragments, so check your version's status before depending on it.\n\nThe alternative, a **wrapping div**, is not neutral:\n\n- Inside table, tbody or ul it is invalid, and the browser may move nodes when parsing server HTML, causing hydration mismatches.\n- Inside a dl, a div around each pair is allowed and can help styling.\n- display: contents removes the box but has had accessibility bugs with some element types.\n\nFragments also affect **state preservation**. An unkeyed fragment at the top level of a component's output acts much like its children directly. Nesting a fragment inside another, or adding a key, changes the structure React compares, so state below may reset. If a refactor to a fragment suddenly clears inputs, this is why.\n\nIf many places group the same pair, make a component such as **DefinitionPair** and key that. Keys can go on any component element, and the component returns a short fragment.",
+                                    "declarations": [
+                                        {
+                                            "type": "Fragment",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "const Fragment: ExoticComponent<FragmentProps>;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A keyed fragment",
@@ -2210,6 +2328,14 @@
                                     "title": "Typed Inline Styles",
                                     "parentId": "2.4.1.1",
                                     "explanation": "The **style** prop takes an object, not a string.\n\n- Property names are camelCase, such as backgroundColor.\n- **CSSProperties** types the object, so wrong names and values are caught.\n- A bare number means pixels for most length properties.\n\nInline styles can't express hover, media queries or pseudo-elements, and they override stylesheets. Keep them for values that come from data, such as a bar's width.",
+                                    "declarations": [
+                                        {
+                                            "type": "CSSProperties",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "// CSS.Properties comes from the csstype package.\ninterface CSSProperties\n    extends CSS.Properties<string | number> {}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Typed style objects",
@@ -2557,6 +2683,14 @@
                                     "title": "Typing CSS Variables in style",
                                     "parentId": "2.4.2.2",
                                     "explanation": "**CSSProperties**, the type of the style prop, lists known CSS properties. So { '--gap': '8px' } in a typed object is an excess property error.\n\nThe quick fix, an **as CSSProperties** assertion, silences it but weakens checking. An assertion only requires comparable types and drops the excess property check, so a misspelled standard property goes through.\n\nBetter options:\n\n- **Widen only what you need:** CSSProperties & Record<`--${string}`, string | number>. Any name starting with two dashes is accepted, and other misspellings still fail.\n- Annotate the object, or use satisfies with that type to keep its literal shape.\n- **Augment React's interface** for a project-wide fix: declare module 'react' { interface CSSProperties { [key: `--${string}`]: string | number | undefined } }.\n\nWith augmentation, plain style={{ '--gap': '8px' }} works everywhere. The cost is a global change and a declaration file that tsconfig must include. The file needs an import or export, or declare module replaces the library's types instead of extending them.\n\nNone of these checks that the name matches what the stylesheet reads: '--gpa' is as valid as '--gap'. For a few variables, **type them exactly**: CSSProperties & { '--gap'?: string; '--columns'?: number }. Typos become errors and the type documents the styling interface, which is most useful in a shared library.\n\nIn review, treat as any on a style object as a sign one of these was skipped.",
+                                    "declarations": [
+                                        {
+                                            "type": "CSSProperties",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "// CSS.Properties comes from the csstype package.\ninterface CSSProperties\n    extends CSS.Properties<string | number> {}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A type that allows variables",
@@ -2658,6 +2792,14 @@
                                     "title": "Following the System Setting",
                                     "parentId": "2.4.3.1",
                                     "explanation": "**prefers-color-scheme** reports the user's system or browser preference, and CSS can follow it with no JavaScript.\n\n- **color-scheme: light dark** tells the browser the page supports both, so form controls, scrollbars and background match.\n- **light-dark()** then picks one of two values by the used scheme. It is widely available since 2024; fall back to a media query for older targets.\n\nA three-way choice of **System, Light and Dark** is the friendly design. Store only an explicit choice; \"system\" means the attribute is absent and the media query rules. An override sets color-scheme to one value, and light-dark() follows.\n\nThe hard part is the **first paint**. A saved choice applied by an effect flashes the system theme first. Apply it with a small inline script in the head, or render the attribute on the server from a cookie.\n\nA server can't know the system preference, and reading localStorage during render causes a hydration mismatch, so let CSS handle system mode. With a Content Security Policy that blocks inline scripts, allow this one by hash or nonce.\n\nWhen **JavaScript** needs the value, such as to configure a chart library, subscribe to matchMedia changes with useSyncExternalStore and give it a server snapshot. A user, or a schedule, can switch the theme while the page is open.\n\nlocalStorage can throw or be unavailable in some privacy modes, so wrap access. The **storage** event fires in other tabs so they can follow. Test forced-colors mode too, where the system replaces your palette.",
+                                    "declarations": [
+                                        {
+                                            "type": "Storage",
+                                            "namespace": "lib.dom.d.ts",
+                                            "language": "typescript",
+                                            "code": "interface Storage {\n    readonly length: number;\n    clear(): void;\n    getItem(key: string): string | null;\n    key(index: number): string | null;\n    removeItem(key: string): void;\n    setItem(key: string, value: string): void;\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Follow the system, allow an override",
@@ -2755,6 +2897,14 @@
                                     "title": "Container Queries for Components",
                                     "parentId": "2.4.3.2",
                                     "explanation": "A reusable component does not know how much room it has: the same card may sit in a narrow sidebar on a wide screen. A **container query** styles descendants by the size of an ancestor, so the component adapts to its slot.\n\n1. Declare the container with **container-type: inline-size**.\n2. Write @container (min-width: 24rem) rules for what is inside.\n\n- The container can't be styled by its own query, so a wrapper is usually needed.\n- Name containers with **container-name** when they nest, or a query matches the nearest qualifying ancestor.\n- With no qualifying ancestor, the rules never apply.\n\nThe reason is **circularity**: if width depended on content and content style on width, layout might never settle. So the browser sizes the container without looking at its children.\n\nIn a flex row, inline-block or shrink-to-fit popover, the container can **collapse to zero width**. Give it a width, a flex basis or let it stretch. container-type: size also contains height and then needs an explicit one.\n\nContainer units such as **cqi** scale spacing or type with the container. Combine them with clamp() and a rem term so text still responds to zoom.\n\nCompared with ResizeObserver and state, container queries need no re-render, work before hydration and can't lag a frame. Keep ResizeObserver for when JavaScript needs the number, such as how many points a chart draws.\n\nUse media queries for the page skeleton and user preferences, and container queries for components.",
+                                    "declarations": [
+                                        {
+                                            "type": "ResizeObserver",
+                                            "namespace": "lib.dom.d.ts",
+                                            "language": "typescript",
+                                            "code": "interface ResizeObserver {\n    observe(\n        target: Element,\n        options?: ResizeObserverOptions,\n    ): void;\n    unobserve(target: Element): void;\n    disconnect(): void;\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A card that adapts to its space",

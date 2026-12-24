@@ -29,6 +29,14 @@
                                     "title": "Streaming with renderToPipeableStream",
                                     "parentId": "11.1.1.1",
                                     "explanation": "**renderToPipeableStream** is React's server renderer for Node.js. It returns two functions:\n\n- **pipe**, which writes HTML into a Node writable stream\n- **abort**, which stops server rendering\n\nUnlike renderToString, it understands **Suspense**, so one slow query no longer delays the whole response.\n\nThe idea it is built on is the **shell**: everything outside every Suspense boundary.\n\n1. React calls onShellReady once the shell can be sent.\n2. You set the status code and headers there and call pipe.\n3. Boundaries that are still waiting go out as their fallbacks.\n4. Their content follows later in the same response, with a small inline script that swaps it into place.\n\nNo client bundle is needed for that swap, so content appears even before hydration starts.\n\nEach callback answers a different question:\n\n- **onShellReady** means \"can I start the response?\".\n- **onShellError** means the shell itself failed and nothing was sent, so you can still answer with status 500 and a fallback page.\n- **onAllReady** means every boundary has finished; pipe from there for crawlers or generated files, at the cost of all progressive loading.\n- **onError** receives every server error, recoverable or not, so it is where logging belongs.\n\nThe trade-off is that the status code and headers are **frozen at the first byte**. Anything that must decide a redirect, a 404 or a cookie has to be resolved in the shell.\n\nThat creates real tension: every await you move into the shell improves correctness of the status line and worsens time to first byte.\n\n**Abort** matters in production. Without a timeout, a hung data source keeps the response and its memory open.\n\nCalling abort flushes the remaining fallbacks and leaves those parts to be rendered in the browser.\n\nPass the client entry with bootstrapScripts or bootstrapModules. Give the same identifierPrefix to the server and to hydrateRoot if you use one.\n\nIn a framework you rarely call this function yourself, but its rules explain why the framework behaves as it does when a page is slow or half broken.",
+                                    "declarations": [
+                                        {
+                                            "type": "renderToPipeableStream",
+                                            "namespace": "react-dom/server",
+                                            "language": "typescript",
+                                            "code": "function renderToPipeableStream(\n    children: ReactNode,\n    options?: RenderToPipeableStreamOptions,\n): PipeableStream;\n\ninterface PipeableStream {\n    abort: (reason?: unknown) => void;\n    pipe: <Writable extends NodeJS.WritableStream>(\n        destination: Writable,\n    ) => Writable;\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A Node server with a shell, a crawler path and a timeout",
@@ -70,6 +78,14 @@
                                     "title": "Web Streams and renderToReadableStream",
                                     "parentId": "11.1.1.1",
                                     "explanation": "**renderToReadableStream** is the same streaming renderer built on **Web Streams**, the stream type used by browsers, Deno, Bun and edge runtimes.\n\nIts shape follows promises rather than callbacks:\n\n- Awaiting the call resolves when the shell is ready.\n- It gives you a ReadableStream that you can hand straight to a Response.\n- If the shell fails, the promise rejects, so a plain try and catch replaces onShellError.\n\nThe returned stream also has an **allReady** promise. Await it before building the response when you want the complete document, for a crawler or for writing a file. As with the Node API, waiting removes streaming.\n\nErrors inside Suspense boundaries do not reject anything: they reach **onError** only. Keep a flag there if the status must reflect them and you have not sent the response yet.\n\nCancellation uses an **AbortSignal** in the signal option. Aborting flushes the fallbacks that are left and lets the client render those parts.\n\nPassing request.signal is tempting because it stops work when the visitor leaves. Combine it with a timeout so a slow source cannot hold the request open for ever.\n\nWhich one should you use? Both produce the same markup, so **choose by runtime**.\n\n- Since React 19.2 the Web Stream APIs also work in Node.\n- The React team still recommends renderToPipeableStream there: Node streams are faster, and Web Streams do not compress by default.\n- On an edge runtime the Web version is the natural choice.\n\nOne operational detail catches teams out. Streaming only helps if nothing between React and the browser **buffers** the response. Any of these turns a stream back into a single late response:\n\n- a reverse proxy with buffering on\n- a compression layer that waits to fill its window\n- a serverless adapter that collects the body\n\nVerify it with curl and the no buffer option against production, not only on localhost, and watch whether the fallback arrives before the content.",
+                                    "declarations": [
+                                        {
+                                            "type": "renderToReadableStream",
+                                            "namespace": "react-dom/server",
+                                            "language": "typescript",
+                                            "code": "function renderToReadableStream(\n    children: ReactNode,\n    options?: RenderToReadableStreamOptions,\n): Promise<ReactDOMServerReadableStream>;\n\ninterface ReactDOMServerReadableStream extends ReadableStream {\n    allReady: Promise<void>;\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A fetch-style handler",
@@ -110,6 +126,14 @@
                                     "title": "Static Generation with prerender",
                                     "parentId": "11.1.1.1",
                                     "explanation": "**prerender** from react-dom/static renders a tree for static output. It differs from the streaming renderers in one essential way: it **waits for every Suspense boundary** to finish before its promise resolves.\n\nThat is what you want when the HTML is written once, at build time or during revalidation, and then served many times from a CDN.\n\nIt is also what renderToString cannot do, since renderToString never waits and just emits fallbacks.\n\nThe result has two parts:\n\n- **prelude** is a Web Stream of HTML that you can write to a file.\n- **postponed** is null when the render completed.\n\nOn Node, prerenderToNodeStream does the same with Node streams.\n\nThe component must render the whole document, starting at html. There is no nonce option, because a nonce must be new for each request and a static file cannot provide that.\n\nPassing an **AbortSignal** changes the meaning of the call. When you abort, the prelude contains whatever was ready, with fallbacks in the unfinished boundaries, and postponed describes what is left.\n\n1. Store that JSON next to the HTML.\n2. Later, **resume** continues it as a stream for a particular request.\n3. Or resumeAndPrerender continues it into more static HTML.\n\nThis is **partial prerendering**, available in react-dom since 19.2: a static shell served instantly from the edge, with the personal or fresh parts filled in by the server.\n\nThe design work is choosing what is static. Anything read from a cookie, a header or a rapidly changing table must sit behind a Suspense boundary that is still pending when you abort.\n\nOtherwise it will be frozen into the shell and shown to every visitor. The failure is silent and can leak one user's data to another, so treat the static shell as **public**.\n\nThe cost is operational. You now keep two artifacts that must come from the same build of the same tree; a deployment in between invalidates the postponed state.\n\nFrameworks such as Next.js manage that pairing for you, which is the main reason few applications call these functions directly.",
+                                    "declarations": [
+                                        {
+                                            "type": "prerender",
+                                            "namespace": "react-dom/static",
+                                            "language": "typescript",
+                                            "code": "function prerender(\n    reactNode: ReactNode,\n    options?: PrerenderOptions,\n): Promise<PrerenderResult>;\n\ninterface PrerenderResult {\n    postponed: null | PostponedState;\n    prelude: ReadableStream<Uint8Array>;\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Writing a static page",
@@ -266,6 +290,14 @@
                                     "title": "Selective Hydration",
                                     "parentId": "11.1.2.2",
                                     "explanation": "**Hydration** attaches React to HTML the server already produced: it renders the components, matches them with the existing DOM and adds event handlers.\n\nBefore React 18 this was one uninterruptible pass that needed all the code and could not start until all the data had arrived. **Suspense boundaries** break it into pieces.\n\nWith **hydrateRoot**, each Suspense boundary can hydrate on its own:\n\n- React hydrates the shell, then works through the boundaries while yielding to the browser, so input stays responsive.\n- A boundary whose code is still downloading, because it contains a lazy component, does not block the others.\n- HTML for a boundary can even arrive after other parts are already interactive.\n\n**Priority** follows the user. If someone clicks inside a boundary that is not hydrated yet, React moves that boundary to the front of the queue.\n\nDo not read this as \"no click is ever lost\". If the code needed to hydrate the target is not there yet, the handler cannot run at that moment.\n\nSo critical actions should still work as plain links or forms, and you should test on a slow device with a throttled network.\n\n**Selective hydration** changes what Suspense boundaries are for. They are not only loading states: they are units of hydration work.\n\nA large page with one root boundary hydrates as one long task. The same page divided into header, content, comments and footer yields between them.\n\nThat can improve Interaction to Next Paint without removing a byte of JavaScript.\n\nIt does not reduce the **total work**. All Client Components are still downloaded and executed.\n\nIf hydration cost is the problem, the bigger levers are:\n\n- sending less client code, with Server Components or splitting\n- rendering fewer nodes\n\nOne subtlety: updating state above a boundary that has not hydrated can force React to abandon the server HTML and show the fallback while it renders on the client.\n\nWrap such updates in **startTransition** so React can keep the existing content while it catches up.",
+                                    "declarations": [
+                                        {
+                                            "type": "hydrateRoot",
+                                            "namespace": "react-dom/client",
+                                            "language": "typescript",
+                                            "code": "function hydrateRoot(\n    container: Element | Document,\n    initialChildren: React.ReactNode,\n    options?: HydrationOptions,\n): Root;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Boundaries as hydration units",
@@ -343,6 +375,14 @@
                                     "title": "Browser-Only Code and IDs",
                                     "parentId": "11.1.2.2",
                                     "explanation": "Some things only exist in the **browser**: window, storage, viewport size, the visitor's time zone. Server rendering needs an answer for them that does not break hydration.\n\n- Code in **Effects** and event handlers never runs on the server, so it needs no guard.\n- Code at module level or in the render body does run there.\n- A module that touches window when imported must be loaded lazily or only from client code that never renders on the server.\n\nWhen a whole component cannot make sense on the server, React 19.3 offers **browser()** from react-dom.\n\nCalling use(browser()) inside a Suspense boundary suspends during server rendering, so the server writes the fallback, and returns normally in the browser.\n\nIt states the intent directly, needs no flag in state, and may be called conditionally, as use allows. It requires the boundary, and in a Server Components app it belongs in a Client Component.\n\nBefore 19.3, teams threw an error on the server or tracked an isMounted flag.\n\nThe price is the same in every version: that part is missing from the HTML, so it adds nothing for search engines and can shift the layout. Use it for widgets such as maps and editors, not for primary content.\n\n**Identifiers** are the other trap. A counter or random value used for id and htmlFor differs between server and client, partly because hydration order need not match render order.\n\n**useId** derives the value from the component's position in the tree, so both sides agree as long as the trees agree. Use one call as a base and add suffixes for related elements.\n\nIf a page holds several React roots, give each a different **identifierPrefix**, identical on the server call and on hydrateRoot, or their IDs collide.\n\nuseId has limits:\n\n- It is not for list keys or cache keys.\n- It cannot be called in async Server Components.\n- Its text format is an implementation detail that changed in 19.2, so never hard code it in tests or CSS selectors.",
+                                    "declarations": [
+                                        {
+                                            "type": "useId",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function useId(): string;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Browser-only map and stable field IDs",
@@ -694,6 +734,14 @@
                                     "title": "Request Memoization with cache",
                                     "parentId": "11.2.2.1",
                                     "explanation": "**cache** from react memoizes a function for the duration of one server request. It lets several components ask for the same data independently, and the work happens once.\n\nThe header can call getUser(id) and so can the sidebar, without passing the user down through every layer.\n\nThe **scope** is what makes it safe: React invalidates the cache for every new request, so one user's result is not served to another.\n\nIt is not a data cache with a lifetime, and it does not persist across requests. That is the job of the framework's cache or the database.\n\nThe rules are strict:\n\n- Arguments are compared with **Object.is**, so primitives work, while a new object literal is always a miss. Pass an ID, not an options object.\n- Each call to cache creates a separate memo table, so wrap the function once at module level and import that wrapper everywhere.\n- Calling cache inside a component creates a new, empty cache on every render.\n- **Errors are cached** too: if the function throws or rejects for some arguments, every later call in the same request gets the same failure, and a retry inside that request will not run the function again.\n- It works only in Server Components.\n\nBecause the memo stores the returned promise, you can **preload**. Call the function early without awaiting; later callers receive the same promise, already in flight or settled. This removes a waterfall without restructuring the tree.\n\nIt also solves an **authorization** habit. A cached getCurrentUser, or a cached permission check, can be called at every data access point at almost no cost. So each function verifies access itself and does not trust its caller.\n\nNote that frameworks may already deduplicate identical GET fetches, but database clients are not covered, which is where cache earns its place. In client code use useMemo or a data library instead.",
+                                    "declarations": [
+                                        {
+                                            "type": "cache",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function cache<CachedFunction extends Function>(\n    fn: CachedFunction,\n): CachedFunction;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "One query per request, however many callers",
@@ -730,6 +778,14 @@
                                     "title": "Aborting with cacheSignal",
                                     "parentId": "11.2.2.1",
                                     "explanation": "**cacheSignal** returns an AbortSignal tied to the lifetime of React's request cache. It is available while a Server Component renders.\n\nIt aborts when that render ends for any reason:\n\n- it completed\n- it was aborted, for example because the visitor left or a timeout fired\n- it failed\n\nPass it to fetch or to a database driver, and work that no one can use any more stops instead of holding connections.\n\nIt was added in React 19.2 and is only meaningful in **Server Components**.\n\n- In a Client Component it returns null today, and the documentation warns not to rely on that for ever, so write code that handles both.\n- Outside rendering it also returns null.\n- A request started at module level is not tied to any render and will not be cancelled, even if a component later awaits it.\n\nThe natural partner is **cache**: the signal is captured when the cached function first runs, and all callers in that request share both the work and its cancellation.\n\nCancellation produces **rejections**, and they are not incidents. Check the signal's aborted flag in the catch block and skip logging and alerting when it is set. Otherwise every abandoned page load shows up as an error.\n\nFor work that must finish, such as writing an audit record or sending an analytics event, do not pass the signal at all.\n\nThe TypeScript types deliberately declare **CacheSignal** as an opaque interface, because the renderer decides what it is.\n\nIn a web or Node environment it is an AbortSignal, so augment the interface once in your project, as below, instead of casting at every call site.\n\nAborting the client side of a call does not guarantee the server you called stops working.\n\nA database may keep executing a query unless the driver sends a cancel request. Check your driver and set a server-side **statement timeout** as well.",
+                                    "declarations": [
+                                        {
+                                            "type": "cacheSignal",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function cacheSignal(): null | CacheSignal;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Cancel work when the render ends",
@@ -833,6 +889,14 @@
                                     "title": "Forms, Actions and Progressive Enhancement",
                                     "parentId": "11.2.3.1",
                                     "explanation": "Passing a function to a form's action prop makes the submission an **Action**. React calls it with the FormData inside a transition, so you get:\n\n- pending state\n- error boundary handling\n- an automatic reset on success, for uncontrolled fields\n\nWith **useActionState** you also keep the returned state, such as validation messages; useFormStatus lets a button inside the form read the pending flag.\n\nWhen the action is a Server Function and the form is rendered on the server, it works before hydration and even with JavaScript disabled:\n\n1. The browser performs an ordinary POST.\n2. The server runs the function.\n3. It responds with a new page.\n\nThis is **progressive enhancement**, and it matters on slow networks, where people submit before the bundle has arrived.\n\nTo keep it, mind three things:\n\n- The data must be in the form: hidden inputs or bind for extra arguments, not values held only in React state.\n- The handler must be the Server Function itself or one passed through useActionState. A client closure wrapping it only exists after JavaScript loads.\n- With useActionState the server function takes the previous state as its first parameter.\n\nThe hook's third argument, **permalink**, names the page that should show the result when the submission happens before hydration.\n\nValidation **returns, it does not throw**, for expected problems. A thrown error reaches an error boundary and the form is gone, along with what the user typed.\n\nReturn field messages and the submitted values, and render them as default values. Reserve throwing for genuine faults.\n\nNative validation attributes give instant feedback for free, but they are a convenience only: the server must check everything again.\n\nDisable double submission with the pending flag, and make the operation **idempotent** anyway, because a user can reload or resubmit a plain POST.",
+                                    "declarations": [
+                                        {
+                                            "type": "useActionState",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function useActionState<State, Payload>(\n    action: (\n        state: Awaited<State>,\n        payload: Payload,\n    ) => State | Promise<State>,\n    initialState: Awaited<State>,\n    permalink?: string,\n): [\n    state: Awaited<State>,\n    dispatch: (payload: Payload) => void,\n    isPending: boolean,\n];\n\n// … more overloads"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A form that works before hydration",
@@ -869,6 +933,14 @@
                                     "title": "Resetting Forms with requestFormReset",
                                     "parentId": "11.2.3.1",
                                     "explanation": "When you pass a function to form action, React resets the form's **uncontrolled fields** after the Action succeeds, matching what a native submission does.\n\nThat automatic reset does not happen when you handle submission yourself, with onSubmit and startTransition, or call an action from a button. **requestFormReset** from react-dom asks for it.\n\nCall it with the form element inside the transition. It does not clear the fields at that moment.\n\nIt schedules the reset to happen when the Action finishes, together with the rest of the UI update. So the user does not see empty inputs while the request is still running.\n\nCalled outside a transition or Action, React warns in development and resets at once.\n\n**Read the values first:**\n\n- Build the FormData from the form before anything can reset it.\n- Take currentTarget before the first await, because the event's currentTarget is cleared after the handler returns.\n\nThe reset **restores defaults**; it does not necessarily empty fields. An uncontrolled input returns to its defaultValue, so after saving a profile the form can show the newly saved values if the defaults come from fresh data.\n\n**Controlled inputs** are not touched at all, since their value comes from state. Clear that state yourself, for example in an onReset handler or after the save.\n\nWhy would you handle submission manually at all? Typical reasons are:\n\n- an existing form library\n- the need to call preventDefault conditionally\n- wanting to keep input after some outcomes\n\nThat last case also shows the other side. With form action the reset happens even when your function returns a validation error instead of throwing, so restore the submitted values through defaultValue.\n\nWith manual handling you can simply request the reset only after a successful result, inside a second startTransition after the await.",
+                                    "declarations": [
+                                        {
+                                            "type": "requestFormReset",
+                                            "namespace": "react-dom",
+                                            "language": "typescript",
+                                            "code": "function requestFormReset(form: HTMLFormElement): void;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Manual submission with React's reset behaviour",
@@ -1096,6 +1168,20 @@
                                     "title": "Route Handlers and Request Data",
                                     "parentId": "11.3.1.1",
                                     "explanation": "A **route.ts** file exports functions named after HTTP methods and works with the web standard Request and Response objects. Use it for what is not a page:\n\n- webhooks and feeds\n- file downloads and streaming responses\n- APIs for mobile apps or third parties\n\nFor your own forms and buttons a Server Function is usually shorter. A Server Component should call the data layer directly instead of fetching your own route over HTTP, which adds a network hop and fails at build time when no server is running.\n\nThe request is a **NextRequest**, adding parsed cookies and nextUrl to the standard object.\n\nDynamic segments arrive in a second argument whose params property is a promise. cookies and headers from next/headers are async as well. A folder cannot hold both a page and a route at the same segment.\n\nGET handlers are **not cached by default** since Next.js 15. With Cache Components enabled they follow the same prerendering model as pages.\n\nA handler that reads nothing about the request can be prerendered, and cached work goes in a helper marked use cache, not in the route segment exports used by the older model.\n\nA route handler is a raw **public endpoint** and you own everything that a framework would otherwise do:\n\n- parse and validate the body\n- authenticate and authorize\n- choose status codes and set cache headers\n- handle CORS\n\n**Cross-site request forgery** deserves attention for cookie-authenticated POSTs, because the Origin check that Server Actions perform does not apply automatically.\n\nFor **webhooks**:\n\n1. Read the raw text first.\n2. Verify the signature over those exact bytes before parsing.\n3. Answer quickly and make processing idempotent, since providers retry.\n\nFor streaming, return a Response with a ReadableStream, and remember that the platform's maximum duration still limits it.",
+                                    "declarations": [
+                                        {
+                                            "type": "Request",
+                                            "namespace": "lib.dom.d.ts",
+                                            "language": "typescript",
+                                            "code": "interface Request extends Body {\n    readonly headers: Headers;\n    readonly method: string;\n    readonly signal: AbortSignal;\n    readonly url: string;\n    // … other members\n}"
+                                        },
+                                        {
+                                            "type": "Response",
+                                            "namespace": "lib.dom.d.ts",
+                                            "language": "typescript",
+                                            "code": "interface Response extends Body {\n    readonly headers: Headers;\n    readonly ok: boolean;\n    readonly status: number;\n    readonly statusText: string;\n    clone(): Response;\n    // … other members\n}\n\ninterface Body {\n    json(): Promise<any>;\n    text(): Promise<string>;\n    // … other members\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "app/api/orders/[id]/route.ts",
@@ -1192,6 +1278,14 @@
                                     "title": "Server Loaders and Actions",
                                     "parentId": "11.3.2.1",
                                     "explanation": "In **framework mode**, a React Router route module exports its data functions beside its component.\n\n- **loader** runs on the server, for the first document request and for later client navigations, which the router fetches for you.\n- **action** handles mutations: a Form or fetcher submission with a non-GET method calls it, and afterwards the router revalidates the loaders of the matched routes.\n\nSo the screen updates without manual cache work. Both are removed from the client bundle, and modules named with .server are never allowed into it.\n\n**Types** are generated per route. You import Route from the local types path and get typed params, loaderData and actionData, so renaming a loader field breaks the component at compile time.\n\nLoaders receive a standard **Request**:\n\n- Return plain data, or wrap it with data() to set a status or headers.\n- throw data() or a redirect to leave early, and let the route's ErrorBoundary render the failure.\n\n**Form** gives a navigation with a new history entry. **useFetcher** submits without navigating, which suits like buttons and inline editing and lets several run at once. Forms work before hydration when rendered on the server.\n\nMatched loaders run **in parallel**, which avoids the nested waterfall. It also means a parent loader cannot protect its children: they are not waiting for it, and each can be requested independently.\n\nAuthenticate and authorize in every loader and action, or in server **middleware** on a shared ancestor. Middleware is always on since version 8 and runs before the loaders it covers.\n\nOptionally, **clientLoader** and clientAction run in the browser, alone or around the server ones, for browser caches or direct API calls.\n\nSet hydrate on a clientLoader to run it during hydration and export HydrateFallback to show meanwhile.",
+                                    "declarations": [
+                                        {
+                                            "type": "Request",
+                                            "namespace": "lib.dom.d.ts",
+                                            "language": "typescript",
+                                            "code": "interface Request extends Body {\n    readonly headers: Headers;\n    readonly method: string;\n    readonly signal: AbortSignal;\n    readonly url: string;\n    // … other members\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "app/routes/task.tsx",
