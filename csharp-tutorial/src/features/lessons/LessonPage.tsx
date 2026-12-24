@@ -1,4 +1,5 @@
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
+import { breakable } from "../../components/breakable";
 import { StatusMessage } from "../../components/StatusMessage";
 import type { ContentNode, TypeDeclaration } from "../../types/lesson";
 import { hasTopicPractice } from "../assessments/hasTopicPractice";
@@ -13,6 +14,7 @@ import { restoreScroll } from "../navigation/scrollPosition";
 import { BackToTop } from "./BackToTop";
 import { LessonOverview } from "./LessonOverview";
 import { fetchModuleContent, findNode, selectModuleEntry } from "./lessonsSlice";
+import { PageCheck } from "./PageCheck";
 import { PageNav } from "./PageNav";
 import { SubsectionView } from "./SubsectionView";
 import { TopicTypes } from "./TopicTypes";
@@ -36,7 +38,7 @@ function NodeView({ node, types, onPick }: NodeProps) {
     return (
         <section className={`node node-${node.level}`} id={node.id}>
             <h3>
-                <LevelLabel id={node.id} reveal /> {node.title}
+                <LevelLabel id={node.id} reveal /> {breakable(node.title)}
             </h3>
             {node.children.map((child) => (
                 <NodeView key={child.id} node={child} types={types} onPick={onPick} />
@@ -117,15 +119,15 @@ export function LessonPage({ onPick }: { onPick: () => void }) {
     const title = (
         <>
             <p className="breadcrumb muted">
-                <LevelLabel id={module.id} reveal /> {module.title}
+                <LevelLabel id={module.id} reveal /> {breakable(module.title)}
             </p>
             {topic && (
                 <p className="breadcrumb muted">
-                    <LevelLabel id={lesson.id} reveal /> {lesson.title}
+                    <LevelLabel id={lesson.id} reveal /> {breakable(lesson.title)}
                 </p>
             )}
             <h2>
-                <LevelLabel id={id} reveal /> {selected.title}
+                <LevelLabel id={id} reveal /> {breakable(selected.title)}
             </h2>
         </>
     );
@@ -178,6 +180,7 @@ export function LessonPage({ onPick }: { onPick: () => void }) {
             ) : (
                 <LessonOverview lesson={lesson} goal={node.goal} onPick={onPick} />
             )}
+            <PageCheck page={selected} />
             <PageNav current={selected} onPick={onPick} />
             <div className="lesson-end" aria-hidden="true" />
         </div>

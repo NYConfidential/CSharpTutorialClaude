@@ -1,5 +1,6 @@
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import { tutorial } from "../../app/tutorials";
+import { breakable } from "../../components/breakable";
 import type { CurriculumModule } from "../../types/curriculum";
 import { STACKED_QUERY } from "../layout/useSidebarWidth";
 import { fetchModuleContent } from "../lessons/lessonsSlice";
@@ -506,7 +507,7 @@ export function CurriculumTree({ modules, onPick }: Props) {
                         {hit?.field === "title" && search.matcher ? (
                             <Highlighted text={item.title} matcher={search.matcher} />
                         ) : (
-                            item.title
+                            breakable(item.title, true)
                         )}
                         {hit && hit.field !== "title" && item.level !== "quizzes" && item.level !== "interview" && (
                             <>

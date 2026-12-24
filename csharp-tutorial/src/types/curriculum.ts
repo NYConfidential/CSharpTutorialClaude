@@ -35,6 +35,8 @@ export interface CurriculumModule {
     topicPractice?: boolean;
     /** The content file holds titles only so far: the menu shows all of its levels, and marks the module "soon". */
     outlineOnly?: boolean;
+    /** The day, as "2026-12-24", the module's code examples were last compiled and run; its pages show it. */
+    checked?: string;
     lessons: CurriculumLesson[];
 }
 

@@ -1,4 +1,5 @@
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
+import { breakable } from "../../components/breakable";
 import { nodeSelected } from "../curriculum/curriculumSlice";
 import { LevelLabel } from "../curriculum/LevelLabel";
 import { listPages, type Page } from "../curriculum/pages";
@@ -37,18 +38,18 @@ export function PageNav({ current, onPick }: Props) {
                 {module.id !== current.module.id && (
                     <span className="lesson-nav-line">
                         <LevelLabel id={module.id} />
-                        <span>{module.title}</span>
+                        <span>{breakable(module.title)}</span>
                     </span>
                 )}
                 {topic && lesson.id !== current.lesson.id && (
                     <span className="lesson-nav-line">
                         <LevelLabel id={lesson.id} />
-                        <span>{lesson.title}</span>
+                        <span>{breakable(lesson.title)}</span>
                     </span>
                 )}
                 <span className="lesson-nav-line lesson-nav-title">
                     <LevelLabel id={id} />
-                    <span>{title}</span>
+                    <span>{breakable(title)}</span>
                 </span>
             </button>
         );

@@ -184,3 +184,8 @@ It warns (without failing) when a quiz has fewer than 6 or more than 30 question
 When several modules are written in parallel, each change touches only that module's own files and its own lines in `curriculum.json` (and, for a new library type, `types.json`), so the branches merge cleanly.
 
 End the commit message with a `History-Title:` line (see the app's README.md).
+
+## Last checked date
+
+A module's `"checked"` date in `curriculum.json` is shown under each of its pages as "Code last checked". Set it only
+after every C# example of the module has been compiled and run and its stated output compared.

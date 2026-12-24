@@ -110,7 +110,7 @@ export function SubsectionView({ node, topicTypes, onPick }: Props) {
                         title="Back to the top of this subsection"
                         onClick={() => ref.current?.scrollIntoView({ block: "start" })}
                     >
-                        {node.title}
+                        {breakable(node.title)}
                     </button>
                 </h4>
                 {hasContent && (
