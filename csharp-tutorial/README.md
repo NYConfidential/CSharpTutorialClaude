@@ -71,3 +71,16 @@ export default defineConfig([
     },
 ]);
 ```
+
+## Update history
+
+The Options window's "Update history" tab is built from the git log: every commit that changes what a reader sees gets
+an entry, on each deploy. Give a commit a plain-language entry with these lines at the end of its message:
+
+```
+History-Title: Discuss button on subsections
+History-Detail: One or two lines, only when the title isn't enough.
+```
+
+`History-Title: none` leaves a commit out. Without these lines the entry uses the commit's subject. The titles of
+commits made before this are in `scripts/update-history.json`, which also overrides a message that came out wrong.

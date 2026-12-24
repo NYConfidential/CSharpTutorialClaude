@@ -3,6 +3,20 @@ const SETTLED_MS = 60 * 1000;
 
 const MARKER = " (update pending)";
 
+/** Whether the site has been deployed again since this page loaded. False when that can't be told. */
+export async function newerVersionDeployed(): Promise<boolean> {
+    try {
+        const response = await fetch(`${import.meta.env.BASE_URL}version.json`, { cache: "no-store" });
+        if (!response.ok) return false;
+
+        const { build } = (await response.json()) as { build?: string };
+        return !!build && build !== `${__APP_VERSION__} ${__BUILD_TIME__}`;
+    } catch {
+        // Offline, or no version.json (as on the development server).
+        return false;
+    }
+}
+
 /**
  * Marks the tab's title once the site has been deployed again since this page loaded, so the reader knows that a
  * refresh shows the latest changes. It never reloads the page itself; the refresh loads the plain title again.
@@ -24,20 +38,12 @@ export function watchForUpdate(): void {
     const check = async () => {
         if (pending) return;
 
-        try {
-            const response = await fetch(`${import.meta.env.BASE_URL}version.json`, { cache: "no-store" });
-            if (!response.ok) return;
-
-            const { build } = (await response.json()) as { build?: string };
-
-            // Another check may have marked the title while this one was waiting.
-            if (!pending && build && build !== `${__APP_VERSION__} ${__BUILD_TIME__}`) {
-                pending = true;
-                document.title += MARKER;
-                disconnect();
-            }
-        } catch {
-            // Offline, or no version.json (as on the development server).
+        const newer = await newerVersionDeployed();
+        // Another check may have marked the title while this one was waiting.
+        if (!pending && newer) {
+            pending = true;
+            document.title += MARKER;
+            disconnect();
         }
     };
 

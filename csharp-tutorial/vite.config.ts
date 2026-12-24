@@ -1,3 +1,4 @@
+import { writeUpdateHistory } from "./scripts/update-history.mjs";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { execSync } from "node:child_process";
@@ -44,6 +45,11 @@ function versionFile(): Plugin {
     };
 }
 
+/** Writes public/history.json, the Options window's "Update history" list, before a build or the dev server. */
+function updateHistory(): Plugin {
+    return { name: "update-history", buildStart: () => writeUpdateHistory() };
+}
+
 // https://vite.dev/config/
 export default defineConfig({
     devtools: {
@@ -54,7 +60,7 @@ export default defineConfig({
         __APP_VERSION__: JSON.stringify(appVersion),
         __BUILD_TIME__: JSON.stringify(buildTime),
     },
-    plugins: [react(), tailwindcss(), versionFile()],
+    plugins: [react(), tailwindcss(), versionFile(), updateHistory()],
     server: {
         port: 5173,
         strictPort: true,

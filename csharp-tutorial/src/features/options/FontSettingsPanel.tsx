@@ -82,6 +82,7 @@ import {
     weightChanged,
 } from "../settings/fontSettingsSlice";
 import { InstructionsPanel } from "./InstructionsPanel";
+import { UpdateHistoryPanel } from "./UpdateHistoryPanel";
 import { type CSSProperties, type KeyboardEvent, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 
 const SCOPE_LABELS: Record<FontScopeId, { tab: string; heading: string; hint: string }> = {
@@ -103,12 +104,13 @@ const SCOPE_LABELS: Record<FontScopeId, { tab: string; heading: string; hint: st
     },
 };
 
-/** The tabs of the Options window: one for each part of the app with its own fonts, then the project's instructions. */
-export type OptionsTab = FontScopeId | "instructions";
+/** The tabs of the Options window: one for each part of the app with its own fonts, then the project's instructions and the update history. */
+export type OptionsTab = FontScopeId | "instructions" | "history";
 
-const OPTIONS_TABS: readonly OptionsTab[] = [...FONT_SCOPE_IDS, "instructions"];
+const OPTIONS_TABS: readonly OptionsTab[] = [...FONT_SCOPE_IDS, "instructions", "history"];
 
 function tabLabel(tab: OptionsTab): string {
+    if (tab === "history") return "Update history";
     return tab === "instructions" ? "Instructions" : SCOPE_LABELS[tab].tab;
 }
 
@@ -184,7 +186,7 @@ export function FontSettingsPanel({ active, onActiveChange }: FontSettingsPanelP
                 </div>
             ))}
 
-            {active !== "instructions" && <ScopeNote />}
+            {active !== "instructions" && active !== "history" && <ScopeNote />}
         </section>
     );
 }
@@ -195,6 +197,8 @@ function TabContent({ tab }: { tab: OptionsTab }) {
             return <AppFields />;
         case "instructions":
             return <InstructionsPanel />;
+        case "history":
+            return <UpdateHistoryPanel />;
         default:
             return <GroupFields group={tab} />;
     }
