@@ -72,7 +72,7 @@ export interface SubsectionNode extends NodeBase {
     /** A senior engineer likely knows this. The page doesn't show it: every subsection can be skipped. */
     basic?: boolean;
     explanation: string;
-    /** Shown between the explanation and the examples. */
+    /** Listed at the top of the topic's page, each type once; the subsection links to them by name. */
     declarations?: TypeDeclaration[];
     codeExamples: CodeExample[];
     pitfalls: string[];

@@ -1,39 +1,30 @@
-import type { ContentNode, TypeDeclaration } from "../../types/lesson";
+import { useAppSelector } from "../../app/hooks";
+import type { ContentNode } from "../../types/lesson";
 import { levelLabel } from "../curriculum/levelLabels";
 import { buildDeclarationPrompt } from "../discuss/prompts";
 import { usePromptContext } from "../discuss/usePromptContext";
 import { CodePanel } from "./CodePanel";
-import { onTypeVisit, typeAnchorId, type TypeVisit } from "./topicTypes";
-import { useEffect, useState } from "react";
+import { comeBack, forgetVisit, onTypeVisit, topicTypes, typeAnchorId, type TypeVisit } from "./topicTypes";
+import { useEffect, useMemo, useState } from "react";
 
-function declarationsIn(node: ContentNode): TypeDeclaration[] {
-    return node.level === "subsection" ? (node.declarations ?? []) : node.children.flatMap(declarationsIn);
-}
-
-/** Each type the topic's subsections declare, once: the fullest of its declarations. */
-function topicTypes(topic: ContentNode): TypeDeclaration[] {
-    const byName = new Map<string, TypeDeclaration>();
-
-    for (const declaration of declarationsIn(topic)) {
-        const seen = byName.get(declaration.type);
-
-        if (!seen || declaration.code.length > seen.code.length) {
-            byName.set(declaration.type, declaration);
-        }
-    }
-
-    return [...byName.values()];
-}
-
+/** The types a topic is about to use, open on arrival so the reader sees them first. */
 export function TopicTypes({ topic }: { topic: ContentNode }) {
     const promptContext = usePromptContext(topic.id);
+    const navigationCount = useAppSelector((state) => state.curriculum.navigationCount);
     const [visit, setVisit] = useState<TypeVisit | null>(null);
-    const types = topicTypes(topic);
+    const types = useMemo(() => topicTypes(topic), [topic]);
 
     useEffect(() => {
         onTypeVisit(setVisit);
         return () => onTypeVisit(() => {});
     }, []);
+
+    // A pick from the menu, or leaving the page, drops the way back.
+    useEffect(() => forgetVisit, [navigationCount]);
+
+    if (types.length === 0) {
+        return null;
+    }
 
     return (
         <details className="topic-types" open>
@@ -41,13 +32,13 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
                 Types in this topic <span className="muted">({types.length})</span>
             </summary>
             {types.map((declaration) => {
-                const anchorId = typeAnchorId(declaration.type);
+                const anchorId = typeAnchorId(topic.id, declaration);
                 const visited = visit?.anchorId === anchorId;
 
                 return (
-                    <div key={declaration.type} id={anchorId} className={`topic-type${visited ? " visited" : ""}`}>
+                    <div key={anchorId} id={anchorId} className={`topic-type${visited ? " visited" : ""}`}>
                         {visited && (
-                            <button type="button" className="button primary topic-type-back" onClick={visit.back}>
+                            <button type="button" className="button primary topic-type-back" onClick={comeBack}>
                                 <span aria-hidden="true">↩</span> Back to {levelLabel(visit.from)}
                             </button>
                         )}

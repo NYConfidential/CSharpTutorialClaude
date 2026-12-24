@@ -16,7 +16,6 @@ import { fetchModuleContent, findNode, selectModuleEntry } from "./lessonsSlice"
 import { PageNav } from "./PageNav";
 import { SubsectionView } from "./SubsectionView";
 import { TopicTypes } from "./TopicTypes";
-import { PREVIEW_TOPIC } from "./topicTypes";
 import { useKeepPlace } from "./useKeepPlace";
 import { useScrollSpy } from "./useScrollSpy";
 import { useEffect, useRef } from "react";
@@ -154,7 +153,7 @@ export function LessonPage({ onPick }: { onPick: () => void }) {
             {topic ? (
                 <>
                     <SectionPractice id={id} />
-                    {id === PREVIEW_TOPIC && <TopicTypes topic={node} />}
+                    <TopicTypes key={`types-${id}`} topic={node} />
                     {node.children.map((child) => (
                         <NodeView key={child.id} node={child} onPick={onPick} />
                     ))}

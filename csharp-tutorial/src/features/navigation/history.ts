@@ -229,9 +229,14 @@ export function openOverlay(close: () => void): { dismiss: () => void; release: 
     }
 
     let open = true;
+    // A view opened over another, such as full screen over a visit to a type, hands Back to it again when it closes.
+    const under = closeOverlay;
 
     const own = () => {
         open = false;
+        if (closeOverlay === own || closeOverlay === null) {
+            closeOverlay = under;
+        }
         close();
     };
 
@@ -245,14 +250,13 @@ export function openOverlay(close: () => void): { dismiss: () => void; release: 
             if (entry && closeOverlay === own) {
                 window.history.back();
             } else {
-                closeOverlay = closeOverlay === own ? null : closeOverlay;
                 own();
             }
         },
         release: () => {
             open = false;
             if (closeOverlay === own) {
-                closeOverlay = null;
+                closeOverlay = under;
             }
         },
     };

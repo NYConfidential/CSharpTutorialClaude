@@ -1,18 +1,12 @@
 import { tutorial } from "../../app/tutorials";
-import type { SubsectionNode } from "../../types/lesson";
+import type { SubsectionNode, TypeDeclaration } from "../../types/lesson";
 import { useHasTopicPractice } from "../assessments/hasTopicPractice";
 import { SectionPractice } from "../assessments/SectionPractice";
 import { LevelLabel } from "../curriculum/LevelLabel";
 import { levelLabel } from "../curriculum/levelLabels";
 import { exampleAnchorId } from "../discuss/deepLinks";
 import { DiscussWithClaude } from "../discuss/DiscussWithClaude";
-import {
-    buildDeclarationPrompt,
-    buildExamplePrompt,
-    buildExercisePrompt,
-    buildSubsectionPrompt,
-    SUBSECTION_MODES,
-} from "../discuss/prompts";
+import { buildExamplePrompt, buildExercisePrompt, buildSubsectionPrompt, SUBSECTION_MODES } from "../discuss/prompts";
 import { usePromptContext } from "../discuss/usePromptContext";
 import { ListenButton } from "../narration/ListenButton";
 import { canSpeak } from "../narration/speech";
@@ -21,7 +15,7 @@ import { BackToTop } from "./BackToTop";
 import { CodePanel } from "./CodePanel";
 import { RichText } from "./RichText";
 import { SkipButton } from "./SkipButton";
-import { PREVIEW_TOPIC, PROSE_TYPES, visitType } from "./topicTypes";
+import { typeNamed, visitType } from "./topicTypes";
 import { useHeaderHeight } from "./useHeaderHeight";
 
 interface Props {
@@ -37,15 +31,16 @@ export function SubsectionView({ node, onPick }: Props) {
     const promptContext = usePromptContext(node.id);
     const { ref, headerRef } = useHeaderHeight();
 
-    const shared = node.id.startsWith(`${PREVIEW_TOPIC}.`);
+    const types = node.declarations ?? [];
 
-    function typeLink(type: string, text: string, key?: number) {
+    /** A type's name as a link to its declaration at the top of the page. */
+    function typeLink(declaration: TypeDeclaration, text: string, key: string | number) {
         return (
             <button
-                key={key ?? type}
+                key={key}
                 type="button"
                 className="type-link"
-                onClick={(event) => visitType(type, node.id, event.currentTarget)}
+                onClick={(event) => visitType(declaration, node.id, event.currentTarget)}
             >
                 {text}
             </button>
@@ -86,35 +81,22 @@ export function SubsectionView({ node, onPick }: Props) {
                 <div className="explanation">
                     <RichText
                         text={node.explanation}
-                        link={(bold, key) => (shared && PROSE_TYPES[bold] ? typeLink(PROSE_TYPES[bold], bold, key) : null)}
+                        link={(bold, key) => {
+                            const named = typeNamed(bold, types);
+                            return named ? typeLink(named, bold, key) : null;
+                        }}
                     />
                 </div>
             ) : (
                 <p className="muted">Content coming soon.</p>
             )}
 
-            {shared && node.declarations && (
+            {types.length > 0 && (
                 <p className="type-refs">
                     <span>Types:</span>
-                    {node.declarations.map((declaration) => typeLink(declaration.type, declaration.type, undefined))}
+                    {types.map((declaration) => typeLink(declaration, declaration.type, declaration.code))}
                 </p>
             )}
-
-            {!shared &&
-                node.declarations?.map((declaration, i) => (
-                    <CodePanel
-                        key={declaration.code}
-                        example={{ title: declaration.type, language: declaration.language, code: declaration.code }}
-                        label={
-                            declaration.namespace
-                                ? `Declaration in the ${declaration.namespace} namespace`
-                                : "Compiler-generated declaration"
-                        }
-                        anchorId={`${node.id}-declaration-${i + 1}`}
-                        discuss={(mode) => buildDeclarationPrompt(mode, promptContext.crumbs, declaration)}
-                        discussKind="declaration"
-                    />
-                ))}
 
             {node.codeExamples.map((example, i) => {
                 return (
