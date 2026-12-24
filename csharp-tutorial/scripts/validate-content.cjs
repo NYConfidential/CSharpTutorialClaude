@@ -28,7 +28,7 @@ const contentRoot = path.join(__dirname, "..", "public", "content");
 let contentDir = contentRoot;
 const LEVELS = ["module", "lesson", "topic", "section", "subsection"];
 
-/** Each tutorial's types.json, read once. */
+/** Each tutorial's types.json and descriptions.json, read once. */
 const definitions = {};
 const errors = [];
 const warnings = [];
@@ -103,6 +103,14 @@ function checkSubsection(file, node, quizIds) {
                 `${where}: declarations must each have a type, a language ("csharp" or "typescript") and code, ` +
                     `here or in types.json`,
             );
+        }
+
+        const about = path.join(contentDir, "descriptions.json");
+        definitions[about] ??= fs.existsSync(about) ? (readJson(about) ?? {}) : {};
+
+        for (const d of list.filter((d) => d?.type)) {
+            const key = d.namespace ? `${d.namespace}.${d.type}` : d.type;
+            if (!definitions[about][key]) errors.push(`${where}: descriptions.json has no description of ${key}`);
         }
     }
 

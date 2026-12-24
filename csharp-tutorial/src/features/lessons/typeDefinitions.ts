@@ -4,7 +4,7 @@
  */
 
 import { fetchJson } from "../../app/content";
-import type { ContentNode, ModuleContent } from "../../types/lesson";
+import type { ContentNode, ModuleContent, TypeDeclaration } from "../../types/lesson";
 
 /** Each definition's code, keyed by namespace and type, e.g. "System.Linq.Enumerable". */
 type Definitions = Record<string, string>;
@@ -20,6 +20,11 @@ export function fetchDefinitions(): Promise<Definitions> {
     return request;
 }
 
+/** A declaration's key in types.json and descriptions.json. */
+export function definitionKey({ namespace, type }: TypeDeclaration): string {
+    return namespace ? `${namespace}.${type}` : type;
+}
+
 function fill(node: ContentNode, definitions: Definitions) {
     if (node.level !== "subsection") {
         node.children.forEach((child) => fill(child, definitions));
@@ -27,8 +32,7 @@ function fill(node: ContentNode, definitions: Definitions) {
     }
 
     for (const declaration of node.declarations ?? []) {
-        const { namespace, type } = declaration;
-        const code = definitions[namespace ? `${namespace}.${type}` : type];
+        const code = definitions[definitionKey(declaration)];
         declaration.code = code ?? declaration.code ?? "";
     }
 }

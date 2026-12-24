@@ -5,6 +5,7 @@ import { buildDeclarationPrompt } from "../discuss/prompts";
 import { usePromptContext } from "../discuss/usePromptContext";
 import { CodePanel } from "./CodePanel";
 import { comeBack, forgetVisit, onTypeVisit, topicTypes, typeAnchorId, typeLabel, type TypeVisit } from "./topicTypes";
+import { TypeDescription } from "./TypeDescription";
 import { useHeaderHeight } from "./useHeaderHeight";
 import { useEffect, useMemo, useState } from "react";
 
@@ -165,6 +166,7 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
                                 label={typeLabel(declaration)}
                                 discuss={(mode) => buildDeclarationPrompt(mode, promptContext.crumbs, declaration)}
                                 discussKind="declaration"
+                                intro={<TypeDescription declaration={declaration} id={`${anchorId}-about`} />}
                                 collapse={{
                                     open: openTypes.has(anchorId),
                                     contentId: `${anchorId}-code`,

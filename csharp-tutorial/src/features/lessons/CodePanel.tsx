@@ -25,6 +25,8 @@ interface Props {
     showBox?: ShowBox;
     /** Text above the code, as an exercise's description is. */
     description?: ReactNode;
+    /** Shown above the code on the page, and not in full screen. */
+    intro?: ReactNode;
     /** Makes the label a button that opens and closes the box, as a type definition's header is. */
     collapse?: { open: boolean; contentId: string; onToggle: () => void };
 }
@@ -33,7 +35,17 @@ interface Props {
  * A code box. With a Show box, the caption holds the label, Show, Discuss and the full-screen button on one line, and
  * the title, the description and the code appear when it is ticked. Full screen holds them all either way.
  */
-export function CodePanel({ example: given, label, anchorId, discuss, discussKind, showBox, description, collapse }: Props) {
+export function CodePanel({
+    example: given,
+    label,
+    anchorId,
+    discuss,
+    discussKind,
+    showBox,
+    description,
+    intro,
+    collapse,
+}: Props) {
     const { example, html, guide } = useShownCode(given);
     const fullScreenButton = useAppSelector((state) => state.fontSettings.current.codeFullScreen);
     const [shown, setShown] = useShowBox(showBox, anchorId);
@@ -86,7 +98,12 @@ export function CodePanel({ example: given, label, anchorId, discuss, discussKin
             </figcaption>
             {collapse ? (
                 <div id={collapse.contentId} hidden={!collapse.open}>
-                    {collapse.open && body}
+                    {collapse.open && (
+                        <>
+                            {intro}
+                            {body}
+                        </>
+                    )}
                 </div>
             ) : (
                 shown && body
