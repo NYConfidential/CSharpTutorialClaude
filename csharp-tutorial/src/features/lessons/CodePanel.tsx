@@ -1,7 +1,7 @@
 import { useAppSelector } from "../../app/hooks";
 import type { CodeExample } from "../../types/lesson";
 import { DiscussWithClaude } from "../discuss/DiscussWithClaude";
-import { type BuiltPrompt, CODE_MODES, type CodeDiscussMode } from "../discuss/prompts";
+import { type BuiltPrompt, CODE_MODES, type CodeDiscussMode, SUBSECTION_MODES } from "../discuss/prompts";
 import { CodeFullScreen } from "./CodeFullScreen";
 import { FullScreenButton } from "./FullScreenButton";
 import { useCommentsFit } from "./useCommentsFit";
@@ -18,6 +18,8 @@ interface Props {
     anchorId?: string;
     /** Builds the "Discuss with Claude" prompt; without it the box has no such button. */
     discuss?: (mode: CodeDiscussMode) => BuiltPrompt;
+    /** What the Discuss button says it is about, for a box without a Show box. */
+    discussKind?: "declaration";
     /** Gives the box a Show box; without it the code is always on the page. */
     showBox?: ShowBox;
     /** Text above the code, as an exercise's description is. */
@@ -28,13 +30,15 @@ interface Props {
  * A code box. With a Show box, the caption holds the label, Show, Discuss and the full-screen button on one line, and
  * the title, the description and the code appear when it is ticked. Full screen holds them all either way.
  */
-export function CodePanel({ example: given, label, anchorId, discuss, showBox, description }: Props) {
+export function CodePanel({ example: given, label, anchorId, discuss, discussKind, showBox, description }: Props) {
     const { example, html, guide } = useShownCode(given);
     const fullScreenButton = useAppSelector((state) => state.fontSettings.current.codeFullScreen);
     const [shown, setShown] = useShowBox(showBox, anchorId);
     const { open, opener, show: openFullScreen, dismiss } = useFullScreen();
 
-    const kind = showBox?.kind ?? "example";
+    const kind = discussKind ?? showBox?.kind ?? "example";
+    // A declaration's prompt names the type and sends no code, so its menu says so, as a subsection's does.
+    const modes = discussKind ? SUBSECTION_MODES : CODE_MODES;
 
     // An exercise may have no starter code, only its description.
     const body = (
@@ -56,7 +60,7 @@ export function CodePanel({ example: given, label, anchorId, discuss, showBox, d
                             Show
                         </label>
                     )}
-                    {discuss && <DiscussWithClaude build={discuss} kind={kind} subject={label} modes={CODE_MODES} />}
+                    {discuss && <DiscussWithClaude build={discuss} kind={kind} subject={label} modes={modes} />}
                     {fullScreenButton && <FullScreenButton label={label} opener={opener} onClick={openFullScreen} />}
                 </span>
             </figcaption>

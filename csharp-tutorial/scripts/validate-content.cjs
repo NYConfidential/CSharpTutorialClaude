@@ -89,6 +89,14 @@ function checkSubsection(file, node, quizIds) {
         if (!Array.isArray(node[key])) errors.push(`${where}: ${key} must be an array`);
     }
 
+    if (node.declarations !== undefined) {
+        const list = Array.isArray(node.declarations) ? node.declarations : [null];
+
+        if (list.some((d) => !d || !d.type || !d.code || d.language !== "csharp")) {
+            errors.push(`${where}: declarations must each have a type, language "csharp" and code`);
+        }
+    }
+
     const ex = node.exercise;
 
     if (!ex || typeof ex.prompt !== "string" || typeof ex.starterCode !== "string" || !Array.isArray(ex.hints)) {

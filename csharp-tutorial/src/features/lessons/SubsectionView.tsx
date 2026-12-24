@@ -6,7 +6,13 @@ import { LevelLabel } from "../curriculum/LevelLabel";
 import { levelLabel } from "../curriculum/levelLabels";
 import { exampleAnchorId } from "../discuss/deepLinks";
 import { DiscussWithClaude } from "../discuss/DiscussWithClaude";
-import { buildExamplePrompt, buildExercisePrompt, buildSubsectionPrompt, SUBSECTION_MODES } from "../discuss/prompts";
+import {
+    buildDeclarationPrompt,
+    buildExamplePrompt,
+    buildExercisePrompt,
+    buildSubsectionPrompt,
+    SUBSECTION_MODES,
+} from "../discuss/prompts";
 import { usePromptContext } from "../discuss/usePromptContext";
 import { ListenButton } from "../narration/ListenButton";
 import { canSpeak } from "../narration/speech";
@@ -67,6 +73,21 @@ export function SubsectionView({ node, onPick }: Props) {
             ) : (
                 <p className="muted">Content coming soon.</p>
             )}
+
+            {node.declarations?.map((declaration, i) => (
+                <CodePanel
+                    key={declaration.code}
+                    example={{ title: declaration.type, language: declaration.language, code: declaration.code }}
+                    label={
+                        declaration.namespace
+                            ? `Declaration in the ${declaration.namespace} namespace`
+                            : "Compiler-generated declaration"
+                    }
+                    anchorId={`${node.id}-declaration-${i + 1}`}
+                    discuss={(mode) => buildDeclarationPrompt(mode, promptContext.crumbs, declaration)}
+                    discussKind="declaration"
+                />
+            ))}
 
             {node.codeExamples.map((example, i) => {
                 return (

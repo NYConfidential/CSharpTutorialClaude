@@ -32,6 +32,19 @@ export interface CodeExample {
     runnable?: boolean;
 }
 
+/**
+ * How a type the subsection teaches is declared: by a .NET library, as its reference assembly has it, or by the
+ * compiler, for a record, delegate, closure and the like. Signatures only, no bodies.
+ */
+export interface TypeDeclaration {
+    /** The type's name, e.g. "ValueTuple<T1, T2>". */
+    type: string;
+    /** The library type's namespace; absent for what the compiler generates. */
+    namespace?: string;
+    language: string;
+    code: string;
+}
+
 export interface Exercise {
     prompt: string;
     starterCode: string;
@@ -59,6 +72,8 @@ export interface SubsectionNode extends NodeBase {
     /** A senior engineer likely knows this. The page doesn't show it: every subsection can be skipped. */
     basic?: boolean;
     explanation: string;
+    /** Shown between the explanation and the examples. */
+    declarations?: TypeDeclaration[];
     codeExamples: CodeExample[];
     pitfalls: string[];
     exercise: Exercise;

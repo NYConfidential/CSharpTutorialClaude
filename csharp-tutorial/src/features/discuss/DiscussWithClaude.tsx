@@ -26,7 +26,7 @@ function markNoteSeen(): void {
 interface Props<M extends CodeDiscussMode> {
     /** Builds the prompt and claude.ai link for one mode; called when the menu opens. */
     build: (mode: M) => BuiltPrompt;
-    kind: "example" | "exercise" | "question" | "subsection";
+    kind: "example" | "exercise" | "question" | "subsection" | "declaration";
     /** What is being discussed, for screen readers, e.g. "Example 2" or "Ss1". */
     subject: string;
     /** The menu's items; the code-example and lesson-quiz set by default. */
@@ -117,7 +117,15 @@ export function DiscussWithClaude<M extends CodeDiscussMode = DiscussMode>({
         // Copy before the new tab takes focus: browsers only let a focused page write to the clipboard.
         const copied = navigator.clipboard?.writeText(prompt.full);
         const opened = "Opened Claude in a new tab.";
-        const thing = kind === "question" ? "question" : kind === "subsection" ? "subsection's name" : "code";
+
+        const thing =
+            kind === "question"
+                ? "question"
+                : kind === "subsection"
+                  ? "subsection's name"
+                  : kind === "declaration"
+                    ? "type's name"
+                    : "code";
 
         if (copied) {
             copied.then(
@@ -168,7 +176,9 @@ export function DiscussWithClaude<M extends CodeDiscussMode = DiscussMode>({
                         <p className="discuss-note">
                             {kind === "subsection"
                                 ? "Opens Claude in a new tab naming this subsection, and copies the prompt. Its text is not sent."
-                                : `Opens Claude in a new tab with this ${kind} filled in, and copies the prompt. Only the lesson content is sent.`}{" "}
+                                : kind === "declaration"
+                                  ? "Opens Claude in a new tab naming this type and subsection, and copies the prompt. The code is not sent."
+                                  : `Opens Claude in a new tab with this ${kind} filled in, and copies the prompt. Only the lesson content is sent.`}{" "}
                             This tab stays where it is.
                         </p>
                     )}

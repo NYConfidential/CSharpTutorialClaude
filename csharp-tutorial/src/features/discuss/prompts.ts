@@ -8,7 +8,7 @@
 
 import { tutorial } from "../../app/tutorials";
 import type { AssessmentQuestion, InterviewQuestion, QuestionKind } from "../../types/assessment";
-import type { CodeExample, Exercise, QuizQuestion } from "../../types/lesson";
+import type { CodeExample, Exercise, QuizQuestion, TypeDeclaration } from "../../types/lesson";
 
 export type DiscussMode = "explain" | "tradeoffs" | "quiz";
 
@@ -239,6 +239,15 @@ const SUBSECTION_QUESTIONS: Record<DiscussMode, string> = {
 export function buildSubsectionPrompt(mode: CodeDiscussMode, crumbs: string[]): BuiltPrompt {
     const line = `${tutorial.title}: ${crumbs.join(" > ")}`;
     return mode === "ask" ? askPrompt(line) : codePrompt(SUBSECTION_QUESTIONS[mode], line);
+}
+
+/** Like a subsection's prompt, with the declared type named at the end, such as "type System.ValueTuple<T1, T2>". */
+export function buildDeclarationPrompt(mode: CodeDiscussMode, crumbs: string[], declaration: TypeDeclaration): BuiltPrompt {
+    const name = declaration.namespace
+        ? `type ${declaration.namespace}.${declaration.type}`
+        : `compiler-generated code for ${declaration.type}`;
+
+    return buildSubsectionPrompt(mode, [...crumbs, name]);
 }
 
 function letter(index: number): string {
