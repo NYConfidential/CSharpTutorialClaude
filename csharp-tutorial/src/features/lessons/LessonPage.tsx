@@ -17,8 +17,8 @@ import { fetchModuleContent, findNode, selectModuleEntry } from "./lessonsSlice"
 import { PageCheck } from "./PageCheck";
 import { PageNav } from "./PageNav";
 import { SubsectionView } from "./SubsectionView";
-import { TopicTypes } from "./TopicTypes";
-import { topicTypes } from "./topicTypes";
+import { topicTypes } from "./topicTypes.ts";
+import { TopicTypes } from "./TopicTypes.tsx";
 import { useKeepPlace } from "./useKeepPlace";
 import { useScrollSpy } from "./useScrollSpy";
 import { useDeferredValue, useEffect, useRef } from "react";
