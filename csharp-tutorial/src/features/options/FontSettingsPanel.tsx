@@ -1,4 +1,5 @@
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
+import { tutorialUrl } from "../../app/tutorials";
 import { LevelLabel } from "../curriculum/LevelLabel";
 import {
     canSpeak,
@@ -84,6 +85,7 @@ import {
 } from "../settings/fontSettingsSlice";
 import { FACTORY_THEME, type Theme, THEMES } from "../settings/theme";
 import { InstructionsPanel } from "./InstructionsPanel";
+import { ShareButton } from "./ShareButton";
 import { UpdateHistoryPanel } from "./UpdateHistoryPanel";
 import { type CSSProperties, type KeyboardEvent, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 
@@ -227,10 +229,6 @@ function AppFields() {
     return (
         <>
             <ScopeHeading scope="app" />
-            <ThemeField />
-            <ShowFields />
-            {canSpeak && <SpeechRateField />}
-            {canSpeak && <SpeechVoiceField />}
             <FontFields
                 scope="app"
                 values={layers.app}
@@ -261,6 +259,11 @@ function AppFields() {
                     })}
                 </ul>
             </div>
+            <ShowFields />
+            {canSpeak && <SpeechRateField />}
+            {canSpeak && <SpeechVoiceField />}
+            <ShareAppField />
+            <ThemeField />
         </>
     );
 }
@@ -303,11 +306,12 @@ function GroupFields({ group }: { group: FontGroupId }) {
                     dispatch(inherit ? fieldInherited({ group, field }) : fieldCustomised({ group, field }))
                 }
             />
-            {group === "content" && <HeadingSizeField />}
             {group === "content" && <ContentWidthField />}
+            {group === "content" && <HeadingSizeField />}
+            {group === "code" && <CodeLinesField />}
             {group === "code" && <CodeWidthField />}
             {group === "code" && <CodeCommentsField />}
-            {group === "code" && <CodeLinesFields />}
+            {group === "code" && <CodeFullScreenField />}
         </>
     );
 }
@@ -466,7 +470,7 @@ function CodeWidthField() {
             <p className="field-note">
                 Lays out the C# examples, as CSharpier would, for lines of at most this many characters: a smaller width breaks
                 long statements over more lines, a larger one keeps more on each line. The code boxes always take the whole width
-                of the lesson; Long lines below says what happens to a line that is still too long for its box.
+                of the lesson; Long lines above says what happens to a line that is still too long for its box.
             </p>
         </div>
     );
@@ -538,57 +542,67 @@ const CODE_LINES_LABELS: Record<CodeLines, { label: string; hint: string }> = {
 };
 
 /**
- * What long code lines do, and whether examples and exercises have a Full screen button. Only the Code tab has them, so they have no
- * "Same as Application" switch; Reset to defaults on the Application tab sets them back to wrapping on narrow screens and showing the button.
+ * What long code lines do. Only the Code tab has it, so it has no "Same as Application" switch; Reset to defaults on the
+ * Application tab sets it back to wrapping on narrow screens.
  */
-function CodeLinesFields() {
+function CodeLinesField() {
     const dispatch = useAppDispatch();
-    const { codeLines, codeFullScreen } = useAppSelector((state) => state.fontSettings.current);
+    const codeLines = useAppSelector((state) => state.fontSettings.current.codeLines);
     const id = useId();
 
     return (
-        <>
-            <fieldset className="field code-lines-options">
-                <legend>Long lines</legend>
-                {codeLines !== FACTORY_CODE_LINES && (
-                    <div className="weight-source">
-                        <span className="field-source custom">Custom</span>
-                    </div>
-                )}
-                {CODE_LINES.map((value) => (
-                    <label key={value} className="choice">
-                        <input
-                            type="radio"
-                            name={`${id}-lines`}
-                            value={value}
-                            checked={codeLines === value}
-                            onChange={() => dispatch(codeLinesChanged(value))}
-                        />
-                        <span className="code-lines-text">
-                            <span className="code-lines-label">{CODE_LINES_LABELS[value].label}</span>
-                            <span className="code-lines-hint">{CODE_LINES_LABELS[value].hint}</span>
-                        </span>
-                    </label>
-                ))}
-            </fieldset>
-            <div className="field code-fullscreen-field">
-                <div className="field-label-row">
-                    <label className="choice">
-                        <input
-                            type="checkbox"
-                            checked={codeFullScreen}
-                            onChange={(e) => dispatch(codeFullScreenChanged(e.target.checked))}
-                        />
-                        <span>Full screen button on examples and exercises</span>
-                    </label>
-                    {codeFullScreen !== FACTORY_CODE_FULL_SCREEN && <span className="field-source custom">Custom</span>}
+        <fieldset className="field code-lines-options">
+            <legend>Long lines</legend>
+            {codeLines !== FACTORY_CODE_LINES && (
+                <div className="weight-source">
+                    <span className="field-source custom">Custom</span>
                 </div>
-                <p className="field-note">
-                    Opens the example and its output, or the exercise, over the whole screen, which suits a phone held sideways.
-                    Back, Escape or the × button close it.
-                </p>
+            )}
+            {CODE_LINES.map((value) => (
+                <label key={value} className="choice">
+                    <input
+                        type="radio"
+                        name={`${id}-lines`}
+                        value={value}
+                        checked={codeLines === value}
+                        onChange={() => dispatch(codeLinesChanged(value))}
+                    />
+                    <span className="code-lines-text">
+                        <span className="code-lines-label">{CODE_LINES_LABELS[value].label}</span>
+                        <span className="code-lines-hint">{CODE_LINES_LABELS[value].hint}</span>
+                    </span>
+                </label>
+            ))}
+        </fieldset>
+    );
+}
+
+/**
+ * Whether examples and exercises have a Full screen button. Only the Code tab has it; Reset to defaults on the
+ * Application tab shows the button again.
+ */
+function CodeFullScreenField() {
+    const dispatch = useAppDispatch();
+    const codeFullScreen = useAppSelector((state) => state.fontSettings.current.codeFullScreen);
+
+    return (
+        <div className="field code-fullscreen-field">
+            <div className="field-label-row">
+                <label className="choice">
+                    <input
+                        type="checkbox"
+                        checked={codeFullScreen}
+                        onChange={(e) => dispatch(codeFullScreenChanged(e.target.checked))}
+                    />
+                    <span>Full screen button on examples and exercises</span>
+                </label>
+                {codeFullScreen !== FACTORY_CODE_FULL_SCREEN && <span className="field-source custom">Custom</span>}
             </div>
-        </>
+            <p className="field-note">
+                Opens the example and its output, or the exercise, over the whole screen, which suits a phone held sideways. Back,
+                Escape or the × button close it.
+            </p>
+        </div>
     );
 }
 
@@ -647,6 +661,18 @@ function ShowFields() {
             ))}
             <p className="field-note">
                 Shows or hides every example or exercise in all tutorials. Each one still has its own Show box.
+            </p>
+        </div>
+    );
+}
+
+/** Sends the app's address through the device's share sheet, or copies it where there is none. */
+function ShareAppField() {
+    return (
+        <div className="field share-app-field">
+            <ShareButton label="Share app" title="Tutorials" url={new URL(tutorialUrl(null), window.location.href).href} />
+            <p className="field-note">
+                Sends the link to the tutorials to another app or person, or copies it where this browser can&rsquo;t share.
             </p>
         </div>
     );
@@ -883,21 +909,6 @@ function FontFields({ scope, values, own, fontNote, onFont, onScale, onWeight, o
             <div className="font-fields-row">
                 <div className="field">
                     <div className="field-label-row">
-                        <label htmlFor={`${id}-font`}>Font</label>
-                        {source("font")}
-                    </div>
-                    <select id={`${id}-font`} value={font.id} onChange={(e) => onFont(e.target.value)}>
-                        {fonts.map((option) => (
-                            <option key={option.id} value={option.id}>
-                                {option.label}
-                            </option>
-                        ))}
-                    </select>
-                    {fontNote && <p className="field-note">{fontNote}</p>}
-                </div>
-
-                <div className="field">
-                    <div className="field-label-row">
                         <label htmlFor={`${id}-size`}>Size</label>
                         {source("scale")}
                     </div>
@@ -930,6 +941,21 @@ function FontFields({ scope, values, own, fontNote, onFont, onScale, onWeight, o
                         </button>
                         <output htmlFor={`${id}-size`}>{values.scale}%</output>
                     </div>
+                </div>
+
+                <div className="field">
+                    <div className="field-label-row">
+                        <label htmlFor={`${id}-font`}>Font</label>
+                        {source("font")}
+                    </div>
+                    <select id={`${id}-font`} value={font.id} onChange={(e) => onFont(e.target.value)}>
+                        {fonts.map((option) => (
+                            <option key={option.id} value={option.id}>
+                                {option.label}
+                            </option>
+                        ))}
+                    </select>
+                    {fontNote && <p className="field-note">{fontNote}</p>}
                 </div>
             </div>
 
