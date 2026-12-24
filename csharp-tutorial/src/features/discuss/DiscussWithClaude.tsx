@@ -157,18 +157,16 @@ export function DiscussWithClaude<M extends CodeDiscussMode = DiscussMode>({
                 aria-expanded={open}
                 aria-controls={menuId}
                 aria-label={`Discuss ${subject} with Claude`}
+                title="Discuss with Claude"
                 onClick={() => {
                     // Another button may have shown the note and been used since this one mounted.
                     setShowNote(!noteSeen());
                     setOpen((o) => !o);
                 }}
             >
-                {/* Shown in place of the word where there is no room for it: in a subsection's heading on a phone. */}
                 <svg className="discuss-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
                     <path d="M4 5h16v11H10l-5 4v-4H4z" />
                 </svg>
-                <span className="discuss-text">Discuss</span>
-                <span className="discuss-caret" aria-hidden="true" />
             </button>
             {open && (
                 <div className="discuss-menu" id={menuId} ref={menuRef}>
