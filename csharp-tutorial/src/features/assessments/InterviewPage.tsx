@@ -1,4 +1,5 @@
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
+import { Tag } from "../../components/Tag";
 import type { InterviewFile, InterviewQuestion } from "../../types/assessment";
 import type { CurriculumModule } from "../../types/curriculum";
 import { assessmentAnchorPath, deepLinkUrl } from "../discuss/deepLinks";
@@ -85,53 +86,57 @@ export function InterviewPage({ module, data }: Props) {
     }
 
     return (
-        <>
-            <p className="muted">
-                Answer each question out loud before you open the model answer, then rate yourself. {data.questions.length}{" "}
-                questions · {counts.known} known · {counts.review} to review ·{" "}
-                {data.questions.length - counts.known - counts.review} not rated
-            </p>
-            <div className="interview-toolbar">
-                <fieldset className="segmented">
-                    <legend className="visually-hidden">Show</legend>
-                    {FILTERS.map((f) => (
-                        <label key={f.value} className="choice segmented-option">
-                            <input
-                                type="radio"
-                                name="interview-filter"
-                                checked={filter === f.value}
-                                onChange={() => setFilter(f.value)}
+        <Tag name="InterviewPage">
+            <>
+                <p className="muted">
+                    Answer each question out loud before you open the model answer, then rate yourself. {data.questions.length}{" "}
+                    questions · {counts.known} known · {counts.review} to review ·{" "}
+                    {data.questions.length - counts.known - counts.review} not rated
+                </p>
+                <Tag name="Toolbar">
+                    <div className="interview-toolbar">
+                        <fieldset className="segmented">
+                            <legend className="visually-hidden">Show</legend>
+                            {FILTERS.map((f) => (
+                                <label key={f.value} className="choice segmented-option">
+                                    <input
+                                        type="radio"
+                                        name="interview-filter"
+                                        checked={filter === f.value}
+                                        onChange={() => setFilter(f.value)}
+                                    />
+                                    <span>{f.label}</span>
+                                </label>
+                            ))}
+                        </fieldset>
+                        <button type="button" className="button" onClick={toggleAll} disabled={shown.length === 0}>
+                            {allShownOpen ? "Hide all answers" : "Show all answers"}
+                        </button>
+                    </div>
+                </Tag>
+                {shown.length === 0 ? (
+                    <p className="muted interview-empty">No questions match this filter.</p>
+                ) : (
+                    <ol className="interview-list">
+                        {shown.map((question) => (
+                            <InterviewCard
+                                key={question.id}
+                                module={module}
+                                question={question}
+                                number={data.questions.indexOf(question) + 1}
+                                open={Boolean(revealed[question.id])}
+                                onToggle={() => setRevealed((current) => ({ ...current, [question.id]: !current[question.id] }))}
+                                onRetry={() => {
+                                    setRevealed((current) => ({ ...current, [question.id]: false }));
+                                    setRetrying((current) => ({ ...current, [question.id]: true }));
+                                }}
                             />
-                            <span>{f.label}</span>
-                        </label>
-                    ))}
-                </fieldset>
-                <button type="button" className="button" onClick={toggleAll} disabled={shown.length === 0}>
-                    {allShownOpen ? "Hide all answers" : "Show all answers"}
-                </button>
-            </div>
-            {shown.length === 0 ? (
-                <p className="muted interview-empty">No questions match this filter.</p>
-            ) : (
-                <ol className="interview-list">
-                    {shown.map((question) => (
-                        <InterviewCard
-                            key={question.id}
-                            module={module}
-                            question={question}
-                            number={data.questions.indexOf(question) + 1}
-                            open={Boolean(revealed[question.id])}
-                            onToggle={() => setRevealed((current) => ({ ...current, [question.id]: !current[question.id] }))}
-                            onRetry={() => {
-                                setRevealed((current) => ({ ...current, [question.id]: false }));
-                                setRetrying((current) => ({ ...current, [question.id]: true }));
-                            }}
-                        />
-                    ))}
-                </ol>
-            )}
-            <Sources sources={data.sources} />
-        </>
+                        ))}
+                    </ol>
+                )}
+                <Sources sources={data.sources} />
+            </>
+        </Tag>
     );
 }
 
@@ -153,30 +158,34 @@ export function TopicInterview({ module, topicId, questions }: TopicProps) {
     const allOpen = questions.every((q) => revealed[q.id]);
 
     return (
-        <>
-            <p className="muted">Answer each question out loud before you open the model answer, then rate yourself.</p>
-            <button
-                type="button"
-                className="button"
-                onClick={() => setRevealed(Object.fromEntries(questions.map((q) => [q.id, !allOpen])))}
-            >
-                {allOpen ? "Hide all answers" : "Show all answers"}
-            </button>
-            <ol className="interview-list">
-                {questions.map((question, i) => (
-                    <InterviewCard
-                        key={question.id}
-                        module={module}
-                        topicId={topicId}
-                        question={question}
-                        number={i + 1}
-                        open={Boolean(revealed[question.id])}
-                        onToggle={() => setRevealed((current) => ({ ...current, [question.id]: !current[question.id] }))}
-                        onRetry={() => setRevealed((current) => ({ ...current, [question.id]: false }))}
-                    />
-                ))}
-            </ol>
-        </>
+        <Tag name="TopicInterview">
+            <>
+                <p className="muted">Answer each question out loud before you open the model answer, then rate yourself.</p>
+                <Tag name="ShowAllButton">
+                    <button
+                        type="button"
+                        className="button"
+                        onClick={() => setRevealed(Object.fromEntries(questions.map((q) => [q.id, !allOpen])))}
+                    >
+                        {allOpen ? "Hide all answers" : "Show all answers"}
+                    </button>
+                </Tag>
+                <ol className="interview-list">
+                    {questions.map((question, i) => (
+                        <InterviewCard
+                            key={question.id}
+                            module={module}
+                            topicId={topicId}
+                            question={question}
+                            number={i + 1}
+                            open={Boolean(revealed[question.id])}
+                            onToggle={() => setRevealed((current) => ({ ...current, [question.id]: !current[question.id] }))}
+                            onRetry={() => setRevealed((current) => ({ ...current, [question.id]: false }))}
+                        />
+                    ))}
+                </ol>
+            </>
+        </Tag>
     );
 }
 
@@ -232,93 +241,111 @@ function InterviewCard({ module, topicId, question, number, open, onToggle, onRe
     }
 
     return (
-        <li className={`interview-card${rating ? ` rated-${rating}` : ""}${marked ? " from-part" : ""}`} id={question.id}>
-            {topicId && <CoveredTag id={question.relatedIds[0]} questionId={question.id} />}
-            <div className="interview-card-head">
-                <Title>
-                    <span className="quiz-number">Q{number}</span> {question.question}
-                </Title>
-                {rating && <span className={`rating-badge rating-${rating}`}>{RATING_NAMES[rating]}</span>}
-            </div>
-            <div className="interview-actions">
-                <button
-                    ref={revealRef}
-                    type="button"
-                    className="button reveal-button"
-                    aria-expanded={open}
-                    aria-controls={answerId}
-                    onClick={onToggle}
-                >
-                    {open ? "Hide answer" : "Show answer"}
-                </button>
-                <DiscussWithClaude kind="question" subject={`Question ${number}`} modes={INTERVIEW_MODES} build={buildPrompt} />
-            </div>
-            <div id={answerId} className="interview-answer" hidden={!open}>
-                {open && (
-                    <>
-                        <Part>Model answer</Part>
-                        <p className="explanation">
-                            <RefText text={question.answer} />
-                        </p>
-                        {question.code && <CodePanel example={question.code} label="Example 1" />}
-                        <Part>What the interviewer listens for</Part>
-                        <ul className="key-points">
-                            {question.keyPoints.map((point) => (
-                                <li key={point}>
-                                    <RefText text={point} />
-                                </li>
-                            ))}
-                        </ul>
-                        {question.followUps.length > 0 && (
+        <Tag name="InterviewCard">
+            <li className={`interview-card${rating ? ` rated-${rating}` : ""}${marked ? " from-part" : ""}`} id={question.id}>
+                {topicId && <CoveredTag id={question.relatedIds[0]} questionId={question.id} />}
+                <div className="interview-card-head">
+                    <Title>
+                        <span className="quiz-number">Q{number}</span> {question.question}
+                    </Title>
+                    {rating && <span className={`rating-badge rating-${rating}`}>{RATING_NAMES[rating]}</span>}
+                </div>
+                <div className="interview-actions">
+                    <Tag name="RevealButton">
+                        <button
+                            ref={revealRef}
+                            type="button"
+                            className="button reveal-button"
+                            aria-expanded={open}
+                            aria-controls={answerId}
+                            onClick={onToggle}
+                        >
+                            {open ? "Hide answer" : "Show answer"}
+                        </button>
+                    </Tag>
+                    <DiscussWithClaude
+                        kind="question"
+                        subject={`Question ${number}`}
+                        modes={INTERVIEW_MODES}
+                        build={buildPrompt}
+                    />
+                </div>
+                <Tag name="Answer">
+                    <div id={answerId} className="interview-answer" hidden={!open}>
+                        {open && (
                             <>
-                                <Part>Likely follow-ups</Part>
-                                <ul className="follow-ups">
-                                    {question.followUps.map((followUp, i) => {
-                                        const followOpen = Boolean(openFollowUps[i]);
-                                        const id = `${question.id}-follow-${i + 1}`;
-                                        return (
-                                            <li key={followUp.question}>
-                                                <p className="follow-up-question">{followUp.question}</p>
+                                <Part>Model answer</Part>
+                                <p className="explanation">
+                                    <RefText text={question.answer} />
+                                </p>
+                                {question.code && <CodePanel example={question.code} label="Example 1" />}
+                                <Part>What the interviewer listens for</Part>
+                                <ul className="key-points">
+                                    {question.keyPoints.map((point) => (
+                                        <li key={point}>
+                                            <RefText text={point} />
+                                        </li>
+                                    ))}
+                                </ul>
+                                {question.followUps.length > 0 && (
+                                    <>
+                                        <Part>Likely follow-ups</Part>
+                                        <ul className="follow-ups">
+                                            {question.followUps.map((followUp, i) => {
+                                                const followOpen = Boolean(openFollowUps[i]);
+                                                const id = `${question.id}-follow-${i + 1}`;
+                                                return (
+                                                    <li key={followUp.question}>
+                                                        <p className="follow-up-question">{followUp.question}</p>
+                                                        <button
+                                                            type="button"
+                                                            className="link-button"
+                                                            aria-expanded={followOpen}
+                                                            aria-controls={id}
+                                                            onClick={() => setOpenFollowUps((c) => ({ ...c, [i]: !c[i] }))}
+                                                        >
+                                                            {followOpen ? "Hide answer" : "Show answer"}
+                                                        </button>
+                                                        <p id={id} className="explanation follow-up-answer" hidden={!followOpen}>
+                                                            <RefText text={followUp.answer} />
+                                                        </p>
+                                                    </li>
+                                                );
+                                            })}
+                                        </ul>
+                                    </>
+                                )}
+                                {!topicId && <RelatedLinks module={module} ids={question.relatedIds} />}
+                                <Tag name="Rating">
+                                    <div className="rating-row" role="group" aria-label="Rate your answer">
+                                        <span className="muted">How did you do?</span>
+                                        {(["known", "review"] as const).map((value) => (
+                                            <Tag key={value} name="RatingButton">
                                                 <button
                                                     type="button"
-                                                    className="link-button"
-                                                    aria-expanded={followOpen}
-                                                    aria-controls={id}
-                                                    onClick={() => setOpenFollowUps((c) => ({ ...c, [i]: !c[i] }))}
+                                                    className={`button rating-button rating-${value}`}
+                                                    aria-pressed={rating === value}
+                                                    onClick={() =>
+                                                        dispatch(interviewRated({ questionId: question.id, rating: value }))
+                                                    }
                                                 >
-                                                    {followOpen ? "Hide answer" : "Show answer"}
+                                                    {RATING_NAMES[value]}
                                                 </button>
-                                                <p id={id} className="explanation follow-up-answer" hidden={!followOpen}>
-                                                    <RefText text={followUp.answer} />
-                                                </p>
-                                            </li>
-                                        );
-                                    })}
-                                </ul>
+                                            </Tag>
+                                        ))}
+                                        <Tag name="TryAgainButton">
+                                            <button type="button" className="button" onClick={tryAgain}>
+                                                Try again
+                                                <span className="visually-hidden"> question {number}</span>
+                                            </button>
+                                        </Tag>
+                                    </div>
+                                </Tag>
                             </>
                         )}
-                        {!topicId && <RelatedLinks module={module} ids={question.relatedIds} />}
-                        <div className="rating-row" role="group" aria-label="Rate your answer">
-                            <span className="muted">How did you do?</span>
-                            {(["known", "review"] as const).map((value) => (
-                                <button
-                                    key={value}
-                                    type="button"
-                                    className={`button rating-button rating-${value}`}
-                                    aria-pressed={rating === value}
-                                    onClick={() => dispatch(interviewRated({ questionId: question.id, rating: value }))}
-                                >
-                                    {RATING_NAMES[value]}
-                                </button>
-                            ))}
-                            <button type="button" className="button" onClick={tryAgain}>
-                                Try again
-                                <span className="visually-hidden"> question {number}</span>
-                            </button>
-                        </div>
-                    </>
-                )}
-            </div>
-        </li>
+                    </div>
+                </Tag>
+            </li>
+        </Tag>
     );
 }

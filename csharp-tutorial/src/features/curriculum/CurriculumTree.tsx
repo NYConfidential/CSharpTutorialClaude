@@ -1,6 +1,7 @@
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import { tutorial } from "../../app/tutorials";
 import { breakable } from "../../components/breakable";
+import { Tag } from "../../components/Tag";
 import type { CurriculumModule } from "../../types/curriculum";
 import { STACKED_QUERY } from "../layout/useSidebarWidth";
 import { fetchModuleContent } from "../lessons/lessonsSlice";
@@ -353,16 +354,22 @@ export function CurriculumTree({ modules, onPick }: Props) {
 
     function renderBulkActions(place: "top" | "bottom") {
         return (
-            <div className={`tree-actions tree-actions-${place}`} role="group" aria-label="Expand or collapse the contents">
-                <button type="button" className="tree-action" onClick={(e) => setAllOpen(true, e.currentTarget)}>
-                    <span className="tree-action-icon expand" aria-hidden="true" />
-                    Expand all
-                </button>
-                <button type="button" className="tree-action" onClick={(e) => setAllOpen(false, e.currentTarget)}>
-                    <span className="tree-action-icon collapse" aria-hidden="true" />
-                    Collapse all
-                </button>
-            </div>
+            <Tag name="BulkActions">
+                <div className={`tree-actions tree-actions-${place}`} role="group" aria-label="Expand or collapse the contents">
+                    <Tag name="ExpandAllButton">
+                        <button type="button" className="tree-action" onClick={(e) => setAllOpen(true, e.currentTarget)}>
+                            <span className="tree-action-icon expand" aria-hidden="true" />
+                            Expand all
+                        </button>
+                    </Tag>
+                    <Tag name="CollapseAllButton">
+                        <button type="button" className="tree-action" onClick={(e) => setAllOpen(false, e.currentTarget)}>
+                            <span className="tree-action-icon collapse" aria-hidden="true" />
+                            Collapse all
+                        </button>
+                    </Tag>
+                </div>
+            </Tag>
         );
     }
 
@@ -469,78 +476,91 @@ export function CurriculumTree({ modules, onPick }: Props) {
         const hitClass = hit ? ` hit${item.id === currentHit ? " hit-current" : ""}` : "";
 
         return (
-            <li
-                key={item.id}
-                role="treeitem"
-                className={`tree-item tree-${item.level}`}
-                data-id={item.id}
-                aria-level={item.depth + 1}
-                aria-posinset={index + 1}
-                aria-setsize={siblings.length}
-                aria-expanded={item.expandable ? open : undefined}
-                aria-selected={selected}
-                tabIndex={item.id === tabStopId ? 0 : -1}
-                onFocus={(e) => {
-                    if (e.target === e.currentTarget) {
-                        setFocusedId(item.id);
-                    }
-                }}
-            >
-                <div
-                    className={`tree-row${selected ? " selected" : ""}${onPath ? " on-path" : ""}${hitClass}`}
-                    onClick={() => select(item)}
+            <Tag key={item.id} name="TreeItem">
+                <li
+                    role="treeitem"
+                    className={`tree-item tree-${item.level}`}
+                    data-id={item.id}
+                    aria-level={item.depth + 1}
+                    aria-posinset={index + 1}
+                    aria-setsize={siblings.length}
+                    aria-expanded={item.expandable ? open : undefined}
+                    aria-selected={selected}
+                    tabIndex={item.id === tabStopId ? 0 : -1}
+                    onFocus={(e) => {
+                        if (e.target === e.currentTarget) {
+                            setFocusedId(item.id);
+                        }
+                    }}
                 >
-                    {item.expandable ? (
-                        <span
-                            className={`tree-toggle${open ? " open" : ""}`}
-                            aria-hidden="true"
-                            onClick={(e) => {
-                                e.stopPropagation();
-                                setOpen(item, !open);
-                            }}
-                        />
-                    ) : (
-                        <span className="tree-toggle leaf" aria-hidden="true" />
+                    <Tag name="Row">
+                        <div
+                            className={`tree-row${selected ? " selected" : ""}${onPath ? " on-path" : ""}${hitClass}`}
+                            onClick={() => select(item)}
+                        >
+                            {item.expandable ? (
+                                <Tag name="Toggle">
+                                    <span
+                                        className={`tree-toggle${open ? " open" : ""}`}
+                                        aria-hidden="true"
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            setOpen(item, !open);
+                                        }}
+                                    />
+                                </Tag>
+                            ) : (
+                                <Tag name="Toggle">
+                                    <span className="tree-toggle leaf" aria-hidden="true" />
+                                </Tag>
+                            )}
+                            <LevelLabel id={item.id} />
+                            <Tag name="Title">
+                                <span className="tree-title">
+                                    {hit?.field === "title" && search.matcher ? (
+                                        <Highlighted text={item.title} matcher={search.matcher} />
+                                    ) : (
+                                        breakable(item.title, true)
+                                    )}
+                                    {hit && hit.field !== "title" && item.level !== "quizzes" && item.level !== "interview" && (
+                                        <>
+                                            {" "}
+                                            <span className="hit-field">{FIELD_TAGS[hit.field]}</span>
+                                        </>
+                                    )}
+                                    {item.soon && <span className="badge">soon</span>}
+                                </span>
+                            </Tag>
+                        </div>
+                    </Tag>
+                    {open && (
+                        <ul role="group">
+                            {item.loading ? (
+                                <Tag name="Loading">
+                                    <li role="none" className="tree-item tree-loading">
+                                        <div className="tree-row muted">Loading…</div>
+                                    </li>
+                                </Tag>
+                            ) : (
+                                item.children.map((child, i) => renderItem(child, i, item.children))
+                            )}
+                        </ul>
                     )}
-                    <LevelLabel id={item.id} />
-                    <span className="tree-title">
-                        {hit?.field === "title" && search.matcher ? (
-                            <Highlighted text={item.title} matcher={search.matcher} />
-                        ) : (
-                            breakable(item.title, true)
-                        )}
-                        {hit && hit.field !== "title" && item.level !== "quizzes" && item.level !== "interview" && (
-                            <>
-                                {" "}
-                                <span className="hit-field">{FIELD_TAGS[hit.field]}</span>
-                            </>
-                        )}
-                        {item.soon && <span className="badge">soon</span>}
-                    </span>
-                </div>
-                {open && (
-                    <ul role="group">
-                        {item.loading ? (
-                            <li role="none" className="tree-item tree-loading">
-                                <div className="tree-row muted">Loading…</div>
-                            </li>
-                        ) : (
-                            item.children.map((child, i) => renderItem(child, i, item.children))
-                        )}
-                    </ul>
-                )}
-            </li>
+                </li>
+            </Tag>
         );
     }
 
     return (
-        <nav className="curriculum-tree" aria-label="Contents">
-            {searchOpen && <SearchPanel search={search} />}
-            {renderBulkActions("top")}
-            <ul role="tree" aria-label="Contents" ref={treeRef} onKeyDown={onKeyDown}>
-                {items.map((item, i) => renderItem(item, i, items))}
-            </ul>
-            {renderBulkActions("bottom")}
-        </nav>
+        <Tag name="CurriculumTree">
+            <nav className="curriculum-tree" aria-label="Contents">
+                {searchOpen && <SearchPanel search={search} />}
+                {renderBulkActions("top")}
+                <ul role="tree" aria-label="Contents" ref={treeRef} onKeyDown={onKeyDown}>
+                    {items.map((item, i) => renderItem(item, i, items))}
+                </ul>
+                {renderBulkActions("bottom")}
+            </nav>
+        </Tag>
     );
 }

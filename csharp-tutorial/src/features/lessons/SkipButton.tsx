@@ -1,4 +1,5 @@
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
+import { Tag } from "../../components/Tag";
 import { nodeSelected } from "../curriculum/curriculumSlice";
 import { levelLabel } from "../curriculum/levelLabels";
 import { listPages, pageIdOf } from "../curriculum/pages";
@@ -59,21 +60,23 @@ export function SkipButton({ id, onPick }: { id: string; onPick: () => void }) {
     }
 
     return (
-        <div className="subsection-tags">
-            <button
-                type="button"
-                className="skip-tag skip-button"
-                title={`Go to ${target.label}: ${target.title}`}
-                aria-label={`Skip if you know this: go to ${target.label}, ${target.title}`}
-                onClick={() => {
-                    // The same steps as picking the place in the menu, so Back returns here.
-                    leaveMenuStep(target.id);
-                    dispatch(nodeSelected(target.id));
-                    onPick();
-                }}
-            >
-                Skip if you know this <span aria-hidden="true">→</span> {target.label}
-            </button>
-        </div>
+        <Tag name="SkipButton">
+            <div className="subsection-tags">
+                <button
+                    type="button"
+                    className="skip-tag skip-button"
+                    title={`Go to ${target.label}: ${target.title}`}
+                    aria-label={`Skip if you know this: go to ${target.label}, ${target.title}`}
+                    onClick={() => {
+                        // The same steps as picking the place in the menu, so Back returns here.
+                        leaveMenuStep(target.id);
+                        dispatch(nodeSelected(target.id));
+                        onPick();
+                    }}
+                >
+                    Skip if you know this <span aria-hidden="true">→</span> {target.label}
+                </button>
+            </div>
+        </Tag>
     );
 }

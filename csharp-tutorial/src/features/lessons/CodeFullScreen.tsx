@@ -1,4 +1,5 @@
 import { useAppSelector } from "../../app/hooks";
+import { Tag } from "../../components/Tag";
 import { DiscussWithClaude } from "../discuss/DiscussWithClaude";
 import { type BuiltPrompt, CODE_MODES, type CodeDiscussMode, SUBSECTION_MODES } from "../discuss/prompts";
 import { type CodeLines } from "../settings/fontSettingsSlice";
@@ -51,49 +52,55 @@ export function CodeFullScreen({ label, title, discuss, kind = "example", opener
     }, [opener]);
 
     return (
-        <dialog
-            ref={ref}
-            className="code-fullscreen"
-            aria-label={`${label}${title ? `: ${title}` : ""}, full screen`}
-            onCancel={(event) => {
-                // Escape goes Back like the × button, so the history step goes too.
-                event.preventDefault();
-                onDismiss();
-            }}
-            onClose={(event) => {
-                // A browser can close the window itself, on a second Escape; Back then takes the step away too.
-                if (!event.currentTarget.open) {
+        <Tag name="CodeFullScreen">
+            <dialog
+                ref={ref}
+                className="code-fullscreen"
+                aria-label={`${label}${title ? `: ${title}` : ""}, full screen`}
+                onCancel={(event) => {
+                    // Escape goes Back like the × button, so the history step goes too.
+                    event.preventDefault();
                     onDismiss();
-                }
-            }}
-        >
-            <div className="code-fullscreen-header">
-                <span className="code-label">{label}</span>
-                {title && <span className="code-title">{title}</span>}
-                <span className="code-actions">
-                    <label className="code-wrap-toggle">
-                        <input type="checkbox" checked={wrap} onChange={(e) => setWrap(e.target.checked)} />
-                        Wrap lines
-                    </label>
-                    {discuss && (
-                        <DiscussWithClaude
-                            build={discuss}
-                            kind={kind}
-                            subject={label}
-                            modes={kind === "declaration" ? SUBSECTION_MODES : CODE_MODES}
-                        />
-                    )}
-                    <button
-                        type="button"
-                        className="code-action-button code-fullscreen-close"
-                        aria-label="Close full screen"
-                        onClick={onDismiss}
-                    >
-                        <span aria-hidden="true">×</span>
-                    </button>
-                </span>
-            </div>
-            <div className={`code-fullscreen-body ${wrap ? "code-wrap" : "code-nowrap"}`}>{children}</div>
-        </dialog>
+                }}
+                onClose={(event) => {
+                    // A browser can close the window itself, on a second Escape; Back then takes the step away too.
+                    if (!event.currentTarget.open) {
+                        onDismiss();
+                    }
+                }}
+            >
+                <div className="code-fullscreen-header">
+                    <span className="code-label">{label}</span>
+                    {title && <span className="code-title">{title}</span>}
+                    <span className="code-actions">
+                        <Tag name="WrapToggle">
+                            <label className="code-wrap-toggle">
+                                <input type="checkbox" checked={wrap} onChange={(e) => setWrap(e.target.checked)} />
+                                Wrap lines
+                            </label>
+                        </Tag>
+                        {discuss && (
+                            <DiscussWithClaude
+                                build={discuss}
+                                kind={kind}
+                                subject={label}
+                                modes={kind === "declaration" ? SUBSECTION_MODES : CODE_MODES}
+                            />
+                        )}
+                        <Tag name="CloseButton">
+                            <button
+                                type="button"
+                                className="code-action-button code-fullscreen-close"
+                                aria-label="Close full screen"
+                                onClick={onDismiss}
+                            >
+                                <span aria-hidden="true">×</span>
+                            </button>
+                        </Tag>
+                    </span>
+                </div>
+                <div className={`code-fullscreen-body ${wrap ? "code-wrap" : "code-nowrap"}`}>{children}</div>
+            </dialog>
+        </Tag>
     );
 }

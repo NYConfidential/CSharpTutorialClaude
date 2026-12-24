@@ -3,6 +3,7 @@ import { useAppDispatch, useAppSelector } from "./app/hooks";
 import { tutorial, tutorialUrl } from "./app/tutorials";
 import { AppVersion } from "./components/AppVersion";
 import { StatusMessage } from "./components/StatusMessage";
+import { Tag } from "./components/Tag";
 import { UpdateBar } from "./components/UpdateBar";
 import { AssessmentPage } from "./features/assessments/AssessmentPage";
 import { fetchCurriculum } from "./features/curriculum/curriculumSlice";
@@ -123,62 +124,80 @@ function App() {
     }
 
     return (
-        <div className="app">
-            <UpdateBar />
-            <header className="app-header">
-                <button
-                    type="button"
-                    className="sidebar-toggle"
-                    aria-controls="app-sidebar"
-                    aria-expanded={sidebarOpen}
-                    aria-label="Contents menu"
-                    title={sidebarOpen ? "Hide the contents menu" : "Show the contents menu"}
-                    onClick={toggleSidebar}
+        <Tag name="App">
+            <div className="app">
+                <UpdateBar />
+                <Tag name="Header">
+                    <header className="app-header">
+                        <Tag name="SidebarToggle">
+                            <button
+                                type="button"
+                                className="sidebar-toggle"
+                                aria-controls="app-sidebar"
+                                aria-expanded={sidebarOpen}
+                                aria-label="Contents menu"
+                                title={sidebarOpen ? "Hide the contents menu" : "Show the contents menu"}
+                                onClick={toggleSidebar}
+                            >
+                                <span className="sidebar-toggle-icon" aria-hidden="true" />
+                            </button>
+                        </Tag>
+                        <div className="app-brand">
+                            <h1>
+                                <Tag name="TitleButton">
+                                    <button
+                                        type="button"
+                                        className="app-title"
+                                        title="Back to the top, with the contents menu"
+                                        onClick={goToTop}
+                                    >
+                                        {tutorial.title}
+                                    </button>
+                                </Tag>
+                            </h1>
+                            <AppVersion />
+                        </div>
+                        <nav className="app-header-links" aria-label="App">
+                            <Tag name="HomeLink">
+                                <a className="link-button" href={tutorialUrl(null)}>
+                                    Home
+                                </a>
+                            </Tag>
+                            <Tag name="SearchButton">
+                                <button
+                                    type="button"
+                                    className="link-button"
+                                    aria-expanded={searchOpen && sidebarOpen}
+                                    onClick={toggleSearch}
+                                >
+                                    Search
+                                </button>
+                            </Tag>
+                            <OptionsButton />
+                        </nav>
+                    </header>
+                </Tag>
+                <div
+                    className={`app-body${!data && status !== "failed" ? " loading" : ""}`}
+                    style={{ "--sidebar-width": `${sidebarWidth}px` } as CSSProperties}
                 >
-                    <span className="sidebar-toggle-icon" aria-hidden="true" />
-                </button>
-                <div className="app-brand">
-                    <h1>
-                        <button
-                            type="button"
-                            className="app-title"
-                            title="Back to the top, with the contents menu"
-                            onClick={goToTop}
-                        >
-                            {tutorial.title}
-                        </button>
-                    </h1>
-                    <AppVersion />
+                    <Tag name="Sidebar">
+                        <aside className="app-sidebar" id="app-sidebar" hidden={!sidebarOpen}>
+                            {status === "failed" && <StatusMessage tone="error">{error}</StatusMessage>}
+                            {status === "loading" && <StatusMessage>Loading curriculum…</StatusMessage>}
+                            {data && <CurriculumTree modules={data.modules} onPick={onPick} />}
+                        </aside>
+                    </Tag>
+                    {sidebarOpen && <Splitter width={sidebarWidth} onResize={setSidebarWidth} controls="app-sidebar" />}
+                    <Tag name="Main">
+                        <main className="app-main">
+                            {showingAssessment ? <AssessmentPage /> : <LessonPage onPick={onPick} />}
+                        </main>
+                    </Tag>
                 </div>
-                <nav className="app-header-links" aria-label="App">
-                    <a className="link-button" href={tutorialUrl(null)}>
-                        Home
-                    </a>
-                    <button
-                        type="button"
-                        className="link-button"
-                        aria-expanded={searchOpen && sidebarOpen}
-                        onClick={toggleSearch}
-                    >
-                        Search
-                    </button>
-                    <OptionsButton />
-                </nav>
-            </header>
-            <div
-                className={`app-body${!data && status !== "failed" ? " loading" : ""}`}
-                style={{ "--sidebar-width": `${sidebarWidth}px` } as CSSProperties}
-            >
-                <aside className="app-sidebar" id="app-sidebar" hidden={!sidebarOpen}>
-                    {status === "failed" && <StatusMessage tone="error">{error}</StatusMessage>}
-                    {status === "loading" && <StatusMessage>Loading curriculum…</StatusMessage>}
-                    {data && <CurriculumTree modules={data.modules} onPick={onPick} />}
-                </aside>
-                {sidebarOpen && <Splitter width={sidebarWidth} onResize={setSidebarWidth} controls="app-sidebar" />}
-                <main className="app-main">{showingAssessment ? <AssessmentPage /> : <LessonPage onPick={onPick} />}</main>
+                <RefBack />
             </div>
-            <RefBack />
-        </div>
+        </Tag>
     );
 }
 

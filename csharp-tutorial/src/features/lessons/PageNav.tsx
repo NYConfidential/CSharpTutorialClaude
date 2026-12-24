@@ -1,5 +1,6 @@
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import { breakable } from "../../components/breakable";
+import { Tag } from "../../components/Tag";
 import { nodeSelected } from "../curriculum/curriculumSlice";
 import { LevelLabel } from "../curriculum/LevelLabel";
 import { listPages, type Page } from "../curriculum/pages";
@@ -24,34 +25,36 @@ export function PageNav({ current, onPick }: Props) {
 
     function renderButton(side: "previous" | "next", { id, title, module, lesson, topic }: Page) {
         return (
-            <button
-                type="button"
-                className={`lesson-nav-button lesson-nav-${side}`}
-                onClick={() => {
-                    // The same steps as picking the page in the menu, so Back behaves the same way.
-                    leaveMenuStep(id);
-                    dispatch(nodeSelected(id));
-                    onPick();
-                }}
-            >
-                <span className="lesson-nav-direction">{side === "previous" ? "‹ Previous" : "Next ›"}</span>
-                {module.id !== current.module.id && (
-                    <span className="lesson-nav-line">
-                        <LevelLabel id={module.id} />
-                        <span>{breakable(module.title)}</span>
+            <Tag name={side === "previous" ? "PreviousButton" : "NextButton"}>
+                <button
+                    type="button"
+                    className={`lesson-nav-button lesson-nav-${side}`}
+                    onClick={() => {
+                        // The same steps as picking the page in the menu, so Back behaves the same way.
+                        leaveMenuStep(id);
+                        dispatch(nodeSelected(id));
+                        onPick();
+                    }}
+                >
+                    <span className="lesson-nav-direction">{side === "previous" ? "‹ Previous" : "Next ›"}</span>
+                    {module.id !== current.module.id && (
+                        <span className="lesson-nav-line">
+                            <LevelLabel id={module.id} />
+                            <span>{breakable(module.title)}</span>
+                        </span>
+                    )}
+                    {topic && lesson.id !== current.lesson.id && (
+                        <span className="lesson-nav-line">
+                            <LevelLabel id={lesson.id} />
+                            <span>{breakable(lesson.title)}</span>
+                        </span>
+                    )}
+                    <span className="lesson-nav-line lesson-nav-title">
+                        <LevelLabel id={id} />
+                        <span>{breakable(title)}</span>
                     </span>
-                )}
-                {topic && lesson.id !== current.lesson.id && (
-                    <span className="lesson-nav-line">
-                        <LevelLabel id={lesson.id} />
-                        <span>{breakable(lesson.title)}</span>
-                    </span>
-                )}
-                <span className="lesson-nav-line lesson-nav-title">
-                    <LevelLabel id={id} />
-                    <span>{breakable(title)}</span>
-                </span>
-            </button>
+                </button>
+            </Tag>
         );
     }
 
@@ -60,9 +63,11 @@ export function PageNav({ current, onPick }: Props) {
     }
 
     return (
-        <nav className="lesson-nav" aria-label="Previous and next page">
-            {index > 0 && renderButton("previous", pages[index - 1])}
-            {index < pages.length - 1 && renderButton("next", pages[index + 1])}
-        </nav>
+        <Tag name="PageNav">
+            <nav className="lesson-nav" aria-label="Previous and next page">
+                {index > 0 && renderButton("previous", pages[index - 1])}
+                {index < pages.length - 1 && renderButton("next", pages[index + 1])}
+            </nav>
+        </Tag>
     );
 }

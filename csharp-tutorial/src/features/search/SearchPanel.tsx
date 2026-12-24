@@ -1,5 +1,6 @@
 import "./search.css";
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
+import { Tag } from "../../components/Tag";
 import { LevelLabel } from "../curriculum/LevelLabel";
 import { levelPath } from "../curriculum/levelLabels";
 import { MIN_LENGTH } from "./matcher";
@@ -96,139 +97,155 @@ export function SearchPanel({ search }: { search: MenuSearch }) {
     }
 
     return (
-        <div
-            className={`search-panel${showOptions ? " with-options" : ""}`}
-            ref={panel}
-            role="search"
-            aria-label="Search this tutorial"
-        >
-            <div className="search-row">
-                <input
-                    id={SEARCH_INPUT_ID}
-                    type="search"
-                    value={query}
-                    placeholder="Search this tutorial"
-                    aria-label="Search this tutorial"
-                    autoComplete="off"
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    enterKeyHint="next"
-                    onChange={(e) => dispatch(queryChanged(e.target.value))}
-                    onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                            e.preventDefault();
-                            search.step(e.shiftKey ? -1 : 1);
-                        } else if (e.key === "Escape") {
-                            e.preventDefault();
-                            dispatch(query ? queryChanged("") : searchClosed());
-                        }
-                    }}
-                />
-                <button
-                    type="button"
-                    className="search-button"
-                    aria-label="Close search"
-                    onClick={() => dispatch(searchClosed())}
-                >
-                    ×
-                </button>
-            </div>
-            <div className="search-row">
-                <p className="search-status" role="status">
-                    {status()}
-                    {current && (
-                        <span className="search-where" title={levelPath(current.id)}>
-                            {" "}
-                            <LevelLabel id={current.id} variant="path" />
-                        </span>
-                    )}
-                </p>
-                <button
-                    type="button"
-                    className="search-button"
-                    aria-label="Previous match"
-                    disabled={!hits.length}
-                    onClick={() => search.step(-1)}
-                >
-                    ‹
-                </button>
-                <button
-                    type="button"
-                    className="search-button"
-                    aria-label="Next match"
-                    disabled={!hits.length}
-                    onClick={() => search.step(1)}
-                >
-                    ›
-                </button>
-            </div>
-            <button
-                type="button"
-                className="search-options-toggle"
-                aria-expanded={showOptions}
-                onClick={() => setShowOptions(!showOptions)}
+        <Tag name="SearchPanel">
+            <div
+                className={`search-panel${showOptions ? " with-options" : ""}`}
+                ref={panel}
+                role="search"
+                aria-label="Search this tutorial"
             >
-                Search options
-            </button>
-            {showOptions && (
-                <div className="search-options">
-                    <fieldset>
-                        <legend>Matching</legend>
-                        <Check checked={options.matchCase} onChange={(matchCase) => change({ matchCase })}>
-                            Match case
-                        </Check>
-                        <Check checked={options.wholeWord} onChange={(wholeWord) => change({ wholeWord })}>
-                            Whole word
-                        </Check>
-                        <Check
-                            type="radio"
-                            checked={options.match === "phrase"}
-                            disabled={options.regex}
-                            onChange={() => change({ match: "phrase" })}
+                <div className="search-row">
+                    <Tag name="SearchInput">
+                        <input
+                            id={SEARCH_INPUT_ID}
+                            type="search"
+                            value={query}
+                            placeholder="Search this tutorial"
+                            aria-label="Search this tutorial"
+                            autoComplete="off"
+                            autoCapitalize="none"
+                            spellCheck={false}
+                            enterKeyHint="next"
+                            onChange={(e) => dispatch(queryChanged(e.target.value))}
+                            onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                    e.preventDefault();
+                                    search.step(e.shiftKey ? -1 : 1);
+                                } else if (e.key === "Escape") {
+                                    e.preventDefault();
+                                    dispatch(query ? queryChanged("") : searchClosed());
+                                }
+                            }}
+                        />
+                    </Tag>
+                    <Tag name="CloseButton">
+                        <button
+                            type="button"
+                            className="search-button"
+                            aria-label="Close search"
+                            onClick={() => dispatch(searchClosed())}
                         >
-                            Exact phrase
-                        </Check>
-                        <Check
-                            type="radio"
-                            checked={options.match === "any"}
-                            disabled={options.regex}
-                            onChange={() => change({ match: "any" })}
-                        >
-                            Any word
-                        </Check>
-                    </fieldset>
-                    <fieldset>
-                        <legend>Look in</legend>
-                        <Check checked disabled onChange={() => {}}>
-                            Titles
-                        </Check>
-                        {AREAS.map(([area, name]) => (
-                            <Check
-                                key={area}
-                                checked={options.areas[area]}
-                                onChange={(on) => change({ areas: { ...options.areas, [area]: on } })}
-                            >
-                                {name}
-                            </Check>
-                        ))}
-                        <Check checked={options.code} onChange={(code) => change({ code })}>
-                            Code examples
-                        </Check>
-                    </fieldset>
-                    <fieldset>
-                        <legend>Advanced</legend>
-                        <Check checked={options.regex} onChange={(regex) => change({ regex })}>
-                            Regular expression
-                        </Check>
-                    </fieldset>
+                            ×
+                        </button>
+                    </Tag>
                 </div>
-            )}
-            {search.loading > 0 && (
-                <p className="search-note">
-                    Loading lessons… {search.total - search.loading} of {search.total}
-                </p>
-            )}
-            {search.failed > 0 && <p className="search-note">Some files didn't load, so matches may be missing.</p>}
-        </div>
+                <div className="search-row">
+                    <Tag name="Status">
+                        <p className="search-status" role="status">
+                            {status()}
+                            {current && (
+                                <span className="search-where" title={levelPath(current.id)}>
+                                    {" "}
+                                    <LevelLabel id={current.id} variant="path" />
+                                </span>
+                            )}
+                        </p>
+                    </Tag>
+                    <Tag name="PreviousButton">
+                        <button
+                            type="button"
+                            className="search-button"
+                            aria-label="Previous match"
+                            disabled={!hits.length}
+                            onClick={() => search.step(-1)}
+                        >
+                            ‹
+                        </button>
+                    </Tag>
+                    <Tag name="NextButton">
+                        <button
+                            type="button"
+                            className="search-button"
+                            aria-label="Next match"
+                            disabled={!hits.length}
+                            onClick={() => search.step(1)}
+                        >
+                            ›
+                        </button>
+                    </Tag>
+                </div>
+                <Tag name="OptionsToggle">
+                    <button
+                        type="button"
+                        className="search-options-toggle"
+                        aria-expanded={showOptions}
+                        onClick={() => setShowOptions(!showOptions)}
+                    >
+                        Search options
+                    </button>
+                </Tag>
+                {showOptions && (
+                    <Tag name="SearchOptions">
+                        <div className="search-options">
+                            <fieldset>
+                                <legend>Matching</legend>
+                                <Check checked={options.matchCase} onChange={(matchCase) => change({ matchCase })}>
+                                    Match case
+                                </Check>
+                                <Check checked={options.wholeWord} onChange={(wholeWord) => change({ wholeWord })}>
+                                    Whole word
+                                </Check>
+                                <Check
+                                    type="radio"
+                                    checked={options.match === "phrase"}
+                                    disabled={options.regex}
+                                    onChange={() => change({ match: "phrase" })}
+                                >
+                                    Exact phrase
+                                </Check>
+                                <Check
+                                    type="radio"
+                                    checked={options.match === "any"}
+                                    disabled={options.regex}
+                                    onChange={() => change({ match: "any" })}
+                                >
+                                    Any word
+                                </Check>
+                            </fieldset>
+                            <fieldset>
+                                <legend>Look in</legend>
+                                <Check checked disabled onChange={() => {}}>
+                                    Titles
+                                </Check>
+                                {AREAS.map(([area, name]) => (
+                                    <Check
+                                        key={area}
+                                        checked={options.areas[area]}
+                                        onChange={(on) => change({ areas: { ...options.areas, [area]: on } })}
+                                    >
+                                        {name}
+                                    </Check>
+                                ))}
+                                <Check checked={options.code} onChange={(code) => change({ code })}>
+                                    Code examples
+                                </Check>
+                            </fieldset>
+                            <fieldset>
+                                <legend>Advanced</legend>
+                                <Check checked={options.regex} onChange={(regex) => change({ regex })}>
+                                    Regular expression
+                                </Check>
+                            </fieldset>
+                        </div>
+                    </Tag>
+                )}
+                {search.loading > 0 && (
+                    <p className="search-note">
+                        Loading lessons… {search.total - search.loading} of {search.total}
+                    </p>
+                )}
+                {search.failed > 0 && <p className="search-note">Some files didn't load, so matches may be missing.</p>}
+            </div>
+        </Tag>
     );
 }

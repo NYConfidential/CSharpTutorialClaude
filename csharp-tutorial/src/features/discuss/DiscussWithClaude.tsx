@@ -1,4 +1,5 @@
 import "./discuss.css";
+import { Tag } from "../../components/Tag";
 import { type BuiltPrompt, type CodeDiscussMode, DISCUSS_MODES, type DiscussMode, type DiscussModeOption } from "./prompts";
 import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
@@ -149,62 +150,70 @@ export function DiscussWithClaude<M extends CodeDiscussMode = DiscussMode>({
     }
 
     return (
-        <div className="discuss" ref={rootRef} onKeyDown={onKeyDown}>
-            <button
-                ref={buttonRef}
-                type="button"
-                className="discuss-button"
-                aria-expanded={open}
-                aria-controls={menuId}
-                aria-label={`Discuss ${subject} with Claude`}
-                title="Discuss with Claude"
-                onClick={() => {
-                    // Another button may have shown the note and been used since this one mounted.
-                    setShowNote(!noteSeen());
-                    setOpen((o) => !o);
-                }}
-            >
-                <svg className="discuss-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
-                    <path d="M4 5h16v11H10l-5 4v-4H4z" />
-                </svg>
-            </button>
-            {open && (
-                <div className="discuss-menu" id={menuId} ref={menuRef}>
-                    {showNote && (
-                        <p className="discuss-note">
-                            {kind === "subsection"
-                                ? "Opens Claude in a new tab naming this subsection, and copies the prompt. Its text is not sent."
-                                : kind === "declaration"
-                                  ? "Opens Claude in a new tab naming this type and subsection, and copies the prompt. The code is not sent."
-                                  : `Opens Claude in a new tab with this ${kind} filled in, and copies the prompt. Only the lesson content is sent.`}{" "}
-                            This tab stays where it is.
-                        </p>
-                    )}
-                    <ul>
-                        {modes.map(({ mode, label, hint }) => {
-                            const prompt = build(mode);
-                            return (
-                                <li key={mode}>
-                                    <a
-                                        className="discuss-item"
-                                        href={prompt.url}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        onClick={() => onPick(prompt)}
-                                    >
-                                        <span className="discuss-item-label">{label}</span>
-                                        <span className="discuss-item-hint">{hint}</span>
-                                        <span className="visually-hidden"> (opens in a new tab)</span>
-                                    </a>
-                                </li>
-                            );
-                        })}
-                    </ul>
-                </div>
-            )}
-            <span className="discuss-status" role="status">
-                {status}
-            </span>
-        </div>
+        <Tag name="DiscussWithClaude">
+            <div className="discuss" ref={rootRef} onKeyDown={onKeyDown}>
+                <Tag name="Button">
+                    <button
+                        ref={buttonRef}
+                        type="button"
+                        className="discuss-button"
+                        aria-expanded={open}
+                        aria-controls={menuId}
+                        aria-label={`Discuss ${subject} with Claude`}
+                        title="Discuss with Claude"
+                        onClick={() => {
+                            // Another button may have shown the note and been used since this one mounted.
+                            setShowNote(!noteSeen());
+                            setOpen((o) => !o);
+                        }}
+                    >
+                        <svg className="discuss-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+                            <path d="M4 5h16v11H10l-5 4v-4H4z" />
+                        </svg>
+                    </button>
+                </Tag>
+                {open && (
+                    <Tag name="Menu">
+                        <div className="discuss-menu" id={menuId} ref={menuRef}>
+                            {showNote && (
+                                <p className="discuss-note">
+                                    {kind === "subsection"
+                                        ? "Opens Claude in a new tab naming this subsection, and copies the prompt. Its text is not sent."
+                                        : kind === "declaration"
+                                          ? "Opens Claude in a new tab naming this type and subsection, and copies the prompt. The code is not sent."
+                                          : `Opens Claude in a new tab with this ${kind} filled in, and copies the prompt. Only the lesson content is sent.`}{" "}
+                                    This tab stays where it is.
+                                </p>
+                            )}
+                            <ul>
+                                {modes.map(({ mode, label, hint }) => {
+                                    const prompt = build(mode);
+                                    return (
+                                        <li key={mode}>
+                                            <Tag name="MenuItem">
+                                                <a
+                                                    className="discuss-item"
+                                                    href={prompt.url}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    onClick={() => onPick(prompt)}
+                                                >
+                                                    <span className="discuss-item-label">{label}</span>
+                                                    <span className="discuss-item-hint">{hint}</span>
+                                                    <span className="visually-hidden"> (opens in a new tab)</span>
+                                                </a>
+                                            </Tag>
+                                        </li>
+                                    );
+                                })}
+                            </ul>
+                        </div>
+                    </Tag>
+                )}
+                <span className="discuss-status" role="status">
+                    {status}
+                </span>
+            </div>
+        </Tag>
     );
 }

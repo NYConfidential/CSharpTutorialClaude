@@ -1,4 +1,5 @@
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
+import { Tag } from "../../components/Tag";
 import type { QuizFile } from "../../types/assessment";
 import type { CurriculumModule } from "../../types/curriculum";
 import { quizOpened } from "../curriculum/curriculumSlice";
@@ -64,50 +65,56 @@ export function QuizzesPage({ module, data }: Props) {
     const taken = data.quizzes.filter((q) => best[q.id]).length;
 
     return (
-        <div ref={listRef}>
-            {openQuiz ? (
-                <QuizRunner
-                    key={openQuiz.id}
-                    module={module}
-                    quiz={openQuiz}
-                    number={data.quizzes.indexOf(openQuiz) + 1}
-                    onBack={() => open(null)}
-                />
-            ) : (
-                <>
-                    <p className="muted">
-                        {data.quizzes.length} quizzes · {taken} taken
-                    </p>
-                    <ol className="quiz-list">
-                        {data.quizzes.map((quiz, i) => {
-                            const score = best[quiz.id];
-                            return (
-                                <li key={quiz.id} className="quiz-card" data-quiz={quiz.id}>
-                                    <div className="quiz-card-text">
-                                        <h3>
-                                            <span className="quiz-number">Quiz {i + 1}</span> {quiz.title}
-                                        </h3>
-                                        <p>{quiz.description}</p>
-                                        <p className="quiz-card-meta muted">
-                                            {quiz.questions.length} questions ·{" "}
-                                            {score ? (
-                                                <span className="quiz-best">Best: {formatScore(score)}</span>
-                                            ) : (
-                                                "Not taken yet"
-                                            )}
-                                        </p>
-                                    </div>
-                                    <button type="button" className="button primary" onClick={() => open(quiz.id)}>
-                                        {score ? "Retake" : "Start"}
-                                        <span className="visually-hidden"> quiz {i + 1}</span>
-                                    </button>
-                                </li>
-                            );
-                        })}
-                    </ol>
-                    <Sources sources={data.sources} />
-                </>
-            )}
-        </div>
+        <Tag name="QuizzesPage">
+            <div ref={listRef}>
+                {openQuiz ? (
+                    <QuizRunner
+                        key={openQuiz.id}
+                        module={module}
+                        quiz={openQuiz}
+                        number={data.quizzes.indexOf(openQuiz) + 1}
+                        onBack={() => open(null)}
+                    />
+                ) : (
+                    <>
+                        <p className="muted">
+                            {data.quizzes.length} quizzes · {taken} taken
+                        </p>
+                        <ol className="quiz-list">
+                            {data.quizzes.map((quiz, i) => {
+                                const score = best[quiz.id];
+                                return (
+                                    <Tag key={quiz.id} name="QuizCard">
+                                        <li className="quiz-card" data-quiz={quiz.id}>
+                                            <div className="quiz-card-text">
+                                                <h3>
+                                                    <span className="quiz-number">Quiz {i + 1}</span> {quiz.title}
+                                                </h3>
+                                                <p>{quiz.description}</p>
+                                                <p className="quiz-card-meta muted">
+                                                    {quiz.questions.length} questions ·{" "}
+                                                    {score ? (
+                                                        <span className="quiz-best">Best: {formatScore(score)}</span>
+                                                    ) : (
+                                                        "Not taken yet"
+                                                    )}
+                                                </p>
+                                            </div>
+                                            <Tag name="StartButton">
+                                                <button type="button" className="button primary" onClick={() => open(quiz.id)}>
+                                                    {score ? "Retake" : "Start"}
+                                                    <span className="visually-hidden"> quiz {i + 1}</span>
+                                                </button>
+                                            </Tag>
+                                        </li>
+                                    </Tag>
+                                );
+                            })}
+                        </ol>
+                        <Sources sources={data.sources} />
+                    </>
+                )}
+            </div>
+        </Tag>
     );
 }

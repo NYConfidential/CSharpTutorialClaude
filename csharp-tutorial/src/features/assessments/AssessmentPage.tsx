@@ -1,6 +1,7 @@
 import "./assessments.css";
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import { StatusMessage } from "../../components/StatusMessage";
+import { Tag } from "../../components/Tag";
 import type { InterviewFile, QuizFile } from "../../types/assessment";
 import { assessmentNodeId } from "../../types/assessment";
 import { selectSelectedAssessmentModule } from "../curriculum/curriculumSlice";
@@ -93,14 +94,20 @@ export function AssessmentPage() {
     }
 
     return (
-        <div className={`assessment-page assessment-${kind}`} ref={pageRef}>
-            <p className="breadcrumb muted">
-                <LevelLabel id={module.id} reveal /> {module.title}
-            </p>
-            <h2>
-                <LevelLabel id={id} reveal /> {ASSESSMENT_NAMES[kind]}
-            </h2>
-            {body}
-        </div>
+        <Tag name="AssessmentPage">
+            <div className={`assessment-page assessment-${kind}`} ref={pageRef}>
+                <Tag name="Breadcrumb">
+                    <p className="breadcrumb muted">
+                        <LevelLabel id={module.id} reveal /> {module.title}
+                    </p>
+                </Tag>
+                <Tag name="Heading">
+                    <h2>
+                        <LevelLabel id={id} reveal /> {ASSESSMENT_NAMES[kind]}
+                    </h2>
+                </Tag>
+                {body}
+            </div>
+        </Tag>
     );
 }

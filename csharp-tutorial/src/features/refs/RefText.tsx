@@ -1,5 +1,6 @@
 import "./refs.css";
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
+import { Tag } from "../../components/Tag";
 import type { CurriculumModule } from "../../types/curriculum";
 import { menuLeft, nodeSelected } from "../curriculum/curriculumSlice";
 import { levelLabel } from "../curriculum/levelLabels";
@@ -80,9 +81,11 @@ function RefLink({ reference, to }: { reference: Reference; to: Destination }) {
     }
 
     return (
-        <a className="ref-link" href={`#/${to.id}`} title={`${badgePath(reference.id)}: ${to.title}`} onClick={follow}>
-            {reference.text}
-        </a>
+        <Tag name="RefLink">
+            <a className="ref-link" href={`#/${to.id}`} title={`${badgePath(reference.id)}: ${to.title}`} onClick={follow}>
+                {reference.text}
+            </a>
+        </Tag>
     );
 }
 

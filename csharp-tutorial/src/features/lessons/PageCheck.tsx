@@ -1,3 +1,4 @@
+import { Tag } from "../../components/Tag";
 import { levelPath } from "../curriculum/levelLabels";
 import type { Page } from "../curriculum/pages";
 import { deepLinkUrl } from "../discuss/deepLinks";
@@ -24,13 +25,15 @@ export function PageCheck({ page }: { page: Page }) {
         }).toString()}`;
 
     return (
-        <p className="page-check muted">
-            <span>
-                Code last checked <time dateTime={checked}>{dateText(checked)}</time>
-            </span>
-            <a href={report()} target="_blank" rel="noreferrer">
-                Report an error
-            </a>
-        </p>
+        <Tag name="PageCheck">
+            <p className="page-check muted">
+                <span>
+                    Code last checked <time dateTime={checked}>{dateText(checked)}</time>
+                </span>
+                <a href={report()} target="_blank" rel="noreferrer">
+                    Report an error
+                </a>
+            </p>
+        </Tag>
     );
 }

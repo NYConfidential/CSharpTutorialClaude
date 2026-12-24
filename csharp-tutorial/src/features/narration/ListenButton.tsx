@@ -1,5 +1,6 @@
 import "./narration.css";
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
+import { Tag } from "../../components/Tag";
 import type { SubsectionNode } from "../../types/lesson";
 import { nodeInView } from "../curriculum/curriculumSlice";
 import { levelLabel } from "../curriculum/levelLabels";
@@ -26,11 +27,13 @@ interface ControlProps {
 
 function Control({ icon, name, label, onClick }: ControlProps) {
     return (
-        <button type="button" className="part-button listen-button" aria-label={label} title={name} onClick={onClick}>
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
-                {ICONS[icon]}
-            </svg>
-        </button>
+        <Tag name={`${name}Button`}>
+            <button type="button" className="part-button listen-button" aria-label={label} title={name} onClick={onClick}>
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+                    {ICONS[icon]}
+                </svg>
+            </button>
+        </Tag>
     );
 }
 
@@ -70,21 +73,23 @@ export function ListenButton({ node }: { node: SubsectionNode }) {
 
     // The first button stays the same element from Play to Stop, so it keeps the keyboard's focus.
     return (
-        <>
-            <Control
-                icon={idle ? "play" : "stop"}
-                name={idle ? "Play" : "Stop"}
-                label={idle ? `Listen to ${place}` : `Stop listening to ${place}`}
-                onClick={() => (idle ? speak(reading(node), goOn) : stopSpeaking())}
-            />
-            {!idle && (
+        <Tag name="ListenButton">
+            <>
                 <Control
-                    icon={status === "paused" ? "play" : "pause"}
-                    name={status === "paused" ? "Play" : "Pause"}
-                    label={`${status === "paused" ? "Resume" : "Pause"} listening to ${place}`}
-                    onClick={status === "paused" ? resumeSpeaking : pauseSpeaking}
+                    icon={idle ? "play" : "stop"}
+                    name={idle ? "Play" : "Stop"}
+                    label={idle ? `Listen to ${place}` : `Stop listening to ${place}`}
+                    onClick={() => (idle ? speak(reading(node), goOn) : stopSpeaking())}
                 />
-            )}
-        </>
+                {!idle && (
+                    <Control
+                        icon={status === "paused" ? "play" : "pause"}
+                        name={status === "paused" ? "Play" : "Pause"}
+                        label={`${status === "paused" ? "Resume" : "Pause"} listening to ${place}`}
+                        onClick={status === "paused" ? resumeSpeaking : pauseSpeaking}
+                    />
+                )}
+            </>
+        </Tag>
     );
 }

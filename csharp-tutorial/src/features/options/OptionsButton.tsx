@@ -1,3 +1,4 @@
+import { Tag } from "../../components/Tag";
 import { lazy, Suspense, useState } from "react";
 
 // The Options window and all its tabs load when first opened, not with the first screen.
@@ -9,23 +10,27 @@ export function OptionsButton() {
     const [used, setUsed] = useState(false);
 
     return (
-        <>
-            <button
-                type="button"
-                className="link-button"
-                aria-haspopup="dialog"
-                onClick={() => {
-                    setUsed(true);
-                    setOpen(true);
-                }}
-            >
-                Options
-            </button>
-            {used && (
-                <Suspense>
-                    <OptionsDialog open={open} onClose={() => setOpen(false)} />
-                </Suspense>
-            )}
-        </>
+        <Tag name="OptionsButton">
+            <>
+                <Tag name="Button">
+                    <button
+                        type="button"
+                        className="link-button"
+                        aria-haspopup="dialog"
+                        onClick={() => {
+                            setUsed(true);
+                            setOpen(true);
+                        }}
+                    >
+                        Options
+                    </button>
+                </Tag>
+                {used && (
+                    <Suspense>
+                        <OptionsDialog open={open} onClose={() => setOpen(false)} />
+                    </Suspense>
+                )}
+            </>
+        </Tag>
     );
 }

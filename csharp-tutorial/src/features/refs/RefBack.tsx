@@ -1,5 +1,6 @@
 import "./refs.css";
 import { useAppSelector } from "../../app/hooks";
+import { Tag } from "../../components/Tag";
 import { readVisitData, returnToSpot } from "../navigation/history";
 import { useEffect } from "react";
 
@@ -19,8 +20,10 @@ export function RefBack() {
     }
 
     return (
-        <button type="button" className="button primary ref-back" onClick={() => window.history.back()}>
-            <span aria-hidden="true">↩</span> Back to {label}
-        </button>
+        <Tag name="RefBack">
+            <button type="button" className="button primary ref-back" onClick={() => window.history.back()}>
+                <span aria-hidden="true">↩</span> Back to {label}
+            </button>
+        </Tag>
     );
 }

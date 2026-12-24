@@ -1,4 +1,5 @@
 import { StatusMessage } from "../../components/StatusMessage";
+import { Tag } from "../../components/Tag";
 import type { TypeDeclaration } from "../../types/lesson";
 import { richText } from "./RichText";
 import { definitionKey } from "./typeDefinitions";
@@ -37,19 +38,23 @@ export function TypeDescription({
         }
     }
     return (
-        <div className="type-description">
-            <button type="button" className="disclosure" aria-expanded={open} aria-controls={id} onClick={toggle}>
-                Description
-            </button>
-            <div id={id} className="type-description-text" hidden={!open}>
-                {failed ? (
-                    <StatusMessage tone="error">The description could not be loaded. Close and open it again.</StatusMessage>
-                ) : text === null ? (
-                    open && <StatusMessage>Loading…</StatusMessage>
-                ) : (
-                    richText(text, withCode)
-                )}
+        <Tag name="TypeDescription">
+            <div className="type-description">
+                <Tag name="DescriptionToggle">
+                    <button type="button" className="disclosure" aria-expanded={open} aria-controls={id} onClick={toggle}>
+                        Description
+                    </button>
+                </Tag>
+                <div id={id} className="type-description-text" hidden={!open}>
+                    {failed ? (
+                        <StatusMessage tone="error">The description could not be loaded. Close and open it again.</StatusMessage>
+                    ) : text === null ? (
+                        open && <StatusMessage>Loading…</StatusMessage>
+                    ) : (
+                        richText(text, withCode)
+                    )}
+                </div>
             </div>
-        </div>
+        </Tag>
     );
 }

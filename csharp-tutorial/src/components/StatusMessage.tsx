@@ -1,3 +1,4 @@
+import { Tag } from "./Tag";
 import type { ReactNode } from "react";
 
 interface Props {
@@ -7,8 +8,10 @@ interface Props {
 
 export function StatusMessage({ children, tone = "info" }: Props) {
     return (
-        <p className={`status-message status-${tone}`} role={tone === "error" ? "alert" : "status"}>
-            {children}
-        </p>
+        <Tag name="StatusMessage">
+            <p className={`status-message status-${tone}`} role={tone === "error" ? "alert" : "status"}>
+                {children}
+            </p>
+        </Tag>
     );
 }

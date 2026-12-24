@@ -1,5 +1,6 @@
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import { tutorialUrl } from "../../app/tutorials";
+import { Tag } from "../../components/Tag";
 import { LevelLabel } from "../curriculum/LevelLabel";
 import {
     canSpeak,
@@ -154,44 +155,50 @@ export function FontSettingsPanel({ active, onActiveChange }: FontSettingsPanelP
     }
 
     return (
-        <section className="font-settings">
-            <div className="font-tabs" role="tablist" aria-label="Options">
+        <Tag name="FontSettingsPanel">
+            <section className="font-settings">
+                <Tag name="Tabs">
+                    <div className="font-tabs" role="tablist" aria-label="Options">
+                        {OPTIONS_TABS.map((tab) => (
+                            <Tag key={tab} name="Tab">
+                                <button
+                                    ref={(el) => {
+                                        tabRefs.current[tab] = el;
+                                    }}
+                                    type="button"
+                                    role="tab"
+                                    id={`${id}-tab-${tab}`}
+                                    aria-controls={`${id}-panel-${tab}`}
+                                    aria-selected={active === tab}
+                                    tabIndex={active === tab ? 0 : -1}
+                                    data-label={tabLabel(tab)}
+                                    onClick={() => onActiveChange(tab)}
+                                    onKeyDown={onTabKeyDown}
+                                >
+                                    {tabLabel(tab)}
+                                </button>
+                            </Tag>
+                        ))}
+                    </div>
+                </Tag>
+
                 {OPTIONS_TABS.map((tab) => (
-                    <button
-                        key={tab}
-                        ref={(el) => {
-                            tabRefs.current[tab] = el;
-                        }}
-                        type="button"
-                        role="tab"
-                        id={`${id}-tab-${tab}`}
-                        aria-controls={`${id}-panel-${tab}`}
-                        aria-selected={active === tab}
-                        tabIndex={active === tab ? 0 : -1}
-                        data-label={tabLabel(tab)}
-                        onClick={() => onActiveChange(tab)}
-                        onKeyDown={onTabKeyDown}
-                    >
-                        {tabLabel(tab)}
-                    </button>
+                    <Tag key={tab} name="TabPanel">
+                        <div
+                            role="tabpanel"
+                            id={`${id}-panel-${tab}`}
+                            aria-labelledby={`${id}-tab-${tab}`}
+                            hidden={active !== tab}
+                            className="font-group"
+                        >
+                            {active === tab && <TabContent tab={tab} />}
+                        </div>
+                    </Tag>
                 ))}
-            </div>
 
-            {OPTIONS_TABS.map((tab) => (
-                <div
-                    key={tab}
-                    role="tabpanel"
-                    id={`${id}-panel-${tab}`}
-                    aria-labelledby={`${id}-tab-${tab}`}
-                    hidden={active !== tab}
-                    className="font-group"
-                >
-                    {active === tab && <TabContent tab={tab} />}
-                </div>
-            ))}
-
-            {active !== "instructions" && active !== "history" && <ScopeNote />}
-        </section>
+                {active !== "instructions" && active !== "history" && <ScopeNote />}
+            </section>
+        </Tag>
     );
 }
 
@@ -214,11 +221,13 @@ function ScopeNote() {
     const pending = !sameLayers(current, applied);
 
     return (
-        <p className={`font-defaults-note${pending ? " pending" : ""}`} role="status">
-            {pending ? "You have changes that aren\u2019t applied yet. " : ""}
-            Every change shows right away. Apply keeps it, also the next time you open the app, and Cancel goes back to the last
-            applied settings. Reset to defaults, on the Application tab, puts every tab back to the original settings.
-        </p>
+        <Tag name="ScopeNote">
+            <p className={`font-defaults-note${pending ? " pending" : ""}`} role="status">
+                {pending ? "You have changes that aren\u2019t applied yet. " : ""}
+                Every change shows right away. Apply keeps it, also the next time you open the app, and Cancel goes back to the
+                last applied settings. Reset to defaults, on the Application tab, puts every tab back to the original settings.
+            </p>
+        </Tag>
     );
 }
 
@@ -227,44 +236,46 @@ function AppFields() {
     const layers = useAppSelector((state) => state.fontSettings.current);
 
     return (
-        <>
-            <ScopeHeading scope="app" />
-            <FontFields
-                scope="app"
-                values={layers.app}
-                onFont={(value) => dispatch(fontChanged({ scope: "app", value }))}
-                onScale={(value) => dispatch(scaleChanged({ scope: "app", value }))}
-                onWeight={(value) => dispatch(weightChanged({ scope: "app", value }))}
-            />
-            <div className="app-followers" role="group" aria-label="Which parts follow these settings">
-                <h5>How the other tabs use these settings</h5>
-                <ul>
-                    {FONT_GROUP_IDS.map((group) => {
-                        const own = ownFields(layers[group]);
-                        return (
-                            <li key={group}>
-                                <span className="app-follower-name">{SCOPE_LABELS[group].tab}</span>{" "}
-                                {own.length === 0 ? (
-                                    <span className="field-source">follows all settings</span>
-                                ) : own.length === FONT_FIELDS.length ? (
-                                    <span className="field-source custom">own font, size and weight</span>
-                                ) : (
-                                    <span className="field-source custom">
-                                        follows {listFields(FONT_FIELDS.filter((field) => !own.includes(field)))}, own{" "}
-                                        {listFields(own)}
-                                    </span>
-                                )}
-                            </li>
-                        );
-                    })}
-                </ul>
-            </div>
-            <ShowFields />
-            {canSpeak && <SpeechRateField />}
-            {canSpeak && <SpeechVoiceField />}
-            <ShareAppField />
-            <ThemeField />
-        </>
+        <Tag name="AppFields">
+            <>
+                <ScopeHeading scope="app" />
+                <FontFields
+                    scope="app"
+                    values={layers.app}
+                    onFont={(value) => dispatch(fontChanged({ scope: "app", value }))}
+                    onScale={(value) => dispatch(scaleChanged({ scope: "app", value }))}
+                    onWeight={(value) => dispatch(weightChanged({ scope: "app", value }))}
+                />
+                <div className="app-followers" role="group" aria-label="Which parts follow these settings">
+                    <h5>How the other tabs use these settings</h5>
+                    <ul>
+                        {FONT_GROUP_IDS.map((group) => {
+                            const own = ownFields(layers[group]);
+                            return (
+                                <li key={group}>
+                                    <span className="app-follower-name">{SCOPE_LABELS[group].tab}</span>{" "}
+                                    {own.length === 0 ? (
+                                        <span className="field-source">follows all settings</span>
+                                    ) : own.length === FONT_FIELDS.length ? (
+                                        <span className="field-source custom">own font, size and weight</span>
+                                    ) : (
+                                        <span className="field-source custom">
+                                            follows {listFields(FONT_FIELDS.filter((field) => !own.includes(field)))}, own{" "}
+                                            {listFields(own)}
+                                        </span>
+                                    )}
+                                </li>
+                            );
+                        })}
+                    </ul>
+                </div>
+                <ShowFields />
+                {canSpeak && <SpeechRateField />}
+                {canSpeak && <SpeechVoiceField />}
+                <ShareAppField />
+                <ThemeField />
+            </>
+        </Tag>
     );
 }
 
@@ -285,34 +296,36 @@ function GroupFields({ group }: { group: FontGroupId }) {
     }
 
     return (
-        <>
-            <ScopeHeading scope={group} />
-            <div className="inherit-bar">
-                <span>
-                    {custom.length === 0
-                        ? "Follows the Application settings."
-                        : `${custom.length === FONT_FIELDS.length ? "Uses its own font, size and weight." : `Own ${listFields(custom)}; the rest follows Application.`} Turn on Same as Application to follow it again.`}
-                </span>
-            </div>
-            <FontFields
-                scope={group}
-                values={values}
-                own={own}
-                fontNote={fontNote}
-                onFont={(value) => dispatch(fontChanged({ scope: group, value }))}
-                onScale={(value) => dispatch(scaleChanged({ scope: group, value }))}
-                onWeight={(value) => dispatch(weightChanged({ scope: group, value }))}
-                onInheritChange={(field, inherit) =>
-                    dispatch(inherit ? fieldInherited({ group, field }) : fieldCustomised({ group, field }))
-                }
-            />
-            {group === "content" && <ContentWidthField />}
-            {group === "content" && <HeadingSizeField />}
-            {group === "code" && <CodeLinesField />}
-            {group === "code" && <CodeWidthField />}
-            {group === "code" && <CodeCommentsField />}
-            {group === "code" && <CodeFullScreenField />}
-        </>
+        <Tag name="GroupFields">
+            <>
+                <ScopeHeading scope={group} />
+                <div className="inherit-bar">
+                    <span>
+                        {custom.length === 0
+                            ? "Follows the Application settings."
+                            : `${custom.length === FONT_FIELDS.length ? "Uses its own font, size and weight." : `Own ${listFields(custom)}; the rest follows Application.`} Turn on Same as Application to follow it again.`}
+                    </span>
+                </div>
+                <FontFields
+                    scope={group}
+                    values={values}
+                    own={own}
+                    fontNote={fontNote}
+                    onFont={(value) => dispatch(fontChanged({ scope: group, value }))}
+                    onScale={(value) => dispatch(scaleChanged({ scope: group, value }))}
+                    onWeight={(value) => dispatch(weightChanged({ scope: group, value }))}
+                    onInheritChange={(field, inherit) =>
+                        dispatch(inherit ? fieldInherited({ group, field }) : fieldCustomised({ group, field }))
+                    }
+                />
+                {group === "content" && <ContentWidthField />}
+                {group === "content" && <HeadingSizeField />}
+                {group === "code" && <CodeLinesField />}
+                {group === "code" && <CodeWidthField />}
+                {group === "code" && <CodeCommentsField />}
+                {group === "code" && <CodeFullScreenField />}
+            </>
+        </Tag>
     );
 }
 
@@ -327,45 +340,47 @@ function HeadingSizeField() {
     const set = (value: number) => dispatch(headingScaleChanged(value));
 
     return (
-        <div className="field heading-size-field">
-            <div className="field-label-row">
-                <label htmlFor={`${id}-heading`}>Heading size</label>
-                {scale !== FACTORY_HEADING_SCALE && <span className="field-source custom">Custom</span>}
+        <Tag name="HeadingSizeField">
+            <div className="field heading-size-field">
+                <div className="field-label-row">
+                    <label htmlFor={`${id}-heading`}>Heading size</label>
+                    {scale !== FACTORY_HEADING_SCALE && <span className="field-source custom">Custom</span>}
+                </div>
+                <div className="size-control">
+                    <button
+                        type="button"
+                        aria-label="Smaller headings"
+                        disabled={scale <= HEADING_SCALE_MIN}
+                        onClick={() => set(scale - HEADING_SCALE_STEP)}
+                    >
+                        <span aria-hidden="true">A{"\u2212"}</span>
+                    </button>
+                    <input
+                        id={`${id}-heading`}
+                        type="range"
+                        min={HEADING_SCALE_MIN}
+                        max={HEADING_SCALE_MAX}
+                        step={HEADING_SCALE_STEP}
+                        value={scale}
+                        aria-valuetext={`${scale}%`}
+                        onChange={(e) => set(Number(e.target.value))}
+                    />
+                    <button
+                        type="button"
+                        aria-label="Larger headings"
+                        disabled={scale >= HEADING_SCALE_MAX}
+                        onClick={() => set(scale + HEADING_SCALE_STEP)}
+                    >
+                        <span aria-hidden="true">A+</span>
+                    </button>
+                    <output htmlFor={`${id}-heading`}>{scale}%</output>
+                </div>
+                <p className="field-note">
+                    The headings on the lesson pages, without changing the text. They keep the same font, and still grow and
+                    shrink with Size above.
+                </p>
             </div>
-            <div className="size-control">
-                <button
-                    type="button"
-                    aria-label="Smaller headings"
-                    disabled={scale <= HEADING_SCALE_MIN}
-                    onClick={() => set(scale - HEADING_SCALE_STEP)}
-                >
-                    <span aria-hidden="true">A{"\u2212"}</span>
-                </button>
-                <input
-                    id={`${id}-heading`}
-                    type="range"
-                    min={HEADING_SCALE_MIN}
-                    max={HEADING_SCALE_MAX}
-                    step={HEADING_SCALE_STEP}
-                    value={scale}
-                    aria-valuetext={`${scale}%`}
-                    onChange={(e) => set(Number(e.target.value))}
-                />
-                <button
-                    type="button"
-                    aria-label="Larger headings"
-                    disabled={scale >= HEADING_SCALE_MAX}
-                    onClick={() => set(scale + HEADING_SCALE_STEP)}
-                >
-                    <span aria-hidden="true">A+</span>
-                </button>
-                <output htmlFor={`${id}-heading`}>{scale}%</output>
-            </div>
-            <p className="field-note">
-                The headings on the lesson pages, without changing the text. They keep the same font, and still grow and shrink
-                with Size above.
-            </p>
-        </div>
+        </Tag>
     );
 }
 
@@ -380,45 +395,47 @@ function ContentWidthField() {
     const set = (value: number) => dispatch(contentWidthChanged(value));
 
     return (
-        <div className="field content-width-field">
-            <div className="field-label-row">
-                <label htmlFor={`${id}-width`}>Width</label>
-                {width !== FACTORY_CONTENT_WIDTH && <span className="field-source custom">Custom</span>}
+        <Tag name="ContentWidthField">
+            <div className="field content-width-field">
+                <div className="field-label-row">
+                    <label htmlFor={`${id}-width`}>Width</label>
+                    {width !== FACTORY_CONTENT_WIDTH && <span className="field-source custom">Custom</span>}
+                </div>
+                <div className="size-control">
+                    <button
+                        type="button"
+                        aria-label="Narrower lesson column"
+                        disabled={width <= CONTENT_WIDTH_MIN}
+                        onClick={() => set(width - CONTENT_WIDTH_STEP)}
+                    >
+                        <span aria-hidden="true">{"\u2192\u2190"}</span>
+                    </button>
+                    <input
+                        id={`${id}-width`}
+                        type="range"
+                        min={CONTENT_WIDTH_MIN}
+                        max={CONTENT_WIDTH_MAX}
+                        step={CONTENT_WIDTH_STEP}
+                        value={width}
+                        aria-valuetext={`${width}%`}
+                        onChange={(e) => set(Number(e.target.value))}
+                    />
+                    <button
+                        type="button"
+                        aria-label="Wider lesson column"
+                        disabled={width >= CONTENT_WIDTH_MAX}
+                        onClick={() => set(width + CONTENT_WIDTH_STEP)}
+                    >
+                        <span aria-hidden="true">{"\u2190\u2192"}</span>
+                    </button>
+                    <output htmlFor={`${id}-width`}>{width}%</output>
+                </div>
+                <p className="field-note">
+                    The lesson column with its text, code boxes and quizzes. 100% keeps text to about 80 characters a line. The
+                    column never gets wider than the pane, so on a narrow screen only the narrower settings change it.
+                </p>
             </div>
-            <div className="size-control">
-                <button
-                    type="button"
-                    aria-label="Narrower lesson column"
-                    disabled={width <= CONTENT_WIDTH_MIN}
-                    onClick={() => set(width - CONTENT_WIDTH_STEP)}
-                >
-                    <span aria-hidden="true">{"\u2192\u2190"}</span>
-                </button>
-                <input
-                    id={`${id}-width`}
-                    type="range"
-                    min={CONTENT_WIDTH_MIN}
-                    max={CONTENT_WIDTH_MAX}
-                    step={CONTENT_WIDTH_STEP}
-                    value={width}
-                    aria-valuetext={`${width}%`}
-                    onChange={(e) => set(Number(e.target.value))}
-                />
-                <button
-                    type="button"
-                    aria-label="Wider lesson column"
-                    disabled={width >= CONTENT_WIDTH_MAX}
-                    onClick={() => set(width + CONTENT_WIDTH_STEP)}
-                >
-                    <span aria-hidden="true">{"\u2190\u2192"}</span>
-                </button>
-                <output htmlFor={`${id}-width`}>{width}%</output>
-            </div>
-            <p className="field-note">
-                The lesson column with its text, code boxes and quizzes. 100% keeps text to about 80 characters a line. The column
-                never gets wider than the pane, so on a narrow screen only the narrower settings change it.
-            </p>
-        </div>
+        </Tag>
     );
 }
 
@@ -433,46 +450,48 @@ function CodeWidthField() {
     const set = (value: number) => dispatch(codeWidthChanged(value));
 
     return (
-        <div className="field code-width-field">
-            <div className="field-label-row">
-                <label htmlFor={`${id}-code-width`}>Format code for</label>
-                {width !== FACTORY_CODE_WIDTH && <span className="field-source custom">Custom</span>}
+        <Tag name="CodeWidthField">
+            <div className="field code-width-field">
+                <div className="field-label-row">
+                    <label htmlFor={`${id}-code-width`}>Format code for</label>
+                    {width !== FACTORY_CODE_WIDTH && <span className="field-source custom">Custom</span>}
+                </div>
+                <div className="size-control">
+                    <button
+                        type="button"
+                        aria-label="Format code for fewer characters a line"
+                        disabled={width <= CODE_WIDTH_MIN}
+                        onClick={() => set(width - CODE_WIDTH_STEP)}
+                    >
+                        <span aria-hidden="true">{"\u2212"}</span>
+                    </button>
+                    <input
+                        id={`${id}-code-width`}
+                        type="range"
+                        min={CODE_WIDTH_MIN}
+                        max={CODE_WIDTH_MAX}
+                        step={CODE_WIDTH_STEP}
+                        value={width}
+                        aria-valuetext={`${width} characters a line`}
+                        onChange={(e) => set(Number(e.target.value))}
+                    />
+                    <button
+                        type="button"
+                        aria-label="Format code for more characters a line"
+                        disabled={width >= CODE_WIDTH_MAX}
+                        onClick={() => set(width + CODE_WIDTH_STEP)}
+                    >
+                        <span aria-hidden="true">+</span>
+                    </button>
+                    <output htmlFor={`${id}-code-width`}>{width} ch</output>
+                </div>
+                <p className="field-note">
+                    Lays out the C# examples, as CSharpier would, for lines of at most this many characters: a smaller width
+                    breaks long statements over more lines, a larger one keeps more on each line. The code boxes always take the
+                    whole width of the lesson; Long lines above says what happens to a line that is still too long for its box.
+                </p>
             </div>
-            <div className="size-control">
-                <button
-                    type="button"
-                    aria-label="Format code for fewer characters a line"
-                    disabled={width <= CODE_WIDTH_MIN}
-                    onClick={() => set(width - CODE_WIDTH_STEP)}
-                >
-                    <span aria-hidden="true">{"\u2212"}</span>
-                </button>
-                <input
-                    id={`${id}-code-width`}
-                    type="range"
-                    min={CODE_WIDTH_MIN}
-                    max={CODE_WIDTH_MAX}
-                    step={CODE_WIDTH_STEP}
-                    value={width}
-                    aria-valuetext={`${width} characters a line`}
-                    onChange={(e) => set(Number(e.target.value))}
-                />
-                <button
-                    type="button"
-                    aria-label="Format code for more characters a line"
-                    disabled={width >= CODE_WIDTH_MAX}
-                    onClick={() => set(width + CODE_WIDTH_STEP)}
-                >
-                    <span aria-hidden="true">+</span>
-                </button>
-                <output htmlFor={`${id}-code-width`}>{width} ch</output>
-            </div>
-            <p className="field-note">
-                Lays out the C# examples, as CSharpier would, for lines of at most this many characters: a smaller width breaks
-                long statements over more lines, a larger one keeps more on each line. The code boxes always take the whole width
-                of the lesson; Long lines above says what happens to a line that is still too long for its box.
-            </p>
-        </div>
+        </Tag>
     );
 }
 
@@ -499,33 +518,35 @@ function CodeCommentsField() {
     const id = useId();
 
     return (
-        <fieldset className="field code-lines-options">
-            <legend>Output comments</legend>
-            {codeComments !== FACTORY_CODE_COMMENTS && (
-                <div className="weight-source">
-                    <span className="field-source custom">Custom</span>
-                </div>
-            )}
-            {CODE_COMMENTS.map((value) => (
-                <label key={value} className="choice">
-                    <input
-                        type="radio"
-                        name={`${id}-comments`}
-                        value={value}
-                        checked={codeComments === value}
-                        onChange={() => dispatch(codeCommentsChanged(value))}
-                    />
-                    <span className="code-lines-text">
-                        <span className="code-lines-label">{CODE_COMMENTS_LABELS[value].label}</span>
-                        <span className="code-lines-hint">{CODE_COMMENTS_LABELS[value].hint}</span>
-                    </span>
-                </label>
-            ))}
-            <p className="field-note">
-                For the comment that shows what a line prints, such as <code>// Output 1: Hello</code>. A comment that explains
-                the code is always on its own line above it, whatever is chosen here.
-            </p>
-        </fieldset>
+        <Tag name="CodeCommentsField">
+            <fieldset className="field code-lines-options">
+                <legend>Output comments</legend>
+                {codeComments !== FACTORY_CODE_COMMENTS && (
+                    <div className="weight-source">
+                        <span className="field-source custom">Custom</span>
+                    </div>
+                )}
+                {CODE_COMMENTS.map((value) => (
+                    <label key={value} className="choice">
+                        <input
+                            type="radio"
+                            name={`${id}-comments`}
+                            value={value}
+                            checked={codeComments === value}
+                            onChange={() => dispatch(codeCommentsChanged(value))}
+                        />
+                        <span className="code-lines-text">
+                            <span className="code-lines-label">{CODE_COMMENTS_LABELS[value].label}</span>
+                            <span className="code-lines-hint">{CODE_COMMENTS_LABELS[value].hint}</span>
+                        </span>
+                    </label>
+                ))}
+                <p className="field-note">
+                    For the comment that shows what a line prints, such as <code>// Output 1: Hello</code>. A comment that
+                    explains the code is always on its own line above it, whatever is chosen here.
+                </p>
+            </fieldset>
+        </Tag>
     );
 }
 
@@ -551,29 +572,31 @@ function CodeLinesField() {
     const id = useId();
 
     return (
-        <fieldset className="field code-lines-options">
-            <legend>Long lines</legend>
-            {codeLines !== FACTORY_CODE_LINES && (
-                <div className="weight-source">
-                    <span className="field-source custom">Custom</span>
-                </div>
-            )}
-            {CODE_LINES.map((value) => (
-                <label key={value} className="choice">
-                    <input
-                        type="radio"
-                        name={`${id}-lines`}
-                        value={value}
-                        checked={codeLines === value}
-                        onChange={() => dispatch(codeLinesChanged(value))}
-                    />
-                    <span className="code-lines-text">
-                        <span className="code-lines-label">{CODE_LINES_LABELS[value].label}</span>
-                        <span className="code-lines-hint">{CODE_LINES_LABELS[value].hint}</span>
-                    </span>
-                </label>
-            ))}
-        </fieldset>
+        <Tag name="CodeLinesField">
+            <fieldset className="field code-lines-options">
+                <legend>Long lines</legend>
+                {codeLines !== FACTORY_CODE_LINES && (
+                    <div className="weight-source">
+                        <span className="field-source custom">Custom</span>
+                    </div>
+                )}
+                {CODE_LINES.map((value) => (
+                    <label key={value} className="choice">
+                        <input
+                            type="radio"
+                            name={`${id}-lines`}
+                            value={value}
+                            checked={codeLines === value}
+                            onChange={() => dispatch(codeLinesChanged(value))}
+                        />
+                        <span className="code-lines-text">
+                            <span className="code-lines-label">{CODE_LINES_LABELS[value].label}</span>
+                            <span className="code-lines-hint">{CODE_LINES_LABELS[value].hint}</span>
+                        </span>
+                    </label>
+                ))}
+            </fieldset>
+        </Tag>
     );
 }
 
@@ -586,23 +609,25 @@ function CodeFullScreenField() {
     const codeFullScreen = useAppSelector((state) => state.fontSettings.current.codeFullScreen);
 
     return (
-        <div className="field code-fullscreen-field">
-            <div className="field-label-row">
-                <label className="choice">
-                    <input
-                        type="checkbox"
-                        checked={codeFullScreen}
-                        onChange={(e) => dispatch(codeFullScreenChanged(e.target.checked))}
-                    />
-                    <span>Full screen button on examples and exercises</span>
-                </label>
-                {codeFullScreen !== FACTORY_CODE_FULL_SCREEN && <span className="field-source custom">Custom</span>}
+        <Tag name="CodeFullScreenField">
+            <div className="field code-fullscreen-field">
+                <div className="field-label-row">
+                    <label className="choice">
+                        <input
+                            type="checkbox"
+                            checked={codeFullScreen}
+                            onChange={(e) => dispatch(codeFullScreenChanged(e.target.checked))}
+                        />
+                        <span>Full screen button on examples and exercises</span>
+                    </label>
+                    {codeFullScreen !== FACTORY_CODE_FULL_SCREEN && <span className="field-source custom">Custom</span>}
+                </div>
+                <p className="field-note">
+                    Opens the example and its output, or the exercise, over the whole screen, which suits a phone held sideways.
+                    Back, Escape or the × button close it.
+                </p>
             </div>
-            <p className="field-note">
-                Opens the example and its output, or the exercise, over the whole screen, which suits a phone held sideways. Back,
-                Escape or the × button close it.
-            </p>
-        </div>
+        </Tag>
     );
 }
 
@@ -615,26 +640,28 @@ function ThemeField() {
     const id = useId();
 
     return (
-        <fieldset className="field code-lines-options">
-            <legend>Theme</legend>
-            {theme !== FACTORY_THEME && (
-                <div className="weight-source">
-                    <span className="field-source custom">Custom</span>
-                </div>
-            )}
-            {THEMES.map((value) => (
-                <label key={value} className="choice">
-                    <input
-                        type="radio"
-                        name={`${id}-theme`}
-                        value={value}
-                        checked={theme === value}
-                        onChange={() => dispatch(themeChanged(value))}
-                    />
-                    <span>{THEME_LABELS[value]}</span>
-                </label>
-            ))}
-        </fieldset>
+        <Tag name="ThemeField">
+            <fieldset className="field code-lines-options">
+                <legend>Theme</legend>
+                {theme !== FACTORY_THEME && (
+                    <div className="weight-source">
+                        <span className="field-source custom">Custom</span>
+                    </div>
+                )}
+                {THEMES.map((value) => (
+                    <label key={value} className="choice">
+                        <input
+                            type="radio"
+                            name={`${id}-theme`}
+                            value={value}
+                            checked={theme === value}
+                            onChange={() => dispatch(themeChanged(value))}
+                        />
+                        <span>{THEME_LABELS[value]}</span>
+                    </label>
+                ))}
+            </fieldset>
+        </Tag>
     );
 }
 
@@ -649,32 +676,36 @@ function ShowFields() {
     ];
 
     return (
-        <div className="field">
-            {fields.map(({ label, checked, change }) => (
-                <div key={label} className="field-label-row">
-                    <label className="choice">
-                        <input type="checkbox" checked={checked} onChange={(e) => dispatch(change(e.target.checked))} />
-                        <span>{label}</span>
-                    </label>
-                    {checked && <span className="field-source custom">Custom</span>}
-                </div>
-            ))}
-            <p className="field-note">
-                Shows or hides every example or exercise in all tutorials. Each one still has its own Show box.
-            </p>
-        </div>
+        <Tag name="ShowFields">
+            <div className="field">
+                {fields.map(({ label, checked, change }) => (
+                    <div key={label} className="field-label-row">
+                        <label className="choice">
+                            <input type="checkbox" checked={checked} onChange={(e) => dispatch(change(e.target.checked))} />
+                            <span>{label}</span>
+                        </label>
+                        {checked && <span className="field-source custom">Custom</span>}
+                    </div>
+                ))}
+                <p className="field-note">
+                    Shows or hides every example or exercise in all tutorials. Each one still has its own Show box.
+                </p>
+            </div>
+        </Tag>
     );
 }
 
 /** Sends the app's address through the device's share sheet, or copies it where there is none. */
 function ShareAppField() {
     return (
-        <div className="field share-app-field">
-            <ShareButton label="Share app" title="Tutorials" url={new URL(tutorialUrl(null), window.location.href).href} />
-            <p className="field-note">
-                Sends the link to the tutorials to another app or person, or copies it where this browser can&rsquo;t share.
-            </p>
-        </div>
+        <Tag name="ShareAppField">
+            <div className="field share-app-field">
+                <ShareButton label="Share app" title="Tutorials" url={new URL(tutorialUrl(null), window.location.href).href} />
+                <p className="field-note">
+                    Sends the link to the tutorials to another app or person, or copies it where this browser can&rsquo;t share.
+                </p>
+            </div>
+        </Tag>
     );
 }
 
@@ -687,42 +718,44 @@ function SpeechRateField() {
     const shown = `${rate.toFixed(2)}\u00d7`;
 
     return (
-        <div className="field speech-rate-field">
-            <div className="field-label-row">
-                <label htmlFor={`${id}-rate`}>Narration speed</label>
-                {rate !== FACTORY_SPEECH_RATE && <span className="field-source custom">Custom</span>}
+        <Tag name="SpeechRateField">
+            <div className="field speech-rate-field">
+                <div className="field-label-row">
+                    <label htmlFor={`${id}-rate`}>Narration speed</label>
+                    {rate !== FACTORY_SPEECH_RATE && <span className="field-source custom">Custom</span>}
+                </div>
+                <div className="size-control">
+                    <button
+                        type="button"
+                        aria-label="Slower narration"
+                        disabled={rate <= SPEECH_RATE_MIN}
+                        onClick={() => set(rate - SPEECH_RATE_STEP)}
+                    >
+                        <span aria-hidden="true">{"\u2212"}</span>
+                    </button>
+                    <input
+                        id={`${id}-rate`}
+                        type="range"
+                        min={SPEECH_RATE_MIN}
+                        max={SPEECH_RATE_MAX}
+                        step={SPEECH_RATE_STEP}
+                        value={rate}
+                        aria-valuetext={shown}
+                        onChange={(e) => set(Number(e.target.value))}
+                    />
+                    <button
+                        type="button"
+                        aria-label="Faster narration"
+                        disabled={rate >= SPEECH_RATE_MAX}
+                        onClick={() => set(rate + SPEECH_RATE_STEP)}
+                    >
+                        <span aria-hidden="true">+</span>
+                    </button>
+                    <output htmlFor={`${id}-rate`}>{shown}</output>
+                </div>
+                <p className="field-note">The speed of the voice behind the Play button, from the next sentence it reads.</p>
             </div>
-            <div className="size-control">
-                <button
-                    type="button"
-                    aria-label="Slower narration"
-                    disabled={rate <= SPEECH_RATE_MIN}
-                    onClick={() => set(rate - SPEECH_RATE_STEP)}
-                >
-                    <span aria-hidden="true">{"\u2212"}</span>
-                </button>
-                <input
-                    id={`${id}-rate`}
-                    type="range"
-                    min={SPEECH_RATE_MIN}
-                    max={SPEECH_RATE_MAX}
-                    step={SPEECH_RATE_STEP}
-                    value={rate}
-                    aria-valuetext={shown}
-                    onChange={(e) => set(Number(e.target.value))}
-                />
-                <button
-                    type="button"
-                    aria-label="Faster narration"
-                    disabled={rate >= SPEECH_RATE_MAX}
-                    onClick={() => set(rate + SPEECH_RATE_STEP)}
-                >
-                    <span aria-hidden="true">+</span>
-                </button>
-                <output htmlFor={`${id}-rate`}>{shown}</output>
-            </div>
-            <p className="field-note">The speed of the voice behind the Play button, from the next sentence it reads.</p>
-        </div>
+        </Tag>
     );
 }
 
@@ -752,60 +785,62 @@ function SpeechVoiceField() {
     const shown = voices.some((voice) => voice.voiceURI === chosen) ? chosen : "";
 
     return (
-        <div className="field speech-voice-field">
-            <div className="field-label-row">
-                <label htmlFor={`${id}-language`}>Voice language</label>
+        <Tag name="SpeechVoiceField">
+            <div className="field speech-voice-field">
+                <div className="field-label-row">
+                    <label htmlFor={`${id}-language`}>Voice language</label>
+                </div>
+                <div className="voice-control">
+                    <select
+                        id={`${id}-language`}
+                        value={language}
+                        onChange={(e) => {
+                            setPicked(e.target.value);
+                            saveVoiceLanguage(e.target.value);
+                        }}
+                    >
+                        <option value={ALL_LANGUAGES}>All voices</option>
+                        {voiceLanguages(voices).map(({ code, name }) => (
+                            <option key={code} value={code}>
+                                {name}
+                            </option>
+                        ))}
+                    </select>
+                    <button type="button" className="reset-button voice-refresh" onClick={() => setFound(refreshVoices())}>
+                        Refresh voices
+                    </button>
+                </div>
+                <p className="field-note" role="status">
+                    {found !== null &&
+                        `The browser reports ${found} ${found === 1 ? "voice" : "voices"}. If a new one is missing, close the browser completely and open it again.`}
+                </p>
+                <div className="field-label-row">
+                    <label htmlFor={`${id}-voice`}>Voice</label>
+                    {chosen !== "" && <span className="field-source custom">Custom</span>}
+                </div>
+                <div className="voice-control">
+                    <select id={`${id}-voice`} value={shown} onChange={(e) => dispatch(speechVoiceChanged(e.target.value))}>
+                        <option value="">Default</option>
+                        {listed.map((voice) => (
+                            <option key={voice.voiceURI} value={voice.voiceURI}>
+                                {voice.name} ({voice.lang})
+                            </option>
+                        ))}
+                    </select>
+                    <button
+                        type="button"
+                        className="reset-button"
+                        onClick={() => (playing ? stopSpeaking() : speak({ id: SAMPLE_ID, chunks: [SAMPLE_TEXT] }, () => null))}
+                    >
+                        {playing ? "Stop sample" : "Play sample"}
+                    </button>
+                </div>
+                <p className="field-note">
+                    A voice on this device, used from the next sentence read. The tutorials are in English, so a voice for another
+                    language may sound odd.
+                </p>
             </div>
-            <div className="voice-control">
-                <select
-                    id={`${id}-language`}
-                    value={language}
-                    onChange={(e) => {
-                        setPicked(e.target.value);
-                        saveVoiceLanguage(e.target.value);
-                    }}
-                >
-                    <option value={ALL_LANGUAGES}>All voices</option>
-                    {voiceLanguages(voices).map(({ code, name }) => (
-                        <option key={code} value={code}>
-                            {name}
-                        </option>
-                    ))}
-                </select>
-                <button type="button" className="reset-button voice-refresh" onClick={() => setFound(refreshVoices())}>
-                    Refresh voices
-                </button>
-            </div>
-            <p className="field-note" role="status">
-                {found !== null &&
-                    `The browser reports ${found} ${found === 1 ? "voice" : "voices"}. If a new one is missing, close the browser completely and open it again.`}
-            </p>
-            <div className="field-label-row">
-                <label htmlFor={`${id}-voice`}>Voice</label>
-                {chosen !== "" && <span className="field-source custom">Custom</span>}
-            </div>
-            <div className="voice-control">
-                <select id={`${id}-voice`} value={shown} onChange={(e) => dispatch(speechVoiceChanged(e.target.value))}>
-                    <option value="">Default</option>
-                    {listed.map((voice) => (
-                        <option key={voice.voiceURI} value={voice.voiceURI}>
-                            {voice.name} ({voice.lang})
-                        </option>
-                    ))}
-                </select>
-                <button
-                    type="button"
-                    className="reset-button"
-                    onClick={() => (playing ? stopSpeaking() : speak({ id: SAMPLE_ID, chunks: [SAMPLE_TEXT] }, () => null))}
-                >
-                    {playing ? "Stop sample" : "Play sample"}
-                </button>
-            </div>
-            <p className="field-note">
-                A voice on this device, used from the next sentence read. The tutorials are in English, so a voice for another
-                language may sound odd.
-            </p>
-        </div>
+        </Tag>
     );
 }
 
@@ -832,40 +867,42 @@ export function FontDefaultsButtons({ tab, onClose }: { tab: OptionsTab; onClose
     const pending = !sameLayers(current, applied);
 
     return (
-        <>
-            {tab === "app" && (
+        <Tag name="FooterButtons">
+            <>
+                {tab === "app" && (
+                    <button
+                        type="button"
+                        className="reset-button"
+                        disabled={sameLayers(current, factoryFontLayers)}
+                        title="Shows the original settings on every tab. Apply keeps them; Cancel goes back."
+                        onClick={() => dispatch(factoryRestored())}
+                    >
+                        Reset to defaults
+                    </button>
+                )}
+                <button
+                    type="button"
+                    className="reset-button primary footer-push"
+                    disabled={!pending}
+                    title="Keeps these settings, also the next time you open the app"
+                    onClick={() => dispatch(changesApplied())}
+                >
+                    Apply
+                </button>
                 <button
                     type="button"
                     className="reset-button"
-                    disabled={sameLayers(current, factoryFontLayers)}
-                    title="Shows the original settings on every tab. Apply keeps them; Cancel goes back."
-                    onClick={() => dispatch(factoryRestored())}
+                    disabled={!pending}
+                    title="Goes back to the settings last applied"
+                    onClick={() => dispatch(changesCancelled())}
                 >
-                    Reset to defaults
+                    Cancel
                 </button>
-            )}
-            <button
-                type="button"
-                className="reset-button primary footer-push"
-                disabled={!pending}
-                title="Keeps these settings, also the next time you open the app"
-                onClick={() => dispatch(changesApplied())}
-            >
-                Apply
-            </button>
-            <button
-                type="button"
-                className="reset-button"
-                disabled={!pending}
-                title="Goes back to the settings last applied"
-                onClick={() => dispatch(changesCancelled())}
-            >
-                Cancel
-            </button>
-            <button type="button" className="reset-button" title="Closes the Options window" onClick={onClose}>
-                Close
-            </button>
-        </>
+                <button type="button" className="reset-button" title="Closes the Options window" onClick={onClose}>
+                    Close
+                </button>
+            </>
+        </Tag>
     );
 }
 
@@ -905,126 +942,128 @@ function FontFields({ scope, values, own, fontNote, onFont, onScale, onWeight, o
     }
 
     return (
-        <>
-            <div className="font-fields-row">
-                <div className="field">
-                    <div className="field-label-row">
-                        <label htmlFor={`${id}-size`}>Size</label>
-                        {source("scale")}
-                    </div>
-                    <div className="size-control">
-                        <button
-                            type="button"
-                            aria-label={`Smaller ${labels.tab.toLowerCase()} text`}
-                            disabled={values.scale <= FONT_SCALE_MIN}
-                            onClick={() => onScale(values.scale - FONT_SCALE_STEP)}
-                        >
-                            A−
-                        </button>
-                        <input
-                            id={`${id}-size`}
-                            type="range"
-                            min={FONT_SCALE_MIN}
-                            max={FONT_SCALE_MAX}
-                            step={FONT_SCALE_STEP}
-                            value={values.scale}
-                            aria-valuetext={`${values.scale}%`}
-                            onChange={(e) => onScale(Number(e.target.value))}
-                        />
-                        <button
-                            type="button"
-                            aria-label={`Larger ${labels.tab.toLowerCase()} text`}
-                            disabled={values.scale >= FONT_SCALE_MAX}
-                            onClick={() => onScale(values.scale + FONT_SCALE_STEP)}
-                        >
-                            A+
-                        </button>
-                        <output htmlFor={`${id}-size`}>{values.scale}%</output>
-                    </div>
-                </div>
-
-                <div className="field">
-                    <div className="field-label-row">
-                        <label htmlFor={`${id}-font`}>Font</label>
-                        {source("font")}
-                    </div>
-                    <select id={`${id}-font`} value={font.id} onChange={(e) => onFont(e.target.value)}>
-                        {fonts.map((option) => (
-                            <option key={option.id} value={option.id}>
-                                {option.label}
-                            </option>
-                        ))}
-                    </select>
-                    {fontNote && <p className="field-note">{fontNote}</p>}
-                </div>
-            </div>
-
-            <fieldset className="field weight-options">
-                <legend>Weight</legend>
-                {own && <div className="weight-source">{source("weight")}</div>}
-                {WEIGHT_STEPS.map((weight) => {
-                    const resolved = resolveWeight(font, weight);
-                    return (
-                        <label key={weight}>
+        <Tag name="FontFields">
+            <>
+                <div className="font-fields-row">
+                    <div className="field">
+                        <div className="field-label-row">
+                            <label htmlFor={`${id}-size`}>Size</label>
+                            {source("scale")}
+                        </div>
+                        <div className="size-control">
+                            <button
+                                type="button"
+                                aria-label={`Smaller ${labels.tab.toLowerCase()} text`}
+                                disabled={values.scale <= FONT_SCALE_MIN}
+                                onClick={() => onScale(values.scale - FONT_SCALE_STEP)}
+                            >
+                                A−
+                            </button>
                             <input
-                                type="radio"
-                                name={`${id}-weight`}
-                                value={weight}
-                                checked={values.weight === weight}
-                                onChange={() => onWeight(weight)}
+                                id={`${id}-size`}
+                                type="range"
+                                min={FONT_SCALE_MIN}
+                                max={FONT_SCALE_MAX}
+                                step={FONT_SCALE_STEP}
+                                value={values.scale}
+                                aria-valuetext={`${values.scale}%`}
+                                onChange={(e) => onScale(Number(e.target.value))}
                             />
-                            <span className="weight-name" style={{ fontFamily: font.stack, ...weightStyle(resolved) }}>
-                                {WEIGHT_NAMES[weight]}
-                            </span>
-                            {resolved.simulated && <span className="weight-simulated">(simulated)</span>}
-                        </label>
-                    );
-                })}
-                {anySimulated && (
-                    <p className="weight-note">
-                        {font.label} doesn&rsquo;t have the weights marked simulated, so they are drawn with a thin outline.
-                    </p>
-                )}
-            </fieldset>
+                            <button
+                                type="button"
+                                aria-label={`Larger ${labels.tab.toLowerCase()} text`}
+                                disabled={values.scale >= FONT_SCALE_MAX}
+                                onClick={() => onScale(values.scale + FONT_SCALE_STEP)}
+                            >
+                                A+
+                            </button>
+                            <output htmlFor={`${id}-size`}>{values.scale}%</output>
+                        </div>
+                    </div>
 
-            <div className={`font-preview font-preview-${scope}`} aria-label="Preview" role="group">
-                {scope === "app" && (
-                    <div style={{ ...previewStyle, fontSize: `calc(16px * ${values.scale / 100})` }}>
-                        <div className="font-preview-heading" style={strong}>
-                            Options
+                    <div className="field">
+                        <div className="field-label-row">
+                            <label htmlFor={`${id}-font`}>Font</label>
+                            {source("font")}
                         </div>
-                        <p>The header, this window and every part that follows Application.</p>
+                        <select id={`${id}-font`} value={font.id} onChange={(e) => onFont(e.target.value)}>
+                            {fonts.map((option) => (
+                                <option key={option.id} value={option.id}>
+                                    {option.label}
+                                </option>
+                            ))}
+                        </select>
+                        {fontNote && <p className="field-note">{fontNote}</p>}
                     </div>
-                )}
-                {scope === "menu" && (
-                    <div style={{ ...previewStyle, fontSize: `calc(15px * ${values.scale / 100})` }}>
-                        <div style={strong}>
-                            <LevelLabel id="13" /> Methods and classes
+                </div>
+
+                <fieldset className="field weight-options">
+                    <legend>Weight</legend>
+                    {own && <div className="weight-source">{source("weight")}</div>}
+                    {WEIGHT_STEPS.map((weight) => {
+                        const resolved = resolveWeight(font, weight);
+                        return (
+                            <label key={weight}>
+                                <input
+                                    type="radio"
+                                    name={`${id}-weight`}
+                                    value={weight}
+                                    checked={values.weight === weight}
+                                    onChange={() => onWeight(weight)}
+                                />
+                                <span className="weight-name" style={{ fontFamily: font.stack, ...weightStyle(resolved) }}>
+                                    {WEIGHT_NAMES[weight]}
+                                </span>
+                                {resolved.simulated && <span className="weight-simulated">(simulated)</span>}
+                            </label>
+                        );
+                    })}
+                    {anySimulated && (
+                        <p className="weight-note">
+                            {font.label} doesn&rsquo;t have the weights marked simulated, so they are drawn with a thin outline.
+                        </p>
+                    )}
+                </fieldset>
+
+                <div className={`font-preview font-preview-${scope}`} aria-label="Preview" role="group">
+                    {scope === "app" && (
+                        <div style={{ ...previewStyle, fontSize: `calc(16px * ${values.scale / 100})` }}>
+                            <div className="font-preview-heading" style={strong}>
+                                Options
+                            </div>
+                            <p>The header, this window and every part that follows Application.</p>
                         </div>
-                        <div className="font-preview-indent">
-                            <LevelLabel id="13.1" /> Variables and types
+                    )}
+                    {scope === "menu" && (
+                        <div style={{ ...previewStyle, fontSize: `calc(15px * ${values.scale / 100})` }}>
+                            <div style={strong}>
+                                <LevelLabel id="13" /> Methods and classes
+                            </div>
+                            <div className="font-preview-indent">
+                                <LevelLabel id="13.1" /> Variables and types
+                            </div>
                         </div>
-                    </div>
-                )}
-                {scope === "code" && (
-                    <pre className="code-island" style={{ ...previewStyle, fontSize: `calc(15px * ${values.scale / 100})` }}>
-                        <code>
-                            {
-                                'var greeting = "Hello, C#!";\nConsole.WriteLine($"{greeting} This line is long, to show how long lines wrap or scroll.");'
-                            }
-                        </code>
-                    </pre>
-                )}
-                {scope === "content" && (
-                    <div style={{ ...previewStyle, fontSize: `calc(16px * ${values.scale / 100})` }}>
-                        <div className="font-preview-heading" style={strong}>
-                            Variables
+                    )}
+                    {scope === "code" && (
+                        <pre className="code-island" style={{ ...previewStyle, fontSize: `calc(15px * ${values.scale / 100})` }}>
+                            <code>
+                                {
+                                    'var greeting = "Hello, C#!";\nConsole.WriteLine($"{greeting} This line is long, to show how long lines wrap or scroll.");'
+                                }
+                            </code>
+                        </pre>
+                    )}
+                    {scope === "content" && (
+                        <div style={{ ...previewStyle, fontSize: `calc(16px * ${values.scale / 100})` }}>
+                            <div className="font-preview-heading" style={strong}>
+                                Variables
+                            </div>
+                            <p>Variables hold values your program works with.</p>
                         </div>
-                        <p>Variables hold values your program works with.</p>
-                    </div>
-                )}
-            </div>
-        </>
+                    )}
+                </div>
+            </>
+        </Tag>
     );
 }
 

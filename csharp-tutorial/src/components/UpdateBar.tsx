@@ -1,4 +1,5 @@
 import { subscribeToUpdate, updatePending } from "../app/updateCheck";
+import { Tag } from "./Tag";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 
 /**
@@ -31,11 +32,15 @@ export function UpdateBar() {
     }
 
     return (
-        <div className="update-bar" role="status" ref={ref}>
-            <span>Update pending</span>
-            <button type="button" className="button primary" onClick={() => window.location.reload()}>
-                Refresh
-            </button>
-        </div>
+        <Tag name="UpdateBar">
+            <div className="update-bar" role="status" ref={ref}>
+                <span>Update pending</span>
+                <Tag name="RefreshButton">
+                    <button type="button" className="button primary" onClick={() => window.location.reload()}>
+                        Refresh
+                    </button>
+                </Tag>
+            </div>
+        </Tag>
     );
 }

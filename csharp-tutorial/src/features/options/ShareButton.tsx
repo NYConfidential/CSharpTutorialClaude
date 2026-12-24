@@ -1,3 +1,4 @@
+import { Tag } from "../../components/Tag";
 import { copyText } from "./copyText";
 import { useEffect, useRef, useState } from "react";
 
@@ -45,9 +46,11 @@ export function ShareButton({ label, title, url }: Props) {
 
     return (
         <>
-            <button ref={buttonRef} type="button" className="reset-button share-button" onClick={() => void onShare()}>
-                {result?.message ?? label}
-            </button>
+            <Tag name="ShareButton">
+                <button ref={buttonRef} type="button" className="reset-button share-button" onClick={() => void onShare()}>
+                    {result?.message ?? label}
+                </button>
+            </Tag>
             <span role="status" className="visually-hidden">
                 {result?.message}
             </span>

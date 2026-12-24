@@ -1,4 +1,5 @@
 import projectSettings from "../../../docs/project-settings.json";
+import { Tag } from "../../components/Tag";
 import { highlightCode } from "../lessons/highlight";
 import { CopyButton } from "./CopyButton";
 import { useState } from "react";
@@ -58,32 +59,35 @@ export function InstructionsPanel() {
     const [view, setView] = useState<View>("text");
 
     return (
-        <div className="instructions">
-            <h4 className="font-group-heading">Instructions</h4>
-            <div className="instructions-actions">
-                {(["text", "json"] as const).map((option) => (
-                    <button
-                        key={option}
-                        type="button"
-                        className="copy-button"
-                        aria-pressed={view === option}
-                        onClick={() => setView(option)}
-                    >
-                        View {VIEW_NAMES[option]}
-                    </button>
-                ))}
-                {/* The key drops the "Copied" of the other view. */}
-                <CopyButton key={view} label={`Copy ${VIEW_NAMES[view]}`} text={COPIES[view]} />
+        <Tag name="InstructionsPanel">
+            <div className="instructions">
+                <h4 className="font-group-heading">Instructions</h4>
+                <div className="instructions-actions">
+                    {(["text", "json"] as const).map((option) => (
+                        <Tag key={option} name="ViewButton">
+                            <button
+                                type="button"
+                                className="copy-button"
+                                aria-pressed={view === option}
+                                onClick={() => setView(option)}
+                            >
+                                View {VIEW_NAMES[option]}
+                            </button>
+                        </Tag>
+                    ))}
+                    {/* The key drops the "Copied" of the other view. */}
+                    <CopyButton key={view} label={`Copy ${VIEW_NAMES[view]}`} text={COPIES[view]} />
+                </div>
+                <p className="font-group-hint">
+                    How Claude works on this project. Read-only, from docs/project-settings.json, version {version}.
+                </p>
+                {view === "text" ? (
+                    <InstructionsValue value={sections} level={5} />
+                ) : (
+                    <pre className="instructions-json" dangerouslySetInnerHTML={{ __html: JSON_HTML }} />
+                )}
             </div>
-            <p className="font-group-hint">
-                How Claude works on this project. Read-only, from docs/project-settings.json, version {version}.
-            </p>
-            {view === "text" ? (
-                <InstructionsValue value={sections} level={5} />
-            ) : (
-                <pre className="instructions-json" dangerouslySetInnerHTML={{ __html: JSON_HTML }} />
-            )}
-        </div>
+        </Tag>
     );
 }
 

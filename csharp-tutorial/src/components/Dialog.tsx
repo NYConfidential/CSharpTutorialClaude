@@ -1,3 +1,4 @@
+import { Tag } from "./Tag";
 import { type PointerEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 interface DialogProps {
@@ -114,35 +115,47 @@ export function Dialog({ open, title, onClose, children, footer, floating = fals
     }
 
     return (
-        <dialog
-            ref={ref}
-            className={`dialog${modeless ? " floating" : ""}`}
-            aria-labelledby={titleId}
-            tabIndex={-1}
-            style={modeless ? { translate: `${offset.x}px ${offset.y}px` } : undefined}
-            onClose={onClose}
-            onClick={(event) => {
-                if (!modeless && event.target === event.currentTarget) {
-                    onClose();
-                }
-            }}
-        >
-            <div className="dialog-inner">
-                <header
-                    className="dialog-header"
-                    onPointerDown={onDragStart}
-                    onPointerMove={onDragMove}
-                    onPointerUp={onDragEnd}
-                    onPointerCancel={onDragEnd}
-                >
-                    <h2 id={titleId}>{title}</h2>
-                    <button type="button" className="dialog-close" onClick={onClose} aria-label="Close">
-                        ×
-                    </button>
-                </header>
-                <div className="dialog-body">{children}</div>
-                {footer && <footer className="dialog-footer">{footer}</footer>}
-            </div>
-        </dialog>
+        <Tag name="Dialog">
+            <dialog
+                ref={ref}
+                className={`dialog${modeless ? " floating" : ""}`}
+                aria-labelledby={titleId}
+                tabIndex={-1}
+                style={modeless ? { translate: `${offset.x}px ${offset.y}px` } : undefined}
+                onClose={onClose}
+                onClick={(event) => {
+                    if (!modeless && event.target === event.currentTarget) {
+                        onClose();
+                    }
+                }}
+            >
+                <div className="dialog-inner">
+                    <Tag name="Header">
+                        <header
+                            className="dialog-header"
+                            onPointerDown={onDragStart}
+                            onPointerMove={onDragMove}
+                            onPointerUp={onDragEnd}
+                            onPointerCancel={onDragEnd}
+                        >
+                            <h2 id={titleId}>{title}</h2>
+                            <Tag name="CloseButton">
+                                <button type="button" className="dialog-close" onClick={onClose} aria-label="Close">
+                                    ×
+                                </button>
+                            </Tag>
+                        </header>
+                    </Tag>
+                    <Tag name="Body">
+                        <div className="dialog-body">{children}</div>
+                    </Tag>
+                    {footer && (
+                        <Tag name="Footer">
+                            <footer className="dialog-footer">{footer}</footer>
+                        </Tag>
+                    )}
+                </div>
+            </dialog>
+        </Tag>
     );
 }

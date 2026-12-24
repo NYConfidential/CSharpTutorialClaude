@@ -1,4 +1,5 @@
 import { useAppSelector } from "../../app/hooks";
+import { Tag } from "../../components/Tag";
 import type { CodeExample } from "../../types/lesson";
 import { DiscussWithClaude } from "../discuss/DiscussWithClaude";
 import { type BuiltPrompt, CODE_MODES, type CodeDiscussMode, SUBSECTION_MODES } from "../discuss/prompts";
@@ -68,59 +69,67 @@ export function CodePanel({
     );
 
     return (
-        <figure className={`code-panel${showBox ? " code-toggle" : ""}`} id={anchorId}>
-            <figcaption>
+        <Tag name="CodePanel">
+            <figure className={`code-panel${showBox ? " code-toggle" : ""}`} id={anchorId}>
+                <Tag name="Caption">
+                    <figcaption>
+                        {collapse ? (
+                            <Tag name="CollapseButton">
+                                <button
+                                    type="button"
+                                    className="code-label disclosure"
+                                    aria-expanded={collapse.open}
+                                    aria-controls={collapse.contentId}
+                                    onClick={collapse.onToggle}
+                                >
+                                    {/* A long namespace wraps after a dot rather than inside a word. */}
+                                    <span>{label.replaceAll(".", ".\u200B")}</span>
+                                </button>
+                            </Tag>
+                        ) : (
+                            <span className="code-label">{label}</span>
+                        )}
+                        {!collapse && shown && example.title && <span className="code-title">{example.title}</span>}
+                        <span className="code-actions">
+                            {showBox && (
+                                <Tag name="ShowCheckbox">
+                                    <label className="code-show">
+                                        <input type="checkbox" checked={shown} onChange={(e) => setShown(e.target.checked)} />
+                                        Show
+                                    </label>
+                                </Tag>
+                            )}
+                            {discuss && <DiscussWithClaude build={discuss} kind={kind} subject={label} modes={modes} />}
+                            {fullScreenButton && <FullScreenButton label={label} opener={opener} onClick={openFullScreen} />}
+                        </span>
+                    </figcaption>
+                </Tag>
                 {collapse ? (
-                    <button
-                        type="button"
-                        className="code-label disclosure"
-                        aria-expanded={collapse.open}
-                        aria-controls={collapse.contentId}
-                        onClick={collapse.onToggle}
-                    >
-                        {/* A long namespace wraps after a dot rather than inside a word. */}
-                        <span>{label.replaceAll(".", ".\u200B")}</span>
-                    </button>
+                    <div id={collapse.contentId} hidden={!collapse.open}>
+                        {collapse.open && (
+                            <>
+                                {intro}
+                                {body}
+                            </>
+                        )}
+                    </div>
                 ) : (
-                    <span className="code-label">{label}</span>
+                    shown && body
                 )}
-                {!collapse && shown && example.title && <span className="code-title">{example.title}</span>}
-                <span className="code-actions">
-                    {showBox && (
-                        <label className="code-show">
-                            <input type="checkbox" checked={shown} onChange={(e) => setShown(e.target.checked)} />
-                            Show
-                        </label>
-                    )}
-                    {discuss && <DiscussWithClaude build={discuss} kind={kind} subject={label} modes={modes} />}
-                    {fullScreenButton && <FullScreenButton label={label} opener={opener} onClick={openFullScreen} />}
-                </span>
-            </figcaption>
-            {collapse ? (
-                <div id={collapse.contentId} hidden={!collapse.open}>
-                    {collapse.open && (
-                        <>
-                            {intro}
-                            {body}
-                        </>
-                    )}
-                </div>
-            ) : (
-                shown && body
-            )}
-            {open && (
-                <CodeFullScreen
-                    label={label}
-                    title={example.title}
-                    discuss={discuss}
-                    kind={kind}
-                    opener={opener}
-                    onDismiss={dismiss}
-                >
-                    {body}
-                </CodeFullScreen>
-            )}
-        </figure>
+                {open && (
+                    <CodeFullScreen
+                        label={label}
+                        title={example.title}
+                        discuss={discuss}
+                        kind={kind}
+                        opener={opener}
+                        onDismiss={dismiss}
+                    >
+                        {body}
+                    </CodeFullScreen>
+                )}
+            </figure>
+        </Tag>
     );
 }
 
@@ -143,38 +152,42 @@ export function CodeBody({
 
     return (
         <>
-            <pre ref={codeRef} className="code-island">
-                {html === null ? (
-                    <code className={`language-${example.language}${guideClass}`} style={guideStyle}>
-                        {example.code}
-                    </code>
-                ) : (
-                    // highlight.js escapes the code, so this HTML holds only its own <span> tags.
-                    <code
-                        className={`hljs language-${example.language}${guideClass}`}
-                        style={guideStyle}
-                        dangerouslySetInnerHTML={{ __html: html }}
-                    />
-                )}
-            </pre>
-            {example.expectedOutput && (
-                <div className="code-output">
-                    <span>Output</span>
-                    {/* Numbered so each line matches the "// Output N:" comment in the code above. */}
-                    <pre className="code-island output-lines">
-                        <code>
-                            {example.expectedOutput.split("\n").map((line, i) => (
-                                // Output lines never reorder, so the index is a stable key.
-                                <span key={i} className="output-line">
-                                    <span className="output-number" aria-hidden="true">
-                                        {i + 1}
-                                    </span>
-                                    {line || " "}
-                                </span>
-                            ))}
+            <Tag name="Code">
+                <pre ref={codeRef} className="code-island">
+                    {html === null ? (
+                        <code className={`language-${example.language}${guideClass}`} style={guideStyle}>
+                            {example.code}
                         </code>
-                    </pre>
-                </div>
+                    ) : (
+                        // highlight.js escapes the code, so this HTML holds only its own <span> tags.
+                        <code
+                            className={`hljs language-${example.language}${guideClass}`}
+                            style={guideStyle}
+                            dangerouslySetInnerHTML={{ __html: html }}
+                        />
+                    )}
+                </pre>
+            </Tag>
+            {example.expectedOutput && (
+                <Tag name="Output">
+                    <div className="code-output">
+                        <span>Output</span>
+                        {/* Numbered so each line matches the "// Output N:" comment in the code above. */}
+                        <pre className="code-island output-lines">
+                            <code>
+                                {example.expectedOutput.split("\n").map((line, i) => (
+                                    // Output lines never reorder, so the index is a stable key.
+                                    <span key={i} className="output-line">
+                                        <span className="output-number" aria-hidden="true">
+                                            {i + 1}
+                                        </span>
+                                        {line || " "}
+                                    </span>
+                                ))}
+                            </code>
+                        </pre>
+                    </div>
+                </Tag>
             )}
         </>
     );

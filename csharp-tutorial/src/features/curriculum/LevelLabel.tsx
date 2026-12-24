@@ -1,4 +1,5 @@
 import { useAppDispatch } from "../../app/hooks";
+import { Tag } from "../../components/Tag";
 import { assessmentKindOf } from "../../types/assessment";
 import { menuRevealRequested } from "./curriculumSlice";
 import { levelLabel, levelPath, levelPathTitle } from "./levelLabels";
@@ -23,22 +24,26 @@ export function LevelLabel({ id, variant = "own", reveal = false }: Props) {
 
     if (!reveal) {
         return (
-            <span className={className} data-level={level} title={`${path} — ${spelled}`}>
-                {text}
-            </span>
+            <Tag name="LevelLabel">
+                <span className={className} data-level={level} title={`${path} — ${spelled}`}>
+                    {text}
+                </span>
+            </Tag>
         );
     }
 
     return (
-        <button
-            type="button"
-            className={`${className} level-link`}
-            data-level={level}
-            aria-label={`${text}: show ${spelled} in the contents menu`}
-            title={`${path} — ${spelled}. Show it in the contents menu.`}
-            onClick={() => dispatch(menuRevealRequested(id))}
-        >
-            {text}
-        </button>
+        <Tag name="LevelLabel">
+            <button
+                type="button"
+                className={`${className} level-link`}
+                data-level={level}
+                aria-label={`${text}: show ${spelled} in the contents menu`}
+                title={`${path} — ${spelled}. Show it in the contents menu.`}
+                onClick={() => dispatch(menuRevealRequested(id))}
+            >
+                {text}
+            </button>
+        </Tag>
     );
 }

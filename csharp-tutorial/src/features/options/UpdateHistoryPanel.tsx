@@ -1,4 +1,5 @@
 import { newerVersionDeployed } from "../../app/updateCheck";
+import { Tag } from "../../components/Tag";
 import { useEffect, useState } from "react";
 
 interface HistoryEntry {
@@ -50,30 +51,35 @@ export function UpdateHistoryPanel() {
     }, []);
 
     return (
-        <div className="update-history">
-            <p className="update-history-current" role="status">
-                You are on version <strong>{__APP_VERSION__}</strong>
-                {pending && " (update pending)"}
-            </p>
+        <Tag name="UpdateHistoryPanel">
+            <div className="update-history">
+                <p className="update-history-current" role="status">
+                    You are on version <strong>{__APP_VERSION__}</strong>
+                    {pending && " (update pending)"}
+                </p>
 
-            {entries === undefined && <p>Loading…</p>}
-            {entries === null && <p>The update history couldn't be loaded.</p>}
-            {entries?.length === 0 && <p>No updates to show.</p>}
+                {entries === undefined && <p>Loading…</p>}
+                {entries === null && <p>The update history couldn't be loaded.</p>}
+                {entries?.length === 0 && <p>No updates to show.</p>}
 
-            {!!entries?.length && (
-                <ol aria-label="Updates, newest first">
-                    {entries.map((entry) => (
-                        <li key={entry.version}>
-                            <time dateTime={entry.date}>{DATE_FORMAT.format(new Date(entry.date))}</time>
-                            <span className="update-history-title">{entry.title}</span>
-                            <span className="update-history-meta">
-                                {entry.tutorials.map((id) => TUTORIAL_NAMES[id] ?? id).join(", ")} · <code>{entry.version}</code>
-                            </span>
-                            {entry.detail && <span>{entry.detail}</span>}
-                        </li>
-                    ))}
-                </ol>
-            )}
-        </div>
+                {!!entries?.length && (
+                    <ol aria-label="Updates, newest first">
+                        {entries.map((entry) => (
+                            <Tag key={entry.version} name="Entry">
+                                <li>
+                                    <time dateTime={entry.date}>{DATE_FORMAT.format(new Date(entry.date))}</time>
+                                    <span className="update-history-title">{entry.title}</span>
+                                    <span className="update-history-meta">
+                                        {entry.tutorials.map((id) => TUTORIAL_NAMES[id] ?? id).join(", ")} ·{" "}
+                                        <code>{entry.version}</code>
+                                    </span>
+                                    {entry.detail && <span>{entry.detail}</span>}
+                                </li>
+                            </Tag>
+                        ))}
+                    </ol>
+                )}
+            </div>
+        </Tag>
     );
 }

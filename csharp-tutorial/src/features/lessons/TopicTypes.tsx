@@ -1,4 +1,5 @@
 import { useAppSelector } from "../../app/hooks";
+import { Tag } from "../../components/Tag";
 import type { ContentNode } from "../../types/lesson";
 import { levelLabel } from "../curriculum/levelLabels";
 import { buildDeclarationPrompt } from "../discuss/prompts";
@@ -177,67 +178,87 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
     }
 
     return (
-        <section className="topic-types" ref={sectionRef}>
-            <header className="topic-types-head" ref={headerRef}>
-                <button
-                    type="button"
-                    className="topic-types-toggle disclosure"
-                    aria-expanded={areaOpen}
-                    aria-controls={listId}
-                    onClick={toggleArea}
-                >
-                    Type definitions
-                </button>
-                <button type="button" className="button topic-types-all" onClick={toggleAll}>
-                    {allOpen ? "Collapse all" : "Expand all"}
-                </button>
-            </header>
-            <div id={listId} hidden={!areaOpen}>
-                {types.map((declaration, index) => {
-                    const anchorId = anchorIds[index]!;
-                    const visited = visit?.anchorId === anchorId;
+        <Tag name="TopicTypes">
+            <section className="topic-types" ref={sectionRef}>
+                <Tag name="Header">
+                    <header className="topic-types-head" ref={headerRef}>
+                        <Tag name="ToggleButton">
+                            <button
+                                type="button"
+                                className="topic-types-toggle disclosure"
+                                aria-expanded={areaOpen}
+                                aria-controls={listId}
+                                onClick={toggleArea}
+                            >
+                                Type definitions
+                            </button>
+                        </Tag>
+                        <Tag name="ExpandAllButton">
+                            <button type="button" className="button topic-types-all" onClick={toggleAll}>
+                                {allOpen ? "Collapse all" : "Expand all"}
+                            </button>
+                        </Tag>
+                    </header>
+                </Tag>
+                <div id={listId} hidden={!areaOpen}>
+                    {types.map((declaration, index) => {
+                        const anchorId = anchorIds[index]!;
+                        const visited = visit?.anchorId === anchorId;
 
-                    return (
-                        <div key={anchorId} id={anchorId} className={`topic-type${visited ? " visited" : ""}`}>
-                            <CodePanel
-                                example={{ title: declaration.type, language: declaration.language, code: declaration.code }}
-                                label={typeLabel(declaration)}
-                                discuss={(mode) => buildDeclarationPrompt(mode, promptContext.crumbs, declaration)}
-                                discussKind="declaration"
-                                intro={
-                                    <TypeDescription
-                                        declaration={declaration}
-                                        id={`${anchorId}-about`}
-                                        open={openAbouts.has(anchorId)}
-                                        onToggle={() => toggleAbout(anchorId)}
+                        return (
+                            <Tag key={anchorId} name="Type">
+                                <div id={anchorId} className={`topic-type${visited ? " visited" : ""}`}>
+                                    <CodePanel
+                                        example={{
+                                            title: declaration.type,
+                                            language: declaration.language,
+                                            code: declaration.code,
+                                        }}
+                                        label={typeLabel(declaration)}
+                                        discuss={(mode) => buildDeclarationPrompt(mode, promptContext.crumbs, declaration)}
+                                        discussKind="declaration"
+                                        intro={
+                                            <TypeDescription
+                                                declaration={declaration}
+                                                id={`${anchorId}-about`}
+                                                open={openAbouts.has(anchorId)}
+                                                onToggle={() => toggleAbout(anchorId)}
+                                            />
+                                        }
+                                        collapse={{
+                                            open: openTypes.has(anchorId),
+                                            contentId: `${anchorId}-code`,
+                                            onToggle: () => toggleType(anchorId),
+                                        }}
                                     />
-                                }
-                                collapse={{
-                                    open: openTypes.has(anchorId),
-                                    contentId: `${anchorId}-code`,
-                                    onToggle: () => toggleType(anchorId),
-                                }}
-                            />
-                        </div>
-                    );
-                })}
-            </div>
-            {(visit || reading.length > 0) && (
-                <div className="topic-type-bar">
-                    <div className="topic-type-bar-row">
-                        {visit && (
-                            <button type="button" className="button primary" onClick={comeBack}>
-                                <span aria-hidden="true">↩</span> Back to {levelLabel(visit.from)}
-                            </button>
-                        )}
-                        {reading.length > 0 && (
-                            <button type="button" className="button primary" onClick={collapseReading}>
-                                Collapse
-                            </button>
-                        )}
-                    </div>
+                                </div>
+                            </Tag>
+                        );
+                    })}
                 </div>
-            )}
-        </section>
+                {(visit || reading.length > 0) && (
+                    <Tag name="Bar">
+                        <div className="topic-type-bar">
+                            <div className="topic-type-bar-row">
+                                {visit && (
+                                    <Tag name="BackButton">
+                                        <button type="button" className="button primary" onClick={comeBack}>
+                                            <span aria-hidden="true">↩</span> Back to {levelLabel(visit.from)}
+                                        </button>
+                                    </Tag>
+                                )}
+                                {reading.length > 0 && (
+                                    <Tag name="CollapseButton">
+                                        <button type="button" className="button primary" onClick={collapseReading}>
+                                            Collapse
+                                        </button>
+                                    </Tag>
+                                )}
+                            </div>
+                        </div>
+                    </Tag>
+                )}
+            </section>
+        </Tag>
     );
 }

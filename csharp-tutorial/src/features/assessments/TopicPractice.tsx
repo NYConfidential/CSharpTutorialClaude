@@ -1,6 +1,7 @@
 import "./assessments.css";
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import { StatusMessage } from "../../components/StatusMessage";
+import { Tag } from "../../components/Tag";
 import { type AssessmentKind, assessmentNodeId, type InterviewFile, type QuizFile } from "../../types/assessment";
 import type { CurriculumModule } from "../../types/curriculum";
 import { nodeSelected, practiceFromSet } from "../curriculum/curriculumSlice";
@@ -124,49 +125,55 @@ export function TopicPractice({ module, topicId, topicTitle }: Props) {
     }
 
     return (
-        <div className="practice">
-            {KINDS.map((kind) => {
-                const id = assessmentNodeId(topicId, kind);
-                const { text, written } = summary(kind);
+        <Tag name="TopicPractice">
+            <div className="practice">
+                {KINDS.map((kind) => {
+                    const id = assessmentNodeId(topicId, kind);
+                    const { text, written } = summary(kind);
 
-                return (
-                    <section key={kind} className="node node-practice" id={id}>
-                        <h3>
-                            <LevelLabel id={id} reveal /> {NAMES[kind]}
-                        </h3>
-                        <p className="muted">{text}</p>
-                        {written && (
-                            <button
-                                type="button"
-                                className="button primary"
-                                aria-haspopup="dialog"
-                                onClick={() => {
-                                    dispatch(practiceFromSet(null));
-                                    dispatch(nodeSelected(id));
-                                }}
-                            >
-                                Open
-                                <span className="visually-hidden"> {NAMES[kind].toLowerCase()}</span>
-                            </button>
-                        )}
-                        {opened[kind] && (
-                            <PracticePanel
-                                open={openKind === kind}
-                                title={`${NAMES[kind]}: ${topicTitle}`}
-                                fromTop={selectedNodeId === id && !from}
-                                backTo={levelLabel(from ?? topicId)}
-                                onClose={() => {
-                                    if (openKind === kind) {
-                                        closePanel(topicId, dispatch);
-                                    }
-                                }}
-                            >
-                                {panelBody(kind)}
-                            </PracticePanel>
-                        )}
-                    </section>
-                );
-            })}
-        </div>
+                    return (
+                        <Tag key={kind} name="Card">
+                            <section className="node node-practice" id={id}>
+                                <h3>
+                                    <LevelLabel id={id} reveal /> {NAMES[kind]}
+                                </h3>
+                                <p className="muted">{text}</p>
+                                {written && (
+                                    <Tag name="OpenButton">
+                                        <button
+                                            type="button"
+                                            className="button primary"
+                                            aria-haspopup="dialog"
+                                            onClick={() => {
+                                                dispatch(practiceFromSet(null));
+                                                dispatch(nodeSelected(id));
+                                            }}
+                                        >
+                                            Open
+                                            <span className="visually-hidden"> {NAMES[kind].toLowerCase()}</span>
+                                        </button>
+                                    </Tag>
+                                )}
+                                {opened[kind] && (
+                                    <PracticePanel
+                                        open={openKind === kind}
+                                        title={`${NAMES[kind]}: ${topicTitle}`}
+                                        fromTop={selectedNodeId === id && !from}
+                                        backTo={levelLabel(from ?? topicId)}
+                                        onClose={() => {
+                                            if (openKind === kind) {
+                                                closePanel(topicId, dispatch);
+                                            }
+                                        }}
+                                    >
+                                        {panelBody(kind)}
+                                    </PracticePanel>
+                                )}
+                            </section>
+                        </Tag>
+                    );
+                })}
+            </div>
+        </Tag>
     );
 }

@@ -1,3 +1,4 @@
+import { Tag } from "../../components/Tag";
 import { copyText } from "./copyText";
 import { useEffect, useRef, useState } from "react";
 
@@ -33,9 +34,11 @@ export function CopyButton({ label, text }: Props) {
 
     return (
         <>
-            <button ref={buttonRef} type="button" className="copy-button" onClick={() => void onCopy()}>
-                {message ?? label}
-            </button>
+            <Tag name="CopyButton">
+                <button ref={buttonRef} type="button" className="copy-button" onClick={() => void onCopy()}>
+                    {message ?? label}
+                </button>
+            </Tag>
             <span role="status" className="visually-hidden">
                 {message}
             </span>

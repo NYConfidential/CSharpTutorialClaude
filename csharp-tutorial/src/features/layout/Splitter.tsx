@@ -1,3 +1,4 @@
+import { Tag } from "../../components/Tag";
 import { SIDEBAR_MIN, sidebarMax } from "./useSidebarWidth";
 import type { KeyboardEvent, PointerEvent } from "react";
 
@@ -56,18 +57,20 @@ export function Splitter({ width, onResize, controls }: Props) {
     }
 
     return (
-        <div
-            className="app-splitter"
-            role="separator"
-            aria-orientation="vertical"
-            aria-label="Resize contents menu"
-            aria-controls={controls}
-            aria-valuemin={SIDEBAR_MIN}
-            aria-valuemax={sidebarMax()}
-            aria-valuenow={Math.min(width, sidebarMax())}
-            tabIndex={0}
-            onPointerDown={handlePointerDown}
-            onKeyDown={handleKeyDown}
-        />
+        <Tag name="Splitter">
+            <div
+                className="app-splitter"
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="Resize contents menu"
+                aria-controls={controls}
+                aria-valuemin={SIDEBAR_MIN}
+                aria-valuemax={sidebarMax()}
+                aria-valuenow={Math.min(width, sidebarMax())}
+                tabIndex={0}
+                onPointerDown={handlePointerDown}
+                onKeyDown={handleKeyDown}
+            />
+        </Tag>
     );
 }

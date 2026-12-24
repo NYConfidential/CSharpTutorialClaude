@@ -1,6 +1,7 @@
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import { breakable } from "../../components/breakable";
 import { StatusMessage } from "../../components/StatusMessage";
+import { Tag } from "../../components/Tag";
 import type { ContentNode, TypeDeclaration } from "../../types/lesson";
 import { hasTopicPractice } from "../assessments/hasTopicPractice";
 import { SectionPractice } from "../assessments/SectionPractice";
@@ -36,15 +37,19 @@ function NodeView({ node, types, onPick }: NodeProps) {
     }
 
     return (
-        <section className={`node node-${node.level}`} id={node.id}>
-            <h3 className="level-head">
-                <LevelLabel id={node.id} reveal /> <span>{breakable(node.title)}</span>
-            </h3>
-            {node.children.map((child) => (
-                <NodeView key={child.id} node={child} types={types} onPick={onPick} />
-            ))}
-            {node.level === "section" && <BackToTop id={node.id} />}
-        </section>
+        <Tag name="NodeView">
+            <section className={`node node-${node.level}`} id={node.id}>
+                <Tag name="Heading">
+                    <h3 className="level-head">
+                        <LevelLabel id={node.id} reveal /> <span>{breakable(node.title)}</span>
+                    </h3>
+                </Tag>
+                {node.children.map((child) => (
+                    <NodeView key={child.id} node={child} types={types} onPick={onPick} />
+                ))}
+                {node.level === "section" && <BackToTop id={node.id} />}
+            </section>
+        </Tag>
     );
 }
 
@@ -118,27 +123,35 @@ export function LessonPage({ onPick }: { onPick: () => void }) {
 
     const title = (
         <>
-            <p className="breadcrumb level-head">
-                <LevelLabel id={module.id} reveal /> <span>{breakable(module.title)}</span>
-            </p>
-            {topic && (
+            <Tag name="Breadcrumb">
                 <p className="breadcrumb level-head">
-                    <LevelLabel id={lesson.id} reveal /> <span>{breakable(lesson.title)}</span>
+                    <LevelLabel id={module.id} reveal /> <span>{breakable(module.title)}</span>
                 </p>
+            </Tag>
+            {topic && (
+                <Tag name="Breadcrumb">
+                    <p className="breadcrumb level-head">
+                        <LevelLabel id={lesson.id} reveal /> <span>{breakable(lesson.title)}</span>
+                    </p>
+                </Tag>
             )}
-            <h2 className="level-head">
-                <LevelLabel id={id} reveal /> <span>{breakable(selected.title)}</span>
-            </h2>
+            <Tag name="Heading">
+                <h2 className="level-head">
+                    <LevelLabel id={id} reveal /> <span>{breakable(selected.title)}</span>
+                </h2>
+            </Tag>
         </>
     );
 
     if (module.contentFile === null) {
         return (
-            <div className="lesson-page" ref={pageRef}>
-                {title}
-                <StatusMessage>This module's content hasn't been written yet.</StatusMessage>
-                <PageNav current={selected} onPick={onPick} />
-            </div>
+            <Tag name="LessonPage">
+                <div className="lesson-page" ref={pageRef}>
+                    {title}
+                    <StatusMessage>This module's content hasn't been written yet.</StatusMessage>
+                    <PageNav current={selected} onPick={onPick} />
+                </div>
+            </Tag>
         );
     }
 
@@ -163,26 +176,28 @@ export function LessonPage({ onPick }: { onPick: () => void }) {
     const types = topic ? topicTypes(node) : [];
 
     return (
-        <div className="lesson-page" ref={pageRef}>
-            {title}
-            {topic ? (
-                <>
-                    <SectionPractice id={id} />
-                    <TopicTypes key={`types-${id}`} topic={node} />
-                    {node.children.map((child) => (
-                        <NodeView key={child.id} node={child} types={types} onPick={onPick} />
-                    ))}
-                    <BackToTop id={id} />
-                    {hasTopicPractice(module) && (
-                        <TopicPractice key={id} module={module} topicId={id} topicTitle={selected.title} />
-                    )}
-                </>
-            ) : (
-                <LessonOverview lesson={lesson} goal={node.goal} onPick={onPick} />
-            )}
-            <PageCheck page={selected} />
-            <PageNav current={selected} onPick={onPick} />
-            <div className="lesson-end" aria-hidden="true" />
-        </div>
+        <Tag name="LessonPage">
+            <div className="lesson-page" ref={pageRef}>
+                {title}
+                {topic ? (
+                    <>
+                        <SectionPractice id={id} />
+                        <TopicTypes key={`types-${id}`} topic={node} />
+                        {node.children.map((child) => (
+                            <NodeView key={child.id} node={child} types={types} onPick={onPick} />
+                        ))}
+                        <BackToTop id={id} />
+                        {hasTopicPractice(module) && (
+                            <TopicPractice key={id} module={module} topicId={id} topicTitle={selected.title} />
+                        )}
+                    </>
+                ) : (
+                    <LessonOverview lesson={lesson} goal={node.goal} onPick={onPick} />
+                )}
+                <PageCheck page={selected} />
+                <PageNav current={selected} onPick={onPick} />
+                <div className="lesson-end" aria-hidden="true" />
+            </div>
+        </Tag>
     );
 }

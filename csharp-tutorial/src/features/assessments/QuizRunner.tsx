@@ -1,5 +1,6 @@
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import { tutorial } from "../../app/tutorials";
+import { Tag } from "../../components/Tag";
 import type { AssessmentQuestion, Quiz } from "../../types/assessment";
 import type { CurriculumModule } from "../../types/curriculum";
 import { assessmentAnchorPath, deepLinkUrl } from "../discuss/deepLinks";
@@ -166,84 +167,94 @@ export function QuizRunner({ module, quiz, number, onBack, topicId, restoring }:
         result.score.correct > 0;
 
     return (
-        <div className="quiz-runner">
-            {onBack ? (
-                <>
-                    <div className="quiz-runner-bar">
-                        <button type="button" className="button" onClick={onBack}>
-                            ← All quizzes
-                        </button>
-                        {best && <span className="muted">Best: {formatScore(best)}</span>}
-                    </div>
-                    <h3 className="quiz-runner-title">
-                        <span className="quiz-number">Quiz {number}</span> {quiz.title}
-                    </h3>
+        <Tag name="QuizRunner">
+            <div className="quiz-runner">
+                {onBack ? (
+                    <>
+                        <div className="quiz-runner-bar">
+                            <Tag name="AllQuizzesButton">
+                                <button type="button" className="button" onClick={onBack}>
+                                    ← All quizzes
+                                </button>
+                            </Tag>
+                            {best && <span className="muted">Best: {formatScore(best)}</span>}
+                        </div>
+                        <h3 className="quiz-runner-title">
+                            <span className="quiz-number">Quiz {number}</span> {quiz.title}
+                        </h3>
+                        <p className="muted" ref={topRef} tabIndex={-1}>
+                            {quiz.description}
+                        </p>
+                    </>
+                ) : (
                     <p className="muted" ref={topRef} tabIndex={-1}>
                         {quiz.description}
+                        {best && ` Best: ${formatScore(best)}.`}
                     </p>
-                </>
-            ) : (
-                <p className="muted" ref={topRef} tabIndex={-1}>
-                    {quiz.description}
-                    {best && ` Best: ${formatScore(best)}.`}
-                </p>
-            )}
+                )}
 
-            <div className="quiz-score">
-                <p aria-live="polite">
-                    <strong>
-                        {correctSoFar} of {checked.length} correct
-                    </strong>{" "}
-                    <span className="muted">
-                        · {checked.length} of {total} answered
-                        {rightFirstTime !== correctSoFar && ` · ${rightFirstTime} right first time`}
-                    </span>
-                </p>
-                {/* Always laid out, so the questions don't move when the first answer is picked. */}
-                <button type="button" className={`button quiz-again${started ? "" : " is-hidden"}`} onClick={retry}>
-                    Start over
-                </button>
-            </div>
-
-            <ol className="quiz-questions">
-                {quiz.questions.map((question, qi) => (
-                    <QuestionView
-                        key={question.id}
-                        module={module}
-                        quiz={quiz}
-                        quizNumber={number}
-                        topicId={topicId}
-                        question={question}
-                        number={qi + 1}
-                        chosen={answers[question.id] ?? []}
-                        checked={checked.includes(question.id)}
-                        onChoose={(index) => choose(question, index)}
-                        onCheck={() => check(question, answers[question.id] ?? [])}
-                        onRetry={() => retryQuestion(question.id)}
-                    />
-                ))}
-            </ol>
-
-            {result && (
-                <div className="quiz-summary" role="status">
-                    <p className="quiz-summary-score">
-                        <strong>
-                            {result.score.correct} of {result.score.total} correct
-                            {correctSoFar !== result.score.correct && " first time"}
-                        </strong>{" "}
-                        ({percent(result.score)}%){newBest && <span className="quiz-summary-best"> New best score</span>}
-                    </p>
-                    {correctSoFar !== result.score.correct && (
-                        <p>
-                            {correctSoFar} of {total} correct now
+                <Tag name="Score">
+                    <div className="quiz-score">
+                        <p aria-live="polite">
+                            <strong>
+                                {correctSoFar} of {checked.length} correct
+                            </strong>{" "}
+                            <span className="muted">
+                                · {checked.length} of {total} answered
+                                {rightFirstTime !== correctSoFar && ` · ${rightFirstTime} right first time`}
+                            </span>
                         </p>
-                    )}
-                    <button type="button" className="button quiz-again" onClick={retry}>
-                        Start over
-                    </button>
-                </div>
-            )}
-        </div>
+                        {/* Always laid out, so the questions don't move when the first answer is picked. */}
+                        <Tag name="StartOverButton">
+                            <button type="button" className={`button quiz-again${started ? "" : " is-hidden"}`} onClick={retry}>
+                                Start over
+                            </button>
+                        </Tag>
+                    </div>
+                </Tag>
+
+                <ol className="quiz-questions">
+                    {quiz.questions.map((question, qi) => (
+                        <QuestionView
+                            key={question.id}
+                            module={module}
+                            quiz={quiz}
+                            quizNumber={number}
+                            topicId={topicId}
+                            question={question}
+                            number={qi + 1}
+                            chosen={answers[question.id] ?? []}
+                            checked={checked.includes(question.id)}
+                            onChoose={(index) => choose(question, index)}
+                            onCheck={() => check(question, answers[question.id] ?? [])}
+                            onRetry={() => retryQuestion(question.id)}
+                        />
+                    ))}
+                </ol>
+
+                {result && (
+                    <Tag name="Summary">
+                        <div className="quiz-summary" role="status">
+                            <p className="quiz-summary-score">
+                                <strong>
+                                    {result.score.correct} of {result.score.total} correct
+                                    {correctSoFar !== result.score.correct && " first time"}
+                                </strong>{" "}
+                                ({percent(result.score)}%){newBest && <span className="quiz-summary-best"> New best score</span>}
+                            </p>
+                            {correctSoFar !== result.score.correct && (
+                                <p>
+                                    {correctSoFar} of {total} correct now
+                                </p>
+                            )}
+                            <button type="button" className="button quiz-again" onClick={retry}>
+                                Start over
+                            </button>
+                        </div>
+                    </Tag>
+                )}
+            </div>
+        </Tag>
     );
 }
 
@@ -330,95 +341,114 @@ function QuestionView({
     }
 
     return (
-        <li className={`quiz-question${marked ? " from-part" : ""}`} id={question.id}>
-            {topicId && (
-                <div className="question-head">
-                    <CoveredTag id={question.relatedIds[0]} questionId={question.id} />
-                    <span className="kind-chip">{KIND_NAMES[question.kind]}</span>
-                </div>
-            )}
-            <fieldset className="quiz">
-                <legend>
-                    <span className="quiz-question-number">{number}.</span> {question.prompt}
-                </legend>
-                <p className="quiz-hint muted">{KIND_HINTS[question.kind]}</p>
-                {question.code && (
-                    <CodePanel
-                        label="Code"
-                        example={{ title: "", language: question.language ?? tutorial.codeLanguage, code: question.code }}
-                    />
-                )}
-                <div className="quiz-options" ref={optionsRef}>
-                    {question.options.map((option, i) => {
-                        const isChosen = chosen.includes(i);
-                        const isRight = question.correct.includes(i);
-                        let state = "";
-                        let tag = "";
-
-                        if (checked) {
-                            if (isChosen && isRight) {
-                                state = "is-correct";
-                                tag = "Your answer · correct";
-                            } else if (isChosen) {
-                                state = "is-incorrect";
-                                tag = "Your answer · wrong";
-                            } else if (isRight) {
-                                state = "is-missed";
-                                tag = "Correct answer";
-                            }
-                        }
-
-                        return (
-                            <label key={option} className={`choice quiz-option ${state}`.trim()}>
-                                <input
-                                    type={inputType}
-                                    name={question.id}
-                                    checked={isChosen}
-                                    disabled={checked}
-                                    onKeyDown={moveWithoutPicking}
-                                    onChange={() => onChoose(i)}
-                                />
-                                <span className={question.kind === "output" ? "quiz-option-text stacked" : "quiz-option-text"}>
-                                    <span className={question.kind === "output" ? "quiz-option-code" : undefined}>{option}</span>
-                                    {tag && <span className="quiz-option-tag">{tag}</span>}
-                                </span>
-                            </label>
-                        );
-                    })}
-                </div>
-                {question.kind === "multiple" && !checked && (
-                    <button type="button" className="button primary quiz-check" disabled={chosen.length === 0} onClick={onCheck}>
-                        Check answer
-                    </button>
-                )}
-                {checked && (
-                    <div className={`quiz-feedback ${right ? "correct" : "incorrect"}`} ref={feedbackRef} tabIndex={-1}>
-                        <div className="quiz-feedback-text">
-                            <p>
-                                <strong>{right ? "Correct." : "Not quite."}</strong>{" "}
-                                <span className="explanation">
-                                    <RefText text={question.explanation} />
-                                </span>
-                            </p>
-                            {!right && !topicId && <RelatedLinks module={module} ids={question.relatedIds} />}
-                        </div>
-                        {!right && (
-                            <button type="button" className="button" onClick={onRetry}>
-                                Try again
-                                <span className="visually-hidden"> question {number}</span>
-                            </button>
-                        )}
+        <Tag name="QuestionView">
+            <li className={`quiz-question${marked ? " from-part" : ""}`} id={question.id}>
+                {topicId && (
+                    <div className="question-head">
+                        <CoveredTag id={question.relatedIds[0]} questionId={question.id} />
+                        <span className="kind-chip">{KIND_NAMES[question.kind]}</span>
                     </div>
                 )}
-                <div className="quiz-discuss">
-                    <DiscussWithClaude
-                        kind="question"
-                        subject={`Question ${number}`}
-                        modes={checked ? DISCUSS_MODES : UNSCORED_QUESTION_MODES}
-                        build={buildPrompt}
-                    />
-                </div>
-            </fieldset>
-        </li>
+                <fieldset className="quiz">
+                    <legend>
+                        <span className="quiz-question-number">{number}.</span> {question.prompt}
+                    </legend>
+                    <p className="quiz-hint muted">{KIND_HINTS[question.kind]}</p>
+                    {question.code && (
+                        <CodePanel
+                            label="Code"
+                            example={{ title: "", language: question.language ?? tutorial.codeLanguage, code: question.code }}
+                        />
+                    )}
+                    <div className="quiz-options" ref={optionsRef}>
+                        {question.options.map((option, i) => {
+                            const isChosen = chosen.includes(i);
+                            const isRight = question.correct.includes(i);
+                            let state = "";
+                            let tag = "";
+
+                            if (checked) {
+                                if (isChosen && isRight) {
+                                    state = "is-correct";
+                                    tag = "Your answer · correct";
+                                } else if (isChosen) {
+                                    state = "is-incorrect";
+                                    tag = "Your answer · wrong";
+                                } else if (isRight) {
+                                    state = "is-missed";
+                                    tag = "Correct answer";
+                                }
+                            }
+
+                            return (
+                                <label key={option} className={`choice quiz-option ${state}`.trim()}>
+                                    <Tag name="Option">
+                                        <input
+                                            type={inputType}
+                                            name={question.id}
+                                            checked={isChosen}
+                                            disabled={checked}
+                                            onKeyDown={moveWithoutPicking}
+                                            onChange={() => onChoose(i)}
+                                        />
+                                    </Tag>
+                                    <span
+                                        className={question.kind === "output" ? "quiz-option-text stacked" : "quiz-option-text"}
+                                    >
+                                        <span className={question.kind === "output" ? "quiz-option-code" : undefined}>
+                                            {option}
+                                        </span>
+                                        {tag && <span className="quiz-option-tag">{tag}</span>}
+                                    </span>
+                                </label>
+                            );
+                        })}
+                    </div>
+                    {question.kind === "multiple" && !checked && (
+                        <Tag name="CheckButton">
+                            <button
+                                type="button"
+                                className="button primary quiz-check"
+                                disabled={chosen.length === 0}
+                                onClick={onCheck}
+                            >
+                                Check answer
+                            </button>
+                        </Tag>
+                    )}
+                    {checked && (
+                        <Tag name="Feedback">
+                            <div className={`quiz-feedback ${right ? "correct" : "incorrect"}`} ref={feedbackRef} tabIndex={-1}>
+                                <div className="quiz-feedback-text">
+                                    <p>
+                                        <strong>{right ? "Correct." : "Not quite."}</strong>{" "}
+                                        <span className="explanation">
+                                            <RefText text={question.explanation} />
+                                        </span>
+                                    </p>
+                                    {!right && !topicId && <RelatedLinks module={module} ids={question.relatedIds} />}
+                                </div>
+                                {!right && (
+                                    <Tag name="TryAgainButton">
+                                        <button type="button" className="button" onClick={onRetry}>
+                                            Try again
+                                            <span className="visually-hidden"> question {number}</span>
+                                        </button>
+                                    </Tag>
+                                )}
+                            </div>
+                        </Tag>
+                    )}
+                    <div className="quiz-discuss">
+                        <DiscussWithClaude
+                            kind="question"
+                            subject={`Question ${number}`}
+                            modes={checked ? DISCUSS_MODES : UNSCORED_QUESTION_MODES}
+                            build={buildPrompt}
+                        />
+                    </div>
+                </fieldset>
+            </li>
+        </Tag>
     );
 }

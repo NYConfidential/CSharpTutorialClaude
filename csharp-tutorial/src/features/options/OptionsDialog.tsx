@@ -1,4 +1,5 @@
 import { Dialog } from "../../components/Dialog";
+import { Tag } from "../../components/Tag";
 import { SAMPLE_ID, stopIfSpeaking } from "../narration/speech";
 import { FontDefaultsButtons, FontSettingsPanel, type OptionsTab } from "./FontSettingsPanel";
 import { useEffect, useState } from "react";
@@ -19,14 +20,16 @@ export function OptionsDialog({ open, onClose }: OptionsDialogProps) {
     }, [open]);
 
     return (
-        <Dialog
-            open={open}
-            title="Options"
-            onClose={onClose}
-            floating
-            footer={<FontDefaultsButtons tab={active} onClose={onClose} />}
-        >
-            <FontSettingsPanel active={active} onActiveChange={setActive} />
-        </Dialog>
+        <Tag name="OptionsDialog">
+            <Dialog
+                open={open}
+                title="Options"
+                onClose={onClose}
+                floating
+                footer={<FontDefaultsButtons tab={active} onClose={onClose} />}
+            >
+                <FontSettingsPanel active={active} onActiveChange={setActive} />
+            </Dialog>
+        </Tag>
     );
 }

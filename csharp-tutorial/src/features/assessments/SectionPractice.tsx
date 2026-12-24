@@ -1,5 +1,6 @@
 import "./assessments.css";
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
+import { Tag } from "../../components/Tag";
 import { type AssessmentKind, assessmentNodeId, type InterviewFile, type QuizFile } from "../../types/assessment";
 import { nodeSelected, practiceFromSet } from "../curriculum/curriculumSlice";
 import { levelLabel } from "../curriculum/levelLabels";
@@ -50,23 +51,28 @@ export function SectionPractice({ id }: { id: string }) {
         const target = about.find((q) => q.id === spot) ?? about[0];
 
         return (
-            <button
-                key={kind}
-                type="button"
-                className="part-button"
-                aria-haspopup="dialog"
-                aria-label={`${NAMES[kind]} on ${levelLabel(id)}, ${about.length} questions`}
-                onClick={() => {
-                    const panel = assessmentNodeId(topicId, kind);
-                    dispatch(practiceFromSet(whole ? null : id));
-                    dispatch(nodeSelected(whole ? panel : `${panel}/${target.id}`));
-                }}
-            >
-                {NAMES[kind]}
-                <span className="part-count">{about.length}</span>
-            </button>
+            <Tag key={kind} name={kind === "quizzes" ? "QuizButton" : "InterviewButton"}>
+                <button
+                    type="button"
+                    className="part-button"
+                    aria-haspopup="dialog"
+                    aria-label={`${NAMES[kind]} on ${levelLabel(id)}, ${about.length} questions`}
+                    onClick={() => {
+                        const panel = assessmentNodeId(topicId, kind);
+                        dispatch(practiceFromSet(whole ? null : id));
+                        dispatch(nodeSelected(whole ? panel : `${panel}/${target.id}`));
+                    }}
+                >
+                    {NAMES[kind]}
+                    <span className="part-count">{about.length}</span>
+                </button>
+            </Tag>
         );
     });
 
-    return buttons.length ? <div className="part-practice">{buttons}</div> : null;
+    return buttons.length ? (
+        <Tag name="SectionPractice">
+            <div className="part-practice">{buttons}</div>
+        </Tag>
+    ) : null;
 }

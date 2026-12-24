@@ -1,3 +1,4 @@
+import { Tag } from "../../components/Tag";
 import { type ReactNode, useEffect, useId, useRef } from "react";
 
 interface Props {
@@ -35,40 +36,52 @@ export function PracticePanel({ open, title, onClose, children, backTo, fromTop 
     }, [open, fromTop]);
 
     return (
-        <dialog
-            ref={ref}
-            className="practice-panel"
-            aria-labelledby={titleId}
-            onCancel={(event) => {
-                // A window inside this one, such as full-screen code, closes on its own.
-                if (event.target === event.currentTarget) {
-                    event.preventDefault();
-                    onClose();
-                }
-            }}
-            onClick={(event) => {
-                if (event.target === event.currentTarget) {
-                    onClose();
-                }
-            }}
-        >
-            <div className="practice-panel-inner">
-                <header className="practice-panel-header">
-                    <h3 id={titleId}>{title}</h3>
-                    <button type="button" className="practice-panel-close" onClick={onClose} aria-label="Close">
-                        ×
-                    </button>
-                </header>
-                <button type="button" className="panel-back" onClick={onClose}>
-                    ← Back to {backTo}
-                </button>
-                <div className="practice-panel-body">
-                    {children}
-                    <button type="button" className="panel-back panel-back-end" onClick={onClose}>
-                        ← Back to {backTo}
-                    </button>
+        <Tag name="PracticePanel">
+            <dialog
+                ref={ref}
+                className="practice-panel"
+                aria-labelledby={titleId}
+                onCancel={(event) => {
+                    // A window inside this one, such as full-screen code, closes on its own.
+                    if (event.target === event.currentTarget) {
+                        event.preventDefault();
+                        onClose();
+                    }
+                }}
+                onClick={(event) => {
+                    if (event.target === event.currentTarget) {
+                        onClose();
+                    }
+                }}
+            >
+                <div className="practice-panel-inner">
+                    <Tag name="Header">
+                        <header className="practice-panel-header">
+                            <h3 id={titleId}>{title}</h3>
+                            <Tag name="CloseButton">
+                                <button type="button" className="practice-panel-close" onClick={onClose} aria-label="Close">
+                                    ×
+                                </button>
+                            </Tag>
+                        </header>
+                    </Tag>
+                    <Tag name="BackButton">
+                        <button type="button" className="panel-back" onClick={onClose}>
+                            ← Back to {backTo}
+                        </button>
+                    </Tag>
+                    <Tag name="Body">
+                        <div className="practice-panel-body">
+                            {children}
+                            <Tag name="BottomBackButton">
+                                <button type="button" className="panel-back panel-back-end" onClick={onClose}>
+                                    ← Back to {backTo}
+                                </button>
+                            </Tag>
+                        </div>
+                    </Tag>
                 </div>
-            </div>
-        </dialog>
+            </dialog>
+        </Tag>
     );
 }

@@ -1,5 +1,6 @@
 import { useAppDispatch } from "../../app/hooks";
 import { breakable } from "../../components/breakable";
+import { Tag } from "../../components/Tag";
 import type { CurriculumLesson } from "../../types/curriculum";
 import { nodeSelected } from "../curriculum/curriculumSlice";
 import { LevelLabel } from "../curriculum/LevelLabel";
@@ -24,23 +25,27 @@ export function LessonOverview({ lesson, goal, onPick }: Props) {
     }
 
     return (
-        <div className="lesson-overview">
-            {goal && (
-                <p className="lesson-goal">
-                    <RefText text={goal} />
-                </p>
-            )}
-            <h3>Topics</h3>
-            <ul className="topic-list">
-                {lesson.topics.map((topic) => (
-                    <li key={topic.id}>
-                        <button type="button" className="topic-link" onClick={() => open(topic.id)}>
-                            <LevelLabel id={topic.id} />
-                            <span>{breakable(topic.title)}</span>
-                        </button>
-                    </li>
-                ))}
-            </ul>
-        </div>
+        <Tag name="LessonOverview">
+            <div className="lesson-overview">
+                {goal && (
+                    <p className="lesson-goal">
+                        <RefText text={goal} />
+                    </p>
+                )}
+                <h3>Topics</h3>
+                <ul className="topic-list">
+                    {lesson.topics.map((topic) => (
+                        <li key={topic.id}>
+                            <Tag name="TopicLink">
+                                <button type="button" className="topic-link" onClick={() => open(topic.id)}>
+                                    <LevelLabel id={topic.id} />
+                                    <span>{breakable(topic.title)}</span>
+                                </button>
+                            </Tag>
+                        </li>
+                    ))}
+                </ul>
+            </div>
+        </Tag>
     );
 }
