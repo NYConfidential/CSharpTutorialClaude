@@ -19,11 +19,10 @@ export function LevelLabel({ id, variant = "own", reveal = false }: Props) {
     const className = kind ? `level-label level-${kind}` : "level-label";
     const text = variant === "own" ? levelLabel(id) : path;
     const spelled = levelPathTitle(id);
-    const level = kind ? undefined : id.split(".").length;
 
     if (!reveal) {
         return (
-            <span className={className} data-level={level} title={`${path} — ${spelled}`}>
+            <span className={className} title={`${path} — ${spelled}`}>
                 {text}
             </span>
         );
@@ -33,7 +32,7 @@ export function LevelLabel({ id, variant = "own", reveal = false }: Props) {
         <button
             type="button"
             className={`${className} level-link`}
-            data-level={level}
+            data-level={kind ? undefined : id.split(".").length}
             aria-label={`${text}: show ${spelled} in the contents menu`}
             title={`${path} — ${spelled}. Show it in the contents menu.`}
             onClick={() => dispatch(menuRevealRequested(id))}
