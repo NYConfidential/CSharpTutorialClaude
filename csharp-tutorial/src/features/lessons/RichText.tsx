@@ -6,13 +6,13 @@
 import { toBlocks } from "./richTextBlocks";
 import type { ReactNode } from "react";
 
-/** Renders one run of prose, bold or not. */
-type Run = (text: string, bold: boolean) => ReactNode;
+/** Renders one run of prose, bold or not, out of its paragraph or list item. */
+type Run = (text: string, bold: boolean, block: string) => ReactNode;
 
 /** Splitting on the captured markers leaves the bold runs at the odd positions. */
 function inline(text: string, run: Run) {
     return text.split(/\*\*(.+?)\*\*/).map((part, i) => {
-        const content = run(part, i % 2 === 1);
+        const content = run(part, i % 2 === 1, text);
         return i % 2 === 0 ? <span key={i}>{content}</span> : <strong key={i}>{content}</strong>;
     });
 }

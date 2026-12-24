@@ -56,12 +56,20 @@ export function SubsectionView({ node, topicTypes, onPick }: Props) {
     const linked = new Set<TypeDeclaration>();
     const linkedMembers = new Set<string>();
 
+    // What a method named without its type is resolved by.
+    const context = {
+        titles: [promptContext.crumbs.at(-2), node.title].join("\n"),
+        code: [...node.codeExamples.map((example) => example.code), node.exercise.starterCode].join("\n"),
+        prose: [node.explanation, ...node.pitfalls, node.exercise.prompt].join("\n"),
+        declared: types.map((declaration) => declaration.type),
+    };
+
     /** A run of prose with type names and cross-references as links. */
-    function prose(text: string): ReactNode {
+    function prose(text: string, bold = false, block = text): ReactNode {
         const pieces: ReactNode[] = [];
         let end = 0;
 
-        for (const mention of typeMentions(text, topicTypes, linked, linkedMembers)) {
+        for (const mention of typeMentions(text, topicTypes, linked, linkedMembers, { ...context, bold, block })) {
             // What is written straight after a name, such as a comma or ".Count", stays on its line.
             const tail = /^[^\s*]{0,12}(?=\s|$)/.exec(text.slice(mention.end))?.[0] ?? "";
             const name = text.slice(mention.start, mention.end);
@@ -85,7 +93,7 @@ export function SubsectionView({ node, topicTypes, onPick }: Props) {
     }
 
     // Read in the order shown: the explanation, then the pitfalls, then the exercise.
-    const explanation = hasContent ? richText(node.explanation, (text) => prose(text)) : null;
+    const explanation = hasContent ? richText(node.explanation, prose) : null;
     const pitfalls = node.pitfalls.map((pitfall) => <li key={pitfall}>{prose(pitfall)}</li>);
     const exercise = node.exercise.prompt ? prose(node.exercise.prompt) : null;
 
