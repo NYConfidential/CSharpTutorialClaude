@@ -166,10 +166,10 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
                         )}
                         {reading.length > 0 && (
                             <>
-                                <button type="button" className="button" onClick={collapseReading}>
+                                <button type="button" className="button primary" onClick={collapseReading}>
                                     Collapse
                                 </button>
-                                <button type="button" className="button" onClick={goToHeader}>
+                                <button type="button" className="button primary" onClick={goToHeader}>
                                     <span aria-hidden="true">↑</span> Type definitions
                                 </button>
                             </>
