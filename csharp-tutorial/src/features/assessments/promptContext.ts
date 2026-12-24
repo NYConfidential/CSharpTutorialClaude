@@ -6,7 +6,7 @@ import { findNode } from "../lessons/lessonsSlice";
 
 /**
  * The level path and titles for a "Discuss with Claude" prompt about a question on a module's Quizzes or Interview
- * Questions page, e.g. "M13 Q" and ["Module 13: Generics", "Quizzes: Quiz 2: …", "Covers L2: …"], or about one of a
+ * Questions page, e.g. "M13.Q" and ["M13: Generics", "Quizzes: Quiz 2: …", "Covers M13.L2: …"], or about one of a
  * topic's own questions, whose path and trail name the topic.
  */
 export function assessmentPromptContext(
@@ -27,8 +27,8 @@ export function assessmentPromptContext(
     return {
         path: levelPath(`${topicId ?? module.id}.${kind}`),
         trail: [
-            `Module ${module.id}: ${module.title}`,
-            ...(topicId ? [`Topic ${topicId}: ${topicTitle ?? ""}`] : []),
+            `${levelPath(module.id)}: ${module.title}`,
+            ...(topicId ? [`${levelPath(topicId)}: ${topicTitle ?? ""}`] : []),
             `${ASSESSMENT_NAMES[kind]}${page ? `: ${page}` : ""}`,
             ...covers,
         ],

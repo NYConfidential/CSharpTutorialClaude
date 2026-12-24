@@ -45,17 +45,17 @@ export function levelLabel(id: string): string {
     return `${LEVEL_PREFIXES[last]}${all[last]}`;
 }
 
-/** The full path, e.g. "13.5.2.1.1" → "M13 L5 T2 S1 Ss1". */
+/** The full path, e.g. "13.5.2.1.1" → "M13.L5.T2.S1.Ss1". */
 export function levelPath(id: string): string {
     const kind = assessmentKindOf(id);
 
     if (kind) {
-        return `${levelPath(id.slice(0, id.lastIndexOf(".")))} ${ASSESSMENT_PREFIXES[kind]}`;
+        return `${levelPath(id.slice(0, id.lastIndexOf(".")))}.${ASSESSMENT_PREFIXES[kind]}`;
     }
 
     return parts(id)
         .map((part, i) => `${LEVEL_PREFIXES[i]}${part}`)
-        .join(" ");
+        .join(".");
 }
 
 /** Hover text that spells the path out, e.g. "Module 13 › Lesson 5 › Topic 2". */
