@@ -5,7 +5,7 @@ import { buildDeclarationPrompt } from "../discuss/prompts";
 import { usePromptContext } from "../discuss/usePromptContext";
 import { CodePanel } from "./CodePanel";
 import { comeBack, forgetVisit, onTypeVisit, topicTypes, typeAnchorId, typeLabel, type TypeVisit } from "./topicTypes";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 /**
  * The types a topic is about to use, listed at the top of its page. The area and each type in it start closed, and a
@@ -19,6 +19,9 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
     const [openTypes, setOpenTypes] = useState<ReadonlySet<string>>(new Set());
     const types = useMemo(() => topicTypes(topic), [topic]);
     const listId = `${topic.id}-types`;
+    const sectionRef = useRef<HTMLElement>(null);
+    /** The open types now on screen, which the bar at the bottom is there for. */
+    const [onScreen, setOnScreen] = useState<ReadonlySet<string>>(new Set());
 
     useEffect(() => {
         onTypeVisit((next) => {
@@ -34,6 +37,33 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
 
     // A pick from the menu, or leaving the page, drops the way back.
     useEffect(() => forgetVisit, [navigationCount]);
+
+    useEffect(() => {
+        const open = areaOpen ? [...openTypes] : [];
+        const seen = new Set<string>();
+
+        const observer = new IntersectionObserver((entries) => {
+            for (const { target, isIntersecting } of entries) {
+                if (isIntersecting) {
+                    seen.add(target.id);
+                } else {
+                    seen.delete(target.id);
+                }
+            }
+
+            setOnScreen(new Set(seen));
+        });
+
+        for (const anchorId of open) {
+            const element = document.getElementById(anchorId);
+
+            if (element) {
+                observer.observe(element);
+            }
+        }
+
+        return () => observer.disconnect();
+    }, [areaOpen, openTypes]);
 
     if (types.length === 0) {
         return null;
@@ -51,20 +81,62 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
         });
     }
 
+    const anchorIds = types.map((declaration) => typeAnchorId(topic.id, declaration));
+    const allOpen = areaOpen && anchorIds.every((anchorId) => openTypes.has(anchorId));
+    // What is on screen is reported a moment late, so a type closed since then is left out here.
+    const reading = areaOpen ? [...onScreen].filter((anchorId) => openTypes.has(anchorId)) : [];
+
+    function toggleAll() {
+        setAreaOpen(true);
+        setOpenTypes(new Set(allOpen ? [] : anchorIds));
+    }
+
+    /** Closes the open type that fills most of the screen, and brings its header back if it was scrolled past. */
+    function collapseReading() {
+        const visibleHeight = (anchorId: string) => {
+            const box = document.getElementById(anchorId)?.getBoundingClientRect();
+            return box ? Math.min(box.bottom, window.innerHeight) - Math.max(box.top, 0) : 0;
+        };
+
+        const [first, ...others] = reading;
+
+        if (!first) {
+            return;
+        }
+
+        const anchorId = others.reduce((best, next) => (visibleHeight(next) > visibleHeight(best) ? next : best), first);
+        toggleType(anchorId);
+        window.requestAnimationFrame(() => {
+            const element = document.getElementById(anchorId);
+            element?.querySelector<HTMLElement>("button.code-label")?.focus({ preventScroll: true });
+            element?.scrollIntoView({ block: "nearest" });
+        });
+    }
+
+    function goToHeader() {
+        sectionRef.current?.scrollIntoView({ block: "start" });
+        sectionRef.current?.querySelector<HTMLElement>(".topic-types-toggle")?.focus({ preventScroll: true });
+    }
+
     return (
-        <section className="topic-types">
-            <button
-                type="button"
-                className="topic-types-toggle disclosure"
-                aria-expanded={areaOpen}
-                aria-controls={listId}
-                onClick={() => setAreaOpen((open) => !open)}
-            >
-                Type definitions
-            </button>
+        <section className="topic-types" ref={sectionRef}>
+            <div className="topic-types-head">
+                <button
+                    type="button"
+                    className="topic-types-toggle disclosure"
+                    aria-expanded={areaOpen}
+                    aria-controls={listId}
+                    onClick={() => setAreaOpen((open) => !open)}
+                >
+                    Type definitions
+                </button>
+                <button type="button" className="button topic-types-all" onClick={toggleAll}>
+                    {allOpen ? "Collapse all" : "Expand all"}
+                </button>
+            </div>
             <div id={listId} hidden={!areaOpen}>
-                {types.map((declaration) => {
-                    const anchorId = typeAnchorId(topic.id, declaration);
+                {types.map((declaration, index) => {
+                    const anchorId = anchorIds[index]!;
                     const visited = visit?.anchorId === anchorId;
 
                     return (
@@ -84,11 +156,25 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
                     );
                 })}
             </div>
-            {visit && (
-                <div className="topic-type-back-bar">
-                    <button type="button" className="button primary topic-type-back" onClick={comeBack}>
-                        <span aria-hidden="true">↩</span> Back to {levelLabel(visit.from)}
-                    </button>
+            {(visit || reading.length > 0) && (
+                <div className="topic-type-bar">
+                    <div className="topic-type-bar-row">
+                        {visit && (
+                            <button type="button" className="button primary" onClick={comeBack}>
+                                <span aria-hidden="true">↩</span> Back to {levelLabel(visit.from)}
+                            </button>
+                        )}
+                        {reading.length > 0 && (
+                            <>
+                                <button type="button" className="button" onClick={collapseReading}>
+                                    Collapse
+                                </button>
+                                <button type="button" className="button" onClick={goToHeader}>
+                                    <span aria-hidden="true">↑</span> Type definitions
+                                </button>
+                            </>
+                        )}
+                    </div>
                 </div>
             )}
         </section>
