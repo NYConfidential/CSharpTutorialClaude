@@ -69,11 +69,6 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
 
                     return (
                         <div key={anchorId} id={anchorId} className={`topic-type${visited ? " visited" : ""}`}>
-                            {visited && (
-                                <button type="button" className="button primary topic-type-back" onClick={comeBack}>
-                                    <span aria-hidden="true">↩</span> Back to {levelLabel(visit.from)}
-                                </button>
-                            )}
                             <CodePanel
                                 example={{ title: declaration.type, language: declaration.language, code: declaration.code }}
                                 label={typeLabel(declaration)}
@@ -89,6 +84,13 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
                     );
                 })}
             </div>
+            {visit && (
+                <div className="topic-type-back-bar">
+                    <button type="button" className="button primary topic-type-back" onClick={comeBack}>
+                        <span aria-hidden="true">↩</span> Back to {levelLabel(visit.from)}
+                    </button>
+                </div>
+            )}
         </section>
     );
 }
