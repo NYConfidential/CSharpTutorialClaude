@@ -1,4 +1,5 @@
 import { useAppDispatch } from "../../app/hooks";
+import { breakable } from "../../components/breakable";
 import type { CurriculumLesson } from "../../types/curriculum";
 import { nodeSelected } from "../curriculum/curriculumSlice";
 import { LevelLabel } from "../curriculum/LevelLabel";
@@ -12,7 +13,7 @@ interface Props {
     onPick: () => void;
 }
 
-/** A lesson's own page: its goal, the list of its topics, and a button that starts on the first. */
+/** A lesson's own page: its goal and the list of its topics. */
 export function LessonOverview({ lesson, goal, onPick }: Props) {
     const dispatch = useAppDispatch();
 
@@ -35,16 +36,11 @@ export function LessonOverview({ lesson, goal, onPick }: Props) {
                     <li key={topic.id}>
                         <button type="button" className="topic-link" onClick={() => open(topic.id)}>
                             <LevelLabel id={topic.id} />
-                            <span>{topic.title}</span>
+                            <span>{breakable(topic.title)}</span>
                         </button>
                     </li>
                 ))}
             </ul>
-            {lesson.topics.length > 0 && (
-                <button type="button" className="button primary lesson-start" onClick={() => open(lesson.topics[0].id)}>
-                    Start
-                </button>
-            )}
         </div>
     );
 }

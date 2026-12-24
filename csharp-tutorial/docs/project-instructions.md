@@ -154,7 +154,7 @@ module
 
 ##### Is
 
-One main idea, shown as a short overview page with the lesson goal, the list of its topics and a Start button.
+One main idea, shown as a short overview page with the lesson goal and the list of its topics.
 
 ##### Contains
 
