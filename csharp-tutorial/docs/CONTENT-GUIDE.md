@@ -4,12 +4,9 @@ The app holds several tutorials. `src/app/tutorials.json` lists them for the fro
 
 The rest of this guide describes the C# tutorial. The Claude tutorial follows it too, with these differences: facts come from Anthropic's documentation, quiz code and starter code are plain text unless they name a language, and output that Claude would write is marked as an example, since it varies. Every Claude module gives each topic its own quiz and interview questions (see below); its IDs start at 101, so scores saved for the old module quizzes don't attach to new ones.
 
-In the other tutorials every module has two interview-preparation pages, listed in the contents menu after its lessons:
+Every topic of every module, in all three tutorials, has its own quiz and interview questions (see "Per-topic quizzes and interview questions").
 
-- **Quizzes** (menu tag **Q**): 4 to 6 scored quizzes.
-- **Interview Questions** (menu tag **IQ**): at most 10 questions with model answers that stay hidden until the reader asks.
-
-Module 13 (`quizzes/module-13.json`, `interview/module-13.json`) is the reference example. Read it before you write a new module.
+The project's working rules are in `project-settings.json` (shown in Options > Instructions) and, as Markdown, in `project-instructions.md`. Change both together.
 
 ## Basic subsections
 
@@ -21,16 +18,16 @@ A lesson has an overview page, showing its `goal` (one plain sentence in the les
 
 ## Per-topic quizzes and interview questions
 
-A tutorial with `"topicPractice": true` in `tutorials.json` (React) gives each topic its own quiz and interview questions, instead of the module's two pages: buttons under the topic's title and cards at its end open it in a panel, and buttons under each section's and subsection's heading open it at that part. A single module can switch first, with `"topicPractice": true` on it in `curriculum.json`. The files, their wiring in `curriculum.json` and their fields are the ones described below, one `quizzes/module-NN.json` and one `interview/module-NN.json` per module, with these differences:
+Each topic has its own quiz and interview questions: the React tutorial is marked `"topicPractice": true` in `tutorials.json`, and every module of the C# and Claude tutorials is marked in its `curriculum.json`. Buttons under the topic's title and cards at its end open them in a panel, and buttons at the end of each subsection open it at that part. The files, their wiring in `curriculum.json` and their fields are the ones described below, one `quizzes/module-NN.json` and one `interview/module-NN.json` per module, with these rules:
 
 - Every quiz and every interview question has a `topicId` such as `"2.1.3"`.
 - Every topic of the module needs at least one quiz and one interview question, so add a module's file only when it covers all its topics.
 - One quiz per topic, with 2 questions for each subsection and at least 6 in all.
 - 5 interview questions per topic, at most 6, each with a short model answer (one or two short paragraphs).
-- The quick questions in a subsection's `quiz` array are not shown in this tutorial. When you write a module's topic quizzes, move the good ones that aren't already covered into them (with new IDs and `"kind": "single"`) and leave the arrays empty.
+- The quick questions in a subsection's `quiz` array are not shown in a module with per-topic practice. When you write a module's topic quizzes, move the good ones that aren't already covered into them (with new IDs and `"kind": "single"`) and leave the arrays empty.
 - Mix the kinds: `single` (shown as "Multiple choice"), `output` ("Predict the output") and `bug` ("Spot the bug": the faulty code in `code`, the options say what is wrong), with an occasional `multiple`.
-- The first entry of `relatedIds` is the subsection (or section) of the topic that the question tests. It is the label above the question, and it puts the "Quiz" and "Interview" buttons under that part of the page.
-- IDs keep the module's pattern (`1-quiz-3`, `1-quiz-3-q2`, `1-iq-12`), numbered through the file in topic order.
+- The first entry of `relatedIds` is the subsection (or section) of the topic that the question tests. It is the label above the question, and it puts the "Quiz" and "Interview" buttons at the end of that subsection.
+- IDs keep the module's pattern (`1-quiz-3`, `1-quiz-3-q2`, `1-iq-12`), numbered through the file in topic order. A module that moved from the old module-wide files starts its new numbers at 101 where the old ones must not be reused.
 - Copy `public/content/react/quizzes/module-01.json` and `interview/module-01.json`.
 - Check every `output` program by rendering it, and every `bug` by type-checking or running it.
 
@@ -40,7 +37,7 @@ The reader is a **senior software engineer** preparing for interviews. Write for
 
 - Skip beginner trivia ("what is a variable", "which keyword declares a class"). The lessons already cover the basics.
 - Favour depth and judgment: trade-offs, design decisions, performance and memory behaviour, failure modes, debugging scenarios, "what happens when…", and subtle predict-the-output programs.
-- Include version nuances where they matter (C# 12 to 14, .NET 8 to 10), for example new types that replace old patterns.
+- Include version nuances where they matter (C# 12 to 15, .NET 8 to 11), for example new types that replace old patterns.
 - Distractors must be plausible: the mistakes a competent developer actually makes, not obvious jokes.
 - Explanations say why the right answer is right **and** why the tempting wrong one is wrong, and add the practical takeaway ("so in code review…", "prefer… because…").
 - Model interview answers sound like a strong senior candidate speaking: concise and precise, with reasoning, caveats, and how they'd verify or measure. Two or three short paragraphs, not an essay.
@@ -91,16 +88,17 @@ A module without them shows the menu entries with a "soon" badge. The TypeScript
 }
 ```
 
-- 4 to 6 quizzes per module, each with 8 to 12 questions. Group quizzes by theme (usually one or two lessons each) and order them as the lessons are ordered.
+- One quiz per topic, with 2 questions for each subsection and at least 6 in all.
 - Question kinds:
     - `single`: one right option (radios). 4 options is the norm.
     - `multiple`: one or more right options (checkboxes). The reader must pick exactly the right set. Use it for "which of these are true", with 4 or 5 options and at least one wrong one.
     - `trueFalse`: `options` must be exactly `["True", "False"]`. Use it sparingly, for statements a senior might get wrong.
+    - `bug`: "spot the bug". The faulty code is in `code` and the options say what is wrong.
     - `output`: "what does this print?". `code` is required. Options are the exact output (use `\n` for line breaks); one option may be prose, such as "The order varies between runs" or "It throws …".
 - `code` (optional for the other kinds) is plain C# shown in a code box. Order it so it reads from top to bottom: `using` lines (when they aren't implicit), then type declarations, then `class Program` with its helper methods and an explicit `Main` that runs the steps. A snippet with no declarations can be plain statements. Keep top-level statements only where the question is about them. The same order applies to code in any language: declarations first, then the steps that run. Name another language in `language`, such as `"sql"` or `"json"`.
 - `correct` holds indices into `options`, counted from 0. Vary the position of the right answer.
-- `relatedIds` lists one or two lesson, topic, section or subsection IDs of the same module. Wrong answers show them as "Review" links.
-- Aim for a mix in each quiz: some `output` questions, one or two `multiple`, at most one or two `trueFalse`, and the rest `single` scenario questions.
+- `relatedIds` lists one or two section or subsection IDs of the same topic, the one the question tests first. Wrong answers show them as "Review" links.
+- Aim for a mix in each quiz: `output`, `bug` and `single` scenario questions, with an occasional `multiple` or `trueFalse`.
 
 ## Interview file (`InterviewFile`)
 
@@ -122,7 +120,7 @@ A module without them shows the menu entries with a "soon" badge. The TypeScript
 }
 ```
 
-- At most 10 questions per module (the validator fails on more). Aim for 8 to 10.
+- 5 questions per topic, at most 6 (the validator fails on more).
 - Ask questions that real interviewers ask at senior level: open-ended ("walk me through…", "how would you design…", "compare X and Y, when do you use each?", "our service does Z, how do you diagnose it?").
 - `answer`: the model answer. Separate paragraphs with a blank line (`\n\n`).
 - `keyPoints`: 3 to 6 short phrases, the checklist an interviewer listens for.
@@ -142,11 +140,19 @@ IDs are permanent: scores and self-ratings are saved by them in the reader's bro
 - Number from 1 in order. Never renumber or reuse an ID after it ships. To drop a question, delete it and leave the gap. To add one, give it the next unused number, even if it goes in the middle of the list.
 - Don't use dots in these IDs; dotted IDs are reserved for the lesson tree.
 
+## Lesson text and type definitions
+
+- Write explanations in short paragraphs, with `- ` lists (`1. ` for steps) and **bold** key terms.
+- Order code so it reads from top to bottom: declarations first, then the steps that run. In C# that is types, then `class Program` with its helpers and an explicit `Main`.
+- Refer to another place by its badge path (`M9`, `M9.L3`), never `9.3` or "lesson 9.3". The app links it.
+- A subsection lists the types it teaches or uses in `declarations`: `{ "type", "namespace"?, "language", "code"? }`. No namespace means compiler-generated code (outside C#, the namespace is the package or library file the type comes from). The page shows each topic's types once, in a "Type definitions" area at its top, and links type names in the text to them.
+- A library type's definition is kept once in the tutorial's `types.json`, keyed by namespace and name, and its `declarations` entries leave `code` out. Show up to about 40 members in full; group a bigger type by purpose and keep every method name. `Type.Member` in the text links to the member's line when the definition has it.
+
 ## Facts, sources and code
 
 - Facts come from Microsoft Learn and the .NET documentation, the C# language reference, or the dotnet/runtime repository (design docs and source). List every page you relied on in the file's `sources`, in the same form lessons use: `name`, `url`, `license` (`CC BY 4.0` for Microsoft Learn, `MIT` for dotnet/runtime).
-- The book in the project files (C# 14 and .NET 10, Packt) is a coverage and structure reference only. Don't copy or paraphrase its text, examples or questions. Write everything in your own words.
-- **Compile and run every program you show**, with the .NET 10 SDK, and paste the real output. A file-based app is the quickest way: save the snippet as `check.cs` and run `dotnet run check.cs`. Only use `output` questions whose output is deterministic. If threads are involved, make it deterministic (Join, await, a single thread) or don't ask for the output.
+- The C# book in the project files (C# 14 and .NET 10) is a coverage and structure reference only. Don't copy or paraphrase its text, examples or questions. Write everything in your own words.
+- **Compile and run every program you show**, with the .NET 10 SDK (.NET 11 for material that needs C# 15 or .NET 11), and paste the real output. A file-based app is the quickest way: save the snippet as `check.cs` and run `dotnet run check.cs`. Only use `output` questions whose output is deterministic. If threads are involved, make it deterministic (Join, await, a single thread) or don't ask for the output.
 - Comments in code: a comment that shows output (`// Output N: …`) goes at the end of the line that prints it. A comment that explains code goes on its own line **above** that code, at the same indent, never at the end of the line. Keep each comment to one short line that fits a phone. `npm run format:csharp` moves explanatory end-of-line comments above their line (scripts/move-comments.cs) before it runs CSharpier, and warns about any it cannot place; add `-- --report` to list what it moved and which output comments it recognised by their wording. The same rule holds in every language: in XML (`<!-- … -->`), shell (`# …`) and text boxes an explanatory comment goes above its line too, and `npm run validate:content` fails on one left at the end of a line. Options > Code > Output comments moves only output comments; it never moves an explanatory one.
 - Check claims about behaviour by running them too (for example which exception is thrown, or what a task's status ends up as), not just the printed examples.
 
@@ -167,10 +173,14 @@ npm run build
 - IDs follow the patterns above and are unique across all quiz and interview files
 - every question has a known `kind`, a prompt, at least two unique options, a valid non-empty `correct` (exactly one index except for `multiple`), and a non-empty explanation
 - `trueFalse` options are `["True", "False"]`, and `output` questions have `code`
-- interview questions have an answer, key points, a `followUps` array, at most 10 per module, and well-formed code
+- interview questions have an answer, key points, a `followUps` array, at most 6 per topic, and well-formed code
+- every topic of a module has a quiz and an interview question
+- every reference to a place in the tutorial is written as its badge path
 - every `relatedIds` entry exists in the module's lesson file
 - `sources` is non-empty
 
-It warns (without failing) when a module has fewer than 4 or more than 6 quizzes, or a quiz has fewer than 8 or more than 12 questions.
+It warns (without failing) when a quiz has fewer than 6 or more than 30 questions.
 
-When several modules are written in parallel, each change touches only that module's two new files and its own three lines in `curriculum.json`, so the branches merge cleanly.
+When several modules are written in parallel, each change touches only that module's own files and its own lines in `curriculum.json` (and, for a new library type, `types.json`), so the branches merge cleanly.
+
+End the commit message with a `History-Title:` line (see the app's README.md).
