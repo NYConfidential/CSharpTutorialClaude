@@ -134,9 +134,9 @@ const KIND_NAMES: Record<QuestionKind, string> = {
 };
 
 export interface PromptContext {
-    /** Level path, e.g. "M13 L5 T2 S1 Ss1". */
+    /** Level path, e.g. "M13.L5.T2.S1.Ss1". */
     path: string;
-    /** Titles from the module down, e.g. ["Module 13: Generics", "Lesson 13.5: Constraints", …]. */
+    /** Titles from the module down, e.g. ["M13: Generics", "M13.L5: Constraints", …]. */
     trail: string[];
     /** Address that brings the reader back to this item in the app. */
     returnUrl: string;
