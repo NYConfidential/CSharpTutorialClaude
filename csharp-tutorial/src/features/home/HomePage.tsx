@@ -1,6 +1,7 @@
 import "./home.css";
 import { TUTORIALS, tutorialUrl } from "../../app/tutorials";
 import { AppVersion } from "../../components/AppVersion";
+import { UpdateBar } from "../../components/UpdateBar";
 import { OptionsButton } from "../options/OptionsButton";
 import { useApplyFontSettings } from "../settings/useApplyFontSettings";
 
@@ -10,6 +11,7 @@ export function HomePage() {
 
     return (
         <div className="app">
+            <UpdateBar />
             <header className="app-header home-header">
                 <div className="app-brand">
                     <h1>Tutorials</h1>

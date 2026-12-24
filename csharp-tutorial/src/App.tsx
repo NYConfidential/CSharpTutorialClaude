@@ -3,6 +3,7 @@ import { useAppDispatch, useAppSelector } from "./app/hooks";
 import { tutorial, tutorialUrl } from "./app/tutorials";
 import { AppVersion } from "./components/AppVersion";
 import { StatusMessage } from "./components/StatusMessage";
+import { UpdateBar } from "./components/UpdateBar";
 import { AssessmentPage } from "./features/assessments/AssessmentPage";
 import { fetchCurriculum } from "./features/curriculum/curriculumSlice";
 import { CurriculumTree } from "./features/curriculum/CurriculumTree";
@@ -123,6 +124,7 @@ function App() {
 
     return (
         <div className="app">
+            <UpdateBar />
             <header className="app-header">
                 <button
                     type="button"

@@ -1,7 +1,20 @@
 /** How long a connection must have lasted for a drop to be answered by reconnecting straight away. */
 const SETTLED_MS = 60 * 1000;
 
-const MARKER = " (update pending)";
+let pending = false;
+const listeners = new Set<() => void>();
+
+/** For useSyncExternalStore: tells the listener when an update starts waiting. */
+export function subscribeToUpdate(listener: () => void): () => void {
+    listeners.add(listener);
+    return () => {
+        listeners.delete(listener);
+    };
+}
+
+export function updatePending(): boolean {
+    return pending;
+}
 
 /** Whether the site has been deployed again since this page loaded. False when that can't be told. */
 export async function newerVersionDeployed(): Promise<boolean> {
@@ -18,14 +31,13 @@ export async function newerVersionDeployed(): Promise<boolean> {
 }
 
 /**
- * Marks the tab's title once the site has been deployed again since this page loaded, so the reader knows that a
- * refresh shows the latest changes. It never reloads the page itself; the refresh loads the plain title again.
+ * Notes when the site has been deployed again since this page loaded, so that the update bar can offer a refresh. It
+ * never reloads the page itself.
  *
  * The deploy workflow sends a message over a WebSocket. Only a visible page holds a connection, since the free service
  * allows 20 at once; a hidden one closes it and looks for a new version when it's shown again. Nothing runs on a timer.
  */
 export function watchForUpdate(): void {
-    let pending = false;
     let connecting = false;
     let socket: WebSocket | undefined;
 
@@ -39,10 +51,10 @@ export function watchForUpdate(): void {
         if (pending) return;
 
         const newer = await newerVersionDeployed();
-        // Another check may have marked the title while this one was waiting.
+        // Another check may have found the update while this one was waiting.
         if (!pending && newer) {
             pending = true;
-            document.title += MARKER;
+            listeners.forEach((listener) => listener());
             disconnect();
         }
     };
@@ -56,7 +68,7 @@ export function watchForUpdate(): void {
             if (!response.ok) return;
 
             const { url } = (await response.json()) as { url: string };
-            // The page may have been hidden or marked while the address was on its way.
+            // The page may have been hidden, or the update found, while the address was on its way.
             if (pending || document.hidden) return;
 
             const opened = new WebSocket(url);
