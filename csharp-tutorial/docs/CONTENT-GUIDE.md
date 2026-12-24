@@ -146,7 +146,7 @@ IDs are permanent: scores and self-ratings are saved by them in the reader's bro
 - Order code so it reads from top to bottom: declarations first, then the steps that run. In C# that is types, then `class Program` with its helpers and an explicit `Main`.
 - Refer to another place by its badge path (`M9`, `M9.L3`), never `9.3` or "lesson 9.3". The app links it.
 - A subsection lists the types it teaches or uses in `declarations`: `{ "type", "namespace"?, "language", "code"? }`. No namespace means compiler-generated code (outside C#, the namespace is the package or library file the type comes from). The page shows each topic's types once, in a "Type definitions" area at its top, and links type names in the text to them.
-- A library type's definition is kept once in the tutorial's `types.json`, keyed by namespace and name, and its `declarations` entries leave `code` out. Show up to about 40 members in full; group a bigger type by purpose and keep every method name. `Type.Member` in the text links to the member's line when the definition has it.
+- A library type's definition is kept once in the tutorial's `types.json`, keyed by namespace and name, and its `declarations` entries leave `code` out. Show up to about 40 members in full; group a bigger type by purpose and keep every method name. `Type.Member` in the text links to the member's line when the definition has it. A method named on its own links too when the subsection makes its type clear.
 
 ## Facts, sources and code
 

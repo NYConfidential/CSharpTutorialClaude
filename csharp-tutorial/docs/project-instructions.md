@@ -64,6 +64,7 @@ For anything with a screen, check phone, tablet and desktop screenshots before c
 - The area and each type in it start closed.
 - A type named in the text is a bold link to its definition. The link opens the area and the type, scrolls to it and offers a "Back to Ss…" button.
 - A member named with its type, such as Enumerable.Repeat, links to its line in the definition.
+- A method named on its own, such as TryPop, links the same way when the code, titles or nearby text show which type it belongs to.
 - Show a type with up to about 40 members in full. Group a bigger one by purpose and keep every method name; don't cut it off with "other members".
 - Each definition has its own Discuss button.
 
