@@ -39,31 +39,33 @@ export function SubsectionView({ node, topicTypes, onPick }: Props) {
     const types = node.declarations ?? [];
 
     /** A type's name as a link to its declaration at the top of the page. */
-    function typeLink(declaration: TypeDeclaration, text: string, key: string | number) {
+    function typeLink(declaration: TypeDeclaration, text: string, key: string | number, member?: string) {
         return (
             <button
                 key={key}
                 type="button"
                 className="type-link"
-                onClick={(event) => visitType(declaration, node.id, event.currentTarget)}
+                onClick={(event) => visitType(declaration, node.id, event.currentTarget, member)}
             >
                 {text}
             </button>
         );
     }
 
-    // Each type is linked where this subsection first names it.
+    // Each type, and each member, is linked where this subsection first names it.
     const linked = new Set<TypeDeclaration>();
+    const linkedMembers = new Set<string>();
 
     /** A run of prose with type names and cross-references as links. */
     function prose(text: string): ReactNode {
         const pieces: ReactNode[] = [];
         let end = 0;
 
-        for (const mention of typeMentions(text, topicTypes, linked)) {
+        for (const mention of typeMentions(text, topicTypes, linked, linkedMembers)) {
             // What is written straight after a name, such as a comma or ".Count", stays on its line.
             const tail = /^[^\s*]{0,12}(?=\s|$)/.exec(text.slice(mention.end))?.[0] ?? "";
-            const link = typeLink(mention.declaration, text.slice(mention.start, mention.end), mention.start);
+            const name = text.slice(mention.start, mention.end);
+            const link = typeLink(mention.declaration, name, mention.start, mention.member);
             pieces.push(<RefText key={end} text={text.slice(end, mention.start)} />);
             pieces.push(
                 tail ? (

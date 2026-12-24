@@ -2,6 +2,7 @@ import { fetchJson, type LoadStatus } from "../../app/content";
 import type { RootState } from "../../app/store";
 import type { CurriculumModule } from "../../types/curriculum";
 import { type ContentNode, isSubsection, type ModuleContent } from "../../types/lesson";
+import { fetchDefinitions, fillDefinitions } from "./typeDefinitions";
 import { createAsyncThunk, createSlice } from "@reduxjs/toolkit";
 
 interface ModuleEntry {
@@ -23,7 +24,14 @@ type ModuleRef = Pick<CurriculumModule, "id" | "contentFile">;
 
 export const fetchModuleContent = createAsyncThunk(
     "lessons/fetchModule",
-    (module: ModuleRef) => fetchJson<ModuleContent>(module.contentFile ?? ""),
+    async (module: ModuleRef) => {
+        const [content, definitions] = await Promise.all([
+            fetchJson<ModuleContent>(module.contentFile ?? ""),
+            fetchDefinitions(),
+        ]);
+
+        return fillDefinitions(content, definitions);
+    },
     {
         condition: (module, { getState }) => {
             const entry = (getState() as RootState).lessons.byModuleId[module.id];

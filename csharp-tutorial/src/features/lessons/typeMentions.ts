@@ -4,12 +4,15 @@
  */
 
 import type { TypeDeclaration } from "../../types/lesson";
+import { findMember } from "./memberTargets";
 import { typeNamed } from "./topicTypes";
 
 export interface Mention {
     start: number;
     end: number;
     declaration: TypeDeclaration;
+    /** The member named after the type, as in "Enumerable.Repeat"; absent for a type's name alone. */
+    member?: string;
 }
 
 function escape(text: string): string {
@@ -59,8 +62,48 @@ function namesType(name: string, before: string, rest: string): boolean {
     return !/^[A-Z][a-z]+$/.test(name) || !(/(^|[.!?:]\s+|\n\s*(- |\d+\. )?|\*\*)$/.test(before) || /^ \d/.test(rest));
 }
 
+/** A generic type's arguments, to three levels deep. */
+const ARGUMENTS = "<(?:[^<>()]|<(?:[^<>()]|<[^<>]*>)*>)*>";
+
+/**
+ * The first mention in this text of each member named with its type, such as "Enumerable.Repeat<T>" or "string.Join",
+ * that isn't in seen yet. A member is linked only when a definition of that type on the page declares it.
+ */
+function memberMentions(text: string, names: string, declarations: TypeDeclaration[], seen: Set<string>): Mention[] {
+    const pattern = new RegExp(
+        `(?<![\\w$.])(?:(?:System|Microsoft)(?:\\.[A-Z]\\w*)*\\.)?(${names})((?:${ARGUMENTS})?)\\??` +
+            `\\.([A-Za-z_]\\w*)(?:${ARGUMENTS})?`,
+        "g",
+    );
+
+    const found: Mention[] = [];
+
+    for (const match of text.matchAll(pattern)) {
+        const [whole, name, typeArguments, member] = match;
+
+        const declaring = declarations.filter((d) => d.type.replace(/<.*>$/, "") === name && findMember(d.code, member));
+
+        // "Task<int>.Result" is the generic type's member, "Task.Result" the plain one's when both have it.
+        const declaration = declaring.find((d) => d.type.includes("<") === (typeArguments !== "")) ?? declaring.at(0);
+
+        const key = `${name}.${member}`;
+
+        if (declaration && !seen.has(key)) {
+            seen.add(key);
+            found.push({ start: match.index, end: match.index + whole.length, declaration, member });
+        }
+    }
+
+    return found;
+}
+
 /** The first mention in this text of each type that isn't in seen yet, in the order written; adds them to seen. */
-export function typeMentions(text: string, declarations: TypeDeclaration[], seen: Set<TypeDeclaration>): Mention[] {
+export function typeMentions(
+    text: string,
+    declarations: TypeDeclaration[],
+    seen: Set<TypeDeclaration>,
+    seenMembers: Set<string>,
+): Mention[] {
     const names = [...new Set(declarations.map((d) => d.type.replace(/<.*>$/, "")))];
 
     if (names.length === 0) {
@@ -68,21 +111,24 @@ export function typeMentions(text: string, declarations: TypeDeclaration[], seen
     }
 
     // Longest first, so "Intl.NumberFormat" isn't read as a shorter name.
-    const pattern = new RegExp(
-        `(?<![\\w$.])((?:(?:System|Microsoft)(?:\\.[A-Z]\\w*)*\\.)?)(${names
-            .sort((a, b) => b.length - a.length)
-            .map(escape)
-            .join("|")})(?![\\w$])`,
-        "g",
-    );
+    const either = names
+        .sort((a, b) => b.length - a.length)
+        .map(escape)
+        .join("|");
 
-    const found: Mention[] = [];
+    const pattern = new RegExp(`(?<![\\w$.])((?:(?:System|Microsoft)(?:\\.[A-Z]\\w*)*\\.)?)(${either})(?![\\w$])`, "g");
+
+    const members = memberMentions(text, either, declarations, seenMembers);
+    const found: Mention[] = [...members];
 
     for (const match of text.matchAll(pattern)) {
         const [whole, , name] = match;
         const nameEnd = match.index + whole.length;
 
-        if (!namesType(name, text.slice(0, match.index), text.slice(nameEnd))) {
+        if (
+            members.some((m) => match.index < m.end && nameEnd > m.start) ||
+            !namesType(name, text.slice(0, match.index), text.slice(nameEnd))
+        ) {
             continue;
         }
 
@@ -95,5 +141,5 @@ export function typeMentions(text: string, declarations: TypeDeclaration[], seen
         }
     }
 
-    return found;
+    return found.sort((a, b) => a.start - b.start);
 }

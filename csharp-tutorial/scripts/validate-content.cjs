@@ -28,6 +28,8 @@ const contentRoot = path.join(__dirname, "..", "public", "content");
 let contentDir = contentRoot;
 const LEVELS = ["module", "lesson", "topic", "section", "subsection"];
 
+/** Each tutorial's types.json, read once. */
+const definitions = {};
 const errors = [];
 const warnings = [];
 
@@ -92,8 +94,15 @@ function checkSubsection(file, node, quizIds) {
     if (node.declarations !== undefined) {
         const list = Array.isArray(node.declarations) ? node.declarations : [null];
 
-        if (list.some((d) => !d || !d.type || !d.code || !["csharp", "typescript"].includes(d.language))) {
-            errors.push(`${where}: declarations must each have a type, a language ("csharp" or "typescript") and code`);
+        const file_ = path.join(contentDir, "types.json");
+        definitions[file_] ??= fs.existsSync(file_) ? (readJson(file_) ?? {}) : {};
+        const written = (d) => d.code || definitions[file_][d.namespace ? `${d.namespace}.${d.type}` : d.type];
+
+        if (list.some((d) => !d || !d.type || !written(d) || !["csharp", "typescript"].includes(d.language))) {
+            errors.push(
+                `${where}: declarations must each have a type, a language ("csharp" or "typescript") and code, ` +
+                    `here or in types.json`,
+            );
         }
     }
 

@@ -42,6 +42,7 @@ export interface TypeDeclaration {
     /** The library type's namespace; absent for what the compiler generates. */
     namespace?: string;
     language: string;
+    /** A library type's is kept once, in the tutorial's types.json, and filled in when a module is loaded. */
     code: string;
 }
 

@@ -5,6 +5,7 @@
 
 import type { ContentNode, TypeDeclaration } from "../../types/lesson";
 import { openOverlay } from "../navigation/history";
+import { clearMember, showMember } from "./memberTargets";
 
 const OTHER_MEMBERS = "// … other members";
 const MORE_OVERLOADS = "// … more overloads";
@@ -196,8 +197,11 @@ function returnToLink({ link, offset }: TypeVisit) {
     });
 }
 
-/** Jumps to a type at the top of the page. The browser's Back returns to the link, as comeBack does. */
-export function visitType(declaration: TypeDeclaration, from: string, link: HTMLElement) {
+/**
+ * Jumps to a type at the top of the page, or to one of its members there. The browser's Back returns to the link, as
+ * comeBack does.
+ */
+export function visitType(declaration: TypeDeclaration, from: string, link: HTMLElement, member?: string) {
     const anchorId = typeAnchorId(topicIdOf(from), declaration);
     const target = document.getElementById(anchorId);
 
@@ -212,6 +216,7 @@ export function visitType(declaration: TypeDeclaration, from: string, link: HTML
         visit = null;
         step = null;
         listener(null);
+        clearMember();
 
         if (left) {
             returnToLink(left);
@@ -219,7 +224,13 @@ export function visitType(declaration: TypeDeclaration, from: string, link: HTML
     });
 
     listener(visit);
-    window.requestAnimationFrame(() => target.scrollIntoView({ block: "start" }));
+    window.requestAnimationFrame(() => {
+        if (member) {
+            showMember(target, member);
+        } else {
+            target.scrollIntoView({ block: "start" });
+        }
+    });
 }
 
 export function comeBack() {
