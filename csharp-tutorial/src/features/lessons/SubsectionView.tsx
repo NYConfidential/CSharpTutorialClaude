@@ -21,6 +21,7 @@ import { BackToTop } from "./BackToTop";
 import { CodePanel } from "./CodePanel";
 import { RichText } from "./RichText";
 import { SkipButton } from "./SkipButton";
+import { PREVIEW_TOPIC, PROSE_TYPES, visitType } from "./topicTypes";
 import { useHeaderHeight } from "./useHeaderHeight";
 
 interface Props {
@@ -35,6 +36,21 @@ export function SubsectionView({ node, onPick }: Props) {
     const practice = useHasTopicPractice(node.id);
     const promptContext = usePromptContext(node.id);
     const { ref, headerRef } = useHeaderHeight();
+
+    const shared = node.id.startsWith(`${PREVIEW_TOPIC}.`);
+
+    function typeLink(type: string, text: string, key?: number) {
+        return (
+            <button
+                key={key ?? type}
+                type="button"
+                className="type-link"
+                onClick={(event) => visitType(type, node.id, event.currentTarget)}
+            >
+                {text}
+            </button>
+        );
+    }
 
     return (
         <article className="subsection" id={node.id} ref={ref}>
@@ -68,26 +84,37 @@ export function SubsectionView({ node, onPick }: Props) {
 
             {hasContent ? (
                 <div className="explanation">
-                    <RichText text={node.explanation} />
+                    <RichText
+                        text={node.explanation}
+                        link={(bold, key) => (shared && PROSE_TYPES[bold] ? typeLink(PROSE_TYPES[bold], bold, key) : null)}
+                    />
                 </div>
             ) : (
                 <p className="muted">Content coming soon.</p>
             )}
 
-            {node.declarations?.map((declaration, i) => (
-                <CodePanel
-                    key={declaration.code}
-                    example={{ title: declaration.type, language: declaration.language, code: declaration.code }}
-                    label={
-                        declaration.namespace
-                            ? `Declaration in the ${declaration.namespace} namespace`
-                            : "Compiler-generated declaration"
-                    }
-                    anchorId={`${node.id}-declaration-${i + 1}`}
-                    discuss={(mode) => buildDeclarationPrompt(mode, promptContext.crumbs, declaration)}
-                    discussKind="declaration"
-                />
-            ))}
+            {shared && node.declarations && (
+                <p className="type-refs">
+                    <span>Types:</span>
+                    {node.declarations.map((declaration) => typeLink(declaration.type, declaration.type, undefined))}
+                </p>
+            )}
+
+            {!shared &&
+                node.declarations?.map((declaration, i) => (
+                    <CodePanel
+                        key={declaration.code}
+                        example={{ title: declaration.type, language: declaration.language, code: declaration.code }}
+                        label={
+                            declaration.namespace
+                                ? `Declaration in the ${declaration.namespace} namespace`
+                                : "Compiler-generated declaration"
+                        }
+                        anchorId={`${node.id}-declaration-${i + 1}`}
+                        discuss={(mode) => buildDeclarationPrompt(mode, promptContext.crumbs, declaration)}
+                        discussKind="declaration"
+                    />
+                ))}
 
             {node.codeExamples.map((example, i) => {
                 return (

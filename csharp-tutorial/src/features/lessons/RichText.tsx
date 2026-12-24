@@ -4,20 +4,29 @@
  */
 
 import { toBlocks } from "./richTextBlocks";
+import type { ReactNode } from "react";
 
 /** Splitting on the captured markers leaves the bold runs at the odd positions. */
-function inline(text: string) {
-    return text.split(/\*\*(.+?)\*\*/).map((part, i) => (i % 2 === 1 ? <strong key={i}>{part}</strong> : part));
+function inline(text: string, link?: Link) {
+    return text.split(/\*\*(.+?)\*\*/).map((part, i) => {
+        if (i % 2 === 0) {
+            return part;
+        }
+        return link?.(part, i) ?? <strong key={i}>{part}</strong>;
+    });
 }
 
-export function RichText({ text }: { text: string }) {
+/** Turns a bold run into a link; null leaves it bold. */
+type Link = (bold: string, key: number) => ReactNode;
+
+export function RichText({ text, link }: { text: string; link?: Link }) {
     return toBlocks(text).map(({ kind: Tag, lines }, i) =>
         Tag === "p" ? (
-            <p key={i}>{inline(lines.join("\n"))}</p>
+            <p key={i}>{inline(lines.join("\n"), link)}</p>
         ) : (
             <Tag key={i}>
                 {lines.map((line, j) => (
-                    <li key={j}>{inline(line)}</li>
+                    <li key={j}>{inline(line, link)}</li>
                 ))}
             </Tag>
         ),
