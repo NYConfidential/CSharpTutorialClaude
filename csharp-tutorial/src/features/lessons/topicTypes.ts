@@ -21,6 +21,23 @@ export function typeAnchorId(topicId: string, declaration: TypeDeclaration): str
     return `${topicId}-type-${typeKey(declaration).replace(/[^A-Za-z0-9]+/g, "-")}`;
 }
 
+/**
+ * A type's header: "System: int". One the compiler generates has no namespace, and says what it was generated from
+ * when its code does: "Compiler-generated: record Person".
+ */
+export function typeLabel({ namespace, type, language, code }: TypeDeclaration): string {
+    if (namespace) {
+        return `${namespace}: ${type}`;
+    }
+
+    if (language !== "csharp") {
+        return type;
+    }
+
+    const source = /Generated from: (record struct|record|class|struct|enum|delegate|interface) (\w+)/.exec(code);
+    return `Compiler-generated: ${source && source[2] === type ? `${source[1]} ` : ""}${type}`;
+}
+
 interface Member {
     text: string;
     more: boolean;
@@ -186,12 +203,6 @@ export function visitType(declaration: TypeDeclaration, from: string, link: HTML
 
     if (!target) {
         return;
-    }
-
-    const area = target.closest("details");
-
-    if (area) {
-        area.open = true;
     }
 
     visit = { anchorId, from, link, offset: link.getBoundingClientRect().top };

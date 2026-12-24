@@ -243,9 +243,13 @@ export function buildSubsectionPrompt(mode: CodeDiscussMode, crumbs: string[]): 
 
 /** Like a subsection's prompt, with the declared type named at the end, such as "type System.ValueTuple<T1, T2>". */
 export function buildDeclarationPrompt(mode: CodeDiscussMode, crumbs: string[], declaration: TypeDeclaration): BuiltPrompt {
-    const name = declaration.namespace
-        ? `type ${declaration.namespace}.${declaration.type}`
-        : `compiler-generated code for ${declaration.type}`;
+    const { namespace, type, language } = declaration;
+    let name = namespace ? `type ${namespace}.${type}` : `compiler-generated code for ${type}`;
+
+    // Outside C# the namespace is where the type comes from, such as a package, and nothing is compiler-generated.
+    if (language !== "csharp") {
+        name = namespace ? `type definition of ${type} in ${namespace}` : `type definition of ${type}`;
+    }
 
     return buildSubsectionPrompt(mode, [...crumbs, name]);
 }

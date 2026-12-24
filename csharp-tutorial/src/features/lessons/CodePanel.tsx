@@ -24,13 +24,15 @@ interface Props {
     showBox?: ShowBox;
     /** Text above the code, as an exercise's description is. */
     description?: string;
+    /** Makes the label a button that opens and closes the box, as a type definition's header is. */
+    collapse?: { open: boolean; contentId: string; onToggle: () => void };
 }
 
 /**
  * A code box. With a Show box, the caption holds the label, Show, Discuss and the full-screen button on one line, and
  * the title, the description and the code appear when it is ticked. Full screen holds them all either way.
  */
-export function CodePanel({ example: given, label, anchorId, discuss, discussKind, showBox, description }: Props) {
+export function CodePanel({ example: given, label, anchorId, discuss, discussKind, showBox, description, collapse }: Props) {
     const { example, html, guide } = useShownCode(given);
     const fullScreenButton = useAppSelector((state) => state.fontSettings.current.codeFullScreen);
     const [shown, setShown] = useShowBox(showBox, anchorId);
@@ -51,8 +53,21 @@ export function CodePanel({ example: given, label, anchorId, discuss, discussKin
     return (
         <figure className={`code-panel${showBox ? " code-toggle" : ""}`} id={anchorId}>
             <figcaption>
-                <span className="code-label">{label}</span>
-                {shown && example.title && <span className="code-title">{example.title}</span>}
+                {collapse ? (
+                    <button
+                        type="button"
+                        className="code-label disclosure"
+                        aria-expanded={collapse.open}
+                        aria-controls={collapse.contentId}
+                        onClick={collapse.onToggle}
+                    >
+                        {/* A long namespace wraps after a dot rather than inside a word. */}
+                        <span>{label.replaceAll(".", ".\u200B")}</span>
+                    </button>
+                ) : (
+                    <span className="code-label">{label}</span>
+                )}
+                {!collapse && shown && example.title && <span className="code-title">{example.title}</span>}
                 <span className="code-actions">
                     {showBox && (
                         <label className="code-show">
@@ -64,7 +79,13 @@ export function CodePanel({ example: given, label, anchorId, discuss, discussKin
                     {fullScreenButton && <FullScreenButton label={label} opener={opener} onClick={openFullScreen} />}
                 </span>
             </figcaption>
-            {shown && body}
+            {collapse ? (
+                <div id={collapse.contentId} hidden={!collapse.open}>
+                    {collapse.open && body}
+                </div>
+            ) : (
+                shown && body
+            )}
             {open && (
                 <CodeFullScreen
                     label={label}
