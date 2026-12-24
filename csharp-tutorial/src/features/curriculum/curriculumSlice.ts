@@ -38,7 +38,7 @@ export interface CurriculumState {
      * the path to the item and scrolls to it. Unlike a pick it isn't a new place, so it adds no history entry.
      */
     revealCount: number;
-    /** Goes up each time Back or Forward leaves the contents menu for a lesson on a phone, which hides the menu like a pick. */
+    /** Goes up each time Back, Forward or a cross-reference leaves the contents menu on a phone, which hides it. */
     menuLeftCount: number;
 }
 
@@ -192,6 +192,10 @@ const curriculumSlice = createSlice({
             state.activeNodeId = action.payload;
             state.revealCount += 1;
         },
+        /** The reader left for a page on a phone without picking it in the menu, which closes as for a pick. */
+        menuLeft(state) {
+            state.menuLeftCount += 1;
+        },
         /** The reader scrolled the lesson to this node. Unlike a pick, it doesn't scroll the lesson. */
         nodeInView(state, action: PayloadAction<string>) {
             state.activeNodeId = action.payload;
@@ -226,6 +230,7 @@ export const {
     quizOpened,
     locationRestored,
     menuRevealRequested,
+    menuLeft,
 } = curriculumSlice.actions;
 export default curriculumSlice.reducer;
 

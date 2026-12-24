@@ -3,6 +3,7 @@ import type { CurriculumLesson } from "../../types/curriculum";
 import { nodeSelected } from "../curriculum/curriculumSlice";
 import { LevelLabel } from "../curriculum/LevelLabel";
 import { leaveMenuStep } from "../navigation/history";
+import { RefText } from "../refs/RefText";
 
 interface Props {
     lesson: CurriculumLesson;
@@ -23,7 +24,11 @@ export function LessonOverview({ lesson, goal, onPick }: Props) {
 
     return (
         <div className="lesson-overview">
-            {goal && <p className="lesson-goal">{goal}</p>}
+            {goal && (
+                <p className="lesson-goal">
+                    <RefText text={goal} />
+                </p>
+            )}
             <h3>Topics</h3>
             <ul className="topic-list">
                 {lesson.topics.map((topic) => (

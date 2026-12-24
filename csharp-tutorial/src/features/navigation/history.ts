@@ -189,6 +189,92 @@ export function writeVisitData(key: string, value: unknown) {
     }
 }
 
+/** The link a cross-reference was followed from, kept with the place left so that coming back can show it again. */
+interface Spot {
+    /** ID of the element around the link, or "" for the whole content pane. */
+    holder: string;
+    /** Which of the holder's reference links it is. */
+    index: number;
+    /** Where the link was on the screen. */
+    top: number;
+}
+
+/**
+ * Follows a cross-reference: navigate goes to the place at `path`. The place left remembers the link, and the new one
+ * remembers what to call the way back.
+ */
+export function followReference(path: string, backLabel: string, link: HTMLElement, navigate: () => void) {
+    const holder = link.closest<HTMLElement>(".app-main [id]");
+    const links = [...(holder ?? document).querySelectorAll(".ref-link")];
+    const spot: Spot = { holder: holder?.id ?? "", index: links.indexOf(link), top: link.getBoundingClientRect().top };
+
+    saveNow();
+    writeVisitData("refSpot", spot);
+    const entry = currentEntry();
+
+    // A reference to the place last picked still needs a step of its own to come back from.
+    if (entry?.path === path) {
+        window.history.pushState({ ...entry }, "", window.location.href);
+    }
+
+    navigate();
+    writeVisitData("refBack", backLabel);
+}
+
+/** The nearest box around an element that scrolls on its own, or null when the whole page does. */
+function scrollerOf(element: HTMLElement): HTMLElement | null {
+    for (let box = element.parentElement; box && box !== document.body; box = box.parentElement) {
+        if (/auto|scroll/.test(getComputedStyle(box).overflowY) && box.scrollHeight > box.clientHeight) {
+            return box;
+        }
+    }
+
+    return null;
+}
+
+/**
+ * Back from a followed reference: puts the link where it was on the screen, once it is showing again. The saved scroll
+ * position alone would miss it when the page has changed height, or when the link is inside a panel. Returns a cleanup.
+ */
+export function returnToSpot(): (() => void) | undefined {
+    const spot = readVisitData<Spot | null>("refSpot");
+
+    if (!spot) {
+        return;
+    }
+
+    let frame = 0;
+    let tries = 0;
+
+    function align() {
+        const holder = spot!.holder ? document.getElementById(spot!.holder) : document;
+        const link = holder?.querySelectorAll<HTMLElement>(".ref-link")[spot!.index];
+
+        // The page or panel may still be loading; a second is plenty.
+        if (!link || link.getClientRects().length === 0 || tries < 2) {
+            if (++tries < 60) {
+                frame = window.requestAnimationFrame(align);
+            }
+            return;
+        }
+
+        const moved = link.getBoundingClientRect().top - spot!.top;
+        const box = scrollerOf(link);
+
+        if (box) {
+            box.scrollBy({ top: moved });
+        } else {
+            window.scrollBy({ top: moved });
+        }
+
+        link.focus({ preventScroll: true });
+        writeVisitData("refSpot", null);
+    }
+
+    frame = window.requestAnimationFrame(align);
+    return () => window.cancelAnimationFrame(frame);
+}
+
 /** A path inside a topic's Quiz or Interview Questions panel. */
 const PANEL_PATH = /\.(quizzes|interview)(\/|$)/;
 

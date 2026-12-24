@@ -7,6 +7,7 @@ import { buildInterviewPrompt, type DiscussMode, INTERVIEW_MODES } from "../disc
 import { CodePanel } from "../lessons/CodePanel";
 import { readVisitData, writeVisitData } from "../navigation/history";
 import { interviewRated, type InterviewRating } from "../progress/progressSlice";
+import { RefText } from "../refs/RefText";
 import { CoveredTag } from "./CoveredTag";
 import { assessmentPromptContext } from "./promptContext";
 import { isAbout } from "./related";
@@ -196,7 +197,13 @@ function InterviewCard({ module, topicId, question, number, open, onToggle, onRe
     const Part = topicId ? "h5" : "h4";
     const dispatch = useAppDispatch();
     const rating = useAppSelector((state) => state.progress.interviewRatings[question.id]);
-    const [openFollowUps, setOpenFollowUps] = useState<Record<number, boolean>>({});
+    // Kept with the visit, so coming back from a link in a follow-up's answer finds it open.
+    const followKey = `follow-ups:${question.id}`;
+    const [openFollowUps, setOpenFollowUps] = useState(() => readVisitData<Record<number, boolean>>(followKey) ?? {});
+
+    useEffect(() => {
+        writeVisitData(followKey, openFollowUps);
+    }, [followKey, openFollowUps]);
     const content = useAppSelector((state) => state.lessons.byModuleId[module.id]?.content ?? null);
     const answerId = `${question.id}-answer`;
     const revealRef = useRef<HTMLButtonElement>(null);
@@ -250,12 +257,16 @@ function InterviewCard({ module, topicId, question, number, open, onToggle, onRe
                 {open && (
                     <>
                         <Part>Model answer</Part>
-                        <p className="explanation">{question.answer}</p>
+                        <p className="explanation">
+                            <RefText text={question.answer} />
+                        </p>
                         {question.code && <CodePanel example={question.code} label="Example 1" />}
                         <Part>What the interviewer listens for</Part>
                         <ul className="key-points">
                             {question.keyPoints.map((point) => (
-                                <li key={point}>{point}</li>
+                                <li key={point}>
+                                    <RefText text={point} />
+                                </li>
                             ))}
                         </ul>
                         {question.followUps.length > 0 && (
@@ -278,7 +289,7 @@ function InterviewCard({ module, topicId, question, number, open, onToggle, onRe
                                                     {followOpen ? "Hide answer" : "Show answer"}
                                                 </button>
                                                 <p id={id} className="explanation follow-up-answer" hidden={!followOpen}>
-                                                    {followUp.answer}
+                                                    <RefText text={followUp.answer} />
                                                 </p>
                                             </li>
                                         );

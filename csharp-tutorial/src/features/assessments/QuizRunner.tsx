@@ -8,6 +8,7 @@ import { buildAssessmentQuestionPrompt, DISCUSS_MODES, type DiscussMode, UNSCORE
 import { CodePanel } from "../lessons/CodePanel";
 import { readVisitData, writeVisitData } from "../navigation/history";
 import { quizAttempted, type QuizScore } from "../progress/progressSlice";
+import { RefText } from "../refs/RefText";
 import { CoveredTag } from "./CoveredTag";
 import { assessmentPromptContext } from "./promptContext";
 import { isAbout } from "./related";
@@ -395,7 +396,9 @@ function QuestionView({
                         <div className="quiz-feedback-text">
                             <p>
                                 <strong>{right ? "Correct." : "Not quite."}</strong>{" "}
-                                <span className="explanation">{question.explanation}</span>
+                                <span className="explanation">
+                                    <RefText text={question.explanation} />
+                                </span>
                             </p>
                             {!right && !topicId && <RelatedLinks module={module} ids={question.relatedIds} />}
                         </div>

@@ -2,6 +2,7 @@ import { useAppSelector } from "../../app/hooks";
 import type { CodeExample } from "../../types/lesson";
 import { DiscussWithClaude } from "../discuss/DiscussWithClaude";
 import { type BuiltPrompt, CODE_MODES, type CodeDiscussMode, SUBSECTION_MODES } from "../discuss/prompts";
+import { RefText } from "../refs/RefText";
 import { CodeFullScreen } from "./CodeFullScreen";
 import { FullScreenButton } from "./FullScreenButton";
 import { useCommentsFit } from "./useCommentsFit";
@@ -45,7 +46,11 @@ export function CodePanel({ example: given, label, anchorId, discuss, discussKin
     // An exercise may have no starter code, only its description.
     const body = (
         <>
-            {description && <p className="code-description">{description}</p>}
+            {description && (
+                <p className="code-description">
+                    <RefText text={description} />
+                </p>
+            )}
             {example.code && <CodeBody example={example} html={html} guide={guide} />}
         </>
     );

@@ -3,6 +3,7 @@ import type { QuizQuestion } from "../../types/lesson";
 import { deepLinkUrl, quizAnchorId } from "../discuss/deepLinks";
 import { DiscussWithClaude } from "../discuss/DiscussWithClaude";
 import { buildQuestionPrompt } from "../discuss/prompts";
+import { RefText } from "../refs/RefText";
 import { answerCleared, answerSelected } from "./quizSlice";
 
 interface Props {
@@ -58,7 +59,8 @@ export function Quiz({ questions, promptContext }: Props) {
                         {answered && (
                             <div className={`quiz-feedback ${correct ? "correct" : "incorrect"}`} role="status">
                                 <p className="quiz-feedback-text">
-                                    <strong>{correct ? "Correct." : "Not quite."}</strong> {q.explanation}
+                                    <strong>{correct ? "Correct." : "Not quite."}</strong>{" "}
+                                    {q.explanation && <RefText text={q.explanation} />}
                                 </p>
                                 <button type="button" className="button" onClick={() => dispatch(answerCleared(q.id))}>
                                     Try again

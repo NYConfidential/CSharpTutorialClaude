@@ -12,6 +12,7 @@ import { LessonPage } from "./features/lessons/LessonPage";
 import { menuClosed } from "./features/navigation/history";
 import { useNavigationHistory } from "./features/navigation/useNavigationHistory";
 import { OptionsDialog } from "./features/options/OptionsDialog";
+import { RefBack } from "./features/refs/RefBack";
 import { useApplyFontSettings } from "./features/settings/useApplyFontSettings";
 import type { CSSProperties } from "react";
 import { useEffect, useState } from "react";
@@ -137,6 +138,7 @@ function App() {
                 {sidebarOpen && <Splitter width={sidebarWidth} onResize={setSidebarWidth} controls="app-sidebar" />}
                 <main className="app-main">{showingAssessment ? <AssessmentPage /> : <LessonPage onPick={onPick} />}</main>
             </div>
+            <RefBack />
         </div>
     );
 }

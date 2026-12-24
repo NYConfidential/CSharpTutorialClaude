@@ -3,6 +3,7 @@
  * lines starting with "1. " a numbered one, and **text** is bold. Everything else is shown as written.
  */
 
+import { RefText } from "../refs/RefText";
 import { toBlocks } from "./richTextBlocks";
 import type { ReactNode } from "react";
 
@@ -10,9 +11,15 @@ import type { ReactNode } from "react";
 function inline(text: string, link?: Link) {
     return text.split(/\*\*(.+?)\*\*/).map((part, i) => {
         if (i % 2 === 0) {
-            return part;
+            return <RefText key={i} text={part} />;
         }
-        return link?.(part, i) ?? <strong key={i}>{part}</strong>;
+        return (
+            link?.(part, i) ?? (
+                <strong key={i}>
+                    <RefText text={part} />
+                </strong>
+            )
+        );
     });
 }
 

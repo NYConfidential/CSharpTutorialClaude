@@ -11,6 +11,7 @@ import { usePromptContext } from "../discuss/usePromptContext";
 import { ListenButton } from "../narration/ListenButton";
 import { canSpeak } from "../narration/speech";
 import { Quiz } from "../quiz/Quiz";
+import { RefText } from "../refs/RefText";
 import { BackToTop } from "./BackToTop";
 import { CodePanel } from "./CodePanel";
 import { RichText } from "./RichText";
@@ -116,7 +117,9 @@ export function SubsectionView({ node, onPick }: Props) {
                     <h5>Pitfalls</h5>
                     <ul>
                         {node.pitfalls.map((pitfall) => (
-                            <li key={pitfall}>{pitfall}</li>
+                            <li key={pitfall}>
+                                <RefText text={pitfall} />
+                            </li>
                         ))}
                     </ul>
                 </section>
