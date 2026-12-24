@@ -32,6 +32,7 @@ export function LevelLabel({ id, variant = "own", reveal = false }: Props) {
         <button
             type="button"
             className={`${className} level-link`}
+            data-level={kind ? undefined : id.split(".").length}
             aria-label={`${text}: show ${spelled} in the contents menu`}
             title={`${path} — ${spelled}. Show it in the contents menu.`}
             onClick={() => dispatch(menuRevealRequested(id))}

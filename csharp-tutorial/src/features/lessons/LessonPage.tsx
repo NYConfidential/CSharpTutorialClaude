@@ -37,8 +37,8 @@ function NodeView({ node, types, onPick }: NodeProps) {
 
     return (
         <section className={`node node-${node.level}`} id={node.id}>
-            <h3>
-                <LevelLabel id={node.id} reveal /> {breakable(node.title)}
+            <h3 className="level-head">
+                <LevelLabel id={node.id} reveal /> <span>{breakable(node.title)}</span>
             </h3>
             {node.children.map((child) => (
                 <NodeView key={child.id} node={child} types={types} onPick={onPick} />
@@ -118,16 +118,16 @@ export function LessonPage({ onPick }: { onPick: () => void }) {
 
     const title = (
         <>
-            <p className="breadcrumb crumb-module">
-                <LevelLabel id={module.id} reveal /> {breakable(module.title)}
+            <p className="breadcrumb level-head">
+                <LevelLabel id={module.id} reveal /> <span>{breakable(module.title)}</span>
             </p>
             {topic && (
-                <p className="breadcrumb crumb-lesson">
-                    <LevelLabel id={lesson.id} reveal /> {breakable(lesson.title)}
+                <p className="breadcrumb level-head">
+                    <LevelLabel id={lesson.id} reveal /> <span>{breakable(lesson.title)}</span>
                 </p>
             )}
-            <h2>
-                <LevelLabel id={id} reveal /> {breakable(selected.title)}
+            <h2 className="level-head">
+                <LevelLabel id={id} reveal /> <span>{breakable(selected.title)}</span>
             </h2>
         </>
     );
