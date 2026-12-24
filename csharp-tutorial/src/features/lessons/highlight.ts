@@ -69,8 +69,8 @@ export function splitLines(html: string): string[] {
 
 /**
  * One line of code in a .code-line span that carries its indent, in characters, so that App.css can start each piece
- * of a wrapped line a little to the right of the line's own indent. A <wbr> after each ".", "(" and "," lets a long
- * line wrap there, between names, rather than in the middle of one; it adds nothing to the text that is copied. The
+ * of a wrapped line a little to the right of the line's own indent. A <wbr> after each ".", "(", "," and a generic
+ * type's "<" lets a long line wrap there, between names, rather than in the middle of one; it adds nothing to the text that is copied. The
  * line break is in a .code-eol span, which App.css hides where each line is a block of its own, except on a blank line,
  * so a copy has the code's blank lines and no others.
  *
@@ -82,16 +82,25 @@ function codeLine(html: string, lineBreak: boolean, wide: boolean): string {
     const indent = /^ */.exec(stripTags(html))![0].length;
 
     // The text of a string is the program's own, so it gets no extra break points; a {…} inside an interpolated one does.
-    const strings: boolean[] = [];
+    const spans: string[] = [];
 
     const breakable = html.replace(/(<[^>]*>)|([^<]+)/g, (_, tag: string | undefined, text: string | undefined) => {
         if (tag?.startsWith("</")) {
-            strings.pop();
+            spans.pop();
         } else if (tag) {
-            strings.push(tag.includes("hljs-string"));
+            spans.push(/hljs-(string|tag|subst)/.exec(tag)?.[1] ?? "");
         }
 
-        return tag ?? (strings.at(-1) ? text! : text!.replace(/([.(,]|=(?=\{))(?=[^\s\d.(),;])/g, "$1<wbr>"));
+        if (tag) {
+            return tag;
+        }
+        if (spans.at(-1) === "string") {
+            return text!;
+        }
+
+        const wrapped = text!.replace(/([.(,]|=(?=\{))(?=[^\s\d.(),;])/g, "$1<wbr>");
+        // Between a generic type and its arguments, as in ISpanParsable<BigInteger>, but not inside a markup tag.
+        return spans.includes("tag") ? wrapped : wrapped.replace(/(?<=\w|^)&lt;(?=\w|$)/g, "&lt;<wbr>");
     });
 
     const wrappable = breakable
