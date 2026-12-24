@@ -4,14 +4,13 @@
 
 ### Discuss first
 
-- When I ask a question or raise an idea, answer it and restate it in one line. Then ask me "Implement or discuss further?" before starting any work, on a decision card with those two options. Start implementing only after I choose Implement or say so in words. Act at once on clear commands.
-- After I choose Implement, ask a second question on a decision card with two options: "Deploy right away" or "Ask before deploying". With "Deploy right away", that task's work may be pushed to dev without asking again. With "Ask before deploying", ask me before every push.
+- When I ask a question or raise an idea or suggestion, answer it and restate it in one line. Before any work, ask on a decision card with three options: "Implement", "Implement and deploy" and "Discuss further". Start only after I choose Implement or Implement and deploy, or say so in words. Act at once on clear commands.
+- After "Implement", ask a second card with two options: "Deploy" or "Discuss further". After any "Discuss further", once we have talked it through, show the three-option card again.
 
 ### Git
 
-- If the project uses a dev branch: before every push to it, ask me for confirmation and push only after I say yes, unless I chose "Deploy right away" for that task. Each approval covers one push only.
-- Show the push question under the end of the message that goes with it, not as a separate post.
-- When asking to push a change that has a screen, attach brief phone, tablet and desktop screenshots of it to the question.
+- Dev branch: "Implement and deploy" or "Deploy" lets the threads push that task's work to dev without asking again. Otherwise ask me before every push; each approval covers one push only.
+- When asking to push a change that has a screen, attach brief phone, tablet and desktop screenshots.
 - Never push to master or main, and never force push.
 
 ### Models
@@ -108,7 +107,7 @@ For anything with a screen, check phone, tablet and desktop screenshots before c
 
 ### Purpose
 
-How to build the contents menu of any tutorial, whatever its subject and whatever it is built with. The menu is a tree of the whole tutorial: it shows where the reader is and takes them anywhere in one pick.
+How to build the contents menu of any tutorial, whatever its subject (any language, framework or tool) and whatever it is built with. The menu is a tree of the whole tutorial: it shows where the reader is and takes them anywhere in one pick.
 
 ### Levels
 
@@ -269,7 +268,7 @@ Opens the topic's page at the subsection's heading.
 - The five labels are exactly M, L, T, S and Ss, always written this way. Ss is camel case: capital S, lowercase s. Never SS or ss.
 - Each item's ID is its parent's ID, a dot, and its position among its siblings, counted from 1. Module 2 is 2, its first lesson is 2.1, and so on down to 2.1.3.1.2.
 - Numbers start again at 1 under each parent.
-- In front of its title each item shows a small badge with its level's prefix and its own number only: M2, L1, T3, S1, Ss2.
+- In front of its title each item shows a small badge with its level's label and its own number only: M2, L1, T3, S1, Ss2.
 - The badge's hover text gives the full path, with the labels separated by dots: M2.L1.T3.S1.Ss2, and the same in words.
 - Wherever a full path is shown to the reader, write it this way, never as bare numbers or with spaces. The number-only ID (2.1.3.1.2) is for stored data, links and saved progress.
 - Once published, an ID is permanent, because links and saved progress depend on it. Add new items at the end of their parent, and don't renumber the others.
@@ -359,12 +358,14 @@ Every heading on a page has the same badge as its menu item. Tapping it shows th
 
 ### Wide screens
 
+- These rules are for web or app tutorials.
 - The menu sits to the left of the page and scrolls separately. Expand all and Collapse all stay visible at its top and bottom.
 - The reader can drag the menu's edge to resize it, up to half the window, and hide or show it with a button in the header. Both choices are remembered.
 - Picking an item leaves the menu open.
 
 ### Phones
 
+- These rules are for web or app tutorials.
 - The menu is above the page at full width, and the two scroll together. It is open when the tutorial starts.
 - Picking a lesson or anything below it hides the menu and shows the picked place. Picking a module only opens or closes it.
 - Back returns to the menu, opened to the place the reader had reached by scrolling, with that row highlighted and in view.
