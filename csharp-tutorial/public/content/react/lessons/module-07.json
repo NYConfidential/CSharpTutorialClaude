@@ -432,6 +432,14 @@
                                     "title": "Sharing State Through Context",
                                     "parentId": "7.1.3.1",
                                     "explanation": "**Compound components** are parts that work together, such as Tabs, Tab and Panel.\n\nThe parent owns the state and the parts read it from **context**, so callers arrange the markup freely, add wrappers and styles, and never thread props through.\n\nCompare this with a tabs={[...]} configuration prop, which is compact but forces every layout variation to become another option.\n\nCreate the context with a null default and write a hook that throws when the value is missing. That turns \"used outside <Tabs>\" from a silent no-op into an immediate, named error, and removes null from the type for consumers.\n\nIn React 19 you render <TabsContext value={...}> directly as the provider and can read it with use(TabsContext), which, unlike **useContext**, may be called conditionally.\n\nContext has a performance rule worth knowing: every consumer re-renders when the value changes by Object.is, and an inline object is new on each parent render.\n\nFor tabs this is irrelevant. For a compound data grid it is not: split state and actions into two contexts, or memoize the value.\n\nThe React Compiler memoizes such objects automatically when the component follows the rules.\n\nProduction versions need more than the example:\n\n- Support both controlled (value and onValueChange) and uncontrolled (defaultValue) use.\n- Generate ids with useId so that two instances on a page do not collide.\n- Real tabs also need role=\"tablist\", role=\"tab\" and role=\"tabpanel\", aria-selected and aria-controls.\n- They need arrow key navigation and roving focus, as described in the ARIA Authoring Practices.\n\nButtons with aria-pressed are a toggle group, not tabs.\n\nDecide what happens to hidden panels. Returning null unmounts them and loses their state; React 19.2's <Activity mode=\"hidden\"> keeps state while cleaning up Effects.\n\nCompound components also cannot easily guarantee which children appear, so treat required parts as documentation plus a development check.",
+                                    "declarations": [
+                                        {
+                                            "type": "useContext",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function useContext<T>(context: Context<T>): T;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Tabs that share state through context",
@@ -560,6 +568,20 @@
                                     "title": "Typing the as Prop",
                                     "parentId": "7.1.3.2",
                                     "explanation": "Typing as as plain ElementType compiles, but it forgets what the chosen element accepts: either href is rejected on an anchor or nearly anything is allowed.\n\nTo keep checking, make the element a **type parameter**, E extends ElementType, and add **ComponentPropsWithRef<E>** to the component's own props.\n\nTypeScript then infers E from as and checks the remaining attributes against that element.\n\nEach piece has a purpose:\n\n- The default, E = \"div\", types the component when as is omitted.\n- Omit<..., keyof Own<E>> removes element props that share a name with yours, so they replace rather than intersect. Without it, a color or size prop can become an impossible type.\n- In React 19 ref is an ordinary prop of function components, so ComponentPropsWithRef includes a correctly typed ref and forwardRef is unnecessary.\n\nInside the component the generic is too complex for TypeScript to verify, so widening Tag to ElementType before rendering is the normal, contained loosening. The public signature is what protects callers.\n\nThe costs are significant:\n\n- Instantiating the props of every intrinsic element is expensive, so many polymorphic usages noticeably slow the editor and type check.\n- Errors can run to dozens of lines.\n- Passing a generic component as as loses its type parameter.\n- Omit also collapses union props, so a custom component with discriminated props loses that discrimination.\n- Wrapping the polymorphic component in memo usually destroys the inference and requires asserting the type back.\n\nSo measure the need.\n\nIn a design system used by many teams, one well tested polymorphic Box or Text may be justified, with type tests using @ts-expect-error to keep it honest. In application code, two plain components or a render prop are cheaper to write, read and compile.",
+                                    "declarations": [
+                                        {
+                                            "type": "ElementType",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "type ElementType<\n    P = any,\n    Tag extends keyof JSX.IntrinsicElements =\n        keyof JSX.IntrinsicElements,\n> =\n    | {\n          [K in Tag]: P extends JSX.IntrinsicElements[K] ? K : never;\n      }[Tag]\n    | ComponentType<P>;"
+                                        },
+                                        {
+                                            "type": "ComponentPropsWithRef<T>",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "type ComponentPropsWithRef<T extends ElementType> =\n    T extends JSXElementConstructor<infer Props>\n        ? T extends abstract new (args: any) => any\n            ? PropsWithoutRef<Props> &\n                  RefAttributes<InstanceType<T>>\n            : Props\n        : ComponentProps<T>;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A polymorphic component with checked props",
@@ -691,6 +713,26 @@
                                     "title": "Mapped Types",
                                     "parentId": "7.1.4.1",
                                     "explanation": "A **mapped type** builds an object type by iterating over keys: { [K in keyof T]: ... }.\n\nPartial, Required, Readonly, Pick and Record are all written this way.\n\nIn components it keeps props that mirror a data model complete:\n\n- one formatter per field\n- one validator per form field\n- one label per status\n\nAdd a field to the data and the compiler lists every place that must handle it.\n\nFor unions of literals, **Record<Status, Config>** does the same job and is the simplest exhaustiveness check you can write; combined with **satisfies** it verifies completeness while keeping the precise value types.\n\nA mapping written over keyof T for a type parameter T is **homomorphic**:\n\n- It preserves the readonly and optional modifiers of the source.\n- It maps arrays and tuples to arrays and tuples.\n\nThat is why an optional field stays optional in your Formatters type, and why its value type then includes undefined.\n\nYou can change the modifiers and keys:\n\n- Add -? to require every entry.\n- Add -readonly to make entries writable.\n- Add +? to make them optional.\n- An **as clause** renames or filters keys: as K extends \"id\" ? never : K drops a key.\n\nKnow the depth limit: Partial and Readonly are **shallow**.\n\nA recursive DeepPartial is easy to write but hard to use well: it also walks into dates, functions and arrays unless you exclude them, and it admits half-built objects that your code then has to defend against.\n\nModel the actual states instead.\n\nReadonly is also a compile time promise only; nothing is frozen at runtime.\n\nFor interview purposes, explain the trade-off: mapped types remove duplication and drift between a model and its UI, at the cost of indirection.\n\nWhen the fields need quite different controls and layouts, a mapped configuration turns into a small framework with escape hatches. Writing the form out by hand, checked by one satisfies clause, is often clearer.",
+                                    "declarations": [
+                                        {
+                                            "type": "Readonly<T>",
+                                            "namespace": "lib.es5.d.ts",
+                                            "language": "typescript",
+                                            "code": "type Readonly<T> = {\n    readonly [P in keyof T]: T[P];\n};"
+                                        },
+                                        {
+                                            "type": "Partial<T>",
+                                            "namespace": "lib.es5.d.ts",
+                                            "language": "typescript",
+                                            "code": "type Partial<T> = {\n    [P in keyof T]?: T[P];\n};"
+                                        },
+                                        {
+                                            "type": "Record<K, T>",
+                                            "namespace": "lib.es5.d.ts",
+                                            "language": "typescript",
+                                            "code": "type Record<K extends keyof any, T> = {\n    [P in K]: T;\n};"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "One formatter for every field",
@@ -726,6 +768,14 @@
                                     "title": "Template Literal Types",
                                     "parentId": "7.1.4.1",
                                     "explanation": "**Template literal types** build string types from other string types: `on${Capitalize<Name>}` turns \"save\" into \"onSave\".\n\nWhen a placeholder is a union, the result is the union of every combination, so two sizes and three tones give six class names. The intrinsic helpers Uppercase, Lowercase, Capitalize and Uncapitalize transform the parts.\n\nComponent APIs use them for:\n\n- event prop names derived from a list of events\n- design tokens such as `spacing-${1 | 2 | 4}`\n- CSS lengths such as `${number}px`\n- keys such as `data-${string}`\n\nWith key remapping in a mapped type they generate whole sets of handler props: for each field K of a model, `on${Capitalize<K & string>}Change` typed with T[K].\n\nWith **infer** they also parse strings. Typed routers extract parameter names from \"/users/:id\" this way, so a link to that route requires an id.\n\nThe limits are practical:\n\n- Unions multiply: three unions of twenty members give eight thousand strings.\n- Very large products fail with \"Expression produces a union type that is too complex to represent\", at 100,000 members.\n- Long before that, completion lists and error messages become useless.\n- Recursive string parsing can hit instantiation depth limits and slows every check.\n\nThey also describe only the text.\n\n`${number}px` accepts \"1e3px\" and says nothing about whether the value is sensible, and a string read from a server or local storage has type string, so it needs a runtime check, ideally a **type predicate** that shares the same source array as the type.\n\nA related trick is **(string & {})** in a union with literals: callers get completion for the known tokens while any other string stays allowed. Use it knowingly, because it gives up typo protection in exchange.",
+                                    "declarations": [
+                                        {
+                                            "type": "Capitalize<S>",
+                                            "namespace": "lib.es5.d.ts",
+                                            "language": "typescript",
+                                            "code": "// Built into the compiler.\ntype Capitalize<S extends string> = intrinsic;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Handler props generated from names",
@@ -990,6 +1040,14 @@
                                     "title": "A Typed Class Component",
                                     "parentId": "7.2.1.2",
                                     "explanation": "React has no Hook for catching render errors, so a boundary you write yourself is still a **class component**.\n\nIt is one of the few places where classes remain necessary, and interviewers like to ask why: catching needs a hook into React's rendering of a subtree that function components do not currently expose.\n\nTwo members share the work.\n\n- **static getDerivedStateFromError** runs during the render phase and returns the state that shows the fallback. It must be pure, because React may call render phase code more than once.\n- **componentDidCatch** runs during the commit and is the place for side effects such as logging. Its second argument carries **componentStack**, which shows where in the component tree the error happened, something the JavaScript stack alone does not tell you.\n\nYou can implement only componentDidCatch and call setState there, but then React first has no new UI to show for the error, so the static method is the right way to switch to the fallback.\n\nType the state honestly.\n\nJavaScript can throw any value, including strings, undefined and null, so the caught value is unknown.\n\nKeeping a separate hasError flag, or wrapping the value in an object, avoids confusing \"threw null\" with \"no error\".\n\nA robust boundary needs more than these two methods:\n\n- a way to reset\n- a reset when the relevant data changes\n- a configurable fallback\n- a reporting callback\n\ncomponentDidUpdate can compare reset keys, taking care not to reset in the same update that caught the error. This is the code **react-error-boundary** already provides and tests, so most teams write their own only to avoid a dependency or to build in organisation-specific logging.\n\nOne language detail: with useDefineForClassFields and strict TypeScript, declare the initial state as a class field with a type, and use the override modifier if noImplicitOverride is on.",
+                                    "declarations": [
+                                        {
+                                            "type": "Component<P, S>",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "class Component<P, S> {\n    constructor(props: P);\n    setState<K extends keyof S>(\n        state:\n            | ((\n                  prevState: Readonly<S>,\n                  props: Readonly<P>,\n              ) => Pick<S, K> | S | null)\n            | (Pick<S, K> | S | null),\n        callback?: () => void,\n    ): void;\n    forceUpdate(callback?: () => void): void;\n    render(): ReactNode;\n    readonly props: Readonly<P>;\n    state: Readonly<S>;\n    // … other members\n}\n\n// The lifecycle methods a component may add.\ninterface ComponentLifecycle<P, S, SS = any> {\n    componentDidMount?(): void;\n    componentDidUpdate?(\n        prevProps: Readonly<P>,\n        prevState: Readonly<S>,\n        snapshot?: SS,\n    ): void;\n    componentWillUnmount?(): void;\n    componentDidCatch?(error: Error, errorInfo: ErrorInfo): void;\n    // … other members\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A minimal typed error boundary",
@@ -1025,6 +1083,14 @@
                                     "title": "Rendering a Fallback",
                                     "parentId": "7.2.1.2",
                                     "explanation": "The **fallback** replaces everything inside the boundary, so it should make sense in that exact spot:\n\n- a short explanation of what is unavailable\n- a way forward where one exists\n\nA full-page illustration inside a sidebar widget is as wrong as a tiny red line replacing the whole application.\n\n**role=\"alert\"** makes screen readers announce the message.\n\nThink about **focus** too: if the user's focused element was inside the failed region, it is removed and focus falls back to the document body.\n\nFor page-level fallbacks, move focus to the heading. Keep the fallback's size close to the original content to avoid layout shift.\n\nA retry clears the error state so the children render again. Passing a render function or component that receives the error and a reset callback keeps the boundary generic.\n\nRetrying helps only if something can differ between attempts.\n\n- A transient network failure may succeed once the failed request is discarded from its cache.\n- A bug that fails on the same props fails again immediately, so offer navigation or a reload as well, and consider hiding retry after repeated failures.\n\nDo not show raw error messages to users.\n\nThey are meaningless to them and can leak server details, identifiers or personal data. Map known error types to friendly text and give unknown ones a generic message with a **correlation id** that support can match to the logged report.\n\nKeep the fallback itself very simple. Code in it that reads data, context or translations can throw, and that error goes to the next boundary, replacing a larger area than the original failure.\n\nIf the fallback needs localisation, make sure the provider sits above the boundary and that there is a hard-coded default.\n\nTest fallbacks deliberately, with a component that throws on demand, because otherwise the first time they render is in production during an incident.",
+                                    "declarations": [
+                                        {
+                                            "type": "Component<P, S>",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "class Component<P, S> {\n    constructor(props: P);\n    setState<K extends keyof S>(\n        state:\n            | ((\n                  prevState: Readonly<S>,\n                  props: Readonly<P>,\n              ) => Pick<S, K> | S | null)\n            | (Pick<S, K> | S | null),\n        callback?: () => void,\n    ): void;\n    forceUpdate(callback?: () => void): void;\n    render(): ReactNode;\n    readonly props: Readonly<P>;\n    state: Readonly<S>;\n    // … other members\n}\n\n// The lifecycle methods a component may add.\ninterface ComponentLifecycle<P, S, SS = any> {\n    componentDidMount?(): void;\n    componentDidUpdate?(\n        prevProps: Readonly<P>,\n        prevState: Readonly<S>,\n        snapshot?: SS,\n    ): void;\n    componentWillUnmount?(): void;\n    componentDidCatch?(error: Error, errorInfo: ErrorInfo): void;\n    // … other members\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A fallback with the error and a retry",
@@ -1076,6 +1142,14 @@
                                     "title": "The ErrorBoundary Component",
                                     "parentId": "7.2.2.1",
                                     "explanation": "react-error-boundary provides a tested ErrorBoundary component, so you do not write or maintain the class. It is small, widely used and typed.\n\nYou choose one of three fallback props. The types allow only one of them.\n\n- **fallback** takes a fixed element.\n- **FallbackComponent** takes a component that receives the error and a reset function.\n- **fallbackRender** takes a function, which is convenient when the fallback needs values from the surrounding scope.\n\nThe difference between the last two is the usual one: a component has its own identity and may use Hooks; a render function is just called.\n\n**onError** receives the thrown value and React's error information, including componentStack, and is the place for logging.\n\n**onReset** runs when the boundary resets, with a details object saying whether that came from resetErrorBoundary or from changed resetKeys. onReset is where you clear whatever caused the failure.\n\nThe package is a **client module**.\n\nIn a Server Component environment you can use it through a client file, but functions such as onError and fallbackRender cannot be passed from a server component across the boundary, since functions are not serializable. Wrap your configured boundary in a small \"use client\" component and use that from server files.\n\nFrameworks also have their own conventions, such as error.tsx in Next.js, which are boundaries created for you per route segment.\n\nA good team practice is one wrapper, say AppErrorBoundary, that fixes:\n\n- the fallback design\n- the reporting call\n- the name of the region\n\nCall sites then stay one line, reports are consistent, and changing the monitoring vendor touches one file.\n\nThe library also exports withErrorBoundary, which wraps a component, and useErrorBoundary for forwarding errors. It does not change React's rules: it still catches only what a class boundary catches, so event handler and async errors need explicit forwarding.",
+                                    "declarations": [
+                                        {
+                                            "type": "ErrorBoundary",
+                                            "namespace": "react-error-boundary",
+                                            "language": "typescript",
+                                            "code": "class ErrorBoundary extends Component<\n    ErrorBoundaryProps,\n    ErrorBoundaryState\n> {\n    resetErrorBoundary(...args: unknown[]): void;\n    // … other members\n}\n\n// One of fallback, FallbackComponent or fallbackRender,\n// and these:\ntype ErrorBoundarySharedProps = PropsWithChildren<{\n    onError?: (error: unknown, info: ErrorInfo) => void;\n    onReset?: (\n        details:\n            | { reason: \"imperative-api\"; args: unknown[] }\n            | {\n                  reason: \"keys\";\n                  prev: unknown[] | undefined;\n                  next: unknown[] | undefined;\n              },\n    ) => void;\n    resetKeys?: unknown[];\n}>;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "ErrorBoundary with fallbackRender and onError",
@@ -1108,6 +1182,14 @@
                                     "title": "Typed Fallback Components",
                                     "parentId": "7.2.2.1",
                                     "explanation": "A fallback component receives **FallbackProps**: the error and resetErrorBoundary.\n\nImport the type and annotate the parameter so the component can be reused across boundaries.\n\nIn recent major versions error is typed **unknown**, because JavaScript can throw anything. This is the same idea as useUnknownInCatchVariables, which strict mode enables for catch clauses.\n\nNarrow before use:\n\n- **instanceof Error** for ordinary errors\n- the library's getErrorMessage helper for a best-effort string\n- your own classes for anything structured\n\nCustom error classes make fallbacks useful. An HttpError carrying a status lets the fallback distinguish:\n\n- \"not found\" (offer a way back)\n- \"not signed in\" (offer sign-in)\n- \"forbidden\"\n- \"server failed\" (offer retry)\n\nDo the classification where the error is raised, in the data layer, so the UI does not parse message strings.\n\n**instanceof** has limits.\n\n- It can fail across iframes or other realms, and with two copies of a library in the bundle.\n- It also fails for errors that crossed a serialization boundary. Errors from Server Components reach the client with their message removed in production, and only a digest to correlate with server logs.\n\nCheck a stable property such as name or a code when that matters.\n\n**error.cause** is worth using: new Error(\"Could not load invoice\", { cause: original }) keeps the low level failure while adding context, and monitoring tools follow the chain.\n\nKeep presentation and policy separate. The fallback decides what to show; the boundary's onError or the root callbacks report.\n\nA fallback that logs during render reports again on every re-render, including Strict Mode's double render in development.\n\nFinally, avoid assuming the fallback's error is one you recognise. Always keep a generic last branch, because the most important errors are the ones nobody predicted.",
+                                    "declarations": [
+                                        {
+                                            "type": "FallbackProps",
+                                            "namespace": "react-error-boundary",
+                                            "language": "typescript",
+                                            "code": "type FallbackProps = {\n    error: unknown;\n    resetErrorBoundary: (...args: unknown[]) => void;\n};"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A typed fallback that narrows the error",
@@ -1156,6 +1238,14 @@
                                     "title": "Retry from a Fallback",
                                     "parentId": "7.2.2.2",
                                     "explanation": "**resetErrorBoundary** clears the boundary's error state so its children render again.\n\nArguments you pass are forwarded to onReset. It is a remount: the children start with fresh state and run their Effects again.\n\nResetting alone is often not enough. If the failure came from something that lives above or outside the boundary, the next render reads the same thing and fails identically.\n\n- **Cached rejected promise:** use() receives the same promise and throws at once.\n- **lazy:** it caches a failed import in the same way, so a chunk error usually needs a new lazy component or a page reload.\n- **TanStack Query:** wrap with QueryErrorResetBoundary and pass its reset to onReset, so errored queries are allowed to fetch again.\n- **State-driven failures:** restore the default filter or selection.\n\nKeep retry under the user's control.\n\nResetting automatically from the fallback can loop, pinning the CPU and hammering a server that is already failing. If automatic retry is wanted, do it in the data layer with a bounded count and exponential backoff with jitter, and let the boundary show only the final failure.\n\nTanStack Query retries queries three times by default on the client, which also explains why an error can take several seconds to reach the boundary.\n\nRetrying a read is safe.\n\nRetrying a write is not automatically safe: a timed-out payment may have succeeded.\n\nOffer retry for mutations only when the request is **idempotent**, for example with an idempotency key, or when you first check the current state.\n\nGive feedback too. If the retry fails quickly the fallback reappears unchanged, and the user thinks the button is broken. A short pending state, or a transition around the reset that keeps the fallback visible with a spinner, makes the attempt visible.",
+                                    "declarations": [
+                                        {
+                                            "type": "ErrorBoundary",
+                                            "namespace": "react-error-boundary",
+                                            "language": "typescript",
+                                            "code": "class ErrorBoundary extends Component<\n    ErrorBoundaryProps,\n    ErrorBoundaryState\n> {\n    resetErrorBoundary(...args: unknown[]): void;\n    // … other members\n}\n\n// One of fallback, FallbackComponent or fallbackRender,\n// and these:\ntype ErrorBoundarySharedProps = PropsWithChildren<{\n    onError?: (error: unknown, info: ErrorInfo) => void;\n    onReset?: (\n        details:\n            | { reason: \"imperative-api\"; args: unknown[] }\n            | {\n                  reason: \"keys\";\n                  prev: unknown[] | undefined;\n                  next: unknown[] | undefined;\n              },\n    ) => void;\n    resetKeys?: unknown[];\n}>;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Clearing the cause before rendering again",
@@ -1188,6 +1278,14 @@
                                     "title": "Resetting When Data Changes",
                                     "parentId": "7.2.2.2",
                                     "explanation": "An error often belongs to particular data: one product id, one search term. When the user moves on, the boundary should recover by itself.\n\nPass those values in **resetKeys**. When any of them changes after an error has been caught, the boundary resets.\n\nThe keys are compared item by item with **Object.is**, so use stable primitives such as ids and strings. An object or array literal is new on every render and counts as a change every time, which can cause a reset and failure loop.\n\nThe comparison happens only while the boundary is in the error state; changing keys during normal operation does nothing to the children.\n\nThe alternative is a **key** prop on the boundary.\n\n- A new key replaces the boundary and its whole subtree whether or not an error happened.\n- That is exactly right when a different record should always start with fresh state, such as an edit form.\n- It is wrong when the child should keep scroll position, filters or cached work across ids.\n\nIn short: resetKeys recovers from failure, key defines identity.\n\nRoute changes are the common case.\n\nA page boundary that stays mounted across navigation keeps showing its error on the next page.\n\nPass the pathname in resetKeys, or key it by the route. Routers with per-route error elements handle this for you.\n\nChoose the keys from what the failing code actually depends on.\n\n- Too few and the user stays stuck.\n- Too many, such as a timestamp or a frequently updating value, and the boundary retries constantly, hiding a real problem and producing duplicate reports.\n\nNote one subtlety when the key and the data travel separately: if the new id arrives before the cache for it is valid, the reset may simply rethrow. Make sure the data layer keys its cache, including cached errors, by the same id.",
+                                    "declarations": [
+                                        {
+                                            "type": "ErrorBoundary",
+                                            "namespace": "react-error-boundary",
+                                            "language": "typescript",
+                                            "code": "class ErrorBoundary extends Component<\n    ErrorBoundaryProps,\n    ErrorBoundaryState\n> {\n    resetErrorBoundary(...args: unknown[]): void;\n    // … other members\n}\n\n// One of fallback, FallbackComponent or fallbackRender,\n// and these:\ntype ErrorBoundarySharedProps = PropsWithChildren<{\n    onError?: (error: unknown, info: ErrorInfo) => void;\n    onReset?: (\n        details:\n            | { reason: \"imperative-api\"; args: unknown[] }\n            | {\n                  reason: \"keys\";\n                  prev: unknown[] | undefined;\n                  next: unknown[] | undefined;\n              },\n    ) => void;\n    resetKeys?: unknown[];\n}>;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Recovering when the selection changes",
@@ -1326,6 +1424,14 @@
                                     "title": "Root Error Callbacks",
                                     "parentId": "7.2.3.2",
                                     "explanation": "createRoot and hydrateRoot accept three callbacks that observe errors across the whole tree:\n\n- **onCaughtError** runs for errors that an error boundary caught.\n- **onUncaughtError** runs for errors that no boundary caught.\n- **onRecoverableError** runs when React recovered by itself, for example after a hydration mismatch or a render that succeeded on retry. Its error may carry the original in error.cause.\n\nEach receives the error and errorInfo with a componentStack; onCaughtError also receives the boundary instance that caught it.\n\nThese are React 19 options (onRecoverableError existed in 18), and they give one central place for reporting without adding logging to every boundary. They do not change what is rendered; boundaries still decide that.\n\nProviding a callback **replaces** the default behaviour, including the console output.\n\nIf you override onUncaughtError and only send to a service, errors vanish from the developer console and from global window listeners, so log them, or call reportError, as well.\n\nAvoid double counting.\n\n- If a boundary's onError and the root's onCaughtError both report, every caught error appears twice.\n- Choose one layer: root callbacks for coverage, boundary callbacks only to add context such as the region name.\n- Monitoring SDKs often provide handler wrappers for these options, and they may also hook window.onerror, so check for duplicates there too.\n\nIn development, **captureOwnerStack()** returns the chain of components that rendered the failing one, which is different from the component stack: owners tell you who created the element and passed its props. It is unavailable in production builds, so call it only behind a development check.\n\nTreat severity by callback:\n\n- Uncaught errors mean a blank screen and deserve alerts.\n- Caught errors mean a fallback was shown.\n- Recoverable errors are quality signals. A rise in hydration errors after a release is worth investigating.",
+                                    "declarations": [
+                                        {
+                                            "type": "RootOptions",
+                                            "namespace": "react-dom/client",
+                                            "language": "typescript",
+                                            "code": "interface RootOptions {\n    identifierPrefix?: string;\n    onUncaughtError?: (\n        error: unknown,\n        errorInfo: { componentStack?: string | undefined },\n    ) => void;\n    onCaughtError?: (\n        error: unknown,\n        errorInfo: {\n            componentStack?: string | undefined;\n            errorBoundary?: React.Component<unknown> | undefined;\n        },\n    ) => void;\n    onRecoverableError?: (\n        error: unknown,\n        errorInfo: ErrorInfo,\n    ) => void;\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Central reporting on the root",
@@ -1454,6 +1560,14 @@
                                     "title": "Forwarding Errors to a Boundary",
                                     "parentId": "7.2.3.3",
                                     "explanation": "Sometimes an async failure should show the boundary's fallback after all, because the region cannot work without the result.\n\nreact-error-boundary provides **useErrorBoundary**: call showBoundary(error) in a catch block and the nearest boundary renders its fallback, with the same reporting and reset behaviour as a render error.\n\nThe underlying technique is simple and worth knowing: store the error in state and throw it during the next render, or throw from a state updater function.\n\nReact then sees an ordinary render error. The library does this for you with correct typing.\n\nReact 19 also has a built-in route.\n\n- An async function passed to the startTransition returned by useTransition is an **Action**, and an error it throws is delivered to the nearest boundary.\n- Form actions behave the same way.\n- This applies to the Hook's function; do not rely on it for a plain handler.\n\nDecide by asking what the user would lose. Forwarding replaces the subtree and discards its state.\n\nIf saving a long form fails, showing a fallback instead of the form destroys the user's work, and that is worse than the original error. Keep the form, show a message near the submit button, and allow another attempt.\n\nForward when the screen is truly unusable:\n\n- the initial data cannot be loaded\n- the session has expired and cannot be renewed\n- an invariant is broken, so continuing could corrupt data\n\nA useful convention is to separate failures:\n\n- **Expected** ones, such as validation errors, conflicts or \"out of stock\", are data: return them and render them.\n- **Unexpected** ones are exceptions: let them reach a boundary and be reported.\n\nMixing the two fills monitoring with noise and hides real defects.\n\nAlso guard against forwarding after the user has moved on. Ignore aborts, and ignore results from requests that are no longer current.",
+                                    "declarations": [
+                                        {
+                                            "type": "useErrorBoundary",
+                                            "namespace": "react-error-boundary",
+                                            "language": "typescript",
+                                            "code": "function useErrorBoundary(): {\n    error: unknown | null;\n    resetBoundary: () => void;\n    showBoundary: (error: unknown) => void;\n};"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "showBoundary and a throwing Action",
@@ -1519,6 +1633,14 @@
                                     "title": "Recording with the React Profiler",
                                     "parentId": "7.3.1.1",
                                     "explanation": "**Measure** before you optimize: intuition about which component is slow is often wrong.\n\nThe Profiler tab of React Developer Tools records, for each commit during an interaction:\n\n- which components rendered\n- how long they took\n- why, if \"Record why each component rendered\" is enabled\n\nWork from a user complaint to a number.\n\n1. Pick one slow interaction and record only that.\n2. Stop, and step through the commits.\n3. Note the figure, change one thing, and record again, or you cannot know what helped.\n\nShort recordings are far easier to read than a session of hundreds of commits.\n\nDevelopment builds are much slower than production: React runs extra checks, and Strict Mode renders components twice.\n\nUse development profiles to find which components render and why, and confirm durations in a production profiling build. Normal production builds have profiling disabled; alias react-dom/client to react-dom/profiling in a dedicated build to enable it.\n\nThe **<Profiler>** component measures a subtree from code. Its onRender callback receives:\n\n- **actualDuration**, the time spent rendering that commit's updated subtree\n- **baseDuration**, an estimate of rendering it with no memoization\n\nComparing them shows whether memoization is paying off. It can collect timings from real users, though the callback itself costs a little, so sample.\n\nKnow what it does **not** measure.\n\n- It reports React render time, and newer versions show Effect time.\n- It does not show style recalculation, layout, paint, garbage collection or network waits.\n\nAn interaction can feel slow while React reports a few milliseconds. In that case move to the browser's Performance panel, which shows the whole main thread and, with React 19.2 and later, React's own tracks.\n\nSet a budget to decide when to stop, for example an interaction well under 200 ms on a mid-range phone. Optimizing past the budget adds complexity for nothing.",
+                                    "declarations": [
+                                        {
+                                            "type": "Profiler",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "const Profiler: ExoticComponent<ProfilerProps>;\n\ninterface ProfilerProps {\n    children?: ReactNode | undefined;\n    id: string;\n    onRender: ProfilerOnRenderCallback;\n}\n\ntype ProfilerOnRenderCallback = (\n    id: string,\n    phase: \"mount\" | \"update\" | \"nested-update\",\n    actualDuration: number,\n    baseDuration: number,\n    startTime: number,\n    commitTime: number,\n) => void;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Timing a subtree with Profiler",
@@ -1826,6 +1948,14 @@
                                     "title": "Moving State Down",
                                     "parentId": "7.3.2.2",
                                     "explanation": "State causes its owner, and by default everything below, to render.\n\nIf only a small part of the tree uses a piece of state, move the state into that part.\n\nA search box whose text lives in the page component renders the whole page on every keystroke.\n\nPut the text inside a SearchBox component and only the box renders; the page hears about the result when it needs to, for example on submit or after a debounce.\n\nThis is called **state colocation**. It:\n\n- costs nothing at runtime\n- needs no memoization and does not depend on the compiler\n- usually makes the code clearer, because the state sits next to its only users\n\nIt should be the first fix you try.\n\nDecide where state belongs by its readers: the **lowest common ancestor** of every component that needs it.\n\nLift it only when a second reader really appears, and push it down again when that reader goes away.\n\nDo not confuse moving state with **copying** it.\n\nInitialising local state from a prop creates a second source of truth that ignores later prop changes. Either keep the component controlled, or treat the prop explicitly as an initial value and reset with a key when the record changes.\n\nSome state should not be in React at all at a high level.\n\nValues that only affect the DOM transiently, such as a drag position updated on every frame, can be written through a ref or CSS variables, with state updated at the end. State that must survive reloads or be shareable belongs in the URL.\n\nThere are limits. When the fast-changing value is needed both by a small control and by a large distant subtree, colocation cannot help. You then need:\n\n- useDeferredValue or a Transition to lower the priority of the expensive part\n- memoization\n- or a store whose selectors let only interested components subscribe",
+                                    "declarations": [
+                                        {
+                                            "type": "useState",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function useState<S>(\n    initialState: S | (() => S),\n): [S, Dispatch<SetStateAction<S>>];\n\nfunction useState<S = undefined>(): [\n    S | undefined,\n    Dispatch<SetStateAction<S | undefined>>,\n];"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "State next to where it is used",
@@ -1914,6 +2044,14 @@
                                     "title": "Wrapping with memo",
                                     "parentId": "7.3.2.3",
                                     "explanation": "**memo** wraps a component so React can skip it when its parent renders and every prop equals the previous one by Object.is.\n\nIt still renders when its own state changes or a context it reads changes.\n\nIt is worth it when three things are true:\n\n- the component renders often\n- usually with identical props\n- rendering it is measurably slow\n\nIf props differ most of the time, the comparison is pure overhead. If rendering is trivial, the saving is invisible while the code gains constraints.\n\nThink of memo as a **contract** with the parent.\n\n- Every object, array and function prop must keep its identity, which without the compiler means useMemo and useCallback in the parent.\n- One forgotten inline prop silently disables the optimization, and nothing warns you.\n- State updater functions and dispatch from useReducer are already stable.\n\nIt is a performance **hint**, not a guarantee.\n\nReact may render again anyway, for example after a hot update or when a future version discards memoized work. Code must stay correct without it, so never use memo to prevent an Effect or a request from running.\n\nReact 19.2 added **useEffectEvent**, which helps with one related problem: an Effect that needs the latest callback without re-running. It does not replace useCallback for memoized children.\n\nWith the **React Compiler** enabled, component and value memoization is inserted automatically and is finer grained than memo, so hand-written memo, useMemo and useCallback are rarely needed.\n\nDo not remove existing ones blindly in a mature codebase: deleting a memoization can change when an Effect fires. Remove them where tests and profiling confirm nothing depends on them.\n\nTypeScript note: memo can erase a generic component's type parameter, so check the call site types after wrapping.",
+                                    "declarations": [
+                                        {
+                                            "type": "memo",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function memo<P extends object>(\n    Component: FunctionComponent<P>,\n    propsAreEqual?: (\n        prevProps: Readonly<P>,\n        nextProps: Readonly<P>,\n    ) => boolean,\n): NamedExoticComponent<P>;\n\n// … more overloads"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A memoized list",
@@ -1954,6 +2092,14 @@
                                     "title": "Why memo Stops Working",
                                     "parentId": "7.3.2.3",
                                     "explanation": "memo stops helping as soon as **one prop** is new on every render. The usual causes are:\n\n- inline objects such as style={{ margin: 0 }}\n- inline arrays and functions\n- derived lists built with filter or map in the parent\n- JSX passed as a prop, including children, because each JSX expression creates a new object\n\nA spread of a fresh object and a default value like items = [] in a custom Hook cause the same thing.\n\nFix them in order of preference:\n\n1. Move constants outside the component.\n2. Pass the primitive values the child needs instead of a whole object, for example userId and name.\n3. Move object creation inside the child.\n4. Only then memoize what must be computed in the parent with useMemo and useCallback.\n\nFor callbacks that need changing values, updater functions such as setItems((items) => ...) remove dependencies and keep the callback stable.\n\n**Context** bypasses memo entirely. If the memoized child reads a context whose value changes each time, the props comparison never gets a say.\n\nWrap the child so that a thin outer component reads the context and passes only the needed field to the memoized inner one.\n\nA **custom comparison function**, memo's second argument, is possible but dangerous.\n\n- It must compare every prop, including functions. Skipping them leaves the child calling an old closure that sees stale state.\n- Deep equality checks can cost more than the render and get slower as data grows.\n- The React documentation advises against them unless the data's shape is known and bounded.\n\nVerify with the profiler rather than by reading code: the \"why did this render\" reason names the changing prop.\n\nWith the React Compiler most identity problems disappear, though values that truly change, such as new objects from a data source, still render as they should.",
+                                    "declarations": [
+                                        {
+                                            "type": "memo",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function memo<P extends object>(\n    Component: FunctionComponent<P>,\n    propsAreEqual?: (\n        prevProps: Readonly<P>,\n        nextProps: Readonly<P>,\n    ) => boolean,\n): NamedExoticComponent<P>;\n\n// … more overloads"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Broken and repaired memoization",
@@ -2087,6 +2233,20 @@
                                     "title": "startTransition and useTransition",
                                     "parentId": "7.3.3.1",
                                     "explanation": "**useTransition** returns isPending and startTransition.\n\nUpdates scheduled inside startTransition are low priority and interruptible, and isPending is true until they are on screen, so you can dim old content or show a spinner in the clicked control.\n\nThe standalone startTransition marks updates the same way without a pending flag and can be called outside components, for example from a store or router.\n\nThe function passed to startTransition runs immediately; only the state updates it schedules are deferred. So it does not make an expensive calculation in that function cheaper.\n\nThe function may be async, which React calls an **Action**, and isPending then stays true until it finishes.\n\nOne limitation catches people out: state updates after an await are not automatically part of the Transition, because React loses the scope across the await.\n\nWrap them in another startTransition. The same applies to updates inside setTimeout.\n\nActions do **not** guarantee ordering. If a user triggers two quickly, the slower first request can finish last and overwrite the newer result.\n\n- useActionState queues its actions so they run in sequence, and form actions build on the same machinery.\n- Otherwise you cancel with AbortController or ignore stale responses.\n\n**useOptimistic** pairs well with Actions: show the expected result at once and let it revert automatically if the Action fails.\n\nAn error thrown in an Action started by the Hook reaches the nearest error boundary, so catch expected failures inside the Action and turn them into state.\n\nDuring a Transition React keeps content that is already visible instead of replacing it with a Suspense fallback; only newly mounted boundaries show theirs. Currently several pending Transitions are batched and finish together, so one slow update can delay the appearance of another.",
+                                    "declarations": [
+                                        {
+                                            "type": "startTransition",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function startTransition(scope: TransitionFunction): void;"
+                                        },
+                                        {
+                                            "type": "useTransition",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function useTransition(): [boolean, TransitionStartFunction];"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "An async Action with a pending state",
@@ -2127,6 +2287,14 @@
                                     "title": "useDeferredValue for Slow Lists",
                                     "parentId": "7.3.3.1",
                                     "explanation": "**useDeferredValue** returns a copy of a value that may lag behind.\n\nWhen the value changes, React first renders with the old copy, which is quick if the slow child skips, and then renders again in the background with the new one. That background render is interruptible: if the value changes again, it starts over.\n\nIt suits the case where you receive the value as a prop or from a library and cannot wrap the state update itself. If you own the setter, a Transition expresses the same thing at the source.\n\nCompare the value with its deferred copy to mark results as stale, for example by lowering opacity, so users know what they see is behind.\n\nThe condition that is usually missed: the slow child must be able to **skip** the urgent render.\n\n- That needs memo, or the React Compiler, and props that do not change, so pass it only the deferred value.\n- Without this it renders in both passes and you have made things slower.\n\nSince React 19 an optional second argument, **initialValue**, lets the first render use a placeholder and then defer the real value.\n\nPass it primitives or values created outside rendering. An object built during the same render is new every time, which schedules another background render each time.\n\nIt is not a debounce or a throttle.\n\n- There is no fixed delay. React starts the background render as soon as it can and abandons it when interrupted, so it adapts to the device.\n- It does not reduce network requests, since a fetch keyed on the deferred value still happens for many intermediate values. Debounce, cancel or cache for that.\n\nWith Suspense it has a useful effect: if rendering the new value suspends, React keeps showing the old content rather than the fallback, which gives stale-while-loading search results with very little code.",
+                                    "declarations": [
+                                        {
+                                            "type": "useDeferredValue",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function useDeferredValue<T>(value: T, initialValue?: T): T;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A slow list that follows the input",
@@ -2310,6 +2478,20 @@
                                     "title": "Loading Components with lazy",
                                     "parentId": "7.4.1.1",
                                     "explanation": "**React.lazy** turns a dynamic import into a component.\n\nIt takes a function returning a promise of a module whose default export is a component.\n\nReact calls it the first time the component is rendered, suspends while it is pending and shows the nearest Suspense fallback.\n\nThe result is **cached** on the lazy object: the function is not called again.\n\n- That includes failure. If the import rejects, React throws that error to the error boundary now and on every later render, so resetting the boundary alone does not retry.\n- Recover by reloading the page, or by creating a new lazy component for the retry.\n\nDeclare lazy components at **module top level**.\n\nCalling lazy inside a component creates a new component type on every render; React then unmounts the old one and mounts the new one, losing state and showing the fallback again.\n\nFor a named export, map it: lazy(() => import(\"./charts\").then((m) => ({ default: m.BarChart }))). Props stay fully typed, and ref passes through as an ordinary prop in React 19.\n\nPair every lazy component with two boundaries: Suspense for the wait and an error boundary for the failure. Place them where a placeholder makes sense, not necessarily directly around the component.\n\nIf the user triggers the first render of a lazy component by changing state, do it in a **Transition**. Otherwise an existing visible region can be replaced by a fallback.\n\nLazy loading has a server rendering side: with streaming SSR, lazy components can render on the server and hydrate later, so it is not only a client feature.\n\nAnd if a data request also starts inside the lazy component, code and data load one after the other. Start the data request where you start the import.",
+                                    "declarations": [
+                                        {
+                                            "type": "lazy",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function lazy<T extends ComponentType<any>>(\n    load: () => Promise<{ default: T }>,\n): LazyExoticComponent<T>;"
+                                        },
+                                        {
+                                            "type": "Suspense",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "const Suspense: ExoticComponent<SuspenseProps>;\n\ninterface SuspenseProps {\n    children?: ReactNode | undefined;\n    fallback?: ReactNode;\n    name?: string | undefined;\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "lazy with default and named exports",
@@ -2355,6 +2537,14 @@
                                     "title": "Splitting by Route",
                                     "parentId": "7.4.1.2",
                                     "explanation": "**Routes** are the natural first place to split:\n\n- A visitor to one page does not need the code of the others.\n- Navigation is a moment when users accept a short wait.\n- The boundaries are already defined.\n\nIt usually gives the largest saving for the least work.\n\nYou can wrap each page in lazy under a shared Suspense boundary. Routers offer something better.\n\nIn React Router's data mode, a route's lazy property imports the route module during navigation, before rendering, so the old page stays visible until the new one is ready and no fallback flashes. Show progress with useNavigation().\n\nWatch for the **code and data waterfall**.\n\n- If the loader lives inside the lazy module, the router must download the code before it can start the request.\n- Keep loaders small and separate, or statically defined on the route while only the component is lazy, so both load in parallel.\n- In React Router's framework mode, and in Next.js, splitting by route happens automatically.\n\nChoose what stays in the main bundle: the shell, the router, shared components and usually the landing page.\n\nLazy loading the screen most users see first only adds a round trip to the most important metric. Splitting very small pages also adds requests for little gain.\n\nMeasure the effect in the build output. A common surprise is that a route chunk is tiny while the main bundle is unchanged, because a shared module imported by the shell pulls in the heavy library anyway. A bundle visualizer shows why each module was included.\n\nPlan for deployments too. Route chunks are fetched late, so a user with an old tab is the one who hits a missing file.\n\nHandle that with an error element that offers a reload, and keep previous assets on the server for a grace period.",
+                                    "declarations": [
+                                        {
+                                            "type": "lazy",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function lazy<T extends ComponentType<any>>(\n    load: () => Promise<{ default: T }>,\n): LazyExoticComponent<T>;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Lazy routes with React Router",
@@ -2392,6 +2582,14 @@
                                     "title": "Splitting Heavy Widgets",
                                     "parentId": "7.4.1.2",
                                     "explanation": "Besides routes, split things that are large and not always needed:\n\n- a rich text editor\n- a charting library or a map\n- a PDF viewer or a syntax highlighter\n- an admin-only dialog\n\nThese can each be larger than the rest of the application.\n\nFind out what is large before splitting.\n\nThe build output lists chunk sizes with gzip figures, and a bundle visualizer shows which packages fill them. Look past transfer size: parsing and executing JavaScript is often the bigger cost on phones.\n\nSometimes the best fix is not splitting but replacing a heavy dependency, importing a smaller entry point, or removing a duplicate version.\n\nSplit non-component code too.\n\nA library used only when the user presses \"Export\" can be loaded inside the click handler with await import(\"xlsx\"), with a pending state and a catch for failure. That is simpler than a lazy component.\n\nPut the Suspense boundary close to the widget and give the placeholder the same size, so the page does not shift when the real thing arrives. For a modal, render the frame immediately and suspend only its body, so the click gets a visible response.\n\n**Decide when to load.**\n\n- **On interaction** is cheapest in bytes and slowest in feel.\n- **On hover or focus** hides most of the delay.\n- **Near the viewport,** using IntersectionObserver, suits charts far down a page.\n- A widget that is always visible on first paint should usually not be lazy, or should at least be preloaded, because you only add a round trip.\n\nSplitting has diminishing returns. Each boundary is another loading and error state to design and test.\n\nSet a size threshold for when a split is worth it, and let a budget check in CI tell you when a new dependency breaks it.",
+                                    "declarations": [
+                                        {
+                                            "type": "lazy",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function lazy<T extends ComponentType<any>>(\n    load: () => Promise<{ default: T }>,\n): LazyExoticComponent<T>;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A heavy editor behind a same-sized placeholder",
@@ -2429,6 +2627,32 @@
                                     "title": "Preloading Before Navigation",
                                     "parentId": "7.4.1.2",
                                     "explanation": "Lazy loading moves the wait to the moment of the click.\n\nYou can often hide it by starting the download earlier:\n\n- when the pointer enters a link\n- when it receives focus\n- when a touch starts\n- when the browser is idle\n\nKeep the import in one function and use it both for lazy and for preloading.\n\nThe module system fetches and evaluates a module once, so calling the function again is cheap. Note that lazy may still suspend for one tick on first render even when the module is already loaded; inside a Transition this is not visible.\n\nHover gives a few hundred milliseconds of head start on desktop. It does nothing for touch devices, where pointerdown or touchstart gives only a little, and keyboard users need onFocus.\n\nIdle or viewport-based prefetching helps where intent cannot be seen.\n\n**Preload only what is likely.**\n\n- Fetching every chunk in advance undoes the point of splitting and spends mobile data.\n- Respect navigator.connection.saveData where available.\n- Analytics about common paths are a better guide than guesses.\n\nPreload **data** together with code, or the chunk arrives instantly and the page then waits for its request.\n\nWith TanStack Query that is prefetchQuery with the same key and a staleTime, so hovering repeatedly does not refetch. Framework routers often offer this built in, such as prefetch=\"intent\" on a React Router Link in framework mode.\n\nReact also has **resource hints** in react-dom:\n\n- **preload** and **preloadModule** fetch a resource early.\n- **preinit** also executes it.\n- **preconnect** warms up the connection to another origin.\n\nUse them for fonts, critical images and third-party scripts whose URLs you know. For hashed chunk names, the import function is simpler, since the bundler knows the URL and you do not.",
+                                    "declarations": [
+                                        {
+                                            "type": "preload",
+                                            "namespace": "react-dom",
+                                            "language": "typescript",
+                                            "code": "function preload(href: string, options?: PreloadOptions): void;"
+                                        },
+                                        {
+                                            "type": "preinit",
+                                            "namespace": "react-dom",
+                                            "language": "typescript",
+                                            "code": "function preinit(href: string, options?: PreinitOptions): void;"
+                                        },
+                                        {
+                                            "type": "preconnect",
+                                            "namespace": "react-dom",
+                                            "language": "typescript",
+                                            "code": "function preconnect(\n    href: string,\n    options?: PreconnectOptions,\n): void;"
+                                        },
+                                        {
+                                            "type": "preloadModule",
+                                            "namespace": "react-dom",
+                                            "language": "typescript",
+                                            "code": "function preloadModule(\n    href: string,\n    options?: PreloadModuleOptions,\n): void;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Preloading on hover and focus",
@@ -2482,6 +2706,14 @@
                                     "title": "Showing a Fallback",
                                     "parentId": "7.4.2.1",
                                     "explanation": "A **Suspense** boundary shows its fallback while something below it is not ready:\n\n- a lazy component whose code is loading\n- a component reading a pending promise with use, directly or through a Suspense-enabled library or framework\n\nThe boundary does not fetch anything and cannot see work started in an Effect or event handler.\n\nMechanically, the component signals during rendering that it cannot finish; React shows the closest fallback and tries again when the promise settles. That is why only sources designed for it make a boundary wait. Stylesheets with a precedence, and in React 19.3 fonts or images inside a ViewTransition, can also hold a reveal.\n\nWhat happens to state depends on timing.\n\n- **Suspends before it first appears:** React discards that partial render, so there is no preserved state and no Effects have run.\n- **Visible content suspends again because of an urgent update:** React hides it with the fallback but keeps its state and DOM, cleaning up layout Effects and running them again when it returns.\n- **In a Transition:** the visible content is not hidden at all.\n\nIn React 19, when a component suspends, React commits the fallback right away and then pre-renders the suspended siblings, so that their requests can start too. Do not rely on render order for fetching; start requests explicitly.\n\nReact may also batch reveals that happen close together, which avoids a page that stutters as many boundaries resolve within a few milliseconds.\n\nThe fallback should be light and shaped like the content, to avoid layout shift. A skeleton communicates structure; a spinner is enough for a small area.\n\nAnnounce long waits to assistive technology with a status region.\n\nAnd remember that Suspense covers **waiting** only:\n\n- failure needs an error boundary\n- a request that never settles needs a timeout in the data layer",
+                                    "declarations": [
+                                        {
+                                            "type": "Suspense",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "const Suspense: ExoticComponent<SuspenseProps>;\n\ninterface SuspenseProps {\n    children?: ReactNode | undefined;\n    fallback?: ReactNode;\n    name?: string | undefined;\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Waiting for a promise with a fallback",
@@ -2522,6 +2754,14 @@
                                     "title": "Nested Suspense Boundaries",
                                     "parentId": "7.4.2.1",
                                     "explanation": "Boundaries can nest, and each one defines a step in how the page appears. The outer boundary waits for the essential parts; inner boundaries let slower parts fill in later without holding back the rest.\n\nA component suspends to its **nearest boundary**.\n\n- Everything inside one boundary appears together, so group things that look broken without each other, such as a product's title, price and buy button.\n- Separate things that are useful alone, such as reviews below them.\n\nWith several levels, the outer fallback shows until its own content is ready; if the inner content is still pending at that moment, the inner fallback appears inside the revealed layout. If everything is ready at once, the inner fallback never shows.\n\nToo few boundaries make the fastest content wait for the slowest. Too many make the page pop in piece by piece, with layout shifting at each step.\n\nDesign loading states as sequences a designer would draw, not as a property of each component. A good practice is to build the boundaries into layouts, so their skeletons match the real structure.\n\nIn streaming server rendering, boundaries also decide what is sent first:\n\n1. React sends the shell with fallbacks.\n2. It streams each boundary's HTML when it is ready.\n3. It hydrates boundaries independently, giving priority to the one the user is interacting with.\n\nThis **selective hydration** means boundary placement affects interactivity, not only appearance.\n\nNested boundaries do not by themselves speed up requests. If an inner component starts its request only after the outer one resolves, you have a **waterfall** that looks like tidy progressive loading.\n\nStart both requests early, and let the boundaries control only what is shown when. For ordering among sibling boundaries, SuspenseList exists but is not part of the stable API.",
+                                    "declarations": [
+                                        {
+                                            "type": "Suspense",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "const Suspense: ExoticComponent<SuspenseProps>;\n\ninterface SuspenseProps {\n    children?: ReactNode | undefined;\n    fallback?: ReactNode;\n    name?: string | undefined;\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Page first, comments later",
@@ -2554,6 +2794,20 @@
                                     "title": "Pairing with Error Boundaries",
                                     "parentId": "7.4.2.1",
                                     "explanation": "Suspense handles waiting. It does not handle failure.\n\nIf a promise read with use rejects, or a chunk fails to load, the error goes to the nearest error boundary, and if there is none, the whole root is unmounted.\n\nSo pair them: **error boundary outside, Suspense inside**.\n\nTogether they cover the three states of async UI, and the component itself describes only the ready one:\n\n- loading\n- failed\n- ready\n\nThe order matters. With Suspense outside, an error fallback would replace content but the arrangement of loading and error regions would no longer match, and a retry would not show the loading state where you expect it.\n\nA retry needs a new promise.\n\n- A rejected promise kept in a cache is thrown again immediately, so remove it in onReset.\n- lazy keeps its failed result as well.\n- With TanStack Query, combine QueryErrorResetBoundary with the error boundary's onReset.\n\nNot every failure should reach the boundary.\n\n- If cached data exists and a background refetch fails, showing the old data with a warning is better than replacing it. **useSuspenseQuery** by default throws only when there is no data to show.\n- An expected outcome such as \"no results\" or \"not found\" can be returned as data.\n\nIt is convenient to create one AsyncBoundary component that composes both, takes a skeleton and an error fallback, and reports with a region name. Teams then add both states or neither.\n\nKeep it configurable, since a sidebar widget and a whole page want different fallbacks.\n\nDo not wrap use itself in try/catch. It suspends by throwing internally, so a catch would intercept the signal. To handle a rejection as a value, attach catch to the promise before passing it in.\n\nAlso cover the third failure, the request that never settles: apply a timeout to fetch, or the skeleton stays forever.",
+                                    "declarations": [
+                                        {
+                                            "type": "Suspense",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "const Suspense: ExoticComponent<SuspenseProps>;\n\ninterface SuspenseProps {\n    children?: ReactNode | undefined;\n    fallback?: ReactNode;\n    name?: string | undefined;\n}"
+                                        },
+                                        {
+                                            "type": "ErrorBoundary",
+                                            "namespace": "react-error-boundary",
+                                            "language": "typescript",
+                                            "code": "class ErrorBoundary extends Component<\n    ErrorBoundaryProps,\n    ErrorBoundaryState\n> {\n    resetErrorBoundary(...args: unknown[]): void;\n    // … other members\n}\n\n// One of fallback, FallbackComponent or fallbackRender,\n// and these:\ntype ErrorBoundarySharedProps = PropsWithChildren<{\n    onError?: (error: unknown, info: ErrorInfo) => void;\n    onReset?: (\n        details:\n            | { reason: \"imperative-api\"; args: unknown[] }\n            | {\n                  reason: \"keys\";\n                  prev: unknown[] | undefined;\n                  next: unknown[] | undefined;\n              },\n    ) => void;\n    resetKeys?: unknown[];\n}>;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A wrapper for loading and failure",
@@ -2604,6 +2858,14 @@
                                     "title": "Avoiding Fallback Flashes",
                                     "parentId": "7.4.2.2",
                                     "explanation": "Replacing visible content with a spinner for a fraction of a second is jarring: scroll position and context are lost, and the page seems to flicker.\n\nIf the update that causes the suspension is a **Transition**, React keeps what is already on screen until the new content is ready.\n\nSo wrap navigation-like updates, such as changing a tab, page or selected id, in startTransition.\n\nUse **isPending** to give a subtle hint: a progress bar, a dimmed region or a busy state on the clicked tab.\n\nWithout a hint, a slow Transition looks like a broken click.\n\nSuspense-enabled routers do this for navigation already. useDeferredValue has the same effect for a value you receive.\n\nThe rule has a boundary condition.\n\n- React holds back only content that is already revealed.\n- A new Suspense boundary mounted during the Transition shows its own fallback, so the outer page stays while a new inner section loads progressively.\n\nSometimes you want the fallback, for example when moving from one user's profile to another, where showing the previous person's data would be wrong or confusing. Give the boundary a key based on the user id, so React treats it as new content.\n\nKeeping old content has risks.\n\n- Users may act on stale data, so disable destructive actions while pending or make sure they carry the id they were rendered with.\n- If the request is very slow, consider switching to a skeleton after a while.\n\nFor very fast responses, a spinner that flashes is itself noise. Delaying the pending indicator with a CSS animation delay of around 150 to 300 milliseconds shows nothing for quick loads and feedback for slow ones, without timers in your code.",
+                                    "declarations": [
+                                        {
+                                            "type": "Suspense",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "const Suspense: ExoticComponent<SuspenseProps>;\n\ninterface SuspenseProps {\n    children?: ReactNode | undefined;\n    fallback?: ReactNode;\n    name?: string | undefined;\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Switching tabs without losing the old one",
@@ -2641,6 +2903,14 @@
                                     "title": "Animating with ViewTransition",
                                     "parentId": "7.4.2.2",
                                     "explanation": "**ViewTransition**, stable since React 19.3, animates UI changes with the browser's View Transition API.\n\n1. The browser takes a snapshot of the old state.\n2. React updates the DOM.\n3. The browser animates between the two.\n\nSo you do not keep old elements mounted or measure positions yourself.\n\nWrap the part that changes.\n\nIt animates only for updates made in:\n\n- a Transition\n- a Suspense reveal\n- or a deferred value\n\nUrgent updates appear instantly, which is deliberate, since typing should not cross-fade. React calls startViewTransition itself, so do not call it around your state updates.\n\nThe default is a cross-fade.\n\n- The enter, exit, update and share props select other animations through view transition classes, styled in CSS with pseudo-elements such as ::view-transition-old and ::view-transition-new.\n- A **shared element transition** happens when a ViewTransition with a given name unmounts and another with the same name mounts in the same Transition. Names must be unique on the page at any moment.\n- **addTransitionType** records why something changed, such as next or previous, so the same component can slide in either direction.\n- Callbacks such as onEnter allow Web Animations when CSS is not enough.\n\nEnter and exit need ViewTransition to be the part that mounts or unmounts, placed above the DOM nodes; wrapping it in a div that appears or disappears prevents the animation.\n\nIn browsers without support, the update simply happens without animation, so treat it as enhancement.\n\nRespect **prefers-reduced-motion**: React does not disable animations for you, so shorten or remove them in CSS, especially large movements.\n\nCosts to keep in mind:\n\n- Snapshots of large areas use memory.\n- The page does not respond to clicks on the animating layer until it finishes, so keep durations short.\n- Only one view transition runs at a time.",
+                                    "declarations": [
+                                        {
+                                            "type": "ViewTransition",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "const ViewTransition: ExoticComponent<ViewTransitionProps>;\n\ninterface ViewTransitionProps {\n    children?: ReactNode | undefined;\n    default?: ViewTransitionClass | undefined;\n    enter?: ViewTransitionClass | undefined;\n    exit?: ViewTransitionClass | undefined;\n    name?: \"auto\" | (string & {}) | undefined;\n    share?: ViewTransitionClass | undefined;\n    update?: ViewTransitionClass | undefined;\n    // … other members\n}"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Fading between items",
@@ -2703,6 +2973,14 @@
                                     "title": "Unwrapping Promises with use",
                                     "parentId": "7.4.3.1",
                                     "explanation": "**use** reads the value of a promise during rendering.\n\n- **Pending:** the component suspends to the nearest Suspense boundary.\n- **Resolved:** you get the value, typed from Promise<T>.\n- **Rejected:** the error is thrown to the nearest error boundary.\n\nUnlike Hooks, use may be called inside conditions, loops and after early returns, although still only from a component or a Hook, not from an event handler or a plain async function. It can also read context, which lets you read a context conditionally.\n\nIt does not **fetch or cache** anything. It only unwraps a promise that someone else created.\n\nThe same promise instance must be passed on every render; React tracks its status on the object. A promise created during rendering is new each time, so the component can never finish with it, and React warns about an uncached promise.\n\nWhere the promise comes from is the design decision.\n\n- A framework or router loader creates it and passes it down.\n- A Server Component can create it and hand it to a client component without awaiting, so the server streams the value when ready. That value must be serializable.\n- An event handler can create one and store it in state inside a Transition.\n- A data library keeps its own cache.\n\nuse cannot be wrapped in try/catch, because suspension works by throwing. For a fallback value instead of an error boundary, chain catch on the promise before passing it.\n\nEven an already resolved ordinary promise may suspend once, because its status cannot be read synchronously. A library can set status and value on the promise, or you can rely on the Transition to hide the single tick.\n\nCompared with useEffect plus state, this removes the loading branches and the race handling from the component, but moves the responsibility for caching and invalidation elsewhere. It does not disappear.",
+                                    "declarations": [
+                                        {
+                                            "type": "use",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function use<T>(usable: Usable<T>): T;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A promise created outside the reader",
@@ -2735,6 +3013,20 @@
                                     "title": "Caching Promises Correctly",
                                     "parentId": "7.4.3.1",
                                     "explanation": "The promise passed to use must be the same object on every render. A component that creates one while rendering gets a new pending promise each time and keeps suspending.\n\nYou cannot repair this with useMemo or useState inside the suspending component.\n\nWhen a component suspends before it has mounted, React throws away its state and memoized values, so the next attempt creates the promise again.\n\nThe cache has to live above the boundary or outside React:\n\n- a module-level map keyed by the request\n- a route loader\n- an event handler that puts the promise in state\n- or a Server Component\n\nA hand-made cache is small to write and hard to get right. It needs:\n\n- a complete key, including every parameter and the user identity\n- removal of rejected entries so a retry can work, but not so eagerly that the rerender refetches and loops\n- invalidation after mutations, expiry for stale data and a size limit\n\nOn a server, a module-level cache is shared between users' requests, which can leak one user's data to another; use a cache scoped to the request, such as React's cache function in Server Components.\n\nThose requirements (deduplication, staleness, background refresh, garbage collection, cancellation) are what **TanStack Query**, SWR, RTK Query and framework data layers provide, which is why most applications should use one instead of writing it.\n\nTo refresh data without flashing the fallback, create the new promise and set it in a Transition: the old content stays until the new value arrives. If you set it urgently, the boundary shows its fallback again.\n\nIn an interview, explain the principle: Suspense needs a resource whose **identity is stable** across retries, so data must be keyed by what was requested, not by who is rendering.",
+                                    "declarations": [
+                                        {
+                                            "type": "use",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function use<T>(usable: Usable<T>): T;"
+                                        },
+                                        {
+                                            "type": "cache",
+                                            "namespace": "react",
+                                            "language": "typescript",
+                                            "code": "function cache<CachedFunction extends Function>(\n    fn: CachedFunction,\n): CachedFunction;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A small keyed cache",
@@ -2783,6 +3075,14 @@
                                     "title": "useSuspenseQuery",
                                     "parentId": "7.4.3.2",
                                     "explanation": "TanStack Query's **useSuspenseQuery** combines a cached request with Suspense.\n\n- The component suspends while there is no data.\n- Failures go to an error boundary.\n- So data is always defined in the type, and the component has no loading or error branches.\n\nThe **query key** identifies the cache entry and must include everything the request depends on: ids, filters, page and anything about the user that changes the result.\n\nA missing part means two different requests share one entry and the screen shows the wrong data.\n\nThe queryOptions helper keeps the key and function together, so prefetching and reading cannot drift apart, and it types getQueryData.\n\nSome options of useQuery are absent.\n\n- There is no **enabled**, because a suspense query cannot sit idle without data. For a dependent query, render it in a component that only mounts when the input exists, or rely on two queries in one component running one after the other.\n- There is no **placeholderData**. To keep old data while the key changes, update the key inside a Transition.\n\nErrors are thrown only when there is no data to show. A failed background refetch leaves the cached data on screen and sets error on the result, so check it if users need to know the data may be stale.\n\nStale-while-revalidate still applies.\n\nWith the default staleTime of zero, mounting a component with cached data shows it immediately and refetches in the background. Set a staleTime that matches how often the data changes, particularly after prefetching or server rendering.\n\nCreate the QueryClient once, outside any component that can suspend, or in state above the boundary. On the server create one per request, to avoid sharing data between users.\n\nRetries happen before the error reaches the boundary, so failures appear after a delay.",
+                                    "declarations": [
+                                        {
+                                            "type": "useSuspenseQuery",
+                                            "namespace": "@tanstack/react-query",
+                                            "language": "typescript",
+                                            "code": "function useSuspenseQuery<\n    TQueryFnData = unknown,\n    TError = DefaultError,\n    TData = TQueryFnData,\n    TQueryKey extends QueryKey = QueryKey,\n>(\n    options: UseSuspenseQueryOptions<\n        TQueryFnData,\n        TError,\n        TData,\n        TQueryKey\n    >,\n    queryClient?: QueryClient,\n): UseSuspenseQueryResult<TData, TError>;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "A suspense query",
@@ -2908,6 +3208,14 @@
                                     "title": "Hydration and Mismatches",
                                     "parentId": "7.4.4.1",
                                     "explanation": "**Hydration** is React attaching to HTML the server already rendered. It walks the existing DOM, matches it against the client render and wires up state and event handlers instead of creating nodes.\n\nThe first client render must therefore produce the same output as the server did.\n\nA **mismatch** happens when they differ. Typical causes:\n\n- the current time or random values\n- locale and time zone formatting\n- reading window or localStorage during render\n- data that changed between server and client\n- invalid HTML nesting that the browser's parser rewrites, such as a div inside a p\n- browser extensions that modify the page\n\nReact reports the mismatch and recovers by rendering on the client up to the nearest Suspense boundary, which costs time, can flash and can lose focus or input state. Attribute differences may not be patched at all, leaving wrong values in the DOM.\n\nReact 19 prints a diff in development, and onRecoverableError reports it in production.\n\nFix the cause.\n\n- Send the data the server used to the client, so both render from the same snapshot.\n- Format dates with an explicit locale and time zone.\n- Use useId for generated ids rather than counters or Math.random.\n- For browser-only values, render the same placeholder first and update after mounting, or use useSyncExternalStore with getServerSnapshot. In React 19.3, use(browser()) lets a component opt out of server rendering.\n\n**suppressHydrationWarning** silences one element's own text and attributes, not its descendants. It is reasonable for a timestamp and wrong as a way to quiet a real bug.\n\nTheme flashes are a related case: a small inline script that sets a class before the first paint avoids it, since state read after hydration arrives too late.",
+                                    "declarations": [
+                                        {
+                                            "type": "hydrateRoot",
+                                            "namespace": "react-dom/client",
+                                            "language": "typescript",
+                                            "code": "function hydrateRoot(\n    container: Element | Document,\n    initialChildren: React.ReactNode,\n    options?: HydrationOptions,\n): Root;"
+                                        }
+                                    ],
                                     "codeExamples": [
                                         {
                                             "title": "Client-only content without a mismatch",
