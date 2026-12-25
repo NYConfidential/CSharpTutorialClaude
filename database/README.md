@@ -6,6 +6,7 @@ The files that create the database. Each table is one `.sql` file; `AvjnTutorial
 - `content/`: what you write (the tutorials, quizzes and interview questions)
 - `reader/`: what readers save
 - `import/Import.cs`: copies the JSON files into the content tables
+- `export/Export.cs`: writes the JSON files back from the database and compares them
 
 ## Step 1: create the database on your PC
 
@@ -39,3 +40,15 @@ dotnet run database/import/Import.cs
 It connects to `localhost\SQLEXPRESS` with your Windows sign-in. For another server, add `-- "servername"` at the end.
 
 It only reads the JSON files. You can run it again at any time: it refills the content tables, all or nothing, and leaves the reader tables alone.
+
+## Step 4: write the JSON files back and compare
+
+Run this in the repository's root folder:
+
+```
+dotnet run database/export/Export.cs
+```
+
+It writes to `database/export/output`, which git ignores, then compares each file with the one the site uses. The files under `avjn-tutorials` are only read. The comparison is of the data: spacing and the order of names inside `{ }` don't count.
+
+To see it catch a change, edit a title in the database and run it again. Running the import afterwards puts the title back.
