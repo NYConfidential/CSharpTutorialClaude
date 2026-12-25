@@ -18,7 +18,7 @@ test("a linked member stays highlighted under its type's sticky header", async (
 
     const type = page.locator(".topic-type.visited");
     await expect(type).toHaveAttribute("data-stuck", "");
-    await expect(type.locator(".code-label-short")).toHaveText("Task");
+    await expect(type.locator("figcaption button.code-label")).toContainText("Tasks: \u200bTask");
 
     // Longer than the three seconds the highlight used to last.
     await page.waitForTimeout(3500);
@@ -36,7 +36,39 @@ test("a linked member stays highlighted under its type's sticky header", async (
     await expect.poll(() => page.evaluate(() => CSS.highlights.has("member-target"))).toBe(false);
 });
 
-test("a tap on a stuck type header hides the description and shows the definition from its top", async ({ page }) => {
+test("the bottom buttons hide only the description or only the code", async ({ page }) => {
+    await page.goto("/#/13.7.1");
+    await page.getByRole("button", { name: "Type definitions" }).click();
+
+    const type = page.locator(".topic-type").first();
+    const header = type.locator("figcaption button.code-label");
+    const description = type.locator(".type-description-text");
+    const code = type.locator("pre.code-island").last();
+    const bar = page.locator(".topic-type-bar-row");
+
+    await header.click();
+    await expect(description).toBeVisible();
+    await expect(code).toBeVisible();
+
+    await bar.getByRole("button", { name: "Hide description" }).click();
+    await expect(description).toBeHidden();
+    await expect(code).toBeVisible();
+
+    await bar.getByRole("button", { name: "Show description" }).click();
+    await bar.getByRole("button", { name: "Hide code" }).click();
+    await expect(description).toBeVisible();
+    await expect(code).toBeHidden();
+    await expect(header).toHaveAttribute("aria-expanded", "true");
+
+    // A tap on the header closes all of the type, and the next one opens all of it.
+    await header.click();
+    await expect(header).toHaveAttribute("aria-expanded", "false");
+    await header.click();
+    await expect(description).toBeVisible();
+    await expect(code).toBeVisible();
+});
+
+test("the bottom buttons fit on one row", async ({ page }) => {
     await page.goto("/#/13.7.1");
     await page
         .locator("button.type-link")
@@ -44,28 +76,15 @@ test("a tap on a stuck type header hides the description and shows the definitio
         .first()
         .click();
 
-    const type = page.locator(".topic-type.visited");
-    const header = type.locator("figcaption button.code-label");
-    const description = type.locator(".type-description-text");
+    const buttons = page.locator(".topic-type-bar-row button");
+    await expect(buttons).toHaveCount(3);
+    const boxes = await buttons.evaluateAll((all) => all.map((button) => button.getBoundingClientRect().toJSON()));
 
-    const gap = (selector: string) =>
-        type.evaluate((element, inside) => {
-            const caption = element.querySelector("figcaption")!.getBoundingClientRect();
-            return element.querySelector(inside)!.getBoundingClientRect().top - caption.bottom;
-        }, selector);
-
-    await expect(type).toHaveAttribute("data-stuck", "");
-    await header.click();
-    await expect(description).toBeHidden();
-    await expect.poll(() => gap("pre.code-island")).toBeGreaterThanOrEqual(0);
-    await expect.poll(() => gap("pre.code-island")).toBeLessThan(30);
-
-    await expect(type).toHaveAttribute("data-stuck", "");
-    await header.click();
-    await expect(description).toBeVisible();
-    await expect.poll(() => gap(".type-description")).toBeGreaterThanOrEqual(-4);
-    await expect.poll(() => gap(".type-description")).toBeLessThan(30);
-    await expect(type).toHaveAttribute("data-stuck", "");
+    for (const box of boxes) {
+        expect(box.left).toBeGreaterThanOrEqual(0);
+        expect(box.right).toBeLessThanOrEqual(page.viewportSize()!.width);
+        expect(box.height).toBeLessThan(60);
+    }
 });
 
 test("a tapped type opens at the top, closes there, and closes the one before it", async ({ page }) => {

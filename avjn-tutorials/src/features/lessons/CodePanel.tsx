@@ -19,8 +19,6 @@ interface Props {
     example: CodeExample;
     /** The label above the box, such as "Example 1" or "Exercise starter". */
     label: string;
-    /** A shorter label for a header that opens and closes its box; a style chooses which of the two shows. */
-    shortLabel?: string;
     /** Page element id, so a deep link can scroll to this box. */
     anchorId?: string;
     /** Builds the "Discuss with Claude" prompt; without it the box has no such button. */
@@ -44,7 +42,6 @@ interface Props {
 export function CodePanel({
     example: given,
     label,
-    shortLabel,
     anchorId,
     discuss,
     discussKind,
@@ -100,8 +97,7 @@ export function CodePanel({
                                     onClick={toggle.onToggle}
                                 >
                                     {/* A long namespace wraps after a dot rather than inside a word. */}
-                                    <span className="code-label-full">{label.replaceAll(".", ".\u200B")}</span>
-                                    {shortLabel && <span className="code-label-short">{shortLabel}</span>}
+                                    <span>{label.replaceAll(".", ".\u200B")}</span>
                                 </button>
                             </Tag>
                         ) : (

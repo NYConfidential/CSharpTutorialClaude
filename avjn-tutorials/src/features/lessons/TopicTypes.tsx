@@ -6,15 +6,24 @@ import { levelLabel } from "../curriculum/levelLabels";
 import { buildDeclarationPrompt } from "../discuss/prompts";
 import { usePromptContext } from "../discuss/usePromptContext";
 import { CodePanel } from "./CodePanel";
-import { atStart, scrollToDefinition, scrollToType, setStuck, stickyLine } from "./stickyType";
+import { scrollToDefinition, scrollToType, stickyLine } from "./stickyType";
 import { comeBack, forgetVisit, onTypeVisit, topicTypes, typeAnchorId, typeLabel, type TypeVisit } from "./topicTypes";
 import { TypeDescription } from "./TypeDescription";
 import { useHeaderHeight } from "./useHeaderHeight";
 import { useEffect, useMemo, useState } from "react";
 
+function without(set: ReadonlySet<string>, id: string): ReadonlySet<string> {
+    return new Set([...set].filter((other) => other !== id));
+}
+
+function toggled(set: ReadonlySet<string>, id: string): ReadonlySet<string> {
+    return set.has(id) ? without(set, id) : new Set(set).add(id);
+}
+
 /**
  * The types a topic is about to use, listed at the top of its page. The area and each type in it start closed, and a
- * type's link in a subsection opens both. An open type shows its Description until that is closed.
+ * type's link in a subsection opens both. An open type shows its Description and its definition, and the buttons at the
+ * bottom of the screen hide or show either one.
  */
 export function TopicTypes({ topic }: { topic: ContentNode }) {
     const promptContext = usePromptContext(topic.id);
@@ -24,6 +33,8 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
     const [openTypes, setOpenTypes] = useState<ReadonlySet<string>>(new Set());
     /** The types whose Description the reader closed. Closing a type forgets that, so it opens with it again. */
     const [closedAbouts, setClosedAbouts] = useState<ReadonlySet<string>>(new Set());
+    /** The types whose definition the reader hid, leaving the rest of the type open. */
+    const [closedCodes, setClosedCodes] = useState<ReadonlySet<string>>(new Set());
     const types = useMemo(() => topicTypes(topic), [topic]);
     const listId = `${topic.id}-types`;
     // The header stays at the top of the screen while its area is being read, so jumps inside it stop below it.
@@ -39,7 +50,8 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
                 setAreaOpen(true);
                 setOpenTypes((open) => new Set(open).add(next.anchorId));
                 // A link shows the type with its description and its code.
-                setClosedAbouts((closed) => new Set([...closed].filter((id) => id !== next.anchorId)));
+                setClosedAbouts((closed) => without(closed, next.anchorId));
+                setClosedCodes((closed) => without(closed, next.anchorId));
             }
         });
         return () => onTypeVisit(() => {});
@@ -92,7 +104,7 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
             for (const type of sectionRef.current?.querySelectorAll(".topic-type") ?? []) {
                 const box = type.getBoundingClientRect();
                 const line = stickyLine(type);
-                setStuck(type, areaOpen && openTypes.has(type.id) && box.top < line - 1 && box.bottom > line);
+                type.toggleAttribute("data-stuck", areaOpen && openTypes.has(type.id) && box.top < line - 1 && box.bottom > line);
             }
         }
 
@@ -103,38 +115,20 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
             window.cancelAnimationFrame(frame);
             document.removeEventListener("scroll", pick, { capture: true });
         };
-    }, [areaOpen, openTypes, closedAbouts, onScreen, sectionRef]);
+    }, [areaOpen, openTypes, closedAbouts, closedCodes, onScreen, sectionRef]);
 
     if (types.length === 0) {
         return null;
     }
 
     function toggleAbout(anchorId: string) {
-        setClosedAbouts((closed) => {
-            const next = new Set(closed);
-
-            if (!next.delete(anchorId)) {
-                next.add(anchorId);
-            }
-
-            return next;
-        });
+        setClosedAbouts((closed) => toggled(closed, anchorId));
     }
 
-    function toggleType(anchorId: string) {
-        if (openTypes.has(anchorId) && closedAbouts.has(anchorId)) {
-            toggleAbout(anchorId);
-        }
-
-        setOpenTypes((open) => {
-            const next = new Set(open);
-
-            if (!next.delete(anchorId)) {
-                next.add(anchorId);
-            }
-
-            return next;
-        });
+    /** Shows the whole of a type again the next time it opens. */
+    function forgetHidden(anchorId: string) {
+        setClosedAbouts((closed) => without(closed, anchorId));
+        setClosedCodes((closed) => without(closed, anchorId));
     }
 
     /** Hides or shows a type's Description. Hiding it brings the definition to the top. */
@@ -148,33 +142,17 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
         }
     }
 
-    /**
-     * A tap on a type's header. A closed type opens at the top, and the others close. An open one closes and stays at
-     * the top, except that once the reader has scrolled into it, the tap first hides the Description to show the
-     * definition, and the next tap brings the Description back.
-     */
+    /** A tap on a type's header opens all of it and closes the others, or closes all of it. Either way it is at the top. */
     function tapHeader(anchorId: string) {
         const type = document.getElementById(anchorId);
-        let then: (element: Element) => void;
+        const opening = !openTypes.has(anchorId);
 
-        if (!openTypes.has(anchorId)) {
-            setOpenTypes(new Set([anchorId]));
-            setClosedAbouts(new Set());
-            then = (element) => scrollToType(element, true);
-        } else if (closedAbouts.has(anchorId)) {
-            toggleAbout(anchorId);
-            then = (element) => scrollToType(element, true);
-        } else if (type?.hasAttribute("data-stuck") && !atStart(type)) {
-            tapDescription(anchorId);
-            return;
-        } else {
-            toggleType(anchorId);
-            then = (element) => scrollToType(element, false);
-        }
+        setOpenTypes(new Set(opening ? [anchorId] : [...openTypes].filter((id) => id !== anchorId)));
+        forgetHidden(anchorId);
 
         // After the change is on the page.
         if (type) {
-            window.requestAnimationFrame(() => then(type));
+            window.requestAnimationFrame(() => scrollToType(type, opening));
         }
     }
 
@@ -211,39 +189,31 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
 
         if (allOpen) {
             setClosedAbouts(new Set());
+            setClosedCodes(new Set());
         }
     }
 
     /**
-     * Acts on the open type being read: collapses its description if that is open, and otherwise its code. Its header
-     * is brought back if it was scrolled past.
+     * Hides or shows one part of the open type being read, and nothing else. A reader who had scrolled into the type is
+     * taken to what is left of it.
      */
-    function collapseReading() {
-        const anchorId = reading;
+    function togglePart(part: "description" | "definition") {
+        const type = reading ? document.getElementById(reading) : null;
 
-        if (!anchorId) {
+        if (!reading || !type) {
             return;
         }
 
-        const aboutOnly = !closedAbouts.has(anchorId);
-        const header = headerRef.current?.getBoundingClientRect().bottom ?? 0;
-        const scrolledPast = (document.getElementById(anchorId)?.getBoundingClientRect().top ?? 0) < header;
+        const scrolledInto = type.hasAttribute("data-stuck");
+        const closed = part === "description" ? closedAbouts : closedCodes;
+        const setClosed = part === "description" ? setClosedAbouts : setClosedCodes;
+        const hiding = !closed.has(reading);
+        setClosed(toggled(closed, reading));
 
-        if (aboutOnly) {
-            toggleAbout(anchorId);
-        } else {
-            toggleType(anchorId);
+        if (scrolledInto) {
+            const toDefinition = hiding === (part === "description");
+            window.requestAnimationFrame(() => (toDefinition ? scrollToDefinition(type) : scrollToType(type, true)));
         }
-
-        window.requestAnimationFrame(() => {
-            const element = document.getElementById(anchorId);
-
-            if (!aboutOnly) {
-                element?.querySelector<HTMLElement>("button.code-label")?.focus({ preventScroll: true });
-            }
-
-            element?.scrollIntoView({ block: scrolledPast ? "start" : "nearest" });
-        });
     }
 
     return (
@@ -276,7 +246,12 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
 
                         return (
                             <Tag key={anchorId} name="Type">
-                                <div id={anchorId} className={`topic-type${visited ? " visited" : ""}`}>
+                                <div
+                                    id={anchorId}
+                                    className={`topic-type${visited ? " visited" : ""}${
+                                        closedCodes.has(anchorId) ? " no-code" : ""
+                                    }`}
+                                >
                                     <CodePanel
                                         example={{
                                             title: declaration.type,
@@ -284,7 +259,6 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
                                             code: declaration.code,
                                         }}
                                         label={typeLabel(declaration)}
-                                        shortLabel={declaration.type}
                                         discuss={(mode) => buildDeclarationPrompt(mode, promptContext.crumbs, declaration)}
                                         discussKind="declaration"
                                         intro={
@@ -317,11 +291,26 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
                                     </Tag>
                                 )}
                                 {reading && (
-                                    <Tag name="CollapseButton">
-                                        <button type="button" className="button primary" onClick={collapseReading}>
-                                            Hide {closedAbouts.has(reading) ? "definition" : "description"}
-                                        </button>
-                                    </Tag>
+                                    <>
+                                        <Tag name="DescriptionButton">
+                                            <button
+                                                type="button"
+                                                className="button primary"
+                                                onClick={() => togglePart("description")}
+                                            >
+                                                {closedAbouts.has(reading) ? "Show" : "Hide"} description
+                                            </button>
+                                        </Tag>
+                                        <Tag name="CodeButton">
+                                            <button
+                                                type="button"
+                                                className="button primary"
+                                                onClick={() => togglePart("definition")}
+                                            >
+                                                {closedCodes.has(reading) ? "Show" : "Hide"} code
+                                            </button>
+                                        </Tag>
+                                    </>
                                 )}
                             </div>
                         </div>
