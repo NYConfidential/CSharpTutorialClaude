@@ -137,9 +137,7 @@ export function LessonPage({ onPick }: { onPick: () => void }) {
                             <LevelLabel id={id} reveal /> <span>{breakable(module.title)}</span>
                         </h2>
                     </Tag>
-                    {module.contentFile === null && (
-                        <StatusMessage>This module's content hasn't been written yet.</StatusMessage>
-                    )}
+                    {module.contentFile === null && <StatusMessage>This module's content hasn't been written yet.</StatusMessage>}
                     <ModuleOverview module={module} onPick={onPick} />
                     <PageNav current={selected} onPick={onPick} />
                 </div>
@@ -169,7 +167,12 @@ export function LessonPage({ onPick }: { onPick: () => void }) {
                     <p className="breadcrumb level-head">
                         <LevelLabel id={lesson.id} reveal />{" "}
                         <Tag name="TitleButton">
-                            <button type="button" className="head-title" title="Open the lesson page" onClick={() => open(lesson.id)}>
+                            <button
+                                type="button"
+                                className="head-title"
+                                title="Open the lesson page"
+                                onClick={() => open(lesson.id)}
+                            >
                                 {breakable(lesson.title)}
                             </button>
                         </Tag>
