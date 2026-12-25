@@ -16,13 +16,16 @@ export function BackToTop({ id, onPick }: { id: string; onPick: () => void }) {
         return null;
     }
 
+    // A subsection's two numbers need their prefix here, to read as one of the row.
+    const label = id.split(".").length === 5 ? `Ss${levelLabel(id)}` : levelLabel(id);
+
     return (
         <Tag name="BackToTop">
             <button
                 type="button"
                 className="to-top level-label level-link"
                 data-level={id.split(".").length}
-                aria-label={`Back to ${levelLabel(id)}`}
+                aria-label={`Back to ${label}`}
                 onClick={(event) => {
                     if (id.split(".").length === 1) {
                         dispatch(menuRevealRequested(id));
@@ -43,7 +46,7 @@ export function BackToTop({ id, onPick }: { id: string; onPick: () => void }) {
                 }}
             >
                 <span aria-hidden="true">↑</span>
-                {levelLabel(id)}
+                {label}
             </button>
         </Tag>
     );
