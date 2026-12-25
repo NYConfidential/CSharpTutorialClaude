@@ -1,8 +1,8 @@
 /**
  * Turns a dotted content ID such as "13.5.2.1.1" into level labels.
  * Each part of the ID gets the prefix of its level:
- * M = Module, L = Lesson, T = Topic, S = Section, Ss = Subsection. A subsection's own badge reads its section's
- * number and its own instead, as in "3.1".
+ * M = Module, L = Lesson, T = Topic, S = Section, Ss = Subsection. A subsection's own badge carries its section's
+ * number as well as its own, as in "Ss3.1".
  * A module's interview-preparation pages, "13.quizzes" and "13.interview", get Q and IQ.
  */
 
@@ -33,7 +33,7 @@ function parts(id: string): string[] {
     return id.split(".").slice(0, LEVEL_PREFIXES.length);
 }
 
-/** The node's own label, e.g. "13.5.2.3.1" → "3.1", "13.5" → "L5". */
+/** The node's own label, e.g. "13.5.2.3.1" → "Ss3.1", "13.5" → "L5". */
 export function levelLabel(id: string): string {
     const kind = assessmentKindOf(id);
 
@@ -45,7 +45,7 @@ export function levelLabel(id: string): string {
     const last = all.length - 1;
 
     if (LEVEL_PREFIXES[last] === "Ss") {
-        return `${all[last - 1]}.${all[last]}`;
+        return `Ss${all[last - 1]}.${all[last]}`;
     }
 
     return `${LEVEL_PREFIXES[last]}${all[last]}`;

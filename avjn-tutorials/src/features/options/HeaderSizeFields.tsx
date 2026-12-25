@@ -65,7 +65,7 @@ function HeaderSizeRow({ level, depth }: { level: ContentLevel; depth: number })
             <div className="header-size-row">
                 <div className="header-size-sample">
                     <span className="level-label" data-level={depth} aria-hidden="true">
-                        {level === "subsection" ? "1.1" : LEVEL_PREFIXES[depth - 1]}
+                        {level === "subsection" ? "Ss1.1" : LEVEL_PREFIXES[depth - 1]}
                     </span>
                     <div className="heading-sample" style={sample}>
                         {LEVEL_NAMES[level]} header
