@@ -10,7 +10,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { Provider } from "react-redux";
 
-document.title = onFrontPage ? "Tutorials" : tutorial.title;
+document.title = onFrontPage ? "AVJN Tutorials" : tutorial.title;
 watchForUpdate();
 // Before the first render, so a chosen theme doesn't show the other one first.
 applyTheme(store.getState().fontSettings.current.theme)();

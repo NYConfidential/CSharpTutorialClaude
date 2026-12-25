@@ -1,4 +1,8 @@
-# React + TypeScript + Vite
+# AVJN Tutorials
+
+AVJN Tutorials is a web app with interactive tutorials on C#, Claude and React TypeScript. The app lives in this folder (`csharp-tutorial/`; the folder keeps its old name until the repository is renamed).
+
+## Tooling notes: React + TypeScript + Vite
 
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
 
