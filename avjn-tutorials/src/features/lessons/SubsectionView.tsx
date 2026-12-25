@@ -21,6 +21,7 @@ import { SkipButton } from "./SkipButton";
 import { visitType } from "./topicTypes";
 import { typeMentions } from "./typeMentions";
 import { useHeaderHeight } from "./useHeaderHeight";
+import { useStuckTitle } from "./useStuckTitle";
 import type { ReactNode } from "react";
 
 interface Props {
@@ -37,6 +38,7 @@ export function SubsectionView({ node, topicTypes, onPick }: Props) {
     const practice = useHasTopicPractice(node.id);
     const promptContext = usePromptContext(node.id);
     const { ref, headerRef } = useHeaderHeight();
+    const titleRef = useStuckTitle(headerRef);
 
     const types = node.declarations ?? [];
 
@@ -105,23 +107,7 @@ export function SubsectionView({ node, topicTypes, onPick }: Props) {
             <article className="subsection" id={node.id} ref={ref}>
                 <Tag name="Header">
                     <header ref={headerRef}>
-                        <Tag name="Controls">
-                            <div className="subsection-toolbar">
-                                <LevelLabel id={node.id} reveal />
-
-                                {hasContent && (
-                                    <div className="subsection-actions">
-                                        <DiscussWithClaude
-                                            kind="subsection"
-                                            subject={levelLabel(node.id)}
-                                            modes={SUBSECTION_MODES}
-                                            build={(mode) => buildSubsectionPrompt(mode, promptContext.crumbs)}
-                                        />
-                                        {listen && <ListenButton node={node} />}
-                                    </div>
-                                )}
-                            </div>
-                        </Tag>
+                        <LevelLabel id={node.id} reveal />
                         <Tag name="Heading">
                             <h4>
                                 <Tag name="TitleButton">
@@ -131,11 +117,26 @@ export function SubsectionView({ node, topicTypes, onPick }: Props) {
                                         title="Back to the top of this subsection"
                                         onClick={() => ref.current?.scrollIntoView({ block: "start" })}
                                     >
-                                        {breakable(node.title)}
+                                        <span className="subsection-title-text" ref={titleRef}>
+                                            {breakable(node.title)}
+                                        </span>
                                     </button>
                                 </Tag>
                             </h4>
                         </Tag>
+                        {hasContent && (
+                            <Tag name="Controls">
+                                <div className="subsection-actions">
+                                    <DiscussWithClaude
+                                        kind="subsection"
+                                        subject={levelLabel(node.id)}
+                                        modes={SUBSECTION_MODES}
+                                        build={(mode) => buildSubsectionPrompt(mode, promptContext.crumbs)}
+                                    />
+                                    {listen && <ListenButton node={node} />}
+                                </div>
+                            </Tag>
+                        )}
                     </header>
                 </Tag>
 
