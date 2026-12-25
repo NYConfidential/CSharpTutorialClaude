@@ -8,11 +8,13 @@ import { useEffect, useState } from "react";
 
 interface OptionsDialogProps {
     open: boolean;
+    /** The tab showing when the window first loads. */
+    initialTab: OptionsTab;
     onClose: () => void;
 }
 
-export function OptionsDialog({ open, onClose }: OptionsDialogProps) {
-    const [active, setActive] = useState<OptionsTab>("app");
+export function OptionsDialog({ open, initialTab, onClose }: OptionsDialogProps) {
+    const [active, setActive] = useState<OptionsTab>(initialTab);
     const [confirming, setConfirming] = useState(false);
 
     // A voice sample doesn't outlast the window.

@@ -1,9 +1,9 @@
-import { subscribeToUpdate, updatePending } from "../app/updateCheck";
+import { refreshForUpdate, subscribeToUpdate, updatePending } from "../app/updateCheck";
 import { Tag } from "./Tag";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 
 /**
- * The bar at the top that says a newer version is deployed, with a button that loads it. Its height is kept in
+ * The bar at the top that says a newer version is deployed, with a button that loads it and opens the update history. Its height is kept in
  * --update-bar-height, so that other sticky headings stop below it.
  */
 export function UpdateBar() {
@@ -36,7 +36,7 @@ export function UpdateBar() {
             <div className="update-bar" role="status" ref={ref}>
                 <span>Update pending</span>
                 <Tag name="RefreshButton">
-                    <button type="button" className="button primary" onClick={() => window.location.reload()}>
+                    <button type="button" className="button primary" onClick={refreshForUpdate}>
                         Refresh
                     </button>
                 </Tag>
