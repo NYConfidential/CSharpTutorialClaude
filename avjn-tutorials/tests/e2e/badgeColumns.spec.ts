@@ -1,4 +1,5 @@
-/** The badges with a bracket on one page are one width, and their titles start at one spot. */
+/** The badges with a bracket on one page are one width with their text in the middle, their titles start at one spot,
+ * and the titles in a list are bold. */
 import { readCurriculum } from "../outlines.ts";
 import { expect, test } from "./fixtures.ts";
 
@@ -28,5 +29,13 @@ for (const place of places) {
             });
 
         await expect.poll(columns).toEqual({ widths: 1, lefts: 1, titles: 1 });
+
+        for (const badge of await page.locator(".app-main .lesson-page .level-menu").all()) {
+            await expect(badge).toHaveCSS("justify-content", "center");
+        }
+
+        for (const title of await page.locator(".app-main .topic-open").all()) {
+            await expect(title).toHaveCSS("font-weight", "700");
+        }
     });
 }
