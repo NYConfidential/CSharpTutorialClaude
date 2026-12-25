@@ -1,3 +1,4 @@
+import type { ContentLevel } from "../../types/lesson";
 import { CODE_FONTS, type FontOption, nearestWeight, TEXT_FONTS } from "./fonts";
 import { FACTORY_THEME, type Theme } from "./theme";
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
@@ -56,6 +57,27 @@ export const FACTORY_SPEECH_RATE = 1;
 /** Whether each code example has a Full screen button. */
 export const FACTORY_CODE_FULL_SCREEN = true;
 
+/** A stored heading size made valid; a missing or unusable one is the headings' normal size. */
+export function normaliseHeadingScale(raw: unknown): number {
+    const value = Number(raw);
+    if (raw === undefined || raw === null || !Number.isFinite(value)) {
+        return FACTORY_HEADING_SCALE;
+    }
+    const stepped = Math.round(value / HEADING_SCALE_STEP) * HEADING_SCALE_STEP;
+    return Math.min(HEADING_SCALE_MAX, Math.max(HEADING_SCALE_MIN, stepped));
+}
+
+export const CONTENT_LEVELS: readonly ContentLevel[] = ["module", "lesson", "topic", "section", "subsection"];
+
+export type HeaderScales = Record<ContentLevel, number>;
+
+/** Each level's stored size made valid; a level without one takes the fallback, the one size there used to be. */
+export function normaliseHeaderScales(raw: unknown, fallback?: unknown): HeaderScales {
+    const stored = (raw ?? {}) as Partial<Record<ContentLevel, unknown>>;
+    const entries = CONTENT_LEVELS.map((level) => [level, normaliseHeadingScale(stored[level] ?? fallback)]);
+    return Object.fromEntries(entries) as HeaderScales;
+}
+
 /** The three parts of the page that each have their own font settings. */
 export type FontGroupId = "menu" | "code" | "content";
 
@@ -99,7 +121,7 @@ export interface FontLayers {
     /** Whether the lesson fills the screen, with only a small margin at the edges. The width is then 100%. */
     fitScreen: boolean;
     /** The size of the lesson headings on top of the text size, on the Contents tab alone, like the width. */
-    headingScale: number;
+    headerScales: HeaderScales;
     /** Long code lines, on the Code tab alone, like the width on the Contents tab. */
     codeLines: CodeLines;
     /** The Full screen button on code examples, on the Code tab alone. */
@@ -159,7 +181,7 @@ export const factoryFontLayers: FontLayers = {
     content: {},
     contentWidth: FACTORY_CONTENT_WIDTH,
     fitScreen: false,
-    headingScale: FACTORY_HEADING_SCALE,
+    headerScales: normaliseHeaderScales(undefined),
     codeLines: FACTORY_CODE_LINES,
     codeFullScreen: FACTORY_CODE_FULL_SCREEN,
     showExamples: false,
@@ -191,16 +213,6 @@ export function normaliseContentWidth(raw: unknown): number {
     }
     const stepped = Math.round(value / CONTENT_WIDTH_STEP) * CONTENT_WIDTH_STEP;
     return Math.min(CONTENT_WIDTH_MAX, Math.max(CONTENT_WIDTH_MIN, stepped));
-}
-
-/** A stored heading size made valid; a missing or unusable one is the headings' normal size. */
-export function normaliseHeadingScale(raw: unknown): number {
-    const value = Number(raw);
-    if (raw === undefined || raw === null || !Number.isFinite(value)) {
-        return FACTORY_HEADING_SCALE;
-    }
-    const stepped = Math.round(value / HEADING_SCALE_STEP) * HEADING_SCALE_STEP;
-    return Math.min(HEADING_SCALE_MAX, Math.max(HEADING_SCALE_MIN, stepped));
 }
 
 /** A stored long-lines choice made valid; a missing one wraps on narrow screens, as is new to the page. */
@@ -319,7 +331,7 @@ export function sameLayers(a: FontLayers, b: FontLayers): boolean {
         a.followSystemSize === b.followSystemSize &&
         a.contentWidth === b.contentWidth &&
         a.fitScreen === b.fitScreen &&
-        a.headingScale === b.headingScale &&
+        CONTENT_LEVELS.every((level) => a.headerScales[level] === b.headerScales[level]) &&
         a.codeLines === b.codeLines &&
         a.codeFullScreen === b.codeFullScreen &&
         a.showExamples === b.showExamples &&
@@ -343,7 +355,7 @@ function copyLayers(layers: FontLayers): FontLayers {
         content: { ...layers.content },
         contentWidth: layers.contentWidth,
         fitScreen: layers.fitScreen,
-        headingScale: layers.headingScale,
+        headerScales: { ...layers.headerScales },
         codeLines: layers.codeLines,
         codeFullScreen: layers.codeFullScreen,
         showExamples: layers.showExamples,
@@ -430,8 +442,8 @@ const fontSettingsSlice = createSlice({
                 state.current.contentWidth = FACTORY_CONTENT_WIDTH;
             }
         },
-        headingScaleChanged(state, action: PayloadAction<number>) {
-            state.current.headingScale = normaliseHeadingScale(action.payload);
+        headerScaleChanged(state, action: PayloadAction<{ level: ContentLevel; value: number }>) {
+            state.current.headerScales[action.payload.level] = normaliseHeadingScale(action.payload.value);
         },
         codeLinesChanged(state, action: PayloadAction<CodeLines>) {
             state.current.codeLines = normaliseCodeLines(action.payload);
@@ -494,7 +506,7 @@ export const {
     weightChanged,
     contentWidthChanged,
     fitScreenChanged,
-    headingScaleChanged,
+    headerScaleChanged,
     codeLinesChanged,
     codeFullScreenChanged,
     showExamplesChanged,

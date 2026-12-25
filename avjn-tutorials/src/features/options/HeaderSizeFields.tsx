@@ -1,0 +1,105 @@
+import { useAppDispatch, useAppSelector } from "../../app/hooks";
+import { Tag } from "../../components/Tag";
+import type { ContentLevel } from "../../types/lesson";
+import { LEVEL_NAMES, LEVEL_PREFIXES } from "../curriculum/levelLabels";
+import { findFont, resolveWeight, strongWeight } from "../settings/fonts";
+import {
+    CONTENT_LEVELS,
+    FACTORY_HEADING_SCALE,
+    fontsFor,
+    headerScaleChanged,
+    HEADING_SCALE_MAX,
+    HEADING_SCALE_MIN,
+    HEADING_SCALE_STEP,
+    resolveGroup,
+} from "../settings/fontSettingsSlice";
+import { type CSSProperties, useId } from "react";
+
+/**
+ * The size of the headers on the lesson pages, one for each level, apart from the text size; they keep the text's font.
+ * Only the Contents tab has them; Reset to defaults on the Application tab sets them back to 100%.
+ */
+export function HeaderSizeFields() {
+    const scales = useAppSelector((state) => state.fontSettings.current.headerScales);
+    const custom = CONTENT_LEVELS.some((level) => scales[level] !== FACTORY_HEADING_SCALE);
+
+    return (
+        <Tag name="HeaderSizeFields">
+            <div className="field" role="group" aria-label="Header font size">
+                <div className="field-label-row">
+                    <span>Header font size</span>
+                    {custom && <span className="field-source custom">Custom</span>}
+                </div>
+                {CONTENT_LEVELS.map((level, index) => (
+                    <HeaderSizeRow key={level} level={level} depth={index + 1} />
+                ))}
+                <p className="field-note">
+                    The headers on the lesson pages, without changing the text. They keep the same font, and still grow and shrink
+                    with Font size above.
+                </p>
+            </div>
+        </Tag>
+    );
+}
+
+function HeaderSizeRow({ level, depth }: { level: ContentLevel; depth: number }) {
+    const dispatch = useAppDispatch();
+    const layers = useAppSelector((state) => state.fontSettings.current);
+    const content = resolveGroup(layers, "content");
+    const font = findFont(fontsFor("content"), content.font);
+    const scale = layers.headerScales[level];
+    const id = useId();
+    const name = LEVEL_NAMES[level].toLowerCase();
+    const set = (value: number) => dispatch(headerScaleChanged({ level, value }));
+    const strong = resolveWeight(font, strongWeight(content.weight));
+
+    const sample: CSSProperties = {
+        fontFamily: font.stack,
+        fontWeight: strong.weight,
+        WebkitTextStrokeWidth: strong.stroke,
+        fontSize: `calc(18px * ${content.scale / 100} * ${scale / 100})`,
+    };
+
+    return (
+        <Tag name="HeaderSizeRow">
+            <div className="header-size-row">
+                <span className="level-label" data-level={depth} aria-hidden="true">
+                    {LEVEL_PREFIXES[depth - 1]}
+                </span>
+                <div className="size-control">
+                    <button
+                        type="button"
+                        aria-label={`Smaller ${name} headers`}
+                        disabled={scale <= HEADING_SCALE_MIN}
+                        onClick={() => set(scale - HEADING_SCALE_STEP)}
+                    >
+                        <span aria-hidden="true">A{"\u2212"}</span>
+                    </button>
+                    <input
+                        id={id}
+                        type="range"
+                        aria-label={`${LEVEL_NAMES[level]} header font size`}
+                        min={HEADING_SCALE_MIN}
+                        max={HEADING_SCALE_MAX}
+                        step={HEADING_SCALE_STEP}
+                        value={scale}
+                        aria-valuetext={`${scale}%`}
+                        onChange={(e) => set(Number(e.target.value))}
+                    />
+                    <button
+                        type="button"
+                        aria-label={`Larger ${name} headers`}
+                        disabled={scale >= HEADING_SCALE_MAX}
+                        onClick={() => set(scale + HEADING_SCALE_STEP)}
+                    >
+                        <span aria-hidden="true">A+</span>
+                    </button>
+                    <output htmlFor={id}>{scale}%</output>
+                </div>
+                <div className="heading-sample" style={sample}>
+                    {LEVEL_NAMES[level]} header
+                </div>
+            </div>
+        </Tag>
+    );
+}

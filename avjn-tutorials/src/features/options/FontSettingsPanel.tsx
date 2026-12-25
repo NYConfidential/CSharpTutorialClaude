@@ -44,7 +44,6 @@ import {
     FACTORY_CODE_FULL_SCREEN,
     FACTORY_CODE_LINES,
     FACTORY_CODE_WIDTH,
-    FACTORY_HEADING_SCALE,
     FACTORY_SPEECH_RATE,
     factoryFontLayers,
     factoryRestored,
@@ -65,10 +64,6 @@ import {
     type FontOverrides,
     type FontScopeId,
     fontsFor,
-    HEADING_SCALE_MAX,
-    HEADING_SCALE_MIN,
-    HEADING_SCALE_STEP,
-    headingScaleChanged,
     resolveGroup,
     sameLayers,
     scaleChanged,
@@ -86,6 +81,7 @@ import { systemScale } from "../settings/systemSize";
 import { FACTORY_THEME, THEMES } from "../settings/theme";
 import { useShowUsage } from "../usage/owner";
 import { UsagePanel } from "../usage/UsagePanel";
+import { HeaderSizeFields } from "./HeaderSizeFields";
 import { InstructionsPanel } from "./InstructionsPanel";
 import { CODE_COMMENTS_LABELS, CODE_LINES_LABELS, THEME_LABELS } from "./labels";
 import { ShareButton } from "./ShareButton";
@@ -326,88 +322,13 @@ function GroupFields({ group }: { group: FontGroupId }) {
                     }
                 />
                 {group === "content" && <ContentWidthField />}
-                {group === "content" && <HeadingSizeField />}
+                {group === "content" && <HeaderSizeFields />}
                 {group === "code" && <CodeLinesField />}
                 {group === "code" && <CodeWidthField />}
                 {group === "code" && <CodeCommentsField />}
                 {group === "code" && <CodeFullScreenField />}
             </>
         </Tag>
-    );
-}
-
-/**
- * The size of the headings on the lesson pages, apart from the text size; they keep the text's font. Only the Content
- * tab has it, so it has no "Same as Application" switch; Reset to defaults on the Application tab sets it back to 100%.
- */
-function HeadingSizeField() {
-    const dispatch = useAppDispatch();
-    const scale = useAppSelector((state) => state.fontSettings.current.headingScale);
-    const id = useId();
-    const set = (value: number) => dispatch(headingScaleChanged(value));
-
-    return (
-        <Tag name="HeadingSizeField">
-            <div className="field heading-size-field">
-                <div className="field-label-row">
-                    <label htmlFor={`${id}-heading`}>Heading size</label>
-                    {scale !== FACTORY_HEADING_SCALE && <span className="field-source custom">Custom</span>}
-                </div>
-                <div className="size-control">
-                    <button
-                        type="button"
-                        aria-label="Smaller headings"
-                        disabled={scale <= HEADING_SCALE_MIN}
-                        onClick={() => set(scale - HEADING_SCALE_STEP)}
-                    >
-                        <span aria-hidden="true">A{"\u2212"}</span>
-                    </button>
-                    <input
-                        id={`${id}-heading`}
-                        type="range"
-                        min={HEADING_SCALE_MIN}
-                        max={HEADING_SCALE_MAX}
-                        step={HEADING_SCALE_STEP}
-                        value={scale}
-                        aria-valuetext={`${scale}%`}
-                        onChange={(e) => set(Number(e.target.value))}
-                    />
-                    <button
-                        type="button"
-                        aria-label="Larger headings"
-                        disabled={scale >= HEADING_SCALE_MAX}
-                        onClick={() => set(scale + HEADING_SCALE_STEP)}
-                    >
-                        <span aria-hidden="true">A+</span>
-                    </button>
-                    <output htmlFor={`${id}-heading`}>{scale}%</output>
-                </div>
-                <HeadingSample />
-                <p className="field-note">
-                    The headings on the lesson pages, without changing the text. They keep the same font, and still grow and
-                    shrink with Font size above.
-                </p>
-            </div>
-        </Tag>
-    );
-}
-
-/** A heading as the lesson pages will draw it, at the Contents text size and the heading size. */
-function HeadingSample() {
-    const layers = useAppSelector((state) => state.fontSettings.current);
-    const content = resolveGroup(layers, "content");
-    const font = findFont(fontsFor("content"), content.font);
-
-    const style: CSSProperties = {
-        fontFamily: font.stack,
-        ...weightStyle(resolveWeight(font, strongWeight(content.weight))),
-        fontSize: `calc(18px * ${content.scale / 100} * ${layers.headingScale / 100})`,
-    };
-
-    return (
-        <div className="heading-sample" style={style}>
-            Example heading
-        </div>
     );
 }
 

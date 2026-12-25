@@ -1,3 +1,4 @@
+import "./options.css";
 import { Dialog } from "../../components/Dialog";
 import { Tag } from "../../components/Tag";
 import { SAMPLE_ID, stopIfSpeaking } from "../narration/speech";

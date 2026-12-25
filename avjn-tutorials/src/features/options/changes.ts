@@ -1,5 +1,7 @@
+import { LEVEL_NAMES } from "../curriculum/levelLabels";
 import { findFont, WEIGHT_NAMES } from "../settings/fonts";
 import {
+    CONTENT_LEVELS,
     FONT_GROUP_IDS,
     type FontField,
     type FontGroupId,
@@ -66,6 +68,6 @@ export function settingChanges(before: FontLayers, after: FontLayers, voiceName:
     add("Full screen button", (l) => onOff(l.codeFullScreen));
     add("Lesson width", (l) => `${l.contentWidth}%`);
     add("Fit to screen", (l) => onOff(l.fitScreen));
-    add("Heading size", (l) => `${l.headingScale}%`);
+    CONTENT_LEVELS.forEach((level) => add(`${LEVEL_NAMES[level]} header font size`, (l) => `${l.headerScales[level]}%`));
     return rows;
 }
