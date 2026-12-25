@@ -1,3 +1,4 @@
+import { BackBadge } from "../../components/BackBadge";
 import { Tag } from "../../components/Tag";
 import { type ReactNode, useEffect, useId, useRef } from "react";
 
@@ -65,21 +66,10 @@ export function PracticePanel({ open, title, onClose, children, backTo, fromTop 
                             </Tag>
                         </header>
                     </Tag>
-                    <Tag name="BackButton">
-                        <button type="button" className="panel-back" onClick={onClose}>
-                            ← Back to {backTo}
-                        </button>
-                    </Tag>
                     <Tag name="Body">
-                        <div className="practice-panel-body">
-                            {children}
-                            <Tag name="BottomBackButton">
-                                <button type="button" className="panel-back panel-back-end" onClick={onClose}>
-                                    ← Back to {backTo}
-                                </button>
-                            </Tag>
-                        </div>
+                        <div className="practice-panel-body">{children}</div>
                     </Tag>
+                    <BackBadge to={backTo} className="panel-back" onClick={onClose} />
                 </div>
             </dialog>
         </Tag>

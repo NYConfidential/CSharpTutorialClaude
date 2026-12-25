@@ -1,4 +1,5 @@
 import { useAppSelector } from "../../app/hooks";
+import { BackBadge } from "../../components/BackBadge";
 import { Tag } from "../../components/Tag";
 import type { ContentNode } from "../../types/lesson";
 import { levelLabel } from "../curriculum/levelLabels";
@@ -263,9 +264,7 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
                             <div className="topic-type-bar-row">
                                 {visit && (
                                     <Tag name="BackButton">
-                                        <button type="button" className="button primary" onClick={comeBack}>
-                                            <span aria-hidden="true">↩</span> Back to {levelLabel(visit.from)}
-                                        </button>
+                                        <BackBadge to={levelLabel(visit.from)} onClick={comeBack} />
                                     </Tag>
                                 )}
                                 {reading && (

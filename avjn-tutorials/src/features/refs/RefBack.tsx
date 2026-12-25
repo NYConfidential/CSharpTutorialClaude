@@ -1,11 +1,11 @@
-import "./refs.css";
 import { useAppSelector } from "../../app/hooks";
+import { BackBadge } from "../../components/BackBadge";
 import { Tag } from "../../components/Tag";
 import { readVisitData, returnToSpot } from "../navigation/history";
 import { useEffect } from "react";
 
 /**
- * The way back from a followed reference: "Back to Ss3" stays in the corner of the page it led to. It goes Back in the
+ * The way back from a followed reference: a "← Ss3" badge stays in the corner of the page it led to. It goes Back in the
  * browser's history, so the browser's own Back does the same, and either way the reader lands on the link they tapped.
  */
 export function RefBack() {
@@ -21,9 +21,7 @@ export function RefBack() {
 
     return (
         <Tag name="RefBack">
-            <button type="button" className="button primary ref-back" onClick={() => window.history.back()}>
-                <span aria-hidden="true">↩</span> Back to {label}
-            </button>
+            <BackBadge to={label} className="ref-back" onClick={() => window.history.back()} />
         </Tag>
     );
 }
