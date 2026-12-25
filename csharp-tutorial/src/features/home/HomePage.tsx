@@ -17,7 +17,7 @@ export function HomePage() {
                 <Tag name="Header">
                     <header className="app-header home-header">
                         <div className="app-brand">
-                            <h1>Tutorials</h1>
+                            <h1>AVJN Tutorials</h1>
                             <AppVersion />
                         </div>
                         <nav className="app-header-links" aria-label="App">
