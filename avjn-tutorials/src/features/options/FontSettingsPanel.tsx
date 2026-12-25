@@ -702,7 +702,7 @@ function ShowFields() {
                     </div>
                 ))}
                 <p className="field-note">
-                    Shows or hides every example or exercise in all tutorials. Each one still has its own Show box.
+                    Shows or hides every example or exercise in all tutorials. Each one still opens and hides on its own.
                 </p>
             </div>
         </Tag>

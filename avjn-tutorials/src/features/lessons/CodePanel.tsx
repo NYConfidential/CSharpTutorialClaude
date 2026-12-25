@@ -10,7 +10,7 @@ import { useCommentsFit } from "./useCommentsFit";
 import { useFullScreen } from "./useFullScreen";
 import { type ShowBox, useShowBox } from "./useShowBox";
 import { useShownCode } from "./useShownCode";
-import { type CSSProperties, type ReactNode, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useId, useRef } from "react";
 
 // The collapse buttons' styles load apart from the first screen's, which are at their limit.
 void import("./collapse.css");
@@ -23,9 +23,9 @@ interface Props {
     anchorId?: string;
     /** Builds the "Discuss with Claude" prompt; without it the box has no such button. */
     discuss?: (mode: CodeDiscussMode) => BuiltPrompt;
-    /** What the Discuss button says it is about, for a box without a Show box. */
+    /** What the Discuss button says it is about, for a box that does not open and close. */
     discussKind?: "declaration";
-    /** Gives the box a Show box; without it the code is always on the page. */
+    /** Makes the box open and close from its label; without it the code is always on the page. */
     showBox?: ShowBox;
     /** Text above the code, as an exercise's description is. */
     description?: ReactNode;
@@ -36,8 +36,8 @@ interface Props {
 }
 
 /**
- * A code box. With a Show box, the caption holds the label, Show, Discuss and the full-screen button on one line, and
- * the title, the description and the code appear when it is ticked. Full screen holds them all either way.
+ * A code box. The caption holds the label, Discuss and the full-screen button on one line. With a Show choice the label
+ * opens the title, the description and the code. Full screen holds them all either way.
  */
 export function CodePanel({
     example: given,
@@ -59,51 +59,42 @@ export function CodePanel({
     // A declaration's prompt names the type and sends no code, so its menu says so, as a subsection's does.
     const modes = discussKind ? SUBSECTION_MODES : CODE_MODES;
 
-    // On the page a shown box is collapsed in two steps: first its description, then all of it.
-    const [textClosed, setTextClosed] = useState(false);
-    const hasText = Boolean(description || example.title);
-    const step = hasText && example.code && !textClosed ? "description" : kind === "exercise" ? "exercise" : "example";
+    const figure = useRef<HTMLElement>(null);
+    const bodyId = useId();
+    // A box with a Show choice opens from its label, as a type definition does from its header.
+    const toggle = collapse ?? (showBox && { open: shown, contentId: bodyId, onToggle: () => setShown(!shown) });
 
-    function show(next: boolean) {
-        setTextClosed(false);
-        setShown(next);
-    }
-
-    function collapseStep() {
-        if (step === "description") {
-            setTextClosed(true);
-        } else {
-            show(false);
-        }
+    /** Hiding from below a long box would leave the reader far down the page, so its bar is brought back. */
+    function hide() {
+        setShown(false);
+        window.requestAnimationFrame(() => figure.current?.scrollIntoView({ block: "nearest" }));
     }
 
     // An exercise may have no starter code, only its description.
-    const text = description && (
-        <p className="code-description">{typeof description === "string" ? <RefText text={description} /> : description}</p>
-    );
-
-    const code = example.code && <CodeBody example={example} html={html} guide={guide} />;
-
     const body = (
         <>
-            {text}
-            {code}
+            {description && (
+                <p className="code-description">
+                    {typeof description === "string" ? <RefText text={description} /> : description}
+                </p>
+            )}
+            {example.code && <CodeBody example={example} html={html} guide={guide} />}
         </>
     );
 
     return (
         <Tag name="CodePanel">
-            <figure className={`code-panel${showBox ? " code-toggle" : ""}`} id={anchorId}>
+            <figure className={`code-panel${showBox ? " code-toggle" : ""}`} id={anchorId} ref={figure}>
                 <Tag name="Caption">
                     <figcaption>
-                        {collapse ? (
+                        {toggle ? (
                             <Tag name="CollapseButton">
                                 <button
                                     type="button"
                                     className="code-label disclosure"
-                                    aria-expanded={collapse.open}
-                                    aria-controls={collapse.contentId}
-                                    onClick={collapse.onToggle}
+                                    aria-expanded={toggle.open}
+                                    aria-controls={toggle.contentId}
+                                    onClick={toggle.onToggle}
                                 >
                                     {/* A long namespace wraps after a dot rather than inside a word. */}
                                     <span>{label.replaceAll(".", ".\u200B")}</span>
@@ -112,18 +103,8 @@ export function CodePanel({
                         ) : (
                             <span className="code-label">{label}</span>
                         )}
-                        {!collapse && shown && !textClosed && example.title && (
-                            <span className="code-title">{example.title}</span>
-                        )}
+                        {!collapse && shown && example.title && <span className="code-title">{example.title}</span>}
                         <span className="code-actions">
-                            {showBox && (
-                                <Tag name="ShowCheckbox">
-                                    <label className="code-show">
-                                        <input type="checkbox" checked={shown} onChange={(e) => show(e.target.checked)} />
-                                        Show
-                                    </label>
-                                </Tag>
-                            )}
                             {discuss && <DiscussWithClaude build={discuss} kind={kind} subject={label} modes={modes} />}
                             {fullScreenButton && <FullScreenButton label={label} opener={opener} onClick={openFullScreen} />}
                         </span>
@@ -139,19 +120,16 @@ export function CodePanel({
                         )}
                     </div>
                 ) : (
-                    shown && (
-                        <>
-                            {!textClosed && text}
-                            {code}
-                            {showBox && (
-                                <Tag name="CollapseButton">
-                                    <button type="button" className="button box-collapse" onClick={collapseStep}>
-                                        Collapse {step}
-                                    </button>
-                                </Tag>
-                            )}
-                        </>
-                    )
+                    <div id={bodyId}>
+                        {shown && body}
+                        {showBox && shown && (
+                            <Tag name="CollapseButton">
+                                <button type="button" className="button box-collapse" onClick={hide}>
+                                    Hide {kind}
+                                </button>
+                            </Tag>
+                        )}
+                    </div>
                 )}
                 {open && (
                     <CodeFullScreen

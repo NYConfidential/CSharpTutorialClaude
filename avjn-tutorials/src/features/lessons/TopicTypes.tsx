@@ -215,7 +215,7 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
                         </Tag>
                         <Tag name="ExpandAllButton">
                             <button type="button" className="button topic-types-all" onClick={toggleAll}>
-                                {allOpen ? "Collapse all" : "Expand all"}
+                                {allOpen ? "Hide all" : "Expand all"}
                             </button>
                         </Tag>
                     </header>
@@ -271,7 +271,7 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
                                 {reading && (
                                     <Tag name="CollapseButton">
                                         <button type="button" className="button primary" onClick={collapseReading}>
-                                            Collapse {closedAbouts.has(reading) ? "example" : "description"}
+                                            Hide {closedAbouts.has(reading) ? "definition" : "description"}
                                         </button>
                                     </Tag>
                                 )}
