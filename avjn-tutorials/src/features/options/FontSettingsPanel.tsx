@@ -2,6 +2,7 @@ import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import { tutorialUrl } from "../../app/tutorials";
 import { Tag } from "../../components/Tag";
 import { LevelLabel } from "../curriculum/LevelLabel";
+import { FreezeLogSection } from "../freezeLog/FreezeLogSection";
 import {
     canSpeak,
     getVoiceList,
@@ -277,6 +278,7 @@ function AppFields() {
                 {canSpeak && <SpeechVoiceField />}
                 <ShareAppField />
                 <ThemeField />
+                <FreezeLogSection />
             </>
         </Tag>
     );
