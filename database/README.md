@@ -61,6 +61,8 @@ Sign in once with the Azure CLI. Get the tenant ID from the Azure portal, under 
 az login --tenant YOUR-TENANT-ID
 ```
 
+A personal account publishes with an access token from that sign-in; SqlPackage's `/UniversalAuthentication` refuses it.
+
 Publish the tables, in PowerShell:
 
 ```
@@ -86,5 +88,12 @@ It signs in without a password, as a managed identity that trusts this repositor
 1. A managed identity, `avjn-tutorials-github`, in `avjn-tutorials_group`.
 2. A federated credential on it with issuer `https://token.actions.githubusercontent.com` and subject `repo:NYConfidential@44213339/avjn-tutorials-repo@1504620465:ref:refs/heads/dev`.
 3. The **SQL Server Contributor** role on the SQL server, to add and remove the runner's firewall rule.
-4. A user for it in the database, in the `db_owner` role.
-5. The repository variables `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`. Until the first is set, the workflow is skipped.
+4. A user for it in the database, in the `db_owner` role. Run this in `AvjnTutorials`, not `master`:
+
+   ```sql
+   CREATE USER [avjn-tutorials-github] FROM EXTERNAL PROVIDER;
+   ALTER ROLE db_owner ADD MEMBER [avjn-tutorials-github];
+   ```
+5. The repository variables `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`. Until the first is set, the workflow is skipped. `AZURE_CLIENT_ID` is the identity's **Client ID**, not its object (principal) ID.
+
+To run it by hand, open the **Actions** tab, choose **Publish the database to Azure SQL**, and select **Run workflow**.
