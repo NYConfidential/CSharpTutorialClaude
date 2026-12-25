@@ -36,6 +36,8 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
             if (next) {
                 setAreaOpen(true);
                 setOpenTypes((open) => new Set(open).add(next.anchorId));
+                // A link shows the type with its description and its code.
+                setClosedAbouts((closed) => new Set([...closed].filter((id) => id !== next.anchorId)));
             }
         });
         return () => onTypeVisit(() => {});
@@ -71,6 +73,30 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
         return () => observer.disconnect();
     }, [areaOpen, openTypes]);
 
+    // The bar's button acts on the open type that fills most of the screen, and names what it will collapse.
+    const [target, setTarget] = useState<string | null>(null);
+
+    useEffect(() => {
+        const visibleHeight = (anchorId: string) => {
+            const box = document.getElementById(anchorId)?.getBoundingClientRect();
+            return box ? Math.min(box.bottom, window.innerHeight) - Math.max(box.top, 0) : 0;
+        };
+
+        function pick() {
+            const reading = areaOpen ? [...onScreen].filter((anchorId) => openTypes.has(anchorId)) : [];
+            reading.sort((a, b) => visibleHeight(b) - visibleHeight(a));
+            setTarget(reading[0] ?? null);
+        }
+
+        const frame = window.requestAnimationFrame(pick);
+        document.addEventListener("scroll", pick, { capture: true, passive: true });
+
+        return () => {
+            window.cancelAnimationFrame(frame);
+            document.removeEventListener("scroll", pick, { capture: true });
+        };
+    }, [areaOpen, openTypes, closedAbouts, onScreen]);
+
     if (types.length === 0) {
         return null;
     }
@@ -105,8 +131,8 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
 
     const anchorIds = types.map((declaration) => typeAnchorId(topic.id, declaration));
     const allOpen = areaOpen && anchorIds.every((anchorId) => openTypes.has(anchorId));
-    // What is on screen is reported a moment late, so a type closed since then is left out here.
-    const reading = areaOpen ? [...onScreen].filter((anchorId) => openTypes.has(anchorId)) : [];
+    // The target is picked a moment late, so a type closed since then is left out here.
+    const reading = areaOpen && target !== null && openTypes.has(target) ? target : null;
 
     /** Closing from a header that is stuck would leave the reader far down the page, so the area is brought back. */
     function keepInView() {
@@ -140,22 +166,16 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
     }
 
     /**
-     * Acts on the open type that fills most of the screen: closes its Description if that is open, and otherwise the
-     * type itself. Its header is brought back if it was scrolled past.
+     * Acts on the open type being read: collapses its description if that is open, and otherwise its code. Its header
+     * is brought back if it was scrolled past.
      */
     function collapseReading() {
-        const visibleHeight = (anchorId: string) => {
-            const box = document.getElementById(anchorId)?.getBoundingClientRect();
-            return box ? Math.min(box.bottom, window.innerHeight) - Math.max(box.top, 0) : 0;
-        };
+        const anchorId = reading;
 
-        const [first, ...others] = reading;
-
-        if (!first) {
+        if (!anchorId) {
             return;
         }
 
-        const anchorId = others.reduce((best, next) => (visibleHeight(next) > visibleHeight(best) ? next : best), first);
         const aboutOnly = !closedAbouts.has(anchorId);
         const header = headerRef.current?.getBoundingClientRect().bottom ?? 0;
         const scrolledPast = (document.getElementById(anchorId)?.getBoundingClientRect().top ?? 0) < header;
@@ -237,7 +257,7 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
                         );
                     })}
                 </div>
-                {(visit || reading.length > 0) && (
+                {(visit || reading) && (
                     <Tag name="Bar">
                         <div className="topic-type-bar">
                             <div className="topic-type-bar-row">
@@ -248,10 +268,10 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
                                         </button>
                                     </Tag>
                                 )}
-                                {reading.length > 0 && (
+                                {reading && (
                                     <Tag name="CollapseButton">
                                         <button type="button" className="button primary" onClick={collapseReading}>
-                                            Collapse
+                                            Collapse {closedAbouts.has(reading) ? "example" : "description"}
                                         </button>
                                     </Tag>
                                 )}

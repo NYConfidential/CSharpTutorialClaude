@@ -10,7 +10,10 @@ import { useCommentsFit } from "./useCommentsFit";
 import { useFullScreen } from "./useFullScreen";
 import { type ShowBox, useShowBox } from "./useShowBox";
 import { useShownCode } from "./useShownCode";
-import { type CSSProperties, type ReactNode, useRef } from "react";
+import { type CSSProperties, type ReactNode, useRef, useState } from "react";
+
+// The collapse buttons' styles load apart from the first screen's, which are at their limit.
+void import("./collapse.css");
 
 interface Props {
     example: CodeExample;
@@ -56,15 +59,35 @@ export function CodePanel({
     // A declaration's prompt names the type and sends no code, so its menu says so, as a subsection's does.
     const modes = discussKind ? SUBSECTION_MODES : CODE_MODES;
 
+    // On the page a shown box is collapsed in two steps: first its description, then all of it.
+    const [textClosed, setTextClosed] = useState(false);
+    const hasText = Boolean(description || example.title);
+    const step = hasText && example.code && !textClosed ? "description" : kind === "exercise" ? "exercise" : "example";
+
+    function show(next: boolean) {
+        setTextClosed(false);
+        setShown(next);
+    }
+
+    function collapseStep() {
+        if (step === "description") {
+            setTextClosed(true);
+        } else {
+            show(false);
+        }
+    }
+
     // An exercise may have no starter code, only its description.
+    const text = description && (
+        <p className="code-description">{typeof description === "string" ? <RefText text={description} /> : description}</p>
+    );
+
+    const code = example.code && <CodeBody example={example} html={html} guide={guide} />;
+
     const body = (
         <>
-            {description && (
-                <p className="code-description">
-                    {typeof description === "string" ? <RefText text={description} /> : description}
-                </p>
-            )}
-            {example.code && <CodeBody example={example} html={html} guide={guide} />}
+            {text}
+            {code}
         </>
     );
 
@@ -89,12 +112,14 @@ export function CodePanel({
                         ) : (
                             <span className="code-label">{label}</span>
                         )}
-                        {!collapse && shown && example.title && <span className="code-title">{example.title}</span>}
+                        {!collapse && shown && !textClosed && example.title && (
+                            <span className="code-title">{example.title}</span>
+                        )}
                         <span className="code-actions">
                             {showBox && (
                                 <Tag name="ShowCheckbox">
                                     <label className="code-show">
-                                        <input type="checkbox" checked={shown} onChange={(e) => setShown(e.target.checked)} />
+                                        <input type="checkbox" checked={shown} onChange={(e) => show(e.target.checked)} />
                                         Show
                                     </label>
                                 </Tag>
@@ -114,7 +139,19 @@ export function CodePanel({
                         )}
                     </div>
                 ) : (
-                    shown && body
+                    shown && (
+                        <>
+                            {!textClosed && text}
+                            {code}
+                            {showBox && (
+                                <Tag name="CollapseButton">
+                                    <button type="button" className="button box-collapse" onClick={collapseStep}>
+                                        Collapse {step}
+                                    </button>
+                                </Tag>
+                            )}
+                        </>
+                    )
                 )}
                 {open && (
                     <CodeFullScreen
