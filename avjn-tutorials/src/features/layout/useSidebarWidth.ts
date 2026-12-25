@@ -1,3 +1,4 @@
+import { parseDeepLink } from "../discuss/deepLinks";
 import { useCallback, useState } from "react";
 
 export const SIDEBAR_MIN = 220;
@@ -8,6 +9,9 @@ const OPEN_KEY = "csharp-tutorial:sidebar-open";
 
 /** The phone layout, where the contents menu sits above the lesson and the whole page scrolls. Matches App.css. */
 export const STACKED_QUERY = "(max-width: 800px)";
+
+/** A phone held upright, where the open menu hides the lesson. Matches App.css. */
+export const PHONE_QUERY = "(max-width: 600px)";
 
 /** The widest the menu may be right now: never more than half the window, so the lesson keeps room. */
 export function sidebarMax(): number {
@@ -49,9 +53,10 @@ export function useSidebarWidth() {
 }
 
 function readStoredOpen(): boolean {
-    // On phones the menu sits above the lesson, and a pick hides it, so every visit starts with it open.
+    // On phones the menu sits above the lesson, and a pick hides it, so every visit starts with it open. A narrow
+    // phone's menu hides the lesson, so there an address that names a place starts with it closed.
     if (window.matchMedia(STACKED_QUERY).matches) {
-        return true;
+        return !(window.matchMedia(PHONE_QUERY).matches && parseDeepLink(window.location.hash));
     }
 
     try {

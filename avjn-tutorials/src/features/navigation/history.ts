@@ -31,8 +31,8 @@ import {
     quizOpened,
 } from "../curriculum/curriculumSlice";
 import { parseDeepLink } from "../discuss/deepLinks";
-import { STACKED_QUERY } from "../layout/useSidebarWidth";
-import { readScroll, type SavedScroll } from "./scrollPosition";
+import { PHONE_QUERY, STACKED_QUERY } from "../layout/useSidebarWidth";
+import { readScroll, restoreScroll, type SavedScroll } from "./scrollPosition";
 import type { Middleware } from "@reduxjs/toolkit";
 
 /** Marks the history entries this app wrote, as opposed to ones the browser made for a hash typed in the address bar. */
@@ -96,6 +96,10 @@ function writeCurrent(changes: Partial<Entry>) {
     }
 }
 
+function isPhone(): boolean {
+    return window.matchMedia(PHONE_QUERY).matches;
+}
+
 function isStacked(): boolean {
     return window.matchMedia(STACKED_QUERY).matches;
 }
@@ -111,7 +115,8 @@ function saveNow() {
 
     // On phones the menu sits above the lesson. Scrolled up into it, the reader is picking, not reading: keep the
     // place they were reading at.
-    if (scroll && scroll.stacked && scroll.top < 0) {
+    // With the menu open on a phone there is no lesson to measure, so the place saved before stays.
+    if (!scroll || (scroll.stacked && scroll.top < 0)) {
         writeCurrent({ activeNodeId: latestActiveNodeId });
     } else {
         writeCurrent({ scroll, activeNodeId: latestActiveNodeId });
@@ -165,13 +170,25 @@ export function leaveMenuStep(pickedPath: string) {
 /** Set while the app runs: goes from a menu step back to its lesson. */
 let returnToLesson: (() => void) | null = null;
 
+/** Call just before the menu is opened by hand: on phones it hides the lesson, so the place in it is saved first. */
+export function menuOpening() {
+    saveNow();
+}
+
 /**
  * Call when the reader closes the menu by hand. If Back had opened it, this returns to the lesson where they left it, as
- * a new step.
+ * a new step. Else, on phones, it scrolls the lesson back to where it was.
  */
 export function menuClosed() {
     if (atMenu) {
         returnToLesson?.();
+        return;
+    }
+
+    const scroll = currentEntry()?.scroll;
+
+    if (scroll && isPhone()) {
+        restoreScroll(scroll);
     }
 }
 
@@ -443,13 +460,16 @@ export function startHistory(store: HistoryStore): () => void {
 
         if (entry && entry.path === path) {
             // Back, Forward, or a reload: put everything back as it was.
-            store.dispatch(locationRestored({ path, activeNodeId: entry.activeNodeId, scroll: entry.scroll, leavingMenu }));
+            // On a phone the menu would hide the place gone to, so it closes.
+            const closeMenu = leavingMenu || (loaded && isPhone());
+            const { activeNodeId, scroll } = entry;
+            store.dispatch(locationRestored({ path, activeNodeId, scroll, leavingMenu: closeMenu }));
         } else {
             // A new address: a deep link opened cold, or a hash typed or followed while the app runs.
             replaceEntry(newEntry(path, null));
 
             if (path || locationPath(store.getState().curriculum)) {
-                store.dispatch(locationRestored({ path }));
+                store.dispatch(locationRestored({ path, leavingMenu: loaded && isPhone() }));
             }
         }
 

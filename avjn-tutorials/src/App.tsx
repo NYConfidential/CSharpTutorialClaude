@@ -11,7 +11,7 @@ import { useCurriculum } from "./features/curriculum/useCurriculum";
 import { Splitter } from "./features/layout/Splitter";
 import { STACKED_QUERY, useSidebarOpen, useSidebarWidth } from "./features/layout/useSidebarWidth";
 import { LessonPage } from "./features/lessons/LessonPage";
-import { menuClosed } from "./features/navigation/history";
+import { menuClosed, menuOpening } from "./features/navigation/history";
 import { useNavigationHistory } from "./features/navigation/useNavigationHistory";
 import { OptionsButton } from "./features/options/OptionsButton";
 import { RefBack } from "./features/refs/RefBack";
@@ -55,6 +55,11 @@ function App() {
 
     function toggleSidebar() {
         const opening = !sidebarOpen;
+
+        if (opening) {
+            menuOpening();
+        }
+
         setSidebarOpen(opening);
 
         if (!opening) {
@@ -85,6 +90,10 @@ function App() {
             return;
         }
 
+        if (!sidebarOpen) {
+            menuOpening();
+        }
+
         // Rendered at once: phones show the keyboard only for a focus made during the tap.
         flushSync(() => {
             setSidebarOpen(true);
@@ -102,6 +111,7 @@ function App() {
 
     // On phones the page title takes the reader back to the top of the page, with the contents menu open.
     function goToTop() {
+        menuOpening();
         setSidebarOpen(true);
 
         if (window.matchMedia(STACKED_QUERY).matches) {

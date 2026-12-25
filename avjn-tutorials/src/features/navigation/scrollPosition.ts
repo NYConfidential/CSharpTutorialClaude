@@ -19,7 +19,7 @@ function paneScroller(main: HTMLElement): HTMLElement | null {
 export function readScroll(): SavedScroll | null {
     const main = mainElement();
 
-    if (!main) {
+    if (!main || main.getClientRects().length === 0) {
         return null;
     }
 

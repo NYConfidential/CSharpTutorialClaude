@@ -43,7 +43,8 @@ export function useScrollSpy(
         const nodes = () => Array.from(page.querySelectorAll<HTMLElement>(".node[id], .subsection[id]"));
 
         function update() {
-            if (paused) {
+            // A phone hides the lesson behind the menu, and hidden headings have no place to read.
+            if (paused || pane!.getClientRects().length === 0) {
                 return;
             }
 
