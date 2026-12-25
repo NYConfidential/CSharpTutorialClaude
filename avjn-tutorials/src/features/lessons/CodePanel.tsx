@@ -12,8 +12,8 @@ import { type ShowBox, useShowBox } from "./useShowBox";
 import { useShownCode } from "./useShownCode";
 import { type CSSProperties, type ReactNode, useId, useRef } from "react";
 
-// The collapse buttons' styles load apart from the first screen's, which are at their limit.
-void import("./collapse.css");
+// Compact styles that load apart from the first screen's, which are at their limit.
+void import("./compact.css");
 
 interface Props {
     example: CodeExample;

@@ -6,7 +6,7 @@ import { type AssessmentKind, assessmentNodeId, type InterviewFile, type QuizFil
 import type { CurriculumModule } from "../../types/curriculum";
 import { nodeSelected, practiceFromSet } from "../curriculum/curriculumSlice";
 import { LevelLabel } from "../curriculum/LevelLabel";
-import { ASSESSMENT_NAMES, levelLabel } from "../curriculum/levelLabels";
+import { levelLabel } from "../curriculum/levelLabels";
 import { closePanel } from "../navigation/history";
 import { TopicInterview } from "./InterviewPage";
 import { PracticePanel } from "./PracticePanel";
@@ -23,7 +23,7 @@ interface Props {
 }
 
 const KINDS: AssessmentKind[] = ["quizzes", "interview"];
-const NAMES: Record<AssessmentKind, string> = { quizzes: "Quiz", interview: ASSESSMENT_NAMES.interview };
+const NAMES: Record<AssessmentKind, string> = { quizzes: "Quiz", interview: "Interview" };
 
 function count(n: number, word: string): string {
     return `${n} ${word}${n === 1 ? "" : "s"}`;

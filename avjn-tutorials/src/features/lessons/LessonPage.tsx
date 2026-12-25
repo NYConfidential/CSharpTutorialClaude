@@ -13,7 +13,6 @@ import { levelPath } from "../curriculum/levelLabels";
 import { anchorElementId, showDeepLinkTarget } from "../discuss/deepLinks";
 import { leaveMenuStep } from "../navigation/history";
 import { restoreScroll } from "../navigation/scrollPosition";
-import { BackToTop } from "./BackToTop";
 import { LessonOverview } from "./LessonOverview";
 import { fetchModuleContent, findNode, selectModuleEntry } from "./lessonsSlice";
 import { PageCheck } from "./PageCheck";
@@ -30,11 +29,13 @@ interface NodeProps {
     /** The types listed at the top of the topic's page. */
     types: TypeDeclaration[];
     onPick: () => void;
+    /** The topic and section that end with this node, outermost first; their back badges join its own. */
+    ends: string[];
 }
 
-function NodeView({ node, types, onPick }: NodeProps) {
+function NodeView({ node, types, onPick, ends }: NodeProps) {
     if (node.level === "subsection") {
-        return <SubsectionView node={node} topicTypes={types} onPick={onPick} />;
+        return <SubsectionView node={node} topicTypes={types} onPick={onPick} ends={ends} />;
     }
 
     return (
@@ -45,10 +46,15 @@ function NodeView({ node, types, onPick }: NodeProps) {
                         <LevelLabel id={node.id} reveal /> <span>{breakable(node.title)}</span>
                     </h3>
                 </Tag>
-                {node.children.map((child) => (
-                    <NodeView key={child.id} node={child} types={types} onPick={onPick} />
+                {node.children.map((child, i) => (
+                    <NodeView
+                        key={child.id}
+                        node={child}
+                        types={types}
+                        onPick={onPick}
+                        ends={i === node.children.length - 1 ? [...ends, node.id] : []}
+                    />
                 ))}
-                {node.level === "section" && <BackToTop id={node.id} />}
             </section>
         </Tag>
     );
@@ -205,10 +211,15 @@ export function LessonPage({ onPick }: { onPick: () => void }) {
                     <>
                         <SectionPractice id={id} />
                         <TopicTypes key={`types-${id}`} topic={node} />
-                        {node.children.map((child) => (
-                            <NodeView key={child.id} node={child} types={types} onPick={onPick} />
+                        {node.children.map((child, i) => (
+                            <NodeView
+                                key={child.id}
+                                node={child}
+                                types={types}
+                                onPick={onPick}
+                                ends={i === node.children.length - 1 ? [id] : []}
+                            />
                         ))}
-                        <BackToTop id={id} />
                         {hasTopicPractice(module) && (
                             <TopicPractice key={id} module={module} topicId={id} topicTitle={selected.title} />
                         )}
