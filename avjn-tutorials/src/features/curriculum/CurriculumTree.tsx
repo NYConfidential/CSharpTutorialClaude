@@ -355,7 +355,7 @@ export function CurriculumTree({ modules, onPick }: Props) {
     function renderBulkActions(place: "top" | "bottom") {
         return (
             <Tag name="BulkActions">
-                <div className={`tree-actions tree-actions-${place}`} role="group" aria-label="Expand or hide the contents">
+                <div className={`tree-actions tree-actions-${place}`} role="group" aria-label="Expand or collapse the contents">
                     <Tag name="ExpandAllButton">
                         <button type="button" className="tree-action" onClick={(e) => setAllOpen(true, e.currentTarget)}>
                             <span className="tree-action-icon expand" aria-hidden="true" />
@@ -365,7 +365,7 @@ export function CurriculumTree({ modules, onPick }: Props) {
                     <Tag name="CollapseAllButton">
                         <button type="button" className="tree-action" onClick={(e) => setAllOpen(false, e.currentTarget)}>
                             <span className="tree-action-icon collapse" aria-hidden="true" />
-                            Hide all
+                            Collapse all
                         </button>
                     </Tag>
                 </div>
