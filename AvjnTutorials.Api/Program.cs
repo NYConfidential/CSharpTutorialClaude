@@ -1,3 +1,5 @@
+using AvjnTutorials.Api.Data;
+using Microsoft.EntityFrameworkCore;
 
 namespace AvjnTutorials.Api
 {
@@ -12,6 +14,12 @@ namespace AvjnTutorials.Api
             builder.Services.AddControllers();
             // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
             builder.Services.AddOpenApi();
+
+            // The database. A failed connection is tried again, as a paused Azure database takes a while to wake.
+            builder.Services.AddDbContext<ContentDbContext>(options =>
+                options.UseSqlServer(
+                    builder.Configuration.GetConnectionString("Content"),
+                    sql => sql.EnableRetryOnFailure()));
 
             var app = builder.Build();
 
