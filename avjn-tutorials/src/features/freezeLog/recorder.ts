@@ -1,4 +1,5 @@
 /** TEMPORARY (see log.ts). Tells the freeze log's worker what the page is doing. */
+import { NO_BACK_STEPS } from "../navigation/history";
 import type { Message } from "./freezeWorker";
 
 const BEAT_MS = 500;
@@ -30,7 +31,7 @@ export function startFreezeLog(): void {
 
     send({
         type: "start",
-        device: `Version ${__APP_VERSION__}, ${standalone}, ${window.innerWidth}x${window.innerHeight}, ${navigator.userAgent}`,
+        device: `Version ${__APP_VERSION__}, ${standalone}, ${window.innerWidth}x${window.innerHeight}, ${navigator.userAgent}${NO_BACK_STEPS ? ", TEST: no Back history" : ""}`,
     });
     send({ type: "visible", visible: !document.hidden });
 
