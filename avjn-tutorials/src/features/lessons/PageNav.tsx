@@ -6,6 +6,9 @@ import { LevelLabel } from "../curriculum/LevelLabel";
 import { listPages, type Page } from "../curriculum/pages";
 import { leaveMenuStep } from "../navigation/history";
 
+// Loaded apart from the first screen's styles, which are at their limit.
+void import("./pageNav.css");
+
 interface Props {
     current: Page;
     /** Called after a pick, as for a pick in the contents menu. */
@@ -44,7 +47,6 @@ export function PageNav({ current, onPick }: Props) {
                             onPick();
                         }}
                     >
-                        <span className="lesson-nav-direction">Next ›</span>
                         {module.id !== current.module.id && (
                             <span className="lesson-nav-line">
                                 <LevelLabel id={module.id} />
