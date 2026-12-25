@@ -947,10 +947,10 @@ function FontFields({ scope, values, own, fontNote, onFont, onScale, onWeight, o
                     )}
                     {scope === "menu" && (
                         <div style={{ ...previewStyle, fontSize: `calc(15px * ${values.scale / 100})` }}>
-                            <div style={strong}>
+                            <div className="font-preview-row" style={strong}>
                                 <LevelLabel id="13" /> Methods and classes
                             </div>
-                            <div className="font-preview-indent">
+                            <div className="font-preview-row font-preview-indent">
                                 <LevelLabel id="13.1" /> Variables and types
                             </div>
                         </div>
