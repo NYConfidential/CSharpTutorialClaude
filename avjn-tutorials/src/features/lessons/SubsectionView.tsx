@@ -103,21 +103,6 @@ export function SubsectionView({ node, topicTypes, onPick }: Props) {
     return (
         <Tag name="SubsectionView">
             <article className="subsection" id={node.id} ref={ref}>
-                {/* Stays at the top of the view while this subsection is read, so it holds only what is wanted all along. */}
-                <Tag name="Heading">
-                    <h4>
-                        <Tag name="TitleButton">
-                            <button
-                                type="button"
-                                className="subsection-title"
-                                title="Back to the top of this subsection"
-                                onClick={() => ref.current?.scrollIntoView({ block: "start" })}
-                            >
-                                {breakable(node.title)}
-                            </button>
-                        </Tag>
-                    </h4>
-                </Tag>
                 <Tag name="Header">
                     <header ref={headerRef}>
                         <Tag name="Controls">
@@ -136,6 +121,20 @@ export function SubsectionView({ node, topicTypes, onPick }: Props) {
                                     </div>
                                 )}
                             </div>
+                        </Tag>
+                        <Tag name="Heading">
+                            <h4>
+                                <Tag name="TitleButton">
+                                    <button
+                                        type="button"
+                                        className="subsection-title"
+                                        title="Back to the top of this subsection"
+                                        onClick={() => ref.current?.scrollIntoView({ block: "start" })}
+                                    >
+                                        {breakable(node.title)}
+                                    </button>
+                                </Tag>
+                            </h4>
                         </Tag>
                     </header>
                 </Tag>
