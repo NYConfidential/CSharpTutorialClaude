@@ -63,6 +63,18 @@ function namesType(name: string, before: string, rest: string): boolean {
     return !/^[A-Z][a-z]+$/.test(name) || !(/(^|[.!?:]\s+|\n\s*(- |\d+\. )?|\*\*)$/.test(before) || /^ \d/.test(rest));
 }
 
+/**
+ * Whether a bold run is nothing but this type's name, as in "**Math** covers the rest". A single capitalised word that
+ * labels a paragraph or list item, such as "**Environment**:", is only English.
+ */
+function isBoldName(name: string, before: string, rest: string, block: string): boolean {
+    if (before !== "" || !/^(<.*>)?$/.test(rest) || /^(JSON|URL|Error)$/.test(name)) {
+        return false;
+    }
+
+    return !/^[A-Z][a-z]+$/.test(name) || !block.startsWith(`**${name}**:`);
+}
+
 /** A generic type's arguments, to three levels deep. */
 const ARGUMENTS = "<(?:[^<>()]|<(?:[^<>()]|<[^<>]*>)*>)*>";
 
@@ -125,13 +137,19 @@ export function typeMentions(
     const found: Mention[] = [...members];
 
     for (const match of text.matchAll(pattern)) {
-        const [whole, , name] = match;
+        const [whole, namespace, name] = match;
         const nameEnd = match.index + whole.length;
 
-        if (
-            members.some((m) => match.index < m.end && nameEnd > m.start) ||
-            !namesType(name, text.slice(0, match.index), text.slice(nameEnd))
-        ) {
+        const before = text.slice(0, match.index);
+        const rest = text.slice(nameEnd);
+
+        // A name written with its namespace, such as System.Math, can only be the type.
+        const named =
+            namespace !== "" ||
+            (context.bold && isBoldName(name, before, rest, context.block ?? text)) ||
+            namesType(name, before, rest);
+
+        if (!named || members.some((m) => match.index < m.end && nameEnd > m.start)) {
             continue;
         }
 
