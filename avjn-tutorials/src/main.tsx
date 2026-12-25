@@ -11,7 +11,7 @@ import { createRoot } from "react-dom/client";
 import { Provider } from "react-redux";
 
 document.title = onFrontPage ? "AVJN Tutorials" : tutorial.title;
-// Test deploy, 25 Dec 2026: a change nobody sees, to make open pages show "Update pending".
+// Test deploy 2, 25 Dec 2026: a change nobody sees, to make open pages show "Update pending".
 watchForUpdate();
 // TEMPORARY: records freezes for Options > Freeze log. Loaded apart from the first screen.
 void import("./features/freezeLog/recorder").then((log) => log.startFreezeLog());
