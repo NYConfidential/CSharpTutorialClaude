@@ -25,8 +25,6 @@ import { useStuckTitle } from "./useStuckTitle";
 import type { ReactNode } from "react";
 
 interface Props {
-    /** The topic and section that end with this subsection. */
-    ends: string[];
     node: SubsectionNode;
     /** The topic's types, listed at the top of its page. */
     topicTypes: TypeDeclaration[];
@@ -34,7 +32,7 @@ interface Props {
     onPick: () => void;
 }
 
-export function SubsectionView({ node, topicTypes, onPick, ends }: Props) {
+export function SubsectionView({ node, topicTypes, onPick }: Props) {
     const hasContent = node.explanation.trim().length > 0;
     const listen = hasContent && canSpeak;
     const practice = useHasTopicPractice(node.id);
@@ -215,15 +213,13 @@ export function SubsectionView({ node, topicTypes, onPick, ends }: Props) {
                 <Tag name="End">
                     <div className="subsection-end">
                         <SectionPractice id={node.id} />
-                        {ends.length ? (
-                            <div className="back-row">
-                                {[...ends, node.id].map((id) => (
-                                    <BackToTop key={id} id={id} />
-                                ))}
-                            </div>
-                        ) : (
-                            <BackToTop id={node.id} />
-                        )}
+                        <div className="back-row">
+                            {/* The module, lesson, topic, section and subsection this is the end of. */}
+                            {[1, 2, 3, 4, 5].map((level) => {
+                                const id = node.id.split(".").slice(0, level).join(".");
+                                return <BackToTop key={id} id={id} onPick={onPick} />;
+                            })}
+                        </div>
                     </div>
                 </Tag>
             </article>
