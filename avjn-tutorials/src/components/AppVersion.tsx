@@ -16,9 +16,9 @@ export function AppVersion() {
     return (
         <Tag name="AppVersion">
             <p className="app-version" title={`${__APP_VERSION__} · ${BUILD_TIME_TEXT}`}>
-                {__APP_VERSION__}
+                <span className="app-version-id">{__APP_VERSION__}</span>
                 <span className="app-version-full">
-                    {" · "}
+                    <span className="app-version-sep">{" · "}</span>
                     <time dateTime={__BUILD_TIME__}>{BUILD_TIME_TEXT}</time>
                 </span>
             </p>
