@@ -15,8 +15,12 @@ const BUILD_TIME_TEXT = new Date(__BUILD_TIME__).toLocaleString(undefined, {
 export function AppVersion() {
     return (
         <Tag name="AppVersion">
-            <p className="app-version">
-                {__APP_VERSION__} · <time dateTime={__BUILD_TIME__}>{BUILD_TIME_TEXT}</time>
+            <p className="app-version" title={`${__APP_VERSION__} · ${BUILD_TIME_TEXT}`}>
+                {__APP_VERSION__}
+                <span className="app-version-full">
+                    {" · "}
+                    <time dateTime={__BUILD_TIME__}>{BUILD_TIME_TEXT}</time>
+                </span>
             </p>
         </Tag>
     );
