@@ -84,6 +84,8 @@ import {
 } from "../settings/fontSettingsSlice";
 import { systemScale } from "../settings/systemSize";
 import { FACTORY_THEME, THEMES } from "../settings/theme";
+import { useShowUsage } from "../usage/owner";
+import { UsagePanel } from "../usage/UsagePanel";
 import { InstructionsPanel } from "./InstructionsPanel";
 import { CODE_COMMENTS_LABELS, CODE_LINES_LABELS, THEME_LABELS } from "./labels";
 import { ShareButton } from "./ShareButton";
@@ -109,12 +111,13 @@ const SCOPE_LABELS: Record<FontScopeId, { tab: string; heading: string; hint: st
     },
 };
 
-/** The tabs of the Options window: one for each part of the app with its own fonts, then the project's instructions and the update history. */
-export type OptionsTab = FontScopeId | "instructions" | "history";
+/** The tabs of the Options window: one for each part of the app with its own fonts, then the project's instructions, the update history and, for the owner, Azure usage. */
+export type OptionsTab = FontScopeId | "instructions" | "history" | "usage";
 
 const OPTIONS_TABS: readonly OptionsTab[] = [...FONT_SCOPE_IDS, "instructions", "history"];
 
 function tabLabel(tab: OptionsTab): string {
+    if (tab === "usage") return "Usage";
     if (tab === "history") return "Update history";
     return tab === "instructions" ? "Instructions" : SCOPE_LABELS[tab].tab;
 }
@@ -139,17 +142,19 @@ interface FontSettingsPanelProps {
 export function FontSettingsPanel({ active, onActiveChange }: FontSettingsPanelProps) {
     const tabRefs = useRef<Partial<Record<OptionsTab, HTMLButtonElement | null>>>({});
     const id = useId();
+    const showUsage = useShowUsage();
+    const tabs: readonly OptionsTab[] = showUsage ? [...OPTIONS_TABS, "usage"] : OPTIONS_TABS;
 
     // Arrow keys, Home and End move between the tabs, as in the ARIA tabs pattern.
     function onTabKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
-        const index = OPTIONS_TABS.indexOf(active);
-        const last = OPTIONS_TABS.length - 1;
+        const index = tabs.indexOf(active);
+        const last = tabs.length - 1;
         const next = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: last }[event.key];
         if (next === undefined) {
             return;
         }
         event.preventDefault();
-        const tab = OPTIONS_TABS[(next + OPTIONS_TABS.length) % OPTIONS_TABS.length];
+        const tab = tabs[(next + tabs.length) % tabs.length];
         onActiveChange(tab);
         tabRefs.current[tab]?.focus();
     }
@@ -159,7 +164,7 @@ export function FontSettingsPanel({ active, onActiveChange }: FontSettingsPanelP
             <section className="font-settings">
                 <Tag name="Tabs">
                     <div className="font-tabs" role="tablist" aria-label="Options">
-                        {OPTIONS_TABS.map((tab) => (
+                        {tabs.map((tab) => (
                             <Tag key={tab} name="Tab">
                                 <button
                                     ref={(el) => {
@@ -182,7 +187,7 @@ export function FontSettingsPanel({ active, onActiveChange }: FontSettingsPanelP
                     </div>
                 </Tag>
 
-                {OPTIONS_TABS.map((tab) => (
+                {tabs.map((tab) => (
                     <Tag key={tab} name="TabPanel">
                         <div
                             role="tabpanel"
@@ -196,7 +201,7 @@ export function FontSettingsPanel({ active, onActiveChange }: FontSettingsPanelP
                     </Tag>
                 ))}
 
-                {active !== "instructions" && active !== "history" && <ScopeNote />}
+                {active !== "instructions" && active !== "history" && active !== "usage" && <ScopeNote />}
             </section>
         </Tag>
     );
@@ -210,6 +215,8 @@ function TabContent({ tab }: { tab: OptionsTab }) {
             return <InstructionsPanel />;
         case "history":
             return <UpdateHistoryPanel />;
+        case "usage":
+            return <UsagePanel />;
         default:
             return <GroupFields group={tab} />;
     }
