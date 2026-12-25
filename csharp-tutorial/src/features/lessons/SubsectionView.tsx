@@ -106,9 +106,25 @@ export function SubsectionView({ node, topicTypes, onPick }: Props) {
                 {/* Stays at the top of the view while this subsection is read, so it holds only what is wanted all along. */}
                 <Tag name="Header">
                     <header ref={headerRef}>
+                        <Tag name="Controls">
+                            <div className="subsection-toolbar">
+                                <LevelLabel id={node.id} reveal />
+
+                                {hasContent && (
+                                    <div className="subsection-actions">
+                                        <DiscussWithClaude
+                                            kind="subsection"
+                                            subject={levelLabel(node.id)}
+                                            modes={SUBSECTION_MODES}
+                                            build={(mode) => buildSubsectionPrompt(mode, promptContext.crumbs)}
+                                        />
+                                        {listen && <ListenButton node={node} />}
+                                    </div>
+                                )}
+                            </div>
+                        </Tag>
                         <Tag name="Heading">
                             <h4>
-                                <LevelLabel id={node.id} reveal />
                                 <Tag name="TitleButton">
                                     <button
                                         type="button"
@@ -121,19 +137,6 @@ export function SubsectionView({ node, topicTypes, onPick }: Props) {
                                 </Tag>
                             </h4>
                         </Tag>
-                        {hasContent && (
-                            <Tag name="Controls">
-                                <div className="subsection-controls">
-                                    <DiscussWithClaude
-                                        kind="subsection"
-                                        subject={levelLabel(node.id)}
-                                        modes={SUBSECTION_MODES}
-                                        build={(mode) => buildSubsectionPrompt(mode, promptContext.crumbs)}
-                                    />
-                                    {listen && <ListenButton node={node} />}
-                                </div>
-                            </Tag>
-                        )}
                     </header>
                 </Tag>
 
