@@ -3,7 +3,7 @@ import { levelPath } from "../curriculum/levelLabels";
 import type { Page } from "../curriculum/pages";
 import { deepLinkUrl } from "../discuss/deepLinks";
 
-const NEW_ISSUE_URL = "https://github.com/nyconfidential/avjn-tutorials/issues/new";
+const NEW_ISSUE_URL = "https://github.com/nyconfidential/avjn-tutorials-repo/issues/new";
 
 /** "2026-12-24" as "24 December 2026", the same in every time zone. */
 function dateText(date: string) {
