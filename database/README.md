@@ -55,15 +55,22 @@ To see it catch a change, edit a title in the database and run it again. Running
 
 ## Azure SQL
 
-Publish the tables with your Microsoft Entra sign-in. Get the tenant ID from the Azure portal, under **Microsoft Entra ID**, **Overview**. A personal account (outlook.com, yahoo.com and so on) needs it.
+Sign in once with the Azure CLI. Get the tenant ID from the Azure portal, under **Microsoft Entra ID**, **Overview**.
 
 ```
-sqlpackage /Action:Publish /SourceFile:database/bin/Debug/AvjnTutorials.dacpac /TargetServerName:avjn-tutorials-sql.database.windows.net /TargetDatabaseName:AvjnTutorials /UniversalAuthentication:True /TenantId:YOUR-TENANT-ID /p:AllowIncompatiblePlatform=True
+az login --tenant YOUR-TENANT-ID
+```
+
+Publish the tables, in PowerShell:
+
+```
+$token = az account get-access-token --resource https://database.windows.net --query accessToken -o tsv
+sqlpackage /Action:Publish /SourceFile:database/bin/Debug/AvjnTutorials.dacpac /TargetServerName:avjn-tutorials-sql.database.windows.net /TargetDatabaseName:AvjnTutorials /AccessToken:$token /p:AllowIncompatiblePlatform=True
 ```
 
 `AllowIncompatiblePlatform` is needed because the project targets SQL Server, so that it also publishes to your PC.
 
-To import or export there, add the server's name. A browser window asks you to sign in.
+To import or export there, add the server's name. The scripts use the same `az login`.
 
 ```
 dotnet run database/import/Import.cs -- "avjn-tutorials-sql.database.windows.net"

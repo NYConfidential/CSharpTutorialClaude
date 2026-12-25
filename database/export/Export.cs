@@ -8,13 +8,15 @@
 // The comparison is of the data: spacing and the order of names inside { } don't count.
 
 #:package Microsoft.Data.SqlClient@7.1.2
-#:package Microsoft.Data.SqlClient.Extensions.Azure@7.1.2
+#:package Azure.Identity@1.21.0
 #:property PublishAot=false
 
 using System.Data;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Azure.Core;
+using Azure.Identity;
 using Microsoft.Data.SqlClient;
 
 /// <summary>One content table of one tutorial, held in memory.</summary>
@@ -463,6 +465,14 @@ class Program
         return different;
     }
 
+    /// <summary>Uses the account that "az login" signed in, so no password or sign-in window is needed here.</summary>
+    static string AzureToken()
+    {
+        var options = new AzureCliCredentialOptions { ProcessTimeout = TimeSpan.FromSeconds(60) };
+        var scope = new TokenRequestContext(["https://database.windows.net/.default"]);
+        return new AzureCliCredential(options).GetToken(scope, CancellationToken.None).Token;
+    }
+
     static int Main(string[] args)
     {
         string app = Path.Combine(Directory.GetCurrentDirectory(), "avjn-tutorials");
@@ -479,10 +489,11 @@ class Program
             InitialCatalog = "AvjnTutorials",
         };
 
-        if (server.DataSource.EndsWith(".database.windows.net", StringComparison.OrdinalIgnoreCase))
+        bool azure = server.DataSource.EndsWith(".database.windows.net", StringComparison.OrdinalIgnoreCase);
+
+        if (azure)
         {
-            // Azure SQL: a Microsoft Entra sign-in in the browser. A paused free database takes a while to wake.
-            server.Authentication = SqlAuthenticationMethod.ActiveDirectoryInteractive;
+            // A paused free database takes a while to wake.
             server.ConnectTimeout = 120;
         }
         else
@@ -495,6 +506,12 @@ class Program
         string connectionString = Environment.GetEnvironmentVariable("AVJN_SQL") ?? server.ConnectionString;
 
         using var connection = new SqlConnection(connectionString);
+
+        if (azure)
+        {
+            connection.AccessToken = AzureToken();
+        }
+
         connection.Open();
 
         // Only this folder, which the export itself made, is emptied.
