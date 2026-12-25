@@ -76,6 +76,15 @@ export default defineConfig([
 ]);
 ```
 
+## Tests
+
+- `npm test`: unit tests (Vitest, React Testing Library, jsdom) in `tests/unit/`. `npm run test:watch` reruns on save.
+- `npm run test:e2e`: end-to-end tests (Playwright) in `tests/e2e/`, on phones 290 and 360 px wide, a tablet and a desktop. It builds the app and serves it on port 4179.
+- `npm run test:e2e:install`: once on each computer, downloads the browser for the end-to-end tests.
+- `npm run typecheck:tests`: type check of the tests.
+
+The deploy runs none of these.
+
 ## Phone speed budget
 
 `npm run check:budget` (part of `git:check`) fails when the script or styles a phone loads for the first screen grow
