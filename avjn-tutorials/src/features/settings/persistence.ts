@@ -12,7 +12,7 @@ import {
     normaliseCodeLines,
     normaliseCodeWidth,
     normaliseContentWidth,
-    normaliseHeaderScales,
+    normaliseHeaderSizes,
     normaliseOverrides,
     normaliseRevision,
     normaliseShow,
@@ -39,8 +39,7 @@ type StoredLayers = Partial<Record<"app" | FontGroupId, Partial<FontGroupSetting
     followSystemSize?: unknown;
     contentWidth?: unknown;
     fitScreen?: unknown;
-    headingScale?: unknown;
-    headerScales?: unknown;
+    headerSizes?: unknown;
     codeLines?: unknown;
     codeFullScreen?: unknown;
     showExamples?: unknown;
@@ -83,8 +82,8 @@ function parseLayers(raw: StoredLayers | undefined): FontLayers {
         // Settings saved before "Fit to screen" measured the width against a fixed column, so theirs starts at 100%.
         contentWidth: normaliseContentWidth(raw?.fitScreen === undefined ? undefined : raw.contentWidth),
         fitScreen: raw?.fitScreen === true,
-        // Settings saved with one heading size give it to every level.
-        headerScales: normaliseHeaderScales(raw?.headerScales, raw?.headingScale),
+        // Sizes saved under the older names were measured differently, so they are left behind.
+        headerSizes: normaliseHeaderSizes(raw?.headerSizes),
         codeLines: normaliseCodeLines(raw?.codeLines),
         codeFullScreen: normaliseCodeFullScreen(raw?.codeFullScreen),
         showExamples: normaliseShow(raw?.showExamples),

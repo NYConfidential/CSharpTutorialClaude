@@ -33,7 +33,7 @@ export function useApplyFontSettings() {
     const theme = layers.theme;
     const contentWidth = layers.contentWidth;
     const fitScreen = layers.fitScreen;
-    const headerScales = layers.headerScales;
+    const headerSizes = layers.headerSizes;
     const codeLines = layers.codeLines;
     const codeComments = layers.codeComments;
 
@@ -67,11 +67,11 @@ export function useApplyFontSettings() {
         // App.css narrows the margins round the lesson by this attribute.
         document.documentElement.toggleAttribute("data-fit-screen", fitScreen);
         // --head-1 is the module headers' size, down to --head-5 for subsections; App.css picks one for each header.
-        Object.values(headerScales).forEach((scale, index) => style.setProperty(`--head-${index + 1}`, String(scale / 100)));
+        Object.values(headerSizes).forEach((scale, index) => style.setProperty(`--head-${index + 1}`, String(scale / 100)));
         apply(style, "app", findFont(fontsFor("app"), app.font), app);
         // App.css wraps or scrolls long code lines by this attribute.
         document.documentElement.dataset.codeLines = codeLines;
         // App.css shows end-of-line comments beside the code or on the line below by this one.
         document.documentElement.dataset.codeComments = codeComments;
-    }, [menu, code, content, app, contentWidth, fitScreen, headerScales, codeLines, codeComments]);
+    }, [menu, code, content, app, contentWidth, fitScreen, headerSizes, codeLines, codeComments]);
 }

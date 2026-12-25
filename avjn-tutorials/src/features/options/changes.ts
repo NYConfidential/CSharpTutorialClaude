@@ -68,6 +68,6 @@ export function settingChanges(before: FontLayers, after: FontLayers, voiceName:
     add("Full screen button", (l) => onOff(l.codeFullScreen));
     add("Lesson width", (l) => `${l.contentWidth}%`);
     add("Fit to screen", (l) => onOff(l.fitScreen));
-    CONTENT_LEVELS.forEach((level) => add(`${LEVEL_NAMES[level]} header font size`, (l) => `${l.headerScales[level]}%`));
+    CONTENT_LEVELS.forEach((level) => add(`${LEVEL_NAMES[level]} header font size`, (l) => `${l.headerSizes[level]}%`));
     return rows;
 }

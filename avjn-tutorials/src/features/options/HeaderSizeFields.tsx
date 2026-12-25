@@ -2,7 +2,7 @@ import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import { Tag } from "../../components/Tag";
 import type { ContentLevel } from "../../types/lesson";
 import { LEVEL_NAMES, LEVEL_PREFIXES } from "../curriculum/levelLabels";
-import { findFont, resolveWeight, strongWeight } from "../settings/fonts";
+import { findFont } from "../settings/fonts";
 import {
     CONTENT_LEVELS,
     FACTORY_HEADING_SCALE,
@@ -20,7 +20,7 @@ import { type CSSProperties, useId } from "react";
  * Only the Contents tab has them; Reset to defaults on the Application tab sets them back to 100%.
  */
 export function HeaderSizeFields() {
-    const scales = useAppSelector((state) => state.fontSettings.current.headerScales);
+    const scales = useAppSelector((state) => state.fontSettings.current.headerSizes);
     const custom = CONTENT_LEVELS.some((level) => scales[level] !== FACTORY_HEADING_SCALE);
 
     return (
@@ -47,25 +47,30 @@ function HeaderSizeRow({ level, depth }: { level: ContentLevel; depth: number })
     const layers = useAppSelector((state) => state.fontSettings.current);
     const content = resolveGroup(layers, "content");
     const font = findFont(fontsFor("content"), content.font);
-    const scale = layers.headerScales[level];
+    const scale = layers.headerSizes[level];
     const id = useId();
     const name = LEVEL_NAMES[level].toLowerCase();
     const set = (value: number) => dispatch(headerScaleChanged({ level, value }));
-    const strong = resolveWeight(font, strongWeight(content.weight));
 
     const sample: CSSProperties = {
         fontFamily: font.stack,
-        fontWeight: strong.weight,
-        WebkitTextStrokeWidth: strong.stroke,
+        // The weight every page header has.
+        fontWeight: 700,
+        WebkitTextStrokeWidth: 0,
         fontSize: `calc(18px * ${content.scale / 100} * ${scale / 100})`,
     };
 
     return (
         <Tag name="HeaderSizeRow">
             <div className="header-size-row">
-                <span className="level-label" data-level={depth} aria-hidden="true">
-                    {LEVEL_PREFIXES[depth - 1]}
-                </span>
+                <div className="header-size-sample">
+                    <span className="level-label" data-level={depth} aria-hidden="true">
+                        {LEVEL_PREFIXES[depth - 1]}
+                    </span>
+                    <div className="heading-sample" style={sample}>
+                        {LEVEL_NAMES[level]} header
+                    </div>
+                </div>
                 <div className="size-control">
                     <button
                         type="button"
@@ -95,9 +100,6 @@ function HeaderSizeRow({ level, depth }: { level: ContentLevel; depth: number })
                         <span aria-hidden="true">A+</span>
                     </button>
                     <output htmlFor={id}>{scale}%</output>
-                </div>
-                <div className="heading-sample" style={sample}>
-                    {LEVEL_NAMES[level]} header
                 </div>
             </div>
         </Tag>
