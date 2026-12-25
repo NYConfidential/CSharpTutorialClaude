@@ -6,6 +6,7 @@ import { levelLabel } from "../curriculum/levelLabels";
 import { buildDeclarationPrompt } from "../discuss/prompts";
 import { usePromptContext } from "../discuss/usePromptContext";
 import { CodePanel } from "./CodePanel";
+import { setStuck, stickyLine } from "./stickyType";
 import { comeBack, forgetVisit, onTypeVisit, topicTypes, typeAnchorId, typeLabel, type TypeVisit } from "./topicTypes";
 import { TypeDescription } from "./TypeDescription";
 import { useHeaderHeight } from "./useHeaderHeight";
@@ -87,6 +88,12 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
             const reading = areaOpen ? [...onScreen].filter((anchorId) => openTypes.has(anchorId)) : [];
             reading.sort((a, b) => visibleHeight(b) - visibleHeight(a));
             setTarget(reading[0] ?? null);
+
+            for (const type of sectionRef.current?.querySelectorAll(".topic-type") ?? []) {
+                const box = type.getBoundingClientRect();
+                const line = stickyLine(type);
+                setStuck(type, areaOpen && openTypes.has(type.id) && box.top < line - 1 && box.bottom > line);
+            }
         }
 
         const frame = window.requestAnimationFrame(pick);
@@ -96,7 +103,7 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
             window.cancelAnimationFrame(frame);
             document.removeEventListener("scroll", pick, { capture: true });
         };
-    }, [areaOpen, openTypes, closedAbouts, onScreen]);
+    }, [areaOpen, openTypes, closedAbouts, onScreen, sectionRef]);
 
     if (types.length === 0) {
         return null;
@@ -236,6 +243,7 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
                                             code: declaration.code,
                                         }}
                                         label={typeLabel(declaration)}
+                                        shortLabel={declaration.type}
                                         discuss={(mode) => buildDeclarationPrompt(mode, promptContext.crumbs, declaration)}
                                         discussKind="declaration"
                                         intro={

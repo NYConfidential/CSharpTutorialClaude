@@ -1,7 +1,7 @@
 /** Where a type definition declares a member, and how a link to the member shows it. */
 
-/** How long the member stays highlighted, in milliseconds. */
-const SHOWN_FOR = 3000;
+import { setStuck, stickyLine } from "./stickyType";
+
 const HIGHLIGHT = "member-target";
 
 function escape(text: string): string {
@@ -64,14 +64,12 @@ function rangeOf(element: Element, start: number, end: number): Range {
     return range;
 }
 
-let fading = 0;
-
+/** The highlight stays until the reader goes back, follows another link or leaves the page. */
 export function clearMember() {
-    window.clearTimeout(fading);
     CSS.highlights?.delete(HIGHLIGHT);
 }
 
-/** Scrolls to a member's line in the definition inside this element and highlights it, once its code is on the page. */
+/** Scrolls a member's line to just under the sticky headers and highlights it, once its code is on the page. */
 export function showMember(target: Element, name: string, tries = 30) {
     const code = target.querySelector("pre.code-island code");
     const found = code && findMember(code.textContent ?? "", name);
@@ -88,7 +86,9 @@ export function showMember(target: Element, name: string, tries = 30) {
 
     clearMember();
     const range = rangeOf(code, found.start, found.end);
-    const top = range.getBoundingClientRect().top - window.innerHeight * 0.3;
+    setStuck(target, true);
+    const caption = target.querySelector<HTMLElement>("figcaption")?.offsetHeight ?? 0;
+    const top = range.getBoundingClientRect().top - stickyLine(target) - caption - 8;
     const main = target.closest("main");
 
     if (main && getComputedStyle(main).overflowY !== "visible") {
@@ -100,6 +100,5 @@ export function showMember(target: Element, name: string, tries = 30) {
     // A browser without custom highlights still scrolls to the line.
     if (CSS.highlights) {
         CSS.highlights.set(HIGHLIGHT, new Highlight(range));
-        fading = window.setTimeout(clearMember, SHOWN_FOR);
     }
 }

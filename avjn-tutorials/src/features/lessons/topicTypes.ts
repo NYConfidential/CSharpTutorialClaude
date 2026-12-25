@@ -209,6 +209,8 @@ export function visitType(declaration: TypeDeclaration, from: string, link: HTML
         return;
     }
 
+    // Another link takes over from the line highlighted before, whether or not it names a member.
+    clearMember();
     visit = { anchorId, from, link, offset: link.getBoundingClientRect().top };
     // A second link tapped before going back replaces the place to return to, not adds a step.
     step ??= openOverlay(() => {
@@ -242,5 +244,6 @@ export function forgetVisit() {
     step?.release();
     step = null;
     visit = null;
+    clearMember();
     listener(null);
 }
