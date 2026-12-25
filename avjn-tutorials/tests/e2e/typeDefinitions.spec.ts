@@ -25,7 +25,7 @@ test("a linked member stays highlighted under its type's sticky header", async (
 
     const gap = await page.evaluate(() => {
         const [range] = [...(CSS.highlights.get("member-target") ?? [])] as Range[];
-        const caption = document.querySelector(".topic-type.visited figcaption")!;
+        const caption = document.querySelector(".topic-type.visited .type-description > button")!;
         return range ? range.getBoundingClientRect().top - caption.getBoundingClientRect().bottom : null;
     });
 
@@ -36,55 +36,45 @@ test("a linked member stays highlighted under its type's sticky header", async (
     await expect.poll(() => page.evaluate(() => CSS.highlights.has("member-target"))).toBe(false);
 });
 
-test("the bottom buttons hide only the description or only the code", async ({ page }) => {
+test("the Description bar stays under the type's header and hides or shows the description", async ({ page }) => {
     await page.goto("/#/13.7.1");
     await page.getByRole("button", { name: "Type definitions" }).click();
 
     const type = page.locator(".topic-type").first();
     const header = type.locator("figcaption button.code-label");
-    const description = type.locator(".type-description-text");
-    const code = type.locator("pre.code-island").last();
-    const bar = page.locator(".topic-type-bar-row");
+    const bar = type.getByRole("button", { name: "Description", exact: true });
+    const text = type.locator(".type-description-text");
+
+    /** How far the bar is below the type's header. */
+    const below = () =>
+        type.evaluate((element) => {
+            const caption = element.querySelector("figcaption")!.getBoundingClientRect();
+            return element.querySelector(".type-description > button")!.getBoundingClientRect().top - caption.bottom;
+        });
 
     await header.click();
-    await expect(description).toBeVisible();
-    await expect(code).toBeVisible();
+    await expect(text).toBeVisible();
+    await expect(page.locator(".topic-type-bar-row")).toHaveCount(0);
 
-    await bar.getByRole("button", { name: "Hide description" }).click();
-    await expect(description).toBeHidden();
-    await expect(code).toBeVisible();
+    // Far down in the code the bar is still there.
+    await page.mouse.move(page.viewportSize()!.width - 60, page.viewportSize()!.height / 2);
+    await type.evaluate((element) => {
+        const main = element.closest("main")!;
+        const scroller = getComputedStyle(main).overflowY === "visible" ? window : main;
+        scroller.scrollBy({ top: 1500 });
+    });
+    await expect.poll(below).toBeLessThan(8);
+    await expect(bar).toBeInViewport();
 
-    await bar.getByRole("button", { name: "Show description" }).click();
-    await bar.getByRole("button", { name: "Hide code" }).click();
-    await expect(description).toBeVisible();
-    await expect(code).toBeHidden();
-    await expect(header).toHaveAttribute("aria-expanded", "true");
+    await bar.click();
+    await expect(text).toBeHidden();
+    await expect(bar).toBeInViewport();
+    await expect.poll(below).toBeLessThan(12);
+    await expect(type.locator("pre.code-island").first()).toBeInViewport();
 
-    // A tap on the header closes all of the type, and the next one opens all of it.
-    await header.click();
-    await expect(header).toHaveAttribute("aria-expanded", "false");
-    await header.click();
-    await expect(description).toBeVisible();
-    await expect(code).toBeVisible();
-});
-
-test("the bottom buttons fit on one row", async ({ page }) => {
-    await page.goto("/#/13.7.1");
-    await page
-        .locator("button.type-link")
-        .filter({ hasText: /^Task\.\u200B?Run$/ })
-        .first()
-        .click();
-
-    const buttons = page.locator(".topic-type-bar-row button");
-    await expect(buttons).toHaveCount(3);
-    const boxes = await buttons.evaluateAll((all) => all.map((button) => button.getBoundingClientRect().toJSON()));
-
-    for (const box of boxes) {
-        expect(box.left).toBeGreaterThanOrEqual(0);
-        expect(box.right).toBeLessThanOrEqual(page.viewportSize()!.width);
-        expect(box.height).toBeLessThan(60);
-    }
+    await bar.click();
+    await expect(text).toBeVisible();
+    await expect(bar).toBeInViewport();
 });
 
 test("a tapped type opens at the top, closes there, and closes the one before it", async ({ page }) => {
