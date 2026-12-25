@@ -40,7 +40,7 @@ export function ApplyConfirmDialog({ open, onClose }: ApplyConfirmDialogProps) {
                                 onClose();
                             }}
                         >
-                            Apply
+                            OK
                         </button>
                         <button type="button" className="reset-button" onClick={onClose}>
                             Cancel
