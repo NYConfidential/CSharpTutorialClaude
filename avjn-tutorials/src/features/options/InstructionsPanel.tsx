@@ -1,4 +1,5 @@
-import projectSettings from "../../../docs/project-settings.json";
+import sharedRules from "../../../../docs/rules.json";
+import tutorialRules from "../../../docs/tutorial-rules.json";
 import { Tag } from "../../components/Tag";
 import { highlightCode } from "../lessons/highlight";
 import { CopyButton } from "./CopyButton";
@@ -36,11 +37,14 @@ function toText(value: JsonValue, level: number): string {
     return String(value);
 }
 
-const { version, ...sections } = projectSettings;
+// The rules every project in the repository follows, then the ones only the tutorials have.
+const { version, ...ownSections } = tutorialRules;
+const sections = { workingStyle: sharedRules.workingStyle, ...ownSections };
+const projectSettings = { version, ...sections };
 
 type View = "text" | "json";
 
-/** What the copy button copies in each view. The JSON is the whole file, version included. */
+/** What the copy button copies in each view. The JSON is both files together, version included. */
 const COPIES: Record<View, string> = {
     text: `# Instructions\n\n${toText(sections, 2)}\n`,
     json: JSON.stringify(projectSettings, null, 4),
@@ -51,9 +55,9 @@ const JSON_HTML = highlightCode(COPIES.json, "json") ?? "";
 const VIEW_NAMES: Record<View, string> = { text: "text", json: "JSON" };
 
 /**
- * The project's instructions, read-only, as text or as JSON. docs/project-settings.json is built into the app, so this
- * always shows the file as it was in that version, and anything added to the file shows here without a change to this
- * code.
+ * The project's instructions, read-only, as text or as JSON. The repository's docs/rules.json and the app's
+ * docs/tutorial-rules.json are built into the app, so this always shows the files as they were in that version, and
+ * anything added to them shows here without a change to this code.
  */
 export function InstructionsPanel() {
     const [view, setView] = useState<View>("text");
@@ -79,7 +83,8 @@ export function InstructionsPanel() {
                     <CopyButton key={view} label={`Copy ${VIEW_NAMES[view]}`} text={COPIES[view]} />
                 </div>
                 <p className="font-group-hint">
-                    How Claude works on this project. Read-only, from docs/project-settings.json, version {version}.
+                    How Claude works on this project. Read-only, from docs/rules.json and docs/tutorial-rules.json, version{" "}
+                    {version}.
                 </p>
                 {view === "text" ? (
                     <InstructionsValue value={sections} level={5} />

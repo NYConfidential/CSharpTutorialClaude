@@ -38,8 +38,15 @@ function tutorialsTouched(files) {
 function tutorialsOf(file) {
     const content = file.match(new RegExp(`^${APP}/public/content/(csharp|react|claude)/`));
     if (content) return [content[1]];
-    // The last of these is the file the Instructions tab shows.
-    const shared = [`${APP}/src/`, `${APP}/public/`, `${APP}/index.html`, "api/", `${APP}/docs/project-settings.json`];
+    // The last two are the files the Instructions tab shows.
+    const shared = [
+        `${APP}/src/`,
+        `${APP}/public/`,
+        `${APP}/index.html`,
+        "api/",
+        `${APP}/docs/tutorial-rules.json`,
+        "docs/rules.json",
+    ];
     return shared.some((path) => file.startsWith(path)) ? ALL : [];
 }
 
