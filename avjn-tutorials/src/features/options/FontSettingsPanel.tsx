@@ -700,7 +700,11 @@ function ShareAppField() {
     return (
         <Tag name="ShareAppField">
             <div className="field share-app-field">
-                <ShareButton label="Share app" title="AVJN Tutorials" url={new URL(tutorialUrl(null), window.location.href).href} />
+                <ShareButton
+                    label="Share app"
+                    title="AVJN Tutorials"
+                    url={new URL(tutorialUrl(null), window.location.href).href}
+                />
                 <p className="field-note">
                     Sends the link to the tutorials to another app or person, or copies it where this browser can&rsquo;t share.
                 </p>
