@@ -21,6 +21,12 @@ namespace AvjnTutorials.Api
                     builder.Configuration.GetConnectionString("Content"),
                     sql => sql.EnableRetryOnFailure()));
 
+            // Browsers let a page on another address read the API only if that address is listed here (CORS).
+            builder.Services.AddCors(options =>
+                options.AddDefaultPolicy(policy => policy
+                    .WithOrigins(builder.Configuration.GetSection("AllowedOrigins").Get<string[]>() ?? [])
+                    .WithMethods("GET")));
+
             var app = builder.Build();
 
             // Configure the HTTP request pipeline.
@@ -30,6 +36,8 @@ namespace AvjnTutorials.Api
             }
 
             app.UseHttpsRedirection();
+
+            app.UseCors();
 
             app.UseAuthorization();
 
