@@ -16,9 +16,9 @@ interface Props {
 }
 
 /**
- * The button at the end of a page that goes to the next one, in the order lesson overview, its topics, the next
- * lesson's overview, across module boundaries. When it leaves the module or, for a topic, the lesson, it names it too.
- * A module's Quizzes and Interview Questions pages are left out.
+ * The button at the end of a page that goes to the next one, in the order module, lesson overview, its topics, the next
+ * lesson's overview, then the next module. It names that page alone. A module's Quizzes and Interview Questions pages
+ * are left out.
  */
 export function PageNav({ current, onPick }: Props) {
     const dispatch = useAppDispatch();
@@ -31,7 +31,8 @@ export function PageNav({ current, onPick }: Props) {
         return null;
     }
 
-    const { id, title, module, lesson, topic } = next;
+    const { id, title, lesson, topic } = next;
+    const level = topic ? "topic" : lesson ? "lesson" : "module";
 
     return (
         <Tag name="PageNav">
@@ -47,19 +48,7 @@ export function PageNav({ current, onPick }: Props) {
                             onPick();
                         }}
                     >
-                        {module.id !== current.module.id && (
-                            <span className="lesson-nav-line">
-                                <LevelLabel id={module.id} />
-                                <span>{breakable(module.title)}</span>
-                            </span>
-                        )}
-                        {topic && lesson.id !== current.lesson.id && (
-                            <span className="lesson-nav-line">
-                                <LevelLabel id={lesson.id} />
-                                <span>{breakable(lesson.title)}</span>
-                            </span>
-                        )}
-                        <span className="lesson-nav-line lesson-nav-title">
+                        <span className={`lesson-nav-line lesson-nav-title lesson-nav-${level}`}>
                             <LevelLabel id={id} />
                             <span>{breakable(title)}</span>
                         </span>

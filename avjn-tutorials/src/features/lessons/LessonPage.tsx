@@ -7,13 +7,13 @@ import { hasTopicPractice } from "../assessments/hasTopicPractice";
 import { SectionPractice } from "../assessments/SectionPractice";
 import { TopicPractice } from "../assessments/TopicPractice";
 import { useTopicPractice } from "../assessments/useTopicPractice";
-import { menuRevealRequested, nodeSelected, selectSelectedPage } from "../curriculum/curriculumSlice";
+import { nodeSelected, selectSelectedPage } from "../curriculum/curriculumSlice";
 import { LevelLabel } from "../curriculum/LevelLabel";
 import { levelPath } from "../curriculum/levelLabels";
 import { anchorElementId, showDeepLinkTarget } from "../discuss/deepLinks";
 import { leaveMenuStep } from "../navigation/history";
 import { restoreScroll } from "../navigation/scrollPosition";
-import { LessonOverview } from "./LessonOverview";
+import { LessonOverview, ModuleOverview } from "./LessonOverview";
 import { fetchModuleContent, findNode, selectModuleEntry } from "./lessonsSlice";
 import { PageCheck } from "./PageCheck";
 import { PageNav } from "./PageNav";
@@ -65,7 +65,8 @@ export function LessonPage({ onPick }: { onPick: () => void }) {
     const restore = useAppSelector((state) => state.curriculum.restore);
     const keptAt = useAppSelector((state) => state.curriculum.keptAt);
     const pageRef = useRef<HTMLDivElement>(null);
-    const ready = selected?.module.contentFile === null || entry?.status === "succeeded";
+    // A module's page lists its lessons from the outline, so it needn't wait for the module's content.
+    const ready = selected?.lesson === null || selected?.module.contentFile === null || entry?.status === "succeeded";
     const practice = useTopicPractice(selected?.topic && hasTopicPractice(selected.module) ? selected.module : null);
     // A place inside the quizzes or interview questions, or the way back to one, has to wait for their files.
     const waiting = !practice.settled && (restore !== null || /quizzes|interview/.test(selectedNodeId ?? ""));
@@ -120,10 +121,30 @@ export function LessonPage({ onPick }: { onPick: () => void }) {
 
     const { id, module, lesson, topic } = selected;
 
-    function openLesson() {
-        leaveMenuStep(lesson.id);
-        dispatch(nodeSelected(lesson.id));
+    // The same steps as a pick in the menu, so Back behaves the same way.
+    function open(pageId: string) {
+        leaveMenuStep(pageId);
+        dispatch(nodeSelected(pageId));
         onPick();
+    }
+
+    if (!lesson) {
+        return (
+            <Tag name="LessonPage">
+                <div className="lesson-page" ref={pageRef}>
+                    <Tag name="Heading">
+                        <h2 className="level-head">
+                            <LevelLabel id={id} reveal /> <span>{breakable(module.title)}</span>
+                        </h2>
+                    </Tag>
+                    {module.contentFile === null && (
+                        <StatusMessage>This module's content hasn't been written yet.</StatusMessage>
+                    )}
+                    <ModuleOverview module={module} onPick={onPick} />
+                    <PageNav current={selected} onPick={onPick} />
+                </div>
+            </Tag>
+        );
     }
 
     const title = (
@@ -135,8 +156,8 @@ export function LessonPage({ onPick }: { onPick: () => void }) {
                         <button
                             type="button"
                             className="head-title"
-                            title="Show this module in the contents menu"
-                            onClick={() => dispatch(menuRevealRequested(module.id))}
+                            title="Back to the module's lessons"
+                            onClick={() => open(module.id)}
                         >
                             {breakable(module.title)}
                         </button>
@@ -148,7 +169,7 @@ export function LessonPage({ onPick }: { onPick: () => void }) {
                     <p className="breadcrumb level-head">
                         <LevelLabel id={lesson.id} reveal />{" "}
                         <Tag name="TitleButton">
-                            <button type="button" className="head-title" title="Open the lesson page" onClick={openLesson}>
+                            <button type="button" className="head-title" title="Open the lesson page" onClick={() => open(lesson.id)}>
                                 {breakable(lesson.title)}
                             </button>
                         </Tag>
@@ -157,7 +178,21 @@ export function LessonPage({ onPick }: { onPick: () => void }) {
             )}
             <Tag name="Heading">
                 <h2 className="level-head">
-                    <LevelLabel id={id} reveal /> <span>{breakable(selected.title)}</span>
+                    <LevelLabel id={id} reveal />{" "}
+                    {topic ? (
+                        <span>{breakable(selected.title)}</span>
+                    ) : (
+                        <Tag name="TitleButton">
+                            <button
+                                type="button"
+                                className="head-title"
+                                title="Back to the module's lessons"
+                                onClick={() => open(module.id)}
+                            >
+                                {breakable(selected.title)}
+                            </button>
+                        </Tag>
+                    )}
                 </h2>
             </Tag>
         </>

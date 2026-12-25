@@ -46,11 +46,7 @@ export function SkipButton({ id, onPick }: { id: string; onPick: () => void }) {
             return null;
         }
 
-        // A lesson number alone would not say that the module has changed.
-        const label =
-            page.module.id === id.split(".")[0] ? levelLabel(page.id) : `${levelLabel(page.module.id)} ${levelLabel(page.id)}`;
-
-        return { id: page.id, label, title: page.title };
+        return { id: page.id, label: levelLabel(page.id), title: page.title };
     }
 
     const target = nextTarget();

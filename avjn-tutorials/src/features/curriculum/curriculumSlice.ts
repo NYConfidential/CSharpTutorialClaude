@@ -14,7 +14,7 @@ export interface CurriculumState {
     source: CurriculumSource;
     status: LoadStatus;
     error: string | null;
-    /** The page showing: a lesson's ID for its overview, or a topic's ID. */
+    /** The page showing: a module's or lesson's ID for its overview, or a topic's ID. */
     selectedPageId: string | null;
     /** The lesson, topic, section or subsection picked in the contents menu; its page scrolls to it. */
     selectedNodeId: string | null;

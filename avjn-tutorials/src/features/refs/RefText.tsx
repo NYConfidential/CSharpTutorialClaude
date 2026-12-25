@@ -15,8 +15,7 @@ interface Destination {
 }
 
 /**
- * Where a reference leads; null when the outline has no such place, or its module isn't written yet. A module has no
- * page of its own, so it leads to its first lesson. A section or subsection is checked only as far as its topic, which
+ * Where a reference leads; null when the outline has no such place, or its module isn't written yet. A section or subsection is checked only as far as its topic, which
  * is all the outline holds; npm run validate:content checks the rest.
  */
 function destinationOf(modules: CurriculumModule[], id: string): Destination | null {
@@ -28,8 +27,7 @@ function destinationOf(modules: CurriculumModule[], id: string): Destination | n
     }
 
     if (lessonNo === undefined) {
-        const first = module.lessons[0];
-        return first ? { id: first.id, title: module.title } : null;
+        return { id, title: module.title };
     }
 
     const lesson = module.lessons.find((l) => l.id === `${moduleId}.${lessonNo}`);

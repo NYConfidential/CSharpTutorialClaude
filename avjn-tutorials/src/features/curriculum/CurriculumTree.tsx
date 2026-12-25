@@ -16,7 +16,7 @@ import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useSta
 
 interface Props {
     modules: CurriculumModule[];
-    /** Called when the reader picks a lesson, topic, section or subsection. */
+    /** Called when the reader picks an item. */
     onPick?: () => void;
 }
 
@@ -374,11 +374,6 @@ export function CurriculumTree({ modules, onPick }: Props) {
     }
 
     function select(item: MenuItem) {
-        if (item.level === "module") {
-            setOpen(item, !expanded[item.id]);
-            return;
-        }
-
         // The pick becomes the current item, which opens the path to it.
         loadContent(item);
 
@@ -496,7 +491,14 @@ export function CurriculumTree({ modules, onPick }: Props) {
                     <Tag name="Row">
                         <div
                             className={`tree-row${selected ? " selected" : ""}${onPath ? " on-path" : ""}${hitClass}`}
-                            onClick={() => select(item)}
+                            // The badge opens or closes what is under the item; the rest of the row shows its page.
+                            onClick={(e) => {
+                                if (item.expandable && (e.target as HTMLElement).closest(".level-label")) {
+                                    setOpen(item, !open);
+                                } else {
+                                    select(item);
+                                }
+                            }}
                         >
                             {item.expandable ? (
                                 <Tag name="Toggle">

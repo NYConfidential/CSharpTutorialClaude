@@ -5,7 +5,7 @@
  * "#/13.5.2.1.1-example-2" or "#/13.5.2.1.1-q1"; its leading dotted part ("13.5.2.1.1") is the subsection that holds it.
  * On a module's Quizzes or Interview Questions page the hash names the page, then the question's id, such as
  * "#/13.quizzes/13-quiz-2-q4" or "#/13.interview/13-iq-4". The same addresses name each place in the browser's history,
- * so a page alone ("#/13.quizzes"), a quiz ("#/13.quizzes/13-quiz-2"), a lesson ("#/13.5") or a section
+ * so a page alone ("#/13.quizzes"), a quiz ("#/13.quizzes/13-quiz-2"), a module ("#/13"), a lesson ("#/13.5") or a section
  * ("#/13.5.2.1") are links too.
  *
  * A topic's own quiz and interview questions sit on the topic's page: "#/2.1.1.quizzes" and
@@ -85,7 +85,7 @@ export function parseDeepLink(hash: string): DeepLinkTarget | null {
         return kind ? { page: "assessment", moduleId: pageId.split(".")[0], kind, anchorId: anchorId ?? null } : null;
     }
 
-    const nodeId = /^\d+(?:\.\d+)+(?:\.(?:quizzes|interview)(?![a-z]))?/.exec(path)?.[0];
+    const nodeId = /^\d+(?:\.\d+)*(?:\.(?:quizzes|interview)(?![a-z]))?/.exec(path)?.[0];
     return nodeId ? { page: "lesson", anchorId: path, nodeId } : null;
 }
 
