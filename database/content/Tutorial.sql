@@ -13,5 +13,8 @@ CREATE TABLE [content].[Tutorial]
     PromptSubject     nvarchar(200)  NOT NULL,
     PromptStack       nvarchar(200)  NOT NULL,
     PromptCosts       nvarchar(500)  NOT NULL,
+    -- Goes up by one when anything inside changes; ChangedAt says when (UTC).
+    ContentVersion    int            NOT NULL CONSTRAINT DF_Tutorial_ContentVersion DEFAULT 1,
+    ChangedAt         datetime2(0)   NOT NULL CONSTRAINT DF_Tutorial_ChangedAt DEFAULT SYSUTCDATETIME(),
     CONSTRAINT PK_Tutorial PRIMARY KEY (TutorialKey)
 );
