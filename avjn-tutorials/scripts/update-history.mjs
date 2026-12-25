@@ -10,12 +10,19 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-const APP = "csharp-tutorial";
+const APP = "avjn-tutorials";
+/** The app folder's name before it was renamed; older commits still list their files under it. */
+const OLD_APP = "csharp-tutorial";
 const OUTPUT = fileURLToPath(new URL("../public/history.json", import.meta.url));
 const TITLES = new URL("./update-history.json", import.meta.url);
 const ALL = ["csharp", "react", "claude"];
 /** The history starts here. */
 const SINCE = "2026-12-23T00:00:00Z";
+
+/** A file path as it reads under the current app folder. */
+function renamed(file) {
+    return file.startsWith(`${OLD_APP}/`) ? `${APP}/${file.slice(OLD_APP.length + 1)}` : file;
+}
 
 /** The tutorials a commit's files show in: none when a reader never sees any of them. */
 function tutorialsTouched(files) {
@@ -61,7 +68,7 @@ function readEntries() {
         .flatMap((record) => {
             const [version, date, subject, body, files] = record.split("\x02");
             const own = Object.entries(written).find(([hash]) => version.startsWith(hash))?.[1] ?? {};
-            const tutorials = own.tutorials ?? tutorialsTouched(files.split("\n").filter(Boolean));
+            const tutorials = own.tutorials ?? tutorialsTouched(files.split("\n").filter(Boolean).map(renamed));
             const title = own.title ?? trailer(body, "History-Title") ?? cleanSubject(subject);
             const detail = own.detail ?? trailer(body, "History-Detail");
 

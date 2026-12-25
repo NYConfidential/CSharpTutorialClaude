@@ -1,6 +1,6 @@
 # AVJN Tutorials
 
-AVJN Tutorials is a web app with interactive tutorials on C#, Claude and React TypeScript. The app lives in this folder (`csharp-tutorial/`; the folder keeps its old name until the repository is renamed).
+AVJN Tutorials is a web app with interactive tutorials on C#, Claude and React TypeScript. The app lives in this folder (`avjn-tutorials/`).
 
 ## Tooling notes: React + TypeScript + Vite
 

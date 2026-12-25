@@ -158,7 +158,7 @@ IDs are permanent: scores and self-ratings are saved by them in the reader's bro
 
 ## Checks before you push
 
-From `csharp-tutorial/`:
+From `avjn-tutorials/`:
 
 ```
 npm run validate:content
