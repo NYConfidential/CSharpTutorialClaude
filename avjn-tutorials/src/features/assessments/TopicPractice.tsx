@@ -5,7 +5,6 @@ import { Tag } from "../../components/Tag";
 import { type AssessmentKind, assessmentNodeId, type InterviewFile, type QuizFile } from "../../types/assessment";
 import type { CurriculumModule } from "../../types/curriculum";
 import { nodeSelected, practiceFromSet } from "../curriculum/curriculumSlice";
-import { LevelLabel } from "../curriculum/LevelLabel";
 import { levelLabel } from "../curriculum/levelLabels";
 import { closePanel } from "../navigation/history";
 import { TopicInterview } from "./InterviewPage";
@@ -30,8 +29,8 @@ function count(n: number, word: string): string {
 }
 
 /**
- * A topic's own quiz and interview questions: at the end of its page, a card for each with a button that opens it in a
- * panel. The panel is a place of its own ("2.1.1.quizzes"), so the menu, deep links and Back open and close it.
+ * A topic's own quiz and interview questions: at the end of its page, a badge for each that opens it in a panel,
+ * with its number of questions. The panel is a place of its own ("2.1.1.quizzes"), so the menu, deep links and Back open and close it.
  */
 export function TopicPractice({ module, topicId, topicTitle }: Props) {
     const dispatch = useAppDispatch();
@@ -130,30 +129,33 @@ export function TopicPractice({ module, topicId, topicTitle }: Props) {
                 {KINDS.map((kind) => {
                     const id = assessmentNodeId(topicId, kind);
                     const { text, written } = summary(kind);
+                    // The count goes on the badge; a best score or ratings, when there are any, under it.
+                    const [count, ...rest] = text.split(" · ");
 
                     return (
                         <Tag key={kind} name="Card">
                             <section className="node node-practice" id={id}>
                                 <h3>
-                                    <LevelLabel id={id} reveal /> {NAMES[kind]}
+                                    {written ? (
+                                        <Tag name="OpenButton">
+                                            <button
+                                                type="button"
+                                                className="level-label level-link practice-open"
+                                                aria-haspopup="dialog"
+                                                aria-label={`Open ${NAMES[kind].toLowerCase()}, ${count}`}
+                                                onClick={() => {
+                                                    dispatch(practiceFromSet(null));
+                                                    dispatch(nodeSelected(id));
+                                                }}
+                                            >
+                                                {NAMES[kind]} · {parseInt(count, 10)}
+                                            </button>
+                                        </Tag>
+                                    ) : (
+                                        NAMES[kind]
+                                    )}
                                 </h3>
-                                <p className="muted">{text}</p>
-                                {written && (
-                                    <Tag name="OpenButton">
-                                        <button
-                                            type="button"
-                                            className="button primary"
-                                            aria-haspopup="dialog"
-                                            onClick={() => {
-                                                dispatch(practiceFromSet(null));
-                                                dispatch(nodeSelected(id));
-                                            }}
-                                        >
-                                            Open
-                                            <span className="visually-hidden"> {NAMES[kind].toLowerCase()}</span>
-                                        </button>
-                                    </Tag>
-                                )}
+                                {(!written || rest.length > 0) && <p className="muted">{written ? rest.join(" · ") : text}</p>}
                                 {opened[kind] && (
                                     <PracticePanel
                                         open={openKind === kind}
