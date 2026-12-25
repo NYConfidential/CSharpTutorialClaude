@@ -1,0 +1,79 @@
+name: Publish the database to Azure SQL
+
+on:
+  push:
+    branches:
+      - dev
+    paths:
+      - "database/**"
+      - ".github/workflows/database.yml"
+  # The "Run workflow" button on the Actions tab.
+  workflow_dispatch:
+
+# GitHub gives the job a short-lived token that Azure trusts, so no password or secret is stored.
+permissions:
+  contents: read
+  id-token: write
+
+# One publish at a time.
+concurrency:
+  group: database
+
+env:
+  SQL_RESOURCE_GROUP: avjn-tutorials_group
+  SQL_SERVER: avjn-tutorials-sql
+  SQL_DATABASE: AvjnTutorials
+
+jobs:
+  publish:
+    name: Publish tables
+    # Only from dev, and skipped until the repository's AZURE_CLIENT_ID variable is set.
+    if: github.ref == 'refs/heads/dev' && vars.AZURE_CLIENT_ID != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build the project
+        run: dotnet build database
+
+      - name: Install SqlPackage
+        run: dotnet tool install -g microsoft.sqlpackage
+
+      - name: Sign in to Azure
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      # The server's firewall blocks everyone else, so this machine's address is let in for this run only.
+      - name: Let this machine through the firewall
+        id: firewall
+        run: |
+          ip=$(curl --silent --fail --retry 3 https://api.ipify.org)
+          az sql server firewall-rule create \
+            --resource-group "$SQL_RESOURCE_GROUP" --server "$SQL_SERVER" \
+            --name "github-$GITHUB_RUN_ID" --start-ip-address "$ip" --end-ip-address "$ip"
+
+      - name: Publish
+        run: |
+          token=$(az account get-access-token --resource https://database.windows.net --query accessToken --output tsv)
+          echo "::add-mask::$token"
+          # The long timeout gives a paused free database time to wake.
+          sqlpackage /Action:Publish \
+            /SourceFile:database/bin/Debug/AvjnTutorials.dacpac \
+            /TargetServerName:"$SQL_SERVER.database.windows.net" \
+            /TargetDatabaseName:"$SQL_DATABASE" \
+            /AccessToken:"$token" \
+            /TargetTimeout:120 \
+            /p:AllowIncompatiblePlatform=True
+
+      - name: Close the firewall again
+        if: always() && steps.firewall.outcome != 'skipped'
+        run: |
+          az sql server firewall-rule delete \
+            --resource-group "$SQL_RESOURCE_GROUP" --server "$SQL_SERVER" --name "github-$GITHUB_RUN_ID"

@@ -76,3 +76,15 @@ To import or export there, add the server's name. The scripts use the same `az l
 dotnet run database/import/Import.cs -- "avjn-tutorials-sql.database.windows.net"
 dotnet run database/export/Export.cs -- "avjn-tutorials-sql.database.windows.net"
 ```
+
+## GitHub Actions
+
+`.github/workflows/database.yml` publishes the tables to Azure SQL when `database/` changes on `dev`. It changes tables only; it doesn't import any content. SqlPackage stops a publish that could lose data.
+
+It signs in without a password, as a managed identity that trusts this repository's `dev` branch. It needs:
+
+1. A managed identity, `avjn-tutorials-github`, in `avjn-tutorials_group`.
+2. A federated credential on it with issuer `https://token.actions.githubusercontent.com` and subject `repo:NYConfidential@44213339/avjn-tutorials-repo@1504620465:ref:refs/heads/dev`.
+3. The **SQL Server Contributor** role on the SQL server, to add and remove the runner's firewall rule.
+4. A user for it in the database, in the `db_owner` role.
+5. The repository variables `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`. Until the first is set, the workflow is skipped.
