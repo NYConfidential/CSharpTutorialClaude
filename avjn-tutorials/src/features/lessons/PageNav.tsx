@@ -16,8 +16,8 @@ interface Props {
 }
 
 /**
- * The button at the end of a page that goes to the next one, in the order module, lesson overview, its topics, the next
- * lesson's overview, then the next module. It names that page alone. A module's Quizzes and Interview Questions pages
+ * The button at the end of a topic's page that goes to the next page, in the order module, lesson overview, its topics,
+ * the next lesson's overview, then the next module. It names that page alone. A module's Quizzes and Interview Questions pages
  * are left out.
  */
 export function PageNav({ current, onPick }: Props) {
@@ -27,7 +27,8 @@ export function PageNav({ current, onPick }: Props) {
     const index = pages.findIndex((page) => page.id === current.id);
     const next = index === -1 ? undefined : pages[index + 1];
 
-    if (!next) {
+    // A module's or lesson's page is a list to pick from, so it has no block.
+    if (!current.topic || !next) {
         return null;
     }
 

@@ -12,6 +12,9 @@ interface Props {
     reveal?: boolean;
 }
 
+// Loaded apart from the first screen's styles, which are at their limit.
+void import("./levelMenu.css");
+
 /** A small tag such as "L5" or "Ss1"; hovering it shows the full path. */
 export function LevelLabel({ id, variant = "own", reveal = false }: Props) {
     const dispatch = useAppDispatch();
@@ -41,7 +44,7 @@ export function LevelLabel({ id, variant = "own", reveal = false }: Props) {
         <Tag name="LevelLabel">
             <button
                 type="button"
-                className={`${className} level-link`}
+                className={`${className} level-link level-menu`}
                 data-level={level}
                 data-path={variant === "path" || undefined}
                 aria-label={`${text}: show ${spelled} in the contents menu`}

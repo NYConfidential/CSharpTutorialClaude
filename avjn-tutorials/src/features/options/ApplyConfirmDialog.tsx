@@ -53,7 +53,7 @@ export function ApplyConfirmDialog({ open, onClose }: ApplyConfirmDialogProps) {
                 <ul className="confirm-changes">
                     {changes.map(({ name, from, to }) => (
                         <li key={name}>
-                            <strong>{name}:</strong> {from} → {to}
+                            <strong>{name}:</strong> {from} &gt; {to}
                         </li>
                     ))}
                 </ul>

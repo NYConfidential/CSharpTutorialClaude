@@ -70,7 +70,7 @@ export function SkipButton({ id, onPick }: { id: string; onPick: () => void }) {
                         onPick();
                     }}
                 >
-                    Skip if you know this <span aria-hidden="true">→</span> {target.label}
+                    Skip if you know this <span aria-hidden="true">&gt;</span> {target.label}
                 </button>
             </div>
         </Tag>
