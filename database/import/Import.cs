@@ -8,6 +8,7 @@
 // either ends up matching the files or stays as it was. The reader tables are never touched.
 
 #:package Microsoft.Data.SqlClient@7.1.2
+#:package Microsoft.Data.SqlClient.Extensions.Azure@7.1.2
 #:property PublishAot=false
 
 using System.Data;
@@ -495,9 +496,19 @@ class Program
         {
             DataSource = args.Length > 0 ? args[0] : @"localhost\SQLEXPRESS",
             InitialCatalog = "AvjnTutorials",
-            IntegratedSecurity = true,
-            TrustServerCertificate = true,
         };
+
+        if (server.DataSource.EndsWith(".database.windows.net", StringComparison.OrdinalIgnoreCase))
+        {
+            // Azure SQL: a Microsoft Entra sign-in in the browser. A paused free database takes a while to wake.
+            server.Authentication = SqlAuthenticationMethod.ActiveDirectoryInteractive;
+            server.ConnectTimeout = 120;
+        }
+        else
+        {
+            server.IntegratedSecurity = true;
+            server.TrustServerCertificate = true;
+        }
 
         // A full connection string in AVJN_SQL takes its place, for a server without Windows sign-in.
         string connectionString = Environment.GetEnvironmentVariable("AVJN_SQL") ?? server.ConnectionString;

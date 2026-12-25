@@ -52,3 +52,20 @@ dotnet run database/export/Export.cs
 It writes to `database/export/output`, which git ignores, then compares each file with the one the site uses. The files under `avjn-tutorials` are only read. The comparison is of the data: spacing and the order of names inside `{ }` don't count.
 
 To see it catch a change, edit a title in the database and run it again. Running the import afterwards puts the title back.
+
+## Azure SQL
+
+Publish the tables with your Microsoft Entra sign-in. Get the tenant ID from the Azure portal, under **Microsoft Entra ID**, **Overview**. A personal account (outlook.com, yahoo.com and so on) needs it.
+
+```
+sqlpackage /Action:Publish /SourceFile:database/bin/Debug/AvjnTutorials.dacpac /TargetServerName:avjn-tutorials-sql.database.windows.net /TargetDatabaseName:AvjnTutorials /UniversalAuthentication:True /TenantId:YOUR-TENANT-ID /p:AllowIncompatiblePlatform=True
+```
+
+`AllowIncompatiblePlatform` is needed because the project targets SQL Server, so that it also publishes to your PC.
+
+To import or export there, add the server's name. A browser window asks you to sign in.
+
+```
+dotnet run database/import/Import.cs -- "avjn-tutorials-sql.database.windows.net"
+dotnet run database/export/Export.cs -- "avjn-tutorials-sql.database.windows.net"
+```
