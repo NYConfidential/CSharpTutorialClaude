@@ -6,7 +6,7 @@ import { levelLabel } from "../curriculum/levelLabels";
 import { buildDeclarationPrompt } from "../discuss/prompts";
 import { usePromptContext } from "../discuss/usePromptContext";
 import { CodePanel } from "./CodePanel";
-import { setStuck, stickyLine } from "./stickyType";
+import { atStart, scrollToDefinition, scrollToType, setStuck, stickyLine } from "./stickyType";
 import { comeBack, forgetVisit, onTypeVisit, topicTypes, typeAnchorId, typeLabel, type TypeVisit } from "./topicTypes";
 import { TypeDescription } from "./TypeDescription";
 import { useHeaderHeight } from "./useHeaderHeight";
@@ -137,6 +137,47 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
         });
     }
 
+    /** Hides or shows a type's Description. Hiding it brings the definition to the top. */
+    function tapDescription(anchorId: string) {
+        const type = document.getElementById(anchorId);
+        const hiding = !closedAbouts.has(anchorId);
+        toggleAbout(anchorId);
+
+        if (type && hiding) {
+            window.requestAnimationFrame(() => scrollToDefinition(type));
+        }
+    }
+
+    /**
+     * A tap on a type's header. A closed type opens at the top, and the others close. An open one closes and stays at
+     * the top, except that once the reader has scrolled into it, the tap first hides the Description to show the
+     * definition, and the next tap brings the Description back.
+     */
+    function tapHeader(anchorId: string) {
+        const type = document.getElementById(anchorId);
+        let then: (element: Element) => void;
+
+        if (!openTypes.has(anchorId)) {
+            setOpenTypes(new Set([anchorId]));
+            setClosedAbouts(new Set());
+            then = (element) => scrollToType(element, true);
+        } else if (closedAbouts.has(anchorId)) {
+            toggleAbout(anchorId);
+            then = (element) => scrollToType(element, true);
+        } else if (type?.hasAttribute("data-stuck") && !atStart(type)) {
+            tapDescription(anchorId);
+            return;
+        } else {
+            toggleType(anchorId);
+            then = (element) => scrollToType(element, false);
+        }
+
+        // After the change is on the page.
+        if (type) {
+            window.requestAnimationFrame(() => then(type));
+        }
+    }
+
     const anchorIds = types.map((declaration) => typeAnchorId(topic.id, declaration));
     const allOpen = areaOpen && anchorIds.every((anchorId) => openTypes.has(anchorId));
     // The target is picked a moment late, so a type closed since then is left out here.
@@ -252,13 +293,13 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
                                                 id={`${anchorId}-about`}
                                                 open={!closedAbouts.has(anchorId)}
                                                 shown={areaOpen && openTypes.has(anchorId)}
-                                                onToggle={() => toggleAbout(anchorId)}
+                                                onToggle={() => tapDescription(anchorId)}
                                             />
                                         }
                                         collapse={{
                                             open: openTypes.has(anchorId),
                                             contentId: `${anchorId}-code`,
-                                            onToggle: () => toggleType(anchorId),
+                                            onToggle: () => tapHeader(anchorId),
                                         }}
                                     />
                                 </div>

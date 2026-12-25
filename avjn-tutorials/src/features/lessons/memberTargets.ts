@@ -1,6 +1,6 @@
 /** Where a type definition declares a member, and how a link to the member shows it. */
 
-import { setStuck, stickyLine } from "./stickyType";
+import { scrollPage, setStuck, stickyLine } from "./stickyType";
 
 const HIGHLIGHT = "member-target";
 
@@ -89,13 +89,7 @@ export function showMember(target: Element, name: string, tries = 30) {
     setStuck(target, true);
     const caption = target.querySelector<HTMLElement>("figcaption")?.offsetHeight ?? 0;
     const top = range.getBoundingClientRect().top - stickyLine(target) - caption - 8;
-    const main = target.closest("main");
-
-    if (main && getComputedStyle(main).overflowY !== "visible") {
-        main.scrollBy({ top });
-    } else {
-        window.scrollBy({ top });
-    }
+    scrollPage(target, top);
 
     // A browser without custom highlights still scrolls to the line.
     if (CSS.highlights) {
