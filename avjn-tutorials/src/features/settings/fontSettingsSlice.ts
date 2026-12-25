@@ -6,10 +6,10 @@ export const FONT_SCALE_MIN = 50;
 export const FONT_SCALE_MAX = 160;
 export const FONT_SCALE_STEP = 10;
 
-/** The lesson column's width as a percentage of its normal width, which keeps text to about 80 characters a line. */
-export const CONTENT_WIDTH_MIN = 50;
+/** The lesson column's width as a percentage of the room beside the menu; over 100% it scrolls sideways. */
+export const CONTENT_WIDTH_MIN = 20;
 export const CONTENT_WIDTH_MAX = 200;
-export const CONTENT_WIDTH_STEP = 10;
+export const CONTENT_WIDTH_STEP = 5;
 export const FACTORY_CONTENT_WIDTH = 100;
 
 /** The lesson headings' size, as a percentage of their size at the chosen text size. */
@@ -92,13 +92,15 @@ export interface FontLayers {
     code: FontOverrides;
     content: FontOverrides;
     /**
-     * The width of the lesson column, text and code boxes alike, as a percentage. It belongs to the Content tab alone:
+     * The width of the lesson column, text and code boxes alike, as a percentage. It belongs to the Contents tab alone:
      * the Application settings have no width, so there is nothing for it to follow.
      */
     contentWidth: number;
-    /** The size of the lesson headings on top of the text size, on the Content tab alone, like the width. */
+    /** Whether the lesson fills the screen, with only a small margin at the edges. The width is then 100%. */
+    fitScreen: boolean;
+    /** The size of the lesson headings on top of the text size, on the Contents tab alone, like the width. */
     headingScale: number;
-    /** Long code lines, on the Code tab alone, like the width on the Content tab. */
+    /** Long code lines, on the Code tab alone, like the width on the Contents tab. */
     codeLines: CodeLines;
     /** The Full screen button on code examples, on the Code tab alone. */
     codeFullScreen: boolean;
@@ -156,6 +158,7 @@ export const factoryFontLayers: FontLayers = {
     code: {},
     content: {},
     contentWidth: FACTORY_CONTENT_WIDTH,
+    fitScreen: false,
     headingScale: FACTORY_HEADING_SCALE,
     codeLines: FACTORY_CODE_LINES,
     codeFullScreen: FACTORY_CODE_FULL_SCREEN,
@@ -315,6 +318,7 @@ export function sameLayers(a: FontLayers, b: FontLayers): boolean {
         a.theme === b.theme &&
         a.followSystemSize === b.followSystemSize &&
         a.contentWidth === b.contentWidth &&
+        a.fitScreen === b.fitScreen &&
         a.headingScale === b.headingScale &&
         a.codeLines === b.codeLines &&
         a.codeFullScreen === b.codeFullScreen &&
@@ -338,6 +342,7 @@ function copyLayers(layers: FontLayers): FontLayers {
         code: { ...layers.code },
         content: { ...layers.content },
         contentWidth: layers.contentWidth,
+        fitScreen: layers.fitScreen,
         headingScale: layers.headingScale,
         codeLines: layers.codeLines,
         codeFullScreen: layers.codeFullScreen,
@@ -414,6 +419,16 @@ const fontSettingsSlice = createSlice({
         },
         contentWidthChanged(state, action: PayloadAction<number>) {
             state.current.contentWidth = normaliseContentWidth(action.payload);
+            if (state.current.contentWidth !== FACTORY_CONTENT_WIDTH) {
+                state.current.fitScreen = false;
+            }
+        },
+        /** Turning it on also sets the width to 100%; turning it off keeps the width. */
+        fitScreenChanged(state, action: PayloadAction<boolean>) {
+            state.current.fitScreen = action.payload;
+            if (action.payload) {
+                state.current.contentWidth = FACTORY_CONTENT_WIDTH;
+            }
         },
         headingScaleChanged(state, action: PayloadAction<number>) {
             state.current.headingScale = normaliseHeadingScale(action.payload);
@@ -478,6 +493,7 @@ export const {
     followSystemSizeChanged,
     weightChanged,
     contentWidthChanged,
+    fitScreenChanged,
     headingScaleChanged,
     codeLinesChanged,
     codeFullScreenChanged,

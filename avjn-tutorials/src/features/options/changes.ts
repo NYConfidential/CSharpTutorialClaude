@@ -15,7 +15,7 @@ export interface SettingChange {
     to: string;
 }
 
-const GROUP_NAMES: Record<FontGroupId, string> = { menu: "Menu", code: "Code", content: "Content" };
+const GROUP_NAMES: Record<FontGroupId, string> = { menu: "Menu", code: "Code", content: "Contents" };
 
 const onOff = (value: boolean) => (value ? "On" : "Off");
 
@@ -65,6 +65,7 @@ export function settingChanges(before: FontLayers, after: FontLayers, voiceName:
     add("Output comments", (l) => CODE_COMMENTS_LABELS[l.codeComments].label);
     add("Full screen button", (l) => onOff(l.codeFullScreen));
     add("Lesson width", (l) => `${l.contentWidth}%`);
+    add("Fit to screen", (l) => onOff(l.fitScreen));
     add("Heading size", (l) => `${l.headingScale}%`);
     return rows;
 }

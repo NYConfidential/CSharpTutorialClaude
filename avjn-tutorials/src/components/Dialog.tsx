@@ -58,6 +58,8 @@ export function Dialog({ open, title, onClose, children, footer, floating = fals
             } else {
                 dialog.showModal();
             }
+            // Each opening starts at the top, not where the window was last left.
+            dialog.querySelector(".dialog-body")?.scrollTo({ top: 0 });
         } else if (!open && dialog.open) {
             dialog.close();
         }

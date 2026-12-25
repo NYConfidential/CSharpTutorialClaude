@@ -44,13 +44,13 @@ import {
     FACTORY_CODE_FULL_SCREEN,
     FACTORY_CODE_LINES,
     FACTORY_CODE_WIDTH,
-    FACTORY_CONTENT_WIDTH,
     FACTORY_HEADING_SCALE,
     FACTORY_SPEECH_RATE,
     factoryFontLayers,
     factoryRestored,
     fieldCustomised,
     fieldInherited,
+    fitScreenChanged,
     followSystemSizeChanged,
     FONT_FIELDS,
     FONT_GROUP_IDS,
@@ -94,7 +94,7 @@ const SCOPE_LABELS: Record<FontScopeId, { tab: string; heading: string; hint: st
     app: {
         tab: "Application",
         heading: "Application",
-        hint: "The base font, font size and weight for the whole app. Menu, Code and Content follow these unless you give them their own. The header and this Options window use them too.",
+        hint: "The base font, font size and weight for the whole app. Menu, Code and Contents follow these unless you give them their own. The header and this Options window use them too.",
     },
     menu: { tab: "Menu", heading: "Contents menu", hint: "The tree of modules and lessons on the left." },
     code: {
@@ -103,7 +103,7 @@ const SCOPE_LABELS: Record<FontScopeId, { tab: string; heading: string; hint: st
         hint: "Code examples and their output: fonts (only monospace ones), the width code is formatted for, long lines and the Full screen button.",
     },
     content: {
-        tab: "Content",
+        tab: "Contents",
         heading: "Lesson content",
         hint: "Lesson text and headings, and the width of the lesson column with everything in it.",
     },
@@ -386,11 +386,12 @@ function HeadingSizeField() {
 
 /**
  * The width of the lesson column: text, headings, code boxes, quizzes and the Quizzes and Interview Questions pages.
- * Only the Content tab has it, so it has no "Same as Application" switch; Reset to defaults on the Application tab sets it back to 100%.
+ * Only the Contents tab has it, so it has no "Same as Application" switch; Reset to defaults on the Application tab sets it back to 100%.
  */
 function ContentWidthField() {
     const dispatch = useAppDispatch();
     const width = useAppSelector((state) => state.fontSettings.current.contentWidth);
+    const fitScreen = useAppSelector((state) => state.fontSettings.current.fitScreen);
     const id = useId();
     const set = (value: number) => dispatch(contentWidthChanged(value));
 
@@ -399,7 +400,14 @@ function ContentWidthField() {
             <div className="field content-width-field">
                 <div className="field-label-row">
                     <label htmlFor={`${id}-width`}>Width</label>
-                    {width !== FACTORY_CONTENT_WIDTH && <span className="field-source custom">Custom</span>}
+                    <label className="inherit-toggle">
+                        <input
+                            type="checkbox"
+                            checked={fitScreen}
+                            onChange={(e) => dispatch(fitScreenChanged(e.target.checked))}
+                        />
+                        Fit to screen
+                    </label>
                 </div>
                 <div className="size-control">
                     <button
@@ -431,8 +439,8 @@ function ContentWidthField() {
                     <output htmlFor={`${id}-width`}>{width}%</output>
                 </div>
                 <p className="field-note">
-                    The lesson column with its text, code boxes and quizzes. 100% keeps text to about 80 characters a line. The
-                    column never gets wider than the pane, so on a narrow screen only the narrower settings change it.
+                    How much of the room for the lesson its text, code boxes and quizzes take. Above 100% the page scrolls
+                    sideways. Fit to screen fills the screen, with only a small margin at the edges.
                 </p>
             </div>
         </Tag>

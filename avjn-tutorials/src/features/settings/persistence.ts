@@ -38,6 +38,7 @@ type StoredLayers = Partial<Record<"app" | FontGroupId, Partial<FontGroupSetting
     theme?: unknown;
     followSystemSize?: unknown;
     contentWidth?: unknown;
+    fitScreen?: unknown;
     headingScale?: unknown;
     codeLines?: unknown;
     codeFullScreen?: unknown;
@@ -78,7 +79,9 @@ function parseLayers(raw: StoredLayers | undefined): FontLayers {
         menu: normaliseOverrides("menu", raw?.menu),
         code: normaliseOverrides("code", raw?.code),
         content: normaliseOverrides("content", raw?.content),
-        contentWidth: normaliseContentWidth(raw?.contentWidth),
+        // Settings saved before "Fit to screen" measured the width against a fixed column, so theirs starts at 100%.
+        contentWidth: normaliseContentWidth(raw?.fitScreen === undefined ? undefined : raw.contentWidth),
+        fitScreen: raw?.fitScreen === true,
         headingScale: normaliseHeadingScale(raw?.headingScale),
         codeLines: normaliseCodeLines(raw?.codeLines),
         codeFullScreen: normaliseCodeFullScreen(raw?.codeFullScreen),
