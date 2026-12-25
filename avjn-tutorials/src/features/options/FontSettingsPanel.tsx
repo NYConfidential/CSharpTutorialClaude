@@ -375,12 +375,32 @@ function HeadingSizeField() {
                     </button>
                     <output htmlFor={`${id}-heading`}>{scale}%</output>
                 </div>
+                <HeadingSample />
                 <p className="field-note">
                     The headings on the lesson pages, without changing the text. They keep the same font, and still grow and
                     shrink with Font size above.
                 </p>
             </div>
         </Tag>
+    );
+}
+
+/** A heading as the lesson pages will draw it, at the Contents text size and the heading size. */
+function HeadingSample() {
+    const layers = useAppSelector((state) => state.fontSettings.current);
+    const content = resolveGroup(layers, "content");
+    const font = findFont(fontsFor("content"), content.font);
+
+    const style: CSSProperties = {
+        fontFamily: font.stack,
+        ...weightStyle(resolveWeight(font, strongWeight(content.weight))),
+        fontSize: `calc(18px * ${content.scale / 100} * ${layers.headingScale / 100})`,
+    };
+
+    return (
+        <div className="heading-sample" style={style}>
+            Example heading
+        </div>
     );
 }
 
@@ -437,6 +457,11 @@ function ContentWidthField() {
                         <span aria-hidden="true">{"\u2190\u2192"}</span>
                     </button>
                     <output htmlFor={`${id}-width`}>{width}%</output>
+                </div>
+                <div className={`width-sample${fitScreen ? " fit" : ""}`} aria-label="Width preview" role="group">
+                    <p style={{ width: `${width}%` }}>
+                        Variables hold values your program works with. Each one has a type, a name and a value.
+                    </p>
                 </div>
                 <p className="field-note">
                     How much of the room for the lesson its text, code boxes and quizzes take. Above 100% the page scrolls
@@ -938,7 +963,7 @@ function FontFields({ scope, values, own, fontNote, onFont, onScale, onWeight, o
                         </div>
                         <select id={`${id}-font`} value={font.id} onChange={(e) => onFont(e.target.value)}>
                             {fonts.map((option) => (
-                                <option key={option.id} value={option.id}>
+                                <option key={option.id} value={option.id} style={{ fontFamily: option.stack }}>
                                     {option.label}
                                 </option>
                             ))}
@@ -983,41 +1008,13 @@ function FontFields({ scope, values, own, fontNote, onFont, onScale, onWeight, o
                     </div>
                 </div>
 
-                <fieldset className="field weight-options">
-                    <legend>Weight</legend>
-                    {own && <div className="weight-source">{source("weight")}</div>}
-                    {WEIGHT_STEPS.map((weight) => {
-                        const resolved = resolveWeight(font, weight);
-                        return (
-                            <label key={weight}>
-                                <input
-                                    type="radio"
-                                    name={`${id}-weight`}
-                                    value={weight}
-                                    checked={values.weight === weight}
-                                    onChange={() => onWeight(weight)}
-                                />
-                                <span className="weight-name" style={{ fontFamily: font.stack, ...weightStyle(resolved) }}>
-                                    {WEIGHT_NAMES[weight]}
-                                </span>
-                                {resolved.simulated && <span className="weight-simulated">(simulated)</span>}
-                            </label>
-                        );
-                    })}
-                    {anySimulated && (
-                        <p className="weight-note">
-                            {font.label} doesn&rsquo;t have the weights marked simulated, so they are drawn with a thin outline.
-                        </p>
-                    )}
-                </fieldset>
-
                 <div className={`font-preview font-preview-${scope}`} aria-label="Preview" role="group">
                     {scope === "app" && (
                         <div style={{ ...previewStyle, fontSize: `calc(16px * ${values.scale / 100})` }}>
                             <div className="font-preview-heading" style={strong}>
-                                Options
+                                Example
                             </div>
-                            <p>The header, this window and every part that follows Application.</p>
+                            <p>The quick brown fox jumps over the lazy dog. 0123456789</p>
                         </div>
                     )}
                     {scope === "menu" && (
@@ -1042,12 +1039,43 @@ function FontFields({ scope, values, own, fontNote, onFont, onScale, onWeight, o
                     {scope === "content" && (
                         <div style={{ ...previewStyle, fontSize: `calc(16px * ${values.scale / 100})` }}>
                             <div className="font-preview-heading" style={strong}>
-                                Variables
+                                Example
                             </div>
-                            <p>Variables hold values your program works with.</p>
+                            <p>Variables hold values your program works with. 0123456789</p>
                         </div>
                     )}
                 </div>
+
+                <fieldset className="field weight-options">
+                    <legend>Weight</legend>
+                    {own && <div className="weight-source">{source("weight")}</div>}
+                    {WEIGHT_STEPS.map((weight) => {
+                        const resolved = resolveWeight(font, weight);
+                        return (
+                            <label key={weight}>
+                                <input
+                                    type="radio"
+                                    name={`${id}-weight`}
+                                    value={weight}
+                                    checked={values.weight === weight}
+                                    onChange={() => onWeight(weight)}
+                                />
+                                <span className="weight-name" style={{ fontFamily: font.stack, ...weightStyle(resolved) }}>
+                                    {WEIGHT_NAMES[weight]}
+                                </span>
+                                <span className="weight-example" style={{ fontFamily: font.stack, ...weightStyle(resolved) }}>
+                                    Example
+                                </span>
+                                {resolved.simulated && <span className="weight-simulated">(simulated)</span>}
+                            </label>
+                        );
+                    })}
+                    {anySimulated && (
+                        <p className="weight-note">
+                            {font.label} doesn&rsquo;t have the weights marked simulated, so they are drawn with a thin outline.
+                        </p>
+                    )}
+                </fieldset>
             </>
         </Tag>
     );
