@@ -4,6 +4,33 @@ const SETTLED_MS = 60 * 1000;
 let pending = false;
 const listeners = new Set<() => void>();
 
+/** Set by the update bar's Refresh button for the page that loads next. */
+const REFRESHED_KEY = "tutorial:show-history";
+
+/** Loads the new version, and has it open on what changed. */
+export function refreshForUpdate(): void {
+    try {
+        sessionStorage.setItem(REFRESHED_KEY, "1");
+    } catch {
+        // Storage can be full or disabled; the refresh still happens.
+    }
+    window.location.reload();
+}
+
+/** Reads the mark and clears it, so that only the load right after Refresh sees it. */
+function takeRefreshed(): boolean {
+    try {
+        const marked = sessionStorage.getItem(REFRESHED_KEY) === "1";
+        sessionStorage.removeItem(REFRESHED_KEY);
+        return marked;
+    } catch {
+        return false;
+    }
+}
+
+/** Whether this page was loaded by the update bar's Refresh button. */
+export const openedByRefresh = takeRefreshed();
+
 /** For useSyncExternalStore: tells the listener when an update starts waiting. */
 export function subscribeToUpdate(listener: () => void): () => void {
     listeners.add(listener);
