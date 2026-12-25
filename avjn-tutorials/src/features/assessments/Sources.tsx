@@ -4,7 +4,7 @@ import type { Source } from "../../types/lesson";
 // Loaded apart from the first screen's styles, which are at their limit.
 void import("./sources.css");
 
-/** The sources under a quiz list or interview questions, closed to start with. */
+/** The sources under a subsection, a quiz list or interview questions, closed to start with. */
 export function Sources({ sources }: { sources: Source[] }) {
     if (sources.length === 0) {
         return null;

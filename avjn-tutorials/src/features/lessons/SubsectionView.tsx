@@ -4,6 +4,7 @@ import { Tag } from "../../components/Tag";
 import type { SubsectionNode, TypeDeclaration } from "../../types/lesson";
 import { useHasTopicPractice } from "../assessments/hasTopicPractice";
 import { SectionPractice } from "../assessments/SectionPractice";
+import { Sources } from "../assessments/Sources";
 import { LevelLabel } from "../curriculum/LevelLabel";
 import { levelLabel } from "../curriculum/levelLabels";
 import { exampleAnchorId } from "../discuss/deepLinks";
@@ -194,22 +195,7 @@ export function SubsectionView({ node, topicTypes, onPick }: Props) {
                 {/* A module with a quiz for each topic has no quick ones under its subsections. */}
                 {node.quiz.length > 0 && !practice && <Quiz questions={node.quiz} promptContext={promptContext} />}
 
-                {node.sources.length > 0 && (
-                    <Tag name="Sources">
-                        <footer className="sources">
-                            Sources:{" "}
-                            {node.sources.map((source, i) => (
-                                <span key={source.url}>
-                                    {i > 0 && ", "}
-                                    <a href={source.url} target="_blank" rel="noreferrer">
-                                        {source.name}
-                                    </a>{" "}
-                                    ({source.license})
-                                </span>
-                            ))}
-                        </footer>
-                    </Tag>
-                )}
+                <Sources sources={node.sources} />
                 <Tag name="End">
                     <div className="subsection-end">
                         <SectionPractice id={node.id} />
