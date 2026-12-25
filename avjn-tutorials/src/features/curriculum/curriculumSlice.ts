@@ -1,14 +1,17 @@
-import { fetchJson, type LoadStatus } from "../../app/content";
+import type { LoadStatus } from "../../app/content";
 import type { RootState } from "../../app/store";
 import { type AssessmentKind, assessmentNodeId } from "../../types/assessment";
 import type { Curriculum, CurriculumModule } from "../../types/curriculum";
 import { parseDeepLink } from "../discuss/deepLinks";
 import type { SavedScroll } from "../navigation/scrollPosition";
+import { type CurriculumSource, loadCurriculum } from "./loadCurriculum";
 import { listPages, type Page, pageIdOf } from "./pages";
 import { createAsyncThunk, createSelector, createSlice, type PayloadAction } from "@reduxjs/toolkit";
 
 export interface CurriculumState {
     data: Curriculum | null;
+    /** Where the data came from: the files, the API, or the files because the API didn't answer. */
+    source: CurriculumSource;
     status: LoadStatus;
     error: string | null;
     /** The page showing: a lesson's ID for its overview, or a topic's ID. */
@@ -44,6 +47,7 @@ export interface CurriculumState {
 
 const initialState: CurriculumState = {
     data: null,
+    source: "files",
     status: "idle",
     error: null,
     selectedPageId: null,
@@ -94,7 +98,7 @@ export function locationPath(state: CurriculumState): string {
     return selectedNodeId ?? "";
 }
 
-export const fetchCurriculum = createAsyncThunk("curriculum/fetch", () => fetchJson<Curriculum>("curriculum.json"), {
+export const fetchCurriculum = createAsyncThunk("curriculum/fetch", loadCurriculum, {
     condition: (_arg, { getState }) => (getState() as RootState).curriculum.status === "idle",
 });
 
@@ -209,7 +213,8 @@ const curriculumSlice = createSlice({
             })
             .addCase(fetchCurriculum.fulfilled, (state, action) => {
                 state.status = "succeeded";
-                state.data = action.payload;
+                state.data = action.payload.curriculum;
+                state.source = action.payload.source;
             })
             .addCase(fetchCurriculum.rejected, (state, action) => {
                 state.status = "failed";

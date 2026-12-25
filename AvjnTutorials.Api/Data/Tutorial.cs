@@ -10,5 +10,9 @@ namespace AvjnTutorials.Api.Data
         public required string Title { get; set; }
 
         public required string Description { get; set; }
+
+        public int CurriculumVersion { get; set; }
+
+        public required string CurriculumTitle { get; set; }
     }
 }

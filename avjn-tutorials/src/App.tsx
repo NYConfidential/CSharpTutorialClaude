@@ -6,8 +6,8 @@ import { StatusMessage } from "./components/StatusMessage";
 import { Tag } from "./components/Tag";
 import { UpdateBar } from "./components/UpdateBar";
 import { AssessmentPage } from "./features/assessments/AssessmentPage";
-import { fetchCurriculum } from "./features/curriculum/curriculumSlice";
 import { CurriculumTree } from "./features/curriculum/CurriculumTree";
+import { useCurriculum } from "./features/curriculum/useCurriculum";
 import { Splitter } from "./features/layout/Splitter";
 import { STACKED_QUERY, useSidebarOpen, useSidebarWidth } from "./features/layout/useSidebarWidth";
 import { LessonPage } from "./features/lessons/LessonPage";
@@ -19,12 +19,12 @@ import { SEARCH_INPUT_ID } from "./features/search/SearchPanel";
 import { searchClosed, searchOpened } from "./features/search/searchSlice";
 import { useApplyFontSettings } from "./features/settings/useApplyFontSettings";
 import type { CSSProperties } from "react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { flushSync } from "react-dom";
 
 function App() {
     const dispatch = useAppDispatch();
-    const { data, status, error } = useAppSelector((state) => state.curriculum);
+    const { data, status, error, loadingText, sourceNote } = useCurriculum();
     const [sidebarWidth, setSidebarWidth] = useSidebarWidth();
     const [sidebarOpen, setSidebarOpen] = useSidebarOpen();
     const showingAssessment = useAppSelector((state) => state.curriculum.selectedAssessment !== null);
@@ -52,10 +52,6 @@ function App() {
 
     useApplyFontSettings();
     useNavigationHistory();
-
-    useEffect(() => {
-        dispatch(fetchCurriculum());
-    }, [dispatch]);
 
     function toggleSidebar() {
         const opening = !sidebarOpen;
@@ -184,7 +180,12 @@ function App() {
                     <Tag name="Sidebar">
                         <aside className="app-sidebar" id="app-sidebar" hidden={!sidebarOpen}>
                             {status === "failed" && <StatusMessage tone="error">{error}</StatusMessage>}
-                            {status === "loading" && <StatusMessage>Loading curriculum…</StatusMessage>}
+                            {status === "loading" && <StatusMessage>{loadingText}</StatusMessage>}
+                            {sourceNote && (
+                                <div className="source-note">
+                                    <StatusMessage tone={sourceNote.tone}>{sourceNote.text}</StatusMessage>
+                                </div>
+                            )}
                             {data && <CurriculumTree modules={data.modules} onPick={onPick} />}
                         </aside>
                     </Tag>
