@@ -6,7 +6,8 @@ const STATUS_MS = 4000;
 
 interface Props {
     label: string;
-    text: string;
+    /** The text, or how to fetch it at the press. */
+    text: string | (() => Promise<string>);
 }
 
 /** A button that copies a text and shows for a moment, in place of its label, whether that worked. */
@@ -26,7 +27,8 @@ export function CopyButton({ label, text }: Props) {
 
     async function onCopy() {
         if (buttonRef.current) {
-            setResult({ copied: await copyText(text, buttonRef.current) });
+            const value = typeof text === "string" ? text : await text();
+            setResult({ copied: await copyText(value, buttonRef.current) });
         }
     }
 

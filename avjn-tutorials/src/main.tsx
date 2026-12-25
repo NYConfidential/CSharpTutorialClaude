@@ -12,6 +12,8 @@ import { Provider } from "react-redux";
 
 document.title = onFrontPage ? "AVJN Tutorials" : tutorial.title;
 watchForUpdate();
+// TEMPORARY: records freezes for Options > Freeze log. Loaded apart from the first screen.
+void import("./features/freezeLog/recorder").then((log) => log.startFreezeLog());
 // Before the first render, so a chosen theme doesn't show the other one first.
 applyTheme(store.getState().fontSettings.current.theme)();
 

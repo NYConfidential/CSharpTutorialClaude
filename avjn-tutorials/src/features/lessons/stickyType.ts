@@ -26,8 +26,10 @@ export function scrollPage(type: Element, top: number) {
     }
 }
 
-function captionHeight(type: Element): number {
-    return type.querySelector<HTMLElement>("figcaption")?.offsetHeight ?? 0;
+/** How much of the screen a type's header and its Description's bar take once both are stuck. */
+export function stuckHeight(type: Element): number {
+    const parts = type.querySelectorAll<HTMLElement>("figcaption, .type-description > .disclosure");
+    return [...parts].reduce((height, part) => height + part.offsetHeight, 0);
 }
 
 /** Brings a type to the top: an open one far enough that its header is stuck, a closed one just under the area's. */
@@ -35,11 +37,11 @@ export function scrollToType(type: Element, open: boolean) {
     scrollPage(type, type.getBoundingClientRect().top - stickyLine(type) + (open ? 2 : 0));
 }
 
-/** Scrolls an open type's definition to just under its stuck header. */
-export function scrollToDefinition(type: Element) {
-    const code = type.querySelector("pre.code-island")?.getBoundingClientRect().top;
+/** Scrolls a part of an open type to just under its stuck header and Description bar. */
+export function scrollToPart(type: Element, selector: string) {
+    const top = type.querySelector(selector)?.getBoundingClientRect().top;
 
-    if (code !== undefined) {
-        scrollPage(type, code - stickyLine(type) - captionHeight(type) - 2);
+    if (top !== undefined) {
+        scrollPage(type, top - stickyLine(type) - stuckHeight(type) - 2);
     }
 }
