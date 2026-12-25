@@ -24,7 +24,6 @@ import {
 } from "../narration/voiceLanguages";
 import { findFont, resolveWeight, strongWeight, WEIGHT_NAMES, WEIGHT_STEPS } from "../settings/fonts";
 import {
-    changesApplied,
     changesCancelled,
     CODE_COMMENTS,
     CODE_FALLBACK_FONT,
@@ -32,11 +31,9 @@ import {
     CODE_WIDTH_MAX,
     CODE_WIDTH_MIN,
     CODE_WIDTH_STEP,
-    type CodeComments,
     codeCommentsChanged,
     codeFontFromApp,
     codeFullScreenChanged,
-    type CodeLines,
     codeLinesChanged,
     codeWidthChanged,
     CONTENT_WIDTH_MAX,
@@ -86,8 +83,9 @@ import {
     weightChanged,
 } from "../settings/fontSettingsSlice";
 import { systemScale } from "../settings/systemSize";
-import { FACTORY_THEME, type Theme, THEMES } from "../settings/theme";
+import { FACTORY_THEME, THEMES } from "../settings/theme";
 import { InstructionsPanel } from "./InstructionsPanel";
+import { CODE_COMMENTS_LABELS, CODE_LINES_LABELS, THEME_LABELS } from "./labels";
 import { ShareButton } from "./ShareButton";
 import { UpdateHistoryPanel } from "./UpdateHistoryPanel";
 import { type CSSProperties, type KeyboardEvent, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
@@ -497,18 +495,6 @@ function CodeWidthField() {
     );
 }
 
-const CODE_COMMENTS_LABELS: Record<CodeComments, { label: string; hint: string }> = {
-    fit: {
-        label: "On the line below when the line is too long",
-        hint: "An output comment that would run past the edge of the box goes under its line; a short line keeps it beside.",
-    },
-    below: {
-        label: "Always on the line below",
-        hint: "Each line that prints keeps only its code, so it is as short as it can be.",
-    },
-    beside: { label: "Beside the code", hint: "The output comment stays at the end of the line that prints it." },
-};
-
 /**
  * Where an output comment, such as "// Output 1: …" at the end of a line that prints, shows. Every other comment
  * explains the code and always sits on its own line above it, so this setting never moves one. Only the Code tab has
@@ -551,18 +537,6 @@ function CodeCommentsField() {
         </Tag>
     );
 }
-
-const CODE_LINES_LABELS: Record<CodeLines, { label: string; hint: string }> = {
-    auto: {
-        label: "Wrap on narrow screens",
-        hint: "Phones, small tablets and a phone held sideways wrap; wider screens scroll sideways.",
-    },
-    wrap: { label: "Always wrap", hint: "Long lines continue on the next line, so nothing is cut off." },
-    scroll: {
-        label: "Scroll sideways",
-        hint: "Lines keep their exact layout; a shadow at the edge shows there is more.",
-    },
-};
 
 /**
  * What long code lines do. Only the Code tab has it, so it has no "Same as Application" switch; Reset to defaults on the
@@ -632,8 +606,6 @@ function CodeFullScreenField() {
         </Tag>
     );
 }
-
-const THEME_LABELS: Record<Theme, string> = { system: "Follow system", light: "Light", dark: "Dark" };
 
 /** Light or dark. Only the Application tab has it: it is for the whole app. */
 function ThemeField() {
@@ -867,7 +839,7 @@ function ScopeHeading({ scope }: { scope: FontScopeId }) {
  * change it waits for Apply. The other tabs have no reset of their own: their "Same as Application" switches make a
  * setting follow Application again.
  */
-export function FontDefaultsButtons({ tab, onClose }: { tab: OptionsTab; onClose: () => void }) {
+export function FontDefaultsButtons({ tab, onApply, onClose }: { tab: OptionsTab; onApply: () => void; onClose: () => void }) {
     const dispatch = useAppDispatch();
     const { current, applied } = useAppSelector((state) => state.fontSettings);
     const pending = !sameLayers(current, applied);
@@ -891,7 +863,7 @@ export function FontDefaultsButtons({ tab, onClose }: { tab: OptionsTab; onClose
                     className="reset-button primary footer-push"
                     disabled={!pending}
                     title="Keeps these settings, also the next time you open the app"
-                    onClick={() => dispatch(changesApplied())}
+                    onClick={onApply}
                 >
                     Apply
                 </button>

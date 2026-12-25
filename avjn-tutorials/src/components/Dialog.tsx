@@ -13,6 +13,8 @@ interface DialogProps {
      * stays in view and usable. On phones it is still a modal sheet from the bottom.
      */
     floating?: boolean;
+    /** A further class on the window, for one that needs its own size. */
+    className?: string;
 }
 
 /** Wider than the phone layout, where the window is a sheet from the bottom. */
@@ -27,7 +29,7 @@ interface Offset {
  * A window on the native <dialog> element. As a modal it traps focus, closes on Escape and on a click on the backdrop,
  * and gives focus back to the button that opened it. A floating one closes on Escape and the × button.
  */
-export function Dialog({ open, title, onClose, children, footer, floating = false }: DialogProps) {
+export function Dialog({ open, title, onClose, children, footer, floating = false, className }: DialogProps) {
     const ref = useRef<HTMLDialogElement>(null);
     const titleId = useId();
     const [offset, setOffset] = useState<Offset>({ x: 0, y: 0 });
@@ -68,7 +70,8 @@ export function Dialog({ open, title, onClose, children, footer, floating = fals
         }
         const back = opener.current;
         function onKeyDown(event: globalThis.KeyboardEvent) {
-            if (event.key === "Escape") {
+            // Escape in a modal window opened over this one belongs to that one.
+            if (event.key === "Escape" && !document.querySelector("dialog:modal")) {
                 closeRef.current();
             }
         }
@@ -118,7 +121,7 @@ export function Dialog({ open, title, onClose, children, footer, floating = fals
         <Tag name="Dialog">
             <dialog
                 ref={ref}
-                className={`dialog${modeless ? " floating" : ""}`}
+                className={["dialog", modeless && "floating", className].filter(Boolean).join(" ")}
                 aria-labelledby={titleId}
                 tabIndex={-1}
                 style={modeless ? { translate: `${offset.x}px ${offset.y}px` } : undefined}

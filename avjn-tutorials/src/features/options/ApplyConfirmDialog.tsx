@@ -1,0 +1,63 @@
+import { useAppDispatch, useAppSelector } from "../../app/hooks";
+import { Dialog } from "../../components/Dialog";
+import { Tag } from "../../components/Tag";
+import { getVoiceList } from "../narration/speech";
+import { changesApplied } from "../settings/fontSettingsSlice";
+import { settingChanges } from "./changes";
+
+interface ApplyConfirmDialogProps {
+    open: boolean;
+    onClose: () => void;
+}
+
+function voiceName(uri: string): string {
+    if (uri === "") {
+        return "Default";
+    }
+    return getVoiceList().find((voice) => voice.voiceURI === uri)?.name ?? "Not on this device";
+}
+
+/** Asks before Apply saves: it lists what will change. Cancel saves nothing and leaves the changes on screen. */
+export function ApplyConfirmDialog({ open, onClose }: ApplyConfirmDialogProps) {
+    const dispatch = useAppDispatch();
+    const { current, applied } = useAppSelector((state) => state.fontSettings);
+    const changes = settingChanges(applied, current, voiceName);
+
+    return (
+        <Tag name="ApplyConfirmDialog">
+            <Dialog
+                open={open}
+                title="Apply these settings?"
+                className="confirm"
+                onClose={onClose}
+                footer={
+                    <>
+                        <button
+                            type="button"
+                            className="reset-button primary footer-push"
+                            onClick={() => {
+                                dispatch(changesApplied());
+                                onClose();
+                            }}
+                        >
+                            Apply
+                        </button>
+                        <button type="button" className="reset-button" onClick={onClose}>
+                            Cancel
+                        </button>
+                    </>
+                }
+            >
+                <p>Clicking Apply applies these settings application-wide: on every page and in every tutorial.</p>
+                <h3 className="confirm-heading">What will change:</h3>
+                <ul className="confirm-changes">
+                    {changes.map(({ name, from, to }) => (
+                        <li key={name}>
+                            <strong>{name}:</strong> {from} → {to}
+                        </li>
+                    ))}
+                </ul>
+            </Dialog>
+        </Tag>
+    );
+}
