@@ -25,7 +25,8 @@ import {
 } from "../narration/voiceLanguages";
 import { findFont, resolveWeight, strongWeight, WEIGHT_NAMES, WEIGHT_STEPS } from "../settings/fonts";
 import {
-    changesCancelled,
+    baseRestored,
+    baseSaved,
     CODE_COMMENTS,
     CODE_FALLBACK_FONT,
     CODE_LINES,
@@ -41,17 +42,13 @@ import {
     CONTENT_WIDTH_MIN,
     CONTENT_WIDTH_STEP,
     contentWidthChanged,
-    FACTORY_CODE_COMMENTS,
-    FACTORY_CODE_FULL_SCREEN,
-    FACTORY_CODE_LINES,
-    FACTORY_CODE_WIDTH,
+    differsFromBase,
+    effectiveScale,
+    effectiveWidth,
     FACTORY_SPEECH_RATE,
-    factoryFontLayers,
-    factoryRestored,
     fieldCustomised,
     fieldInherited,
     fitScreenChanged,
-    followSystemSizeChanged,
     FONT_FIELDS,
     FONT_GROUP_IDS,
     FONT_SCALE_MAX,
@@ -66,6 +63,7 @@ import {
     type FontScopeId,
     fontsFor,
     resolveGroup,
+    sameAsBase,
     sameLayers,
     scaleChanged,
     showExamplesChanged,
@@ -75,11 +73,12 @@ import {
     SPEECH_RATE_STEP,
     speechRateChanged,
     speechVoiceChanged,
+    systemFollowed,
     themeChanged,
     weightChanged,
 } from "../settings/fontSettingsSlice";
 import { systemScale } from "../settings/systemSize";
-import { FACTORY_THEME, THEMES } from "../settings/theme";
+import { THEMES } from "../settings/theme";
 import { useShowUsage } from "../usage/owner";
 import { UsagePanel } from "../usage/UsagePanel";
 import { HeaderSizeFields } from "./HeaderSizeFields";
@@ -228,8 +227,9 @@ function ScopeNote() {
         <Tag name="ScopeNote">
             <p className={`font-defaults-note${pending ? " pending" : ""}`} role="status">
                 {pending ? "You have changes that aren\u2019t applied yet. " : ""}
-                Every change shows right away. Apply keeps it, also the next time you open the app, and Cancel goes back to the
-                last applied settings. Reset to defaults, on the Application tab, puts every tab back to the original settings.
+                Every change shows right away. Apply keeps it, also the next time you open the app. Set as default makes this
+                tab&rsquo;s settings your own starting point, shown as 100%. Reset to defaults, on the Application tab, takes
+                every tab back to it.
             </p>
         </Tag>
     );
@@ -278,6 +278,7 @@ function AppFields() {
                 {canSpeak && <SpeechVoiceField />}
                 <ShareAppField />
                 <ThemeField />
+                <FollowSystemField />
                 <FreezeLogSection />
             </>
         </Tag>
@@ -336,12 +337,13 @@ function GroupFields({ group }: { group: FontGroupId }) {
 
 /**
  * The width of the lesson column: text, headings, code boxes, quizzes and the Quizzes and Interview Questions pages.
- * Only the Contents tab has it, so it has no "Same as Application" switch; Reset to defaults on the Application tab sets it back to 100%.
+ * Only the Contents tab has it, so it has no "Same as Application" switch; Reset to defaults on the Application tab takes it back to the saved default.
  */
 function ContentWidthField() {
     const dispatch = useAppDispatch();
     const width = useAppSelector((state) => state.fontSettings.current.contentWidth);
     const fitScreen = useAppSelector((state) => state.fontSettings.current.fitScreen);
+    const realWidth = useAppSelector((state) => effectiveWidth(state.fontSettings.current));
     const id = useId();
     const set = (value: number) => dispatch(contentWidthChanged(value));
 
@@ -389,7 +391,7 @@ function ContentWidthField() {
                     <output htmlFor={`${id}-width`}>{width}%</output>
                 </div>
                 <div className={`width-sample${fitScreen ? " fit" : ""}`} aria-label="Width preview" role="group">
-                    <p style={{ width: `${width}%` }}>
+                    <p style={{ width: `${realWidth}%` }}>
                         Variables hold values your program works with. Each one has a type, a name and a value.
                     </p>
                 </div>
@@ -409,6 +411,7 @@ function ContentWidthField() {
 function CodeWidthField() {
     const dispatch = useAppDispatch();
     const width = useAppSelector((state) => state.fontSettings.current.codeWidth);
+    const baseWidth = useAppSelector((state) => state.fontSettings.current.base.codeWidth);
     const id = useId();
     const set = (value: number) => dispatch(codeWidthChanged(value));
 
@@ -417,7 +420,7 @@ function CodeWidthField() {
             <div className="field code-width-field">
                 <div className="field-label-row">
                     <label htmlFor={`${id}-code-width`}>Format code for</label>
-                    {width !== FACTORY_CODE_WIDTH && <span className="field-source custom">Custom</span>}
+                    {width !== baseWidth && <span className="field-source custom">Custom</span>}
                 </div>
                 <div className="size-control">
                     <button
@@ -466,13 +469,14 @@ function CodeWidthField() {
 function CodeCommentsField() {
     const dispatch = useAppDispatch();
     const codeComments = useAppSelector((state) => state.fontSettings.current.codeComments);
+    const baseComments = useAppSelector((state) => state.fontSettings.current.base.codeComments);
     const id = useId();
 
     return (
         <Tag name="CodeCommentsField">
             <fieldset className="field code-lines-options">
                 <legend>Output comments</legend>
-                {codeComments !== FACTORY_CODE_COMMENTS && (
+                {codeComments !== baseComments && (
                     <div className="weight-source">
                         <span className="field-source custom">Custom</span>
                     </div>
@@ -508,13 +512,14 @@ function CodeCommentsField() {
 function CodeLinesField() {
     const dispatch = useAppDispatch();
     const codeLines = useAppSelector((state) => state.fontSettings.current.codeLines);
+    const baseLines = useAppSelector((state) => state.fontSettings.current.base.codeLines);
     const id = useId();
 
     return (
         <Tag name="CodeLinesField">
             <fieldset className="field code-lines-options">
                 <legend>Long lines</legend>
-                {codeLines !== FACTORY_CODE_LINES && (
+                {codeLines !== baseLines && (
                     <div className="weight-source">
                         <span className="field-source custom">Custom</span>
                     </div>
@@ -546,6 +551,7 @@ function CodeLinesField() {
 function CodeFullScreenField() {
     const dispatch = useAppDispatch();
     const codeFullScreen = useAppSelector((state) => state.fontSettings.current.codeFullScreen);
+    const baseFullScreen = useAppSelector((state) => state.fontSettings.current.base.codeFullScreen);
 
     return (
         <Tag name="CodeFullScreenField">
@@ -559,7 +565,7 @@ function CodeFullScreenField() {
                         />
                         <span>Full screen button on examples and exercises</span>
                     </label>
-                    {codeFullScreen !== FACTORY_CODE_FULL_SCREEN && <span className="field-source custom">Custom</span>}
+                    {codeFullScreen !== baseFullScreen && <span className="field-source custom">Custom</span>}
                 </div>
                 <p className="field-note">
                     Opens the example and its output, or the exercise, over the whole screen, which suits a phone held sideways.
@@ -574,13 +580,14 @@ function CodeFullScreenField() {
 function ThemeField() {
     const dispatch = useAppDispatch();
     const theme = useAppSelector((state) => state.fontSettings.current.theme);
+    const baseTheme = useAppSelector((state) => state.fontSettings.current.base.theme);
     const id = useId();
 
     return (
         <Tag name="ThemeField">
             <fieldset className="field code-lines-options">
                 <legend>Theme</legend>
-                {theme !== FACTORY_THEME && (
+                {theme !== baseTheme && (
                     <div className="weight-source">
                         <span className="field-source custom">Custom</span>
                     </div>
@@ -602,26 +609,46 @@ function ThemeField() {
     );
 }
 
+/** Only the Application tab has it: it takes the device's own theme and font size as the Application defaults. */
+function FollowSystemField() {
+    const dispatch = useAppDispatch();
+    const following = useAppSelector((state) => state.fontSettings.current.followSystemSize);
+
+    return (
+        <Tag name="FollowSystemField">
+            <div className="field follow-system-field">
+                <button type="button" className="reset-button" onClick={() => dispatch(systemFollowed(systemScale()))}>
+                    Follow system
+                </button>
+                <p className="field-note">
+                    {following ? "Following the device now. " : ""}
+                    Takes the device&rsquo;s light or dark theme and font size as your defaults. Apply keeps it.
+                </p>
+            </div>
+        </Tag>
+    );
+}
+
 /** Only the Application tab has these: they are about the lessons, not about fonts. */
 function ShowFields() {
     const dispatch = useAppDispatch();
-    const { showExamples, showExercises } = useAppSelector((state) => state.fontSettings.current);
+    const { showExamples, showExercises, base } = useAppSelector((state) => state.fontSettings.current);
 
     const fields = [
-        { label: "Show examples", checked: showExamples, change: showExamplesChanged },
-        { label: "Show exercises", checked: showExercises, change: showExercisesChanged },
+        { label: "Show examples", checked: showExamples, usual: base.showExamples, change: showExamplesChanged },
+        { label: "Show exercises", checked: showExercises, usual: base.showExercises, change: showExercisesChanged },
     ];
 
     return (
         <Tag name="ShowFields">
             <div className="field">
-                {fields.map(({ label, checked, change }) => (
+                {fields.map(({ label, checked, usual, change }) => (
                     <div key={label} className="field-label-row">
                         <label className="choice">
                             <input type="checkbox" checked={checked} onChange={(e) => dispatch(change(e.target.checked))} />
                             <span>{label}</span>
                         </label>
-                        {checked && <span className="field-source custom">Custom</span>}
+                        {checked !== usual && <span className="field-source custom">Custom</span>}
                     </div>
                 ))}
                 <p className="field-note">
@@ -796,16 +823,16 @@ function ScopeHeading({ scope }: { scope: FontScopeId }) {
 }
 
 /**
- * The bottom row of the Options window: Apply, Cancel and Close on every tab. Apply keeps the settings on screen, for
- * this visit and every later one, Cancel goes back to the ones last applied and Close closes the window, the same as the
- * × button. The Application tab also has Reset to defaults, which puts every tab back to the factory settings; like any
- * change it waits for Apply. The other tabs have no reset of their own: their "Same as Application" switches make a
- * setting follow Application again.
+ * The bottom row of the Options window: Set as default on the settings tabs, then Apply and Close. Set as default saves
+ * what the tab shows as the user's own default, so its sliders read 100%. Apply keeps the settings on screen, for this
+ * visit and every later one, and Close closes the window, the same as the × button. The Application tab also has Reset
+ * to defaults, which takes every tab back to the saved defaults; like any change it waits for Apply.
  */
 export function FontDefaultsButtons({ tab, onApply, onClose }: { tab: OptionsTab; onApply: () => void; onClose: () => void }) {
     const dispatch = useAppDispatch();
     const { current, applied } = useAppSelector((state) => state.fontSettings);
     const pending = !sameLayers(current, applied);
+    const scope = FONT_SCOPE_IDS.find((id) => id === tab);
 
     return (
         <Tag name="FooterButtons">
@@ -814,11 +841,22 @@ export function FontDefaultsButtons({ tab, onApply, onClose }: { tab: OptionsTab
                     <button
                         type="button"
                         className="reset-button"
-                        disabled={sameLayers(current, factoryFontLayers)}
-                        title="Shows the original settings on every tab. Apply keeps them; Cancel goes back."
-                        onClick={() => dispatch(factoryRestored())}
+                        disabled={sameAsBase(current)}
+                        title="Shows your defaults on every tab. Apply keeps them."
+                        onClick={() => dispatch(baseRestored())}
                     >
                         Reset to defaults
+                    </button>
+                )}
+                {scope && (
+                    <button
+                        type="button"
+                        className="reset-button"
+                        disabled={!differsFromBase(current, scope)}
+                        title="Saves this tab’s settings as your default, shown as 100%"
+                        onClick={() => dispatch(baseSaved(scope))}
+                    >
+                        Set as default
                     </button>
                 )}
                 <button
@@ -829,15 +867,6 @@ export function FontDefaultsButtons({ tab, onApply, onClose }: { tab: OptionsTab
                     onClick={onApply}
                 >
                     Apply
-                </button>
-                <button
-                    type="button"
-                    className="reset-button"
-                    disabled={!pending}
-                    title="Goes back to the settings last applied"
-                    onClick={() => dispatch(changesCancelled())}
-                >
-                    Cancel
                 </button>
                 <button type="button" className="reset-button" title="Closes the Options window" onClick={onClose}>
                     Close
@@ -870,6 +899,7 @@ function FontFields({ scope, values, own, fontNote, onFont, onScale, onWeight, o
     const font = findFont(fonts, values.font);
     const labels = SCOPE_LABELS[scope];
     const id = useId();
+    const size = useAppSelector((state) => effectiveScale(state.fontSettings.current, scope)) / 100;
 
     const previewStyle: CSSProperties = { fontFamily: font.stack, ...weightStyle(resolveWeight(font, values.weight)) };
     const strong = weightStyle(resolveWeight(font, strongWeight(values.weight)));
@@ -904,7 +934,7 @@ function FontFields({ scope, values, own, fontNote, onFont, onScale, onWeight, o
                     <div className="field">
                         <div className="field-label-row">
                             <label htmlFor={`${id}-size`}>Font size</label>
-                            {scope === "app" ? <FollowSystemSizeToggle /> : source("scale")}
+                            {source("scale")}
                         </div>
                         <div className="size-control">
                             <button
@@ -940,7 +970,7 @@ function FontFields({ scope, values, own, fontNote, onFont, onScale, onWeight, o
 
                 <div className={`font-preview font-preview-${scope}`} aria-label="Preview" role="group">
                     {scope === "app" && (
-                        <div style={{ ...previewStyle, fontSize: `calc(16px * ${values.scale / 100})` }}>
+                        <div style={{ ...previewStyle, fontSize: `calc(16px * ${size})` }}>
                             <div className="font-preview-heading" style={strong}>
                                 Example
                             </div>
@@ -948,7 +978,7 @@ function FontFields({ scope, values, own, fontNote, onFont, onScale, onWeight, o
                         </div>
                     )}
                     {scope === "menu" && (
-                        <div style={{ ...previewStyle, fontSize: `calc(15px * ${values.scale / 100})` }}>
+                        <div style={{ ...previewStyle, fontSize: `calc(15px * ${size})` }}>
                             <div className="font-preview-row" style={strong}>
                                 <LevelLabel id="13" /> Methods and classes
                             </div>
@@ -958,7 +988,7 @@ function FontFields({ scope, values, own, fontNote, onFont, onScale, onWeight, o
                         </div>
                     )}
                     {scope === "code" && (
-                        <pre className="code-island" style={{ ...previewStyle, fontSize: `calc(15px * ${values.scale / 100})` }}>
+                        <pre className="code-island" style={{ ...previewStyle, fontSize: `calc(15px * ${size})` }}>
                             <code>
                                 {
                                     'var greeting = "Hello, C#!";\nConsole.WriteLine($"{greeting} This line is long, to show how long lines wrap or scroll.");'
@@ -967,7 +997,7 @@ function FontFields({ scope, values, own, fontNote, onFont, onScale, onWeight, o
                         </pre>
                     )}
                     {scope === "content" && (
-                        <div style={{ ...previewStyle, fontSize: `calc(16px * ${values.scale / 100})` }}>
+                        <div style={{ ...previewStyle, fontSize: `calc(16px * ${size})` }}>
                             <div className="font-preview-heading" style={strong}>
                                 Example
                             </div>
@@ -1008,23 +1038,6 @@ function FontFields({ scope, values, own, fontNote, onFont, onScale, onWeight, o
                 </fieldset>
             </>
         </Tag>
-    );
-}
-
-/** Sets the Application font size to the one set in the browser or on the device. */
-function FollowSystemSizeToggle() {
-    const dispatch = useAppDispatch();
-    const follow = useAppSelector((state) => state.fontSettings.current.followSystemSize);
-
-    return (
-        <label className="inherit-toggle">
-            <input
-                type="checkbox"
-                checked={follow}
-                onChange={(e) => dispatch(followSystemSizeChanged({ follow: e.target.checked, systemScale: systemScale() }))}
-            />
-            Follow system
-        </label>
     );
 }
 

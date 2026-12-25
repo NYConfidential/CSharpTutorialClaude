@@ -5,7 +5,7 @@ The files that create the database. Each table is one `.sql` file; `AvjnTutorial
 - `Security/Schemas.sql`: the two schemas, `content` and `reader`
 - `content/`: what you write (the tutorials, quizzes and interview questions)
 - `reader/`: what readers save
-- `import/Import.cs`: copies the JSON files into the content tables
+- `sync/Sync.cs`: writes what changed in the JSON files to the content tables, and tests the files
 - `export/Export.cs`: writes the JSON files back from the database and compares them
 
 ## Step 1: create the database on your PC
@@ -29,17 +29,30 @@ sqlpackage /Action:Publish /SourceFile:database/bin/Debug/AvjnTutorials.dacpac /
 
 Publishing again after a change updates the tables to match the files.
 
-## Step 3: copy the JSON files into the tables
+## Step 3: bring the tables up to date with the JSON files
 
 Run this in the repository's root folder. It needs the .NET 10 SDK or newer.
 
 ```
-dotnet run database/import/Import.cs
+dotnet run database/sync/Sync.cs
 ```
+
+It lists the modules that would change, then waits. Type `yes` to write them; anything else writes nothing.
 
 It connects to `localhost\SQLEXPRESS` with your Windows sign-in. For another server, add `-- "servername"` at the end.
 
-It only reads the JSON files. You can run it again at any time: it refills the content tables, all or nothing, and leaves the reader tables alone.
+- Only modules whose content differs are written, all or nothing. An empty database gets everything.
+- A written module gets the next `ContentVersion` and a new `ChangedAt` (UTC), and so does its tutorial.
+- The JSON files win: an edit made only in the database is put back.
+- The reader tables are never touched, and the JSON files are only read.
+
+To test the files against the table design, without a database:
+
+```
+dotnet run database/sync/Sync.cs -- --check
+```
+
+It fails on a field with no column, a column no field fills, text too long for its column, a broken link and similar.
 
 ## Step 4: write the JSON files back and compare
 
@@ -51,7 +64,7 @@ dotnet run database/export/Export.cs
 
 It writes to `database/export/output`, which git ignores, then compares each file with the one the site uses. The files under `avjn-tutorials` are only read. The comparison is of the data: spacing and the order of names inside `{ }` don't count.
 
-To see it catch a change, edit a title in the database and run it again. Running the import afterwards puts the title back.
+To see it catch a change, edit a title in the database and run it again. Running the sync afterwards puts the title back.
 
 ## Azure SQL
 
@@ -72,16 +85,16 @@ sqlpackage /Action:Publish /SourceFile:database/bin/Debug/AvjnTutorials.dacpac /
 
 `AllowIncompatiblePlatform` is needed because the project targets SQL Server, so that it also publishes to your PC.
 
-To import or export there, add the server's name. The scripts use the same `az login`.
+To sync or export there, add the server's name. The scripts use the same `az login`.
 
 ```
-dotnet run database/import/Import.cs -- "avjn-tutorials-sql.database.windows.net"
+dotnet run database/sync/Sync.cs -- "avjn-tutorials-sql.database.windows.net"
 dotnet run database/export/Export.cs -- "avjn-tutorials-sql.database.windows.net"
 ```
 
 ## GitHub Actions
 
-`.github/workflows/database.yml` publishes the tables to Azure SQL when `database/` changes on `dev`. It changes tables only; it doesn't import any content. SqlPackage stops a publish that could lose data.
+`.github/workflows/database.yml` publishes the tables to Azure SQL when `database/` changes on `dev`. It changes tables only; it doesn't write any content. SqlPackage stops a publish that could lose data.
 
 It signs in without a password, as a managed identity that trusts this repository's `dev` branch. It needs:
 

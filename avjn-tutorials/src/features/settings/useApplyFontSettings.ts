@@ -1,7 +1,15 @@
 import { useAppSelector } from "../../app/hooks";
 import { setSpeechRate, setSpeechVoice } from "../narration/speech";
 import { findFont, type FontOption, resolveWeight, strongWeight } from "./fonts";
-import { type FontGroupSettings, fontsFor, resolveGroups } from "./fontSettingsSlice";
+import {
+    CONTENT_LEVELS,
+    effectiveGroups,
+    effectiveHeaderSize,
+    effectiveSpeechRate,
+    effectiveWidth,
+    type FontGroupSettings,
+    fontsFor,
+} from "./fontSettingsSlice";
 import { applyTheme } from "./theme";
 import { useEffect, useMemo } from "react";
 
@@ -28,16 +36,14 @@ function apply(style: CSSStyleDeclaration, prefix: string, font: FontOption, gro
  */
 export function useApplyFontSettings() {
     const layers = useAppSelector((state) => state.fontSettings.current);
-    const { menu, code, content } = useMemo(() => resolveGroups(layers), [layers]);
-    const app = layers.app;
+    const { app, menu, code, content } = useMemo(() => effectiveGroups(layers), [layers]);
     const theme = layers.theme;
-    const contentWidth = layers.contentWidth;
+    const contentWidth = effectiveWidth(layers);
     const fitScreen = layers.fitScreen;
-    const headerSizes = layers.headerSizes;
     const codeLines = layers.codeLines;
     const codeComments = layers.codeComments;
 
-    const speechRate = layers.speechRate;
+    const speechRate = effectiveSpeechRate(layers);
 
     useEffect(() => applyTheme(theme), [theme]);
 
@@ -67,11 +73,13 @@ export function useApplyFontSettings() {
         // App.css narrows the margins round the lesson by this attribute.
         document.documentElement.toggleAttribute("data-fit-screen", fitScreen);
         // --head-1 is the module headers' size, down to --head-5 for subsections; App.css picks one for each header.
-        Object.values(headerSizes).forEach((scale, index) => style.setProperty(`--head-${index + 1}`, String(scale / 100)));
+        CONTENT_LEVELS.forEach((level, index) =>
+            style.setProperty(`--head-${index + 1}`, String(effectiveHeaderSize(layers, level) / 100)),
+        );
         apply(style, "app", findFont(fontsFor("app"), app.font), app);
         // App.css wraps or scrolls long code lines by this attribute.
         document.documentElement.dataset.codeLines = codeLines;
         // App.css shows end-of-line comments beside the code or on the line below by this one.
         document.documentElement.dataset.codeComments = codeComments;
-    }, [menu, code, content, app, contentWidth, fitScreen, headerSizes, codeLines, codeComments]);
+    }, [menu, code, content, app, contentWidth, fitScreen, layers, codeLines, codeComments]);
 }

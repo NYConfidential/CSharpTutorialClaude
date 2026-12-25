@@ -2,6 +2,10 @@ import { LEVEL_NAMES } from "../curriculum/levelLabels";
 import { findFont, WEIGHT_NAMES } from "../settings/fonts";
 import {
     CONTENT_LEVELS,
+    effectiveHeaderSize,
+    effectiveScale,
+    effectiveSpeechRate,
+    effectiveWidth,
     FONT_GROUP_IDS,
     type FontField,
     type FontGroupId,
@@ -30,7 +34,7 @@ function fieldValue(layers: FontLayers, scope: FontScopeId, field: FontField): s
     if (field === "font") {
         return findFont(fontsFor(scope), String(value)).label;
     }
-    return field === "scale" ? `${value}%` : WEIGHT_NAMES[Number(value)];
+    return field === "scale" ? `${effectiveScale(layers, scope)}%` : WEIGHT_NAMES[Number(value)];
 }
 
 /** The settings that differ between the two, in the order of the Options tabs. */
@@ -58,7 +62,7 @@ export function settingChanges(before: FontLayers, after: FontLayers, voiceName:
     add("Font size follows system", (l) => onOff(l.followSystemSize));
     add("Show examples", (l) => onOff(l.showExamples));
     add("Show exercises", (l) => onOff(l.showExercises));
-    add("Narration speed", (l) => `${l.speechRate.toFixed(2)}\u00d7`);
+    add("Narration speed", (l) => `${effectiveSpeechRate(l).toFixed(2)}\u00d7`);
     add("Voice", (l) => voiceName(l.speechVoice));
     add("Theme", (l) => THEME_LABELS[l.theme]);
     FONT_GROUP_IDS.forEach(addFont);
@@ -66,8 +70,8 @@ export function settingChanges(before: FontLayers, after: FontLayers, voiceName:
     add("Format code for", (l) => `${l.codeWidth} ch`);
     add("Output comments", (l) => CODE_COMMENTS_LABELS[l.codeComments].label);
     add("Full screen button", (l) => onOff(l.codeFullScreen));
-    add("Lesson width", (l) => `${l.contentWidth}%`);
+    add("Lesson width", (l) => `${effectiveWidth(l)}%`);
     add("Fit to screen", (l) => onOff(l.fitScreen));
-    CONTENT_LEVELS.forEach((level) => add(`${LEVEL_NAMES[level]} header font size`, (l) => `${l.headerSizes[level]}%`));
+    CONTENT_LEVELS.forEach((level) => add(`${LEVEL_NAMES[level]} header font size`, (l) => `${effectiveHeaderSize(l, level)}%`));
     return rows;
 }

@@ -104,7 +104,8 @@ export type FontOverrides = Partial<FontGroupSettings>;
 
 export type FontGroups = Record<FontGroupId, FontGroupSettings>;
 
-export interface FontLayers {
+/** Everything Options can choose. */
+export interface FontChoices {
     /** Light or dark, on the Application tab alone. */
     theme: Theme;
     app: FontGroupSettings;
@@ -145,13 +146,25 @@ export interface FontLayers {
 }
 
 /**
- * Every change shows at once, as a preview. Apply keeps the preview, for this visit and every later one, and Cancel
- * goes back to what was last applied.
+ * The choices in use, together with the user's own defaults. Every slider (font sizes, header sizes, lesson width,
+ * narration speed) is relative to the value in `base`, so it reads 100% (1.00×) at the default. The one exception is a
+ * part's own font size while `base` has none for that part: it is then the size itself.
+ */
+export interface FontLayers extends FontChoices {
+    /**
+     * What "Set as default" saved and "Reset to defaults" goes back to; the factory settings until then. Its slider
+     * values are the real sizes that 100% stands for.
+     */
+    base: FontChoices;
+}
+
+/**
+ * Every change shows at once, as a preview. Apply keeps the preview, for this visit and every later one.
  */
 export interface FontSettingsState {
     /** The settings on screen now, applied or not. */
     current: FontLayers;
-    /** The settings last applied; Cancel returns to these. */
+    /** The settings last applied. */
     applied: FontLayers;
     /** The settings the app opens with. */
     defaults: FontLayers;
@@ -172,7 +185,7 @@ export function codeFontFromApp(appFont: string): string {
 export const factoryAppSettings: FontGroupSettings = { font: "system", scale: 100, weight: 400 };
 
 /** Out of the box every part follows the Application settings. */
-export const factoryFontLayers: FontLayers = {
+const factoryChoices: FontChoices = {
     theme: FACTORY_THEME,
     app: factoryAppSettings,
     followSystemSize: false,
@@ -193,6 +206,8 @@ export const factoryFontLayers: FontLayers = {
     speechRate: FACTORY_SPEECH_RATE,
     speechVoice: "",
 };
+
+export const factoryFontLayers: FontLayers = { ...factoryChoices, base: factoryChoices };
 
 export const initialFontSettings: FontSettingsState = {
     current: factoryFontLayers,
@@ -321,11 +336,48 @@ export function resolveGroups(layers: FontLayers): FontGroups {
     };
 }
 
+/** A real size, `value` percent of `unit`. */
+const scaled = (unit: number, value: number) => Math.round((unit * value) / 100);
+
+/** The font size a part really has, as a percentage of the standard size. */
+export function effectiveScale(layers: FontLayers, scope: FontScopeId): number {
+    const own = scope === "app" ? undefined : layers[scope].scale;
+    return scope !== "app" && own !== undefined
+        ? scaled(layers.base[scope].scale ?? 100, own)
+        : scaled(layers.base.app.scale ?? 100, layers.app.scale);
+}
+
+/** The width the lesson column really has. Fit to screen always fills the screen. */
+export function effectiveWidth(layers: FontLayers): number {
+    const width = layers.fitScreen ? FACTORY_CONTENT_WIDTH : scaled(layers.base.contentWidth, layers.contentWidth);
+    return Math.min(CONTENT_WIDTH_MAX, Math.max(CONTENT_WIDTH_MIN, width));
+}
+
+export function effectiveHeaderSize(layers: FontLayers, level: ContentLevel): number {
+    return scaled(layers.base.headerSizes[level], layers.headerSizes[level]);
+}
+
+export function effectiveSpeechRate(layers: FontLayers): number {
+    const rate = Math.round(layers.base.speechRate * layers.speechRate * 100) / 100;
+    return Math.min(SPEECH_RATE_MAX, Math.max(SPEECH_RATE_MIN, rate));
+}
+
+/** What each part really uses, with the real font sizes. */
+export function effectiveGroups(layers: FontLayers): FontGroups & { app: FontGroupSettings } {
+    const group = (id: FontGroupId) => ({ ...resolveGroup(layers, id), scale: effectiveScale(layers, id) });
+    return {
+        app: { ...layers.app, scale: effectiveScale(layers, "app") },
+        menu: group("menu"),
+        code: group("code"),
+        content: group("content"),
+    };
+}
+
 export function sameSettings(a: FontOverrides, b: FontOverrides): boolean {
     return FONT_FIELDS.every((field) => a[field] === b[field]);
 }
 
-export function sameLayers(a: FontLayers, b: FontLayers): boolean {
+function sameChoices(a: FontChoices, b: FontChoices): boolean {
     return (
         a.theme === b.theme &&
         a.followSystemSize === b.followSystemSize &&
@@ -344,8 +396,12 @@ export function sameLayers(a: FontLayers, b: FontLayers): boolean {
     );
 }
 
+export function sameLayers(a: FontLayers, b: FontLayers): boolean {
+    return sameChoices(a, b) && sameChoices(a.base, b.base);
+}
+
 /** A copy that shares nothing with the state it came from. */
-function copyLayers(layers: FontLayers): FontLayers {
+function copyChoices(layers: FontChoices): FontChoices {
     return {
         theme: layers.theme,
         app: { ...layers.app },
@@ -367,6 +423,50 @@ function copyLayers(layers: FontLayers): FontLayers {
         speechRate: layers.speechRate,
         speechVoice: layers.speechVoice,
     };
+}
+
+function copyLayers(layers: FontLayers): FontLayers {
+    return { ...copyChoices(layers), base: copyChoices(layers.base) };
+}
+
+/** The defaults in `base` as choices on screen: every slider back at 100%. */
+function fromBase(base: FontChoices): FontChoices {
+    const choices = copyChoices(base);
+    choices.app.scale = 100;
+    for (const group of FONT_GROUP_IDS) {
+        if (choices[group].scale !== undefined) {
+            choices[group].scale = 100;
+        }
+    }
+    choices.contentWidth = FACTORY_CONTENT_WIDTH;
+    choices.headerSizes = normaliseHeaderSizes(undefined);
+    choices.speechRate = FACTORY_SPEECH_RATE;
+    return choices;
+}
+
+/** The settings each tab holds. */
+const TAB_KEYS: Record<FontScopeId, readonly (keyof FontChoices)[]> = {
+    app: ["theme", "app", "followSystemSize", "showExamples", "showExercises", "speechRate", "speechVoice"],
+    menu: ["menu"],
+    code: ["code", "codeLines", "codeWidth", "codeComments", "codeFullScreen"],
+    content: ["content", "contentWidth", "fitScreen", "headerSizes"],
+};
+
+function copyKeys(from: FontChoices, to: FontChoices, keys: readonly (keyof FontChoices)[]) {
+    const source = copyChoices(from);
+    Object.assign(to, Object.fromEntries(keys.map((key) => [key, source[key]])));
+}
+
+/** Whether a tab shows anything other than its saved defaults, so "Set as default" would change something. */
+export function differsFromBase(layers: FontLayers, tab: FontScopeId): boolean {
+    const merged = { ...copyChoices(layers) };
+    copyKeys(fromBase(layers.base), merged, TAB_KEYS[tab]);
+    return !sameChoices(layers, merged);
+}
+
+/** Whether Reset to defaults would change anything. */
+export function sameAsBase(layers: FontLayers): boolean {
+    return sameChoices(layers, fromBase(layers.base));
 }
 
 interface ScopePayload<T> {
@@ -414,17 +514,18 @@ const fontSettingsSlice = createSlice({
         },
         scaleChanged(state, action: PayloadAction<ScopePayload<number>>) {
             setField(state, action.payload.scope, "scale", action.payload.value);
-            // A size picked by hand no longer follows the system.
-            if (action.payload.scope === "app") {
-                state.current.followSystemSize = false;
-            }
         },
-        /** Turning it on sets the Application font size to the system's; turning it off keeps the size on screen. */
-        followSystemSizeChanged(state, action: PayloadAction<{ follow: boolean; systemScale: number }>) {
-            state.current.followSystemSize = action.payload.follow;
-            if (action.payload.follow) {
-                setField(state, "app", "scale", action.payload.systemScale);
-            }
+        /**
+         * Takes the device's own theme and font size as the Application defaults, and the standard system font with
+         * them. The size is read again on every visit. Like any change, it waits for Apply.
+         */
+        systemFollowed(state, action: PayloadAction<number>) {
+            const { current } = state;
+            current.theme = current.base.theme = "system";
+            current.app.font = current.base.app.font = factoryAppSettings.font;
+            current.followSystemSize = current.base.followSystemSize = true;
+            current.base.app.scale = action.payload;
+            current.app.scale = 100;
         },
         weightChanged(state, action: PayloadAction<ScopePayload<number>>) {
             setField(state, action.payload.scope, "weight", action.payload.value);
@@ -476,24 +577,57 @@ const fontSettingsSlice = createSlice({
         /** Makes one field of a part its own, starting from the value it shows now. */
         fieldCustomised(state, action: PayloadAction<FieldPayload>) {
             const { group, field } = action.payload;
-            setField(state, group, field, resolveGroup(state.current, group)[field]);
+            const unit = state.current.base[group].scale ?? 100;
+
+            const value =
+                field === "scale"
+                    ? (effectiveScale(state.current, group) * 100) / unit
+                    : resolveGroup(state.current, group)[field];
+
+            setField(state, group, field, value);
         },
-        /** Keeps the settings on screen and opens the app with them every time; Cancel comes back to them from now on. */
+        /** Keeps the settings on screen and opens the app with them every time. */
         changesApplied(state) {
             state.applied = copyLayers(state.current);
             state.defaults = copyLayers(state.current);
         },
-        /** Goes back to the settings last applied. */
-        changesCancelled(state) {
-            state.current = copyLayers(state.applied);
+        /**
+         * "Set as default": what the tab shows becomes its default, and its sliders read 100% from now on. The page
+         * looks the same. It is saved at once, for this tab only.
+         */
+        baseSaved(state, action: PayloadAction<FontScopeId>) {
+            const tab = action.payload;
+            const current = state.current;
+            const next = copyChoices(current);
+            if (tab === "app") {
+                next.app.scale = effectiveScale(current, "app");
+                next.speechRate = effectiveSpeechRate(current);
+                // The size is now the user's own, not the device's.
+                next.followSystemSize = false;
+                current.followSystemSize = false;
+            } else if (next[tab].scale !== undefined) {
+                next[tab].scale = effectiveScale(current, tab);
+            }
+            if (tab === "content") {
+                next.contentWidth = effectiveWidth(current);
+                for (const level of CONTENT_LEVELS) {
+                    next.headerSizes[level] = effectiveHeaderSize(current, level);
+                }
+            }
+            copyKeys(next, current.base, TAB_KEYS[tab]);
+            copyKeys(fromBase(current.base), current, TAB_KEYS[tab]);
+            for (const saved of [state.applied, state.defaults]) {
+                copyKeys(current, saved, TAB_KEYS[tab]);
+                copyKeys(current.base, saved.base, TAB_KEYS[tab]);
+            }
         },
-        /** Shows the factory settings on every tab. Like any change, it waits for Apply; Cancel goes back. */
-        factoryRestored(state) {
-            const { showExamples, examplesRevision, showExercises, exercisesRevision } = state.current;
-            state.current = copyLayers(factoryFontLayers);
+        /** Shows the user's defaults on every tab. Like any change, it waits for Apply. */
+        baseRestored(state) {
+            const { base, showExamples, examplesRevision, showExercises, exercisesRevision } = state.current;
+            state.current = { ...fromBase(base), base: copyChoices(base) };
             Object.assign(state.current, { showExamples, examplesRevision, showExercises, exercisesRevision });
-            setShow(state, "example", factoryFontLayers.showExamples);
-            setShow(state, "exercise", factoryFontLayers.showExercises);
+            setShow(state, "example", base.showExamples);
+            setShow(state, "exercise", base.showExercises);
         },
     },
 });
@@ -502,7 +636,7 @@ export const {
     themeChanged,
     fontChanged,
     scaleChanged,
-    followSystemSizeChanged,
+    systemFollowed,
     weightChanged,
     contentWidthChanged,
     fitScreenChanged,
@@ -518,7 +652,7 @@ export const {
     fieldInherited,
     fieldCustomised,
     changesApplied,
-    changesCancelled,
-    factoryRestored,
+    baseSaved,
+    baseRestored,
 } = fontSettingsSlice.actions;
 export default fontSettingsSlice.reducer;

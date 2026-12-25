@@ -5,6 +5,8 @@ import { LEVEL_NAMES, LEVEL_PREFIXES } from "../curriculum/levelLabels";
 import { findFont } from "../settings/fonts";
 import {
     CONTENT_LEVELS,
+    effectiveHeaderSize,
+    effectiveScale,
     FACTORY_HEADING_SCALE,
     fontsFor,
     headerScaleChanged,
@@ -57,7 +59,7 @@ function HeaderSizeRow({ level, depth }: { level: ContentLevel; depth: number })
         // The weight every page header has.
         fontWeight: 700,
         WebkitTextStrokeWidth: 0,
-        fontSize: `calc(18px * ${content.scale / 100} * ${scale / 100})`,
+        fontSize: `calc(18px * ${effectiveScale(layers, "content") / 100} * ${effectiveHeaderSize(layers, level) / 100})`,
     };
 
     return (

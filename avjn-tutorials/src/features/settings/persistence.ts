@@ -1,6 +1,9 @@
 import {
+    CONTENT_LEVELS,
     factoryFontLayers,
     FONT_FIELDS,
+    FONT_GROUP_IDS,
+    type FontChoices,
     type FontGroupId,
     type FontGroupSettings,
     type FontLayers,
@@ -50,6 +53,7 @@ type StoredLayers = Partial<Record<"app" | FontGroupId, Partial<FontGroupSetting
     codeComments?: unknown;
     speechRate?: unknown;
     speechVoice?: unknown;
+    base?: StoredLayers;
 };
 
 interface V3FontSettings {
@@ -68,14 +72,49 @@ interface V1FontSettings {
     weight?: number;
 }
 
+/** A stored real size that a slider's 100% stands for. It needn't lie on the slider's steps. */
+function normaliseUnit(raw: unknown, fallback: number): number {
+    const value = Number(raw);
+    return Number.isFinite(value) && value > 0 ? Math.min(1000, Math.max(0.1, value)) : fallback;
+}
+
+function parseBase(raw: StoredLayers | undefined): FontChoices {
+    const base = parseChoices(raw);
+    base.app.scale = normaliseUnit(raw?.app?.scale, 100);
+    for (const group of FONT_GROUP_IDS) {
+        if (base[group].scale !== undefined) {
+            base[group].scale = normaliseUnit(raw?.[group]?.scale, 100);
+        }
+    }
+    base.contentWidth = normaliseUnit(raw?.contentWidth, 100);
+    const headers = (raw?.headerSizes ?? {}) as Partial<Record<string, unknown>>;
+    for (const level of CONTENT_LEVELS) {
+        base.headerSizes[level] = normaliseUnit(headers[level], 100);
+    }
+    base.speechRate = normaliseUnit(raw?.speechRate, 1);
+    return base;
+}
+
 function parseLayers(raw: StoredLayers | undefined): FontLayers {
-    const followSystemSize = raw?.followSystemSize === true;
-    // The system size may have changed since the settings were saved, so it is read again.
-    const app = followSystemSize ? { ...raw?.app, scale: systemScale() } : raw?.app;
+    const choices = parseChoices(raw);
+    const base = parseBase(raw?.base);
+    if (choices.followSystemSize) {
+        // The system size may have changed since the settings were saved, so it is read again.
+        base.followSystemSize = true;
+        base.app.scale = systemScale();
+        // Settings saved before there were defaults of one's own held the system size itself.
+        if (!raw?.base) {
+            choices.app.scale = 100;
+        }
+    }
+    return { ...choices, base };
+}
+
+function parseChoices(raw: StoredLayers | undefined): FontChoices {
     return {
         theme: normaliseTheme(raw?.theme),
-        app: normaliseAppSettings(app),
-        followSystemSize,
+        app: normaliseAppSettings(raw?.app),
+        followSystemSize: raw?.followSystemSize === true,
         menu: normaliseOverrides("menu", raw?.menu),
         code: normaliseOverrides("code", raw?.code),
         content: normaliseOverrides("content", raw?.content),
