@@ -86,6 +86,8 @@ export interface FontLayers {
     /** Light or dark, on the Application tab alone. */
     theme: Theme;
     app: FontGroupSettings;
+    /** Whether the Application font size is the one set in the browser or on the device. */
+    followSystemSize: boolean;
     menu: FontOverrides;
     code: FontOverrides;
     content: FontOverrides;
@@ -149,6 +151,7 @@ export const factoryAppSettings: FontGroupSettings = { font: "system", scale: 10
 export const factoryFontLayers: FontLayers = {
     theme: FACTORY_THEME,
     app: factoryAppSettings,
+    followSystemSize: false,
     menu: {},
     code: {},
     content: {},
@@ -310,6 +313,7 @@ export function sameSettings(a: FontOverrides, b: FontOverrides): boolean {
 export function sameLayers(a: FontLayers, b: FontLayers): boolean {
     return (
         a.theme === b.theme &&
+        a.followSystemSize === b.followSystemSize &&
         a.contentWidth === b.contentWidth &&
         a.headingScale === b.headingScale &&
         a.codeLines === b.codeLines &&
@@ -329,6 +333,7 @@ function copyLayers(layers: FontLayers): FontLayers {
     return {
         theme: layers.theme,
         app: { ...layers.app },
+        followSystemSize: layers.followSystemSize,
         menu: { ...layers.menu },
         code: { ...layers.code },
         content: { ...layers.content },
@@ -392,6 +397,17 @@ const fontSettingsSlice = createSlice({
         },
         scaleChanged(state, action: PayloadAction<ScopePayload<number>>) {
             setField(state, action.payload.scope, "scale", action.payload.value);
+            // A size picked by hand no longer follows the system.
+            if (action.payload.scope === "app") {
+                state.current.followSystemSize = false;
+            }
+        },
+        /** Turning it on sets the Application font size to the system's; turning it off keeps the size on screen. */
+        followSystemSizeChanged(state, action: PayloadAction<{ follow: boolean; systemScale: number }>) {
+            state.current.followSystemSize = action.payload.follow;
+            if (action.payload.follow) {
+                setField(state, "app", "scale", action.payload.systemScale);
+            }
         },
         weightChanged(state, action: PayloadAction<ScopePayload<number>>) {
             setField(state, action.payload.scope, "weight", action.payload.value);
@@ -459,6 +475,7 @@ export const {
     themeChanged,
     fontChanged,
     scaleChanged,
+    followSystemSizeChanged,
     weightChanged,
     contentWidthChanged,
     headingScaleChanged,

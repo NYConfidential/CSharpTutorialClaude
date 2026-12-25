@@ -54,6 +54,7 @@ import {
     factoryRestored,
     fieldCustomised,
     fieldInherited,
+    followSystemSizeChanged,
     FONT_FIELDS,
     FONT_GROUP_IDS,
     FONT_SCALE_MAX,
@@ -84,6 +85,7 @@ import {
     themeChanged,
     weightChanged,
 } from "../settings/fontSettingsSlice";
+import { systemScale } from "../settings/systemSize";
 import { FACTORY_THEME, type Theme, THEMES } from "../settings/theme";
 import { InstructionsPanel } from "./InstructionsPanel";
 import { ShareButton } from "./ShareButton";
@@ -94,7 +96,7 @@ const SCOPE_LABELS: Record<FontScopeId, { tab: string; heading: string; hint: st
     app: {
         tab: "Application",
         heading: "Application",
-        hint: "The base font, size and weight for the whole app. Menu, Code and Content follow these unless you give them their own. The header and this Options window use them too.",
+        hint: "The base font, font size and weight for the whole app. Menu, Code and Content follow these unless you give them their own. The header and this Options window use them too.",
     },
     menu: { tab: "Menu", heading: "Contents menu", hint: "The tree of modules and lessons on the left." },
     code: {
@@ -119,9 +121,9 @@ function tabLabel(tab: OptionsTab): string {
     return tab === "instructions" ? "Instructions" : SCOPE_LABELS[tab].tab;
 }
 
-const FIELD_NAMES: Record<FontField, string> = { font: "font", scale: "size", weight: "weight" };
+const FIELD_NAMES: Record<FontField, string> = { font: "font", scale: "font size", weight: "weight" };
 
-/** "font and size", "font, size and weight". */
+/** "font and font size", "font, font size and weight". */
 function listFields(fields: readonly FontField[]): string {
     const names = fields.map((field) => FIELD_NAMES[field]);
     return names.length <= 1 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
@@ -257,7 +259,7 @@ function AppFields() {
                                     {own.length === 0 ? (
                                         <span className="field-source">follows all settings</span>
                                     ) : own.length === FONT_FIELDS.length ? (
-                                        <span className="field-source custom">own font, size and weight</span>
+                                        <span className="field-source custom">own font, font size and weight</span>
                                     ) : (
                                         <span className="field-source custom">
                                             follows {listFields(FONT_FIELDS.filter((field) => !own.includes(field)))}, own{" "}
@@ -291,7 +293,7 @@ function GroupFields({ group }: { group: FontGroupId }) {
     if (group === "code" && own.font === undefined) {
         fontNote =
             codeFontFromApp(layers.app.font) === CODE_FALLBACK_FONT
-                ? `Application uses ${appFont.label}, which isn't monospace, so code uses ${findFont(fontsFor("code"), CODE_FALLBACK_FONT).label}. Size and weight follow Application as usual.`
+                ? `Application uses ${appFont.label}, which isn't monospace, so code uses ${findFont(fontsFor("code"), CODE_FALLBACK_FONT).label}. Font size and weight follow Application as usual.`
                 : `Application uses ${appFont.label}, which is monospace, so code uses it too.`;
     }
 
@@ -303,7 +305,7 @@ function GroupFields({ group }: { group: FontGroupId }) {
                     <span>
                         {custom.length === 0
                             ? "Follows the Application settings."
-                            : `${custom.length === FONT_FIELDS.length ? "Uses its own font, size and weight." : `Own ${listFields(custom)}; the rest follows Application.`} Turn on Same as Application to follow it again.`}
+                            : `${custom.length === FONT_FIELDS.length ? "Uses its own font, font size and weight." : `Own ${listFields(custom)}; the rest follows Application.`} Turn on Same as Application to follow it again.`}
                     </span>
                 </div>
                 <FontFields
@@ -377,7 +379,7 @@ function HeadingSizeField() {
                 </div>
                 <p className="field-note">
                     The headings on the lesson pages, without changing the text. They keep the same font, and still grow and
-                    shrink with Size above.
+                    shrink with Font size above.
                 </p>
             </div>
         </Tag>
@@ -951,8 +953,23 @@ function FontFields({ scope, values, own, fontNote, onFont, onScale, onWeight, o
                 <div className="font-fields-row">
                     <div className="field">
                         <div className="field-label-row">
-                            <label htmlFor={`${id}-size`}>Size</label>
-                            {source("scale")}
+                            <label htmlFor={`${id}-font`}>Font</label>
+                            {source("font")}
+                        </div>
+                        <select id={`${id}-font`} value={font.id} onChange={(e) => onFont(e.target.value)}>
+                            {fonts.map((option) => (
+                                <option key={option.id} value={option.id}>
+                                    {option.label}
+                                </option>
+                            ))}
+                        </select>
+                        {fontNote && <p className="field-note">{fontNote}</p>}
+                    </div>
+
+                    <div className="field">
+                        <div className="field-label-row">
+                            <label htmlFor={`${id}-size`}>Font size</label>
+                            {scope === "app" ? <FollowSystemSizeToggle /> : source("scale")}
                         </div>
                         <div className="size-control">
                             <button
@@ -983,21 +1000,6 @@ function FontFields({ scope, values, own, fontNote, onFont, onScale, onWeight, o
                             </button>
                             <output htmlFor={`${id}-size`}>{values.scale}%</output>
                         </div>
-                    </div>
-
-                    <div className="field">
-                        <div className="field-label-row">
-                            <label htmlFor={`${id}-font`}>Font</label>
-                            {source("font")}
-                        </div>
-                        <select id={`${id}-font`} value={font.id} onChange={(e) => onFont(e.target.value)}>
-                            {fonts.map((option) => (
-                                <option key={option.id} value={option.id}>
-                                    {option.label}
-                                </option>
-                            ))}
-                        </select>
-                        {fontNote && <p className="field-note">{fontNote}</p>}
                     </div>
                 </div>
 
@@ -1068,6 +1070,23 @@ function FontFields({ scope, values, own, fontNote, onFont, onScale, onWeight, o
                 </div>
             </>
         </Tag>
+    );
+}
+
+/** Sets the Application font size to the one set in the browser or on the device. */
+function FollowSystemSizeToggle() {
+    const dispatch = useAppDispatch();
+    const follow = useAppSelector((state) => state.fontSettings.current.followSystemSize);
+
+    return (
+        <label className="inherit-toggle">
+            <input
+                type="checkbox"
+                checked={follow}
+                onChange={(e) => dispatch(followSystemSizeChanged({ follow: e.target.checked, systemScale: systemScale() }))}
+            />
+            Follow system
+        </label>
     );
 }
 

@@ -19,6 +19,7 @@ import {
     normaliseSpeechRate,
     normaliseSpeechVoice,
 } from "./fontSettingsSlice";
+import { systemScale } from "./systemSize";
 import { normaliseTheme } from "./theme";
 
 /** The defaults, which the app opens with on every visit. */
@@ -35,6 +36,7 @@ const V1_STORAGE_KEY = "csharp-tutorial:font-settings:v1";
 /** Settings saved before the Content width or the Code tab's own settings existed lack them; they open at the factory values. */
 type StoredLayers = Partial<Record<"app" | FontGroupId, Partial<FontGroupSettings>>> & {
     theme?: unknown;
+    followSystemSize?: unknown;
     contentWidth?: unknown;
     headingScale?: unknown;
     codeLines?: unknown;
@@ -66,9 +68,13 @@ interface V1FontSettings {
 }
 
 function parseLayers(raw: StoredLayers | undefined): FontLayers {
+    const followSystemSize = raw?.followSystemSize === true;
+    // The system size may have changed since the settings were saved, so it is read again.
+    const app = followSystemSize ? { ...raw?.app, scale: systemScale() } : raw?.app;
     return {
         theme: normaliseTheme(raw?.theme),
-        app: normaliseAppSettings(raw?.app),
+        app: normaliseAppSettings(app),
+        followSystemSize,
         menu: normaliseOverrides("menu", raw?.menu),
         code: normaliseOverrides("code", raw?.code),
         content: normaliseOverrides("content", raw?.content),
