@@ -52,13 +52,13 @@ import {
     FONT_GROUP_IDS,
     FONT_SCALE_MAX,
     FONT_SCALE_MIN,
-    FONT_SCALE_STEP,
     FONT_SCOPE_IDS,
     fontChanged,
     type FontField,
     type FontGroupId,
     type FontGroupSettings,
     type FontOverrides,
+    fontScaleStep,
     type FontScopeId,
     fontsFor,
     resolveGroup,
@@ -960,6 +960,7 @@ interface FontSizeFieldProps {
 function FontSizeField({ scope, values, source, sample, onScale }: FontSizeFieldProps) {
     const labels = SCOPE_LABELS[scope];
     const label = scope === "content" ? "Content font size" : "Font size";
+    const step = fontScaleStep(scope);
     const id = useId();
 
     return (
@@ -975,7 +976,7 @@ function FontSizeField({ scope, values, source, sample, onScale }: FontSizeField
                         type="button"
                         aria-label={`Smaller ${labels.tab.toLowerCase()} text`}
                         disabled={values.scale <= FONT_SCALE_MIN}
-                        onClick={() => onScale(values.scale - FONT_SCALE_STEP)}
+                        onClick={() => onScale(values.scale - step)}
                     >
                         A−
                     </button>
@@ -984,7 +985,7 @@ function FontSizeField({ scope, values, source, sample, onScale }: FontSizeField
                         type="range"
                         min={FONT_SCALE_MIN}
                         max={FONT_SCALE_MAX}
-                        step={FONT_SCALE_STEP}
+                        step={step}
                         value={values.scale}
                         aria-valuetext={`${values.scale}%`}
                         onChange={(e) => onScale(Number(e.target.value))}
@@ -993,7 +994,7 @@ function FontSizeField({ scope, values, source, sample, onScale }: FontSizeField
                         type="button"
                         aria-label={`Larger ${labels.tab.toLowerCase()} text`}
                         disabled={values.scale >= FONT_SCALE_MAX}
-                        onClick={() => onScale(values.scale + FONT_SCALE_STEP)}
+                        onClick={() => onScale(values.scale + step)}
                     >
                         A+
                     </button>

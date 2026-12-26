@@ -6,6 +6,8 @@ import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 export const FONT_SCALE_MIN = 50;
 export const FONT_SCALE_MAX = 160;
 export const FONT_SCALE_STEP = 10;
+/** The lesson text is sized more finely than the rest. */
+export const fontScaleStep = (scope: FontScopeId) => (scope === "content" ? 5 : FONT_SCALE_STEP);
 
 /** The lesson column's width as a percentage of the room beside the menu; over 100% it scrolls sideways. */
 export const CONTENT_WIDTH_MIN = 20;
@@ -239,8 +241,9 @@ export const initialFontSettings: FontSettingsState = {
     defaults: factoryFontLayers,
 };
 
-function clampScale(scale: number): number {
-    const stepped = Math.round(scale / FONT_SCALE_STEP) * FONT_SCALE_STEP;
+function clampScale(scope: FontScopeId, scale: number): number {
+    const step = fontScaleStep(scope);
+    const stepped = Math.round(scale / step) * step;
     return Math.min(FONT_SCALE_MAX, Math.max(FONT_SCALE_MIN, stepped));
 }
 
@@ -317,7 +320,7 @@ function normaliseField<F extends FontField>(scope: FontScopeId, field: F, raw: 
         return undefined;
     }
     // A size snaps to the slider steps; a weight to one of the five offered weights, simulated if the font lacks it.
-    return (field === "scale" ? clampScale(value) : nearestWeight(value)) as FontGroupSettings[F];
+    return (field === "scale" ? clampScale(scope, value) : nearestWeight(value)) as FontGroupSettings[F];
 }
 
 /** Turns stored or partial values into valid Application settings, so a bad localStorage entry can't break the page. */
