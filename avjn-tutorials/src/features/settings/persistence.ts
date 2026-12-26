@@ -27,10 +27,8 @@ import {
 import { systemScale } from "./systemSize";
 import { normaliseTheme } from "./theme";
 
-/** The defaults, which the app opens with on every visit. */
+/** The settings, kept in this device's local storage alone, so each device has its own. */
 const STORAGE_KEY = "csharp-tutorial:font-settings:v4";
-/** The settings last applied, which last for this visit only. */
-const SESSION_KEY = "csharp-tutorial:font-settings:applied:v4";
 /** The third version saved the settings in use with every change, and each tab's defaults on their own. */
 const V3_STORAGE_KEY = "csharp-tutorial:font-settings:v3";
 /** The second version gave the menu, code and content their own settings, with no Application settings above them. */
@@ -204,7 +202,7 @@ function loadDefaults(): FontLayers {
     return v1 ? migrateV1FontSettings(v1) : factoryFontLayers;
 }
 
-/** The app opens with what was applied earlier in this visit, or else with the defaults. */
+/** The app opens with the settings saved on this device. */
 export function loadFontSettings(): FontSettingsState {
     let defaults = factoryFontLayers;
     try {
@@ -212,19 +210,10 @@ export function loadFontSettings(): FontSettingsState {
     } catch {
         // A broken entry falls back to the factory values.
     }
-    let applied = defaults;
-    try {
-        const session = readJson<StoredLayers>(sessionStorage, SESSION_KEY);
-        if (session) {
-            applied = parseLayers(session);
-        }
-    } catch {
-        // Ignored the same way.
-    }
-    return { current: applied, applied, defaults };
+    return { current: defaults, applied: defaults, defaults };
 }
 
-/** Writes the defaults for every visit and the applied settings for this one. Unapplied changes are not kept. */
+/** Writes the saved settings. Unapplied changes are not kept. */
 export function saveFontSettings(settings: FontSettingsState): void {
     try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(settings.defaults));
@@ -232,11 +221,6 @@ export function saveFontSettings(settings: FontSettingsState): void {
         localStorage.removeItem(V2_STORAGE_KEY);
         localStorage.removeItem(V1_STORAGE_KEY);
     } catch {
-        // Storage can be full or disabled (private mode); the defaults then last only for this visit.
-    }
-    try {
-        sessionStorage.setItem(SESSION_KEY, JSON.stringify(settings.applied));
-    } catch {
-        // Ignored the same way.
+        // Storage can be full or disabled (private mode); the settings then last only until the page is closed.
     }
 }
