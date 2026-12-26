@@ -33,27 +33,13 @@ import {
 import { parseDeepLink } from "../discuss/deepLinks";
 import { PHONE_QUERY, STACKED_QUERY } from "../layout/useSidebarWidth";
 import { readScroll, restoreScroll, type SavedScroll } from "./scrollPosition";
+import { steps } from "./steps";
 import type { Middleware } from "@reduxjs/toolkit";
 
 /** Marks the history entries this app wrote, as opposed to ones the browser made for a hash typed in the address bar. */
 const MARK = "csharp-tutorial:place";
 /** How long scrolling has to settle before the position is written to the current entry. */
 const SAVE_DELAY_MS = 200;
-
-/**
- * TEMPORARY TEST (freeze on Android Chrome): while true, no step is added to the browser's history, so Back doesn't
- * step through places. To undo, set it to false or revert the commit.
- */
-export const NO_BACK_STEPS: boolean = true;
-
-/** Adds a step to the browser's history; during the test above it takes the place of the current one. */
-function addStep(state: unknown, url: string) {
-    if (NO_BACK_STEPS) {
-        window.history.replaceState(state, "", url);
-    } else {
-        window.history.pushState(state, "", url);
-    }
-}
 
 interface Entry {
     [MARK]: true;
@@ -74,7 +60,7 @@ interface Entry {
 const NAVIGATIONS = [nodeSelected, anchorSelected, assessmentSelected, assessmentAnchorSelected, quizOpened];
 
 function currentEntry(): Entry | null {
-    const state = window.history.state as Partial<Entry> | null;
+    const state = steps().state as Partial<Entry> | null;
     return state && state[MARK] ? (state as Entry) : null;
 }
 
@@ -94,12 +80,12 @@ let atMenu = false;
 
 function replaceEntry(entry: Entry) {
     shown = entry;
-    window.history.replaceState(entry, "", addressOf(entry.path));
+    steps().replaceState(entry, "", addressOf(entry.path));
 }
 
 function pushEntry(entry: Entry) {
     shown = entry;
-    addStep(entry, addressOf(entry.path));
+    steps().pushState(entry, "", addressOf(entry.path));
 }
 
 function writeCurrent(changes: Partial<Entry>) {
@@ -107,7 +93,7 @@ function writeCurrent(changes: Partial<Entry>) {
 
     if (entry) {
         shown = { ...entry, ...changes };
-        window.history.replaceState(shown, "");
+        steps().replaceState(shown, "");
     }
 }
 
@@ -246,7 +232,7 @@ export function followReference(path: string, backLabel: string, link: HTMLEleme
 
     // A reference to the place last picked still needs a step of its own to come back from.
     if (entry?.path === path) {
-        addStep({ ...entry }, window.location.href);
+        steps().pushState({ ...entry }, "", window.location.href);
     }
 
     navigate();
@@ -318,14 +304,8 @@ export function closePanel(pageId: string, dispatch: (action: ReturnType<typeof 
     const entry = currentEntry();
     const under = entry?.under;
 
-    if (
-        !NO_BACK_STEPS &&
-        under &&
-        !entry.fromMenu &&
-        !PANEL_PATH.test(under) &&
-        (under === pageId || under.startsWith(`${pageId}.`))
-    ) {
-        window.history.back();
+    if (under && !entry.fromMenu && !PANEL_PATH.test(under) && (under === pageId || under.startsWith(`${pageId}.`))) {
+        steps().back();
         return;
     }
 
@@ -334,6 +314,11 @@ export function closePanel(pageId: string, dispatch: (action: ReturnType<typeof 
     if (entry) {
         replaceEntry({ ...entry, path: pageId });
     }
+}
+
+/** Goes back a step, as the browser's Back does. */
+export function goBack() {
+    steps().back();
 }
 
 /** Closes the full-screen view that is open over the page, if one is. */
@@ -349,7 +334,7 @@ export function openOverlay(close: () => void): { dismiss: () => void; release: 
     const entry = currentEntry();
 
     if (entry) {
-        addStep({ ...entry }, window.location.href);
+        steps().pushState({ ...entry }, "", window.location.href);
     }
 
     let open = true;
@@ -371,8 +356,8 @@ export function openOverlay(close: () => void): { dismiss: () => void; release: 
             if (!open) {
                 return;
             }
-            if (!NO_BACK_STEPS && entry && closeOverlay === own) {
-                window.history.back();
+            if (entry && closeOverlay === own) {
+                steps().back();
             } else {
                 own();
             }
@@ -549,8 +534,7 @@ export function startHistory(store: HistoryStore): () => void {
     }
 
     arrive();
-    window.addEventListener("popstate", onPopState);
-    window.addEventListener("hashchange", onHashChange);
+    const stopListening = steps().listen(onPopState, onHashChange);
     // Scroll events don't bubble, so listen in the capture phase to hear the lesson pane as well as the page.
     document.addEventListener("scroll", onScroll, { capture: true, passive: true });
     window.addEventListener("pagehide", saveNow);
@@ -559,8 +543,7 @@ export function startHistory(store: HistoryStore): () => void {
         returnToLesson = null;
         unsubscribe();
         window.clearTimeout(saveTimer);
-        window.removeEventListener("popstate", onPopState);
-        window.removeEventListener("hashchange", onHashChange);
+        stopListening();
         document.removeEventListener("scroll", onScroll, { capture: true });
         window.removeEventListener("pagehide", saveNow);
     };

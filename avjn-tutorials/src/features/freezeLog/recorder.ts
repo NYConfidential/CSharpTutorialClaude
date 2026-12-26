@@ -1,5 +1,5 @@
 /** TEMPORARY (see log.ts). Tells the freeze log's worker what the page is doing. */
-import { NO_BACK_STEPS } from "../navigation/history";
+import { STEP_MARK } from "../navigation/steps";
 import type { Message } from "./freezeWorker";
 
 const BEAT_MS = 500;
@@ -31,7 +31,7 @@ export function startFreezeLog(): void {
 
     send({
         type: "start",
-        device: `Version ${__APP_VERSION__}, ${standalone}, ${window.innerWidth}x${window.innerHeight}, ${navigator.userAgent}${NO_BACK_STEPS ? ", TEST: no Back history" : ""}`,
+        device: `Version ${__APP_VERSION__}, ${standalone}, ${window.innerWidth}x${window.innerHeight}, ${navigator.userAgent}${standalone === "installed app" ? ", own Back list" : ""}`,
     });
     send({ type: "visible", visible: !document.hidden });
 
@@ -42,7 +42,12 @@ export function startFreezeLog(): void {
 
     // In the capture phase, so the tap is on record before whatever it starts can freeze the page.
     window.addEventListener("click", (e) => send({ type: "tap", text: `${page()} tap ${describe(e.target)}` }), true);
-    window.addEventListener("popstate", () => send({ type: "tap", text: `Back or Forward to ${page()}` }));
+    window.addEventListener("popstate", () => {
+        // Not the installed app's own step forward again after a Back.
+        if ((window.history.state as Record<string, unknown> | null)?.[STEP_MARK] !== "top") {
+            send({ type: "tap", text: `Back or Forward to ${page()}` });
+        }
+    });
     document.addEventListener("visibilitychange", () => send({ type: "visible", visible: !document.hidden }));
     window.addEventListener("error", (e) => send({ type: "problem", text: `Error on ${page()}: ${e.message}` }));
     window.addEventListener("unhandledrejection", (e) =>

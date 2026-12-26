@@ -1,7 +1,7 @@
 import { useAppSelector } from "../../app/hooks";
 import { BackBadge } from "../../components/BackBadge";
 import { Tag } from "../../components/Tag";
-import { NO_BACK_STEPS, readVisitData, returnToSpot } from "../navigation/history";
+import { goBack, readVisitData, returnToSpot } from "../navigation/history";
 import { useEffect } from "react";
 
 /**
@@ -15,14 +15,13 @@ export function RefBack() {
 
     useEffect(() => returnToSpot(), [navigationCount, restore]);
 
-    // It goes Back in the history, which has no steps during the temporary test.
-    if (!label || NO_BACK_STEPS) {
+    if (!label) {
         return null;
     }
 
     return (
         <Tag name="RefBack">
-            <BackBadge to={label} className="ref-back" onClick={() => window.history.back()} />
+            <BackBadge to={label} className="ref-back" onClick={goBack} />
         </Tag>
     );
 }
