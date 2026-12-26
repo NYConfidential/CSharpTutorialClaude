@@ -96,8 +96,8 @@ export function CodePanel({
                                     aria-controls={toggle.contentId}
                                     onClick={toggle.onToggle}
                                 >
-                                    {/* A long namespace wraps after a dot rather than inside a word. */}
-                                    <span>{label.replaceAll(".", ".\u200B")}</span>
+                                    {/* A long name wraps after a dot or "<" rather than inside a word. */}
+                                    <span>{label.replaceAll(".", ".\u200B").replaceAll("<", "<\u200B")}</span>
                                 </button>
                             </Tag>
                         ) : (
