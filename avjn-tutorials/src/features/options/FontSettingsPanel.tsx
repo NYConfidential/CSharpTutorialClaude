@@ -340,7 +340,6 @@ function GroupFields({ group }: { group: FontGroupId }) {
                         dispatch(inherit ? fieldInherited({ group, field }) : fieldCustomised({ group, field }))
                     }
                 >
-                    {group === "menu" && <RowSpacingField />}
                     {group === "content" && (
                         <div className="field">
                             <FontSizeField
@@ -1095,7 +1094,14 @@ function FontFields({ scope, values, own, fontNote, onFont, onScale, onWeight, o
                     )}
                 </div>
 
-                {scope === "menu" ? <MenuPreview /> : scope !== "content" && <FontPreview scope={scope} values={values} />}
+                {scope === "menu" ? (
+                    <>
+                        <RowSpacingField />
+                        <MenuPreview />
+                    </>
+                ) : (
+                    scope !== "content" && <FontPreview scope={scope} values={values} />
+                )}
 
                 {children}
 
