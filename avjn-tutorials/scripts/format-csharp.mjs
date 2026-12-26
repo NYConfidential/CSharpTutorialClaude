@@ -1,4 +1,5 @@
-// Formats the C# code examples in public/content with CSharpier, the way Prettier formats the app's own code.
+// Formats the C# code examples and type definitions in public/content with CSharpier, the way Prettier formats the app's
+// own code.
 // Run with: npm run format:csharp        (rewrites the content files and public/code-widths)
 //      or:  npm run format:csharp:check  (exit code 1 when a snippet or a width file is not up to date)
 //      Add --report to list every end-of-line comment that was moved, and the output comments that were judged by
@@ -204,7 +205,14 @@ const files = tutorials.flatMap(({ id, codeLanguage }) =>
     }),
 );
 
-const snippets = files.flatMap((entry) => snippetHolders(entry.data, entry.plainIsCSharp).map((found) => ({ entry, ...found })));
+/** A C# tutorial's types.json holds each library type's definition as a plain string, keyed by the type's name. */
+function holders({ file, data, plainIsCSharp }) {
+    return plainIsCSharp && path.basename(file) === "types.json"
+        ? Object.keys(data).map((field) => ({ holder: data, field }))
+        : snippetHolders(data, plainIsCSharp);
+}
+
+const snippets = files.flatMap((entry) => holders(entry).map((found) => ({ entry, ...found })));
 
 execFileSync("dotnet", ["tool", "restore"], { cwd: root, stdio: "pipe" });
 

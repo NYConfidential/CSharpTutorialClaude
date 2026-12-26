@@ -1,3 +1,4 @@
+import { breakable } from "../../components/breakable";
 import { StatusMessage } from "../../components/StatusMessage";
 import { Tag } from "../../components/Tag";
 import type { TypeDeclaration } from "../../types/lesson";
@@ -8,7 +9,7 @@ import { useEffect, useState } from "react";
 
 /** Text between backticks is code. */
 function withCode(text: string) {
-    return text.split(/`([^`]+)`/).map((part, i) => (i % 2 === 0 ? part : <code key={i}>{part}</code>));
+    return text.split(/`([^`]+)`/).map((part, i) => (i % 2 === 0 ? part : <code key={i}>{breakable(part)}</code>));
 }
 
 /** What a type is for, under its own header inside the type. It starts open, and its file is read on first showing. */
