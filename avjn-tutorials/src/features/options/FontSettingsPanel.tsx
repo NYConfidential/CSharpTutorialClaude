@@ -1,7 +1,6 @@
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import { tutorialUrl } from "../../app/tutorials";
 import { Tag } from "../../components/Tag";
-import { LevelLabel } from "../curriculum/LevelLabel";
 import { FreezeLogSection } from "../freezeLog/FreezeLogSection";
 import {
     canSpeak,
@@ -84,6 +83,8 @@ import { UsagePanel } from "../usage/UsagePanel";
 import { HeaderSizeFields } from "./HeaderSizeFields";
 import { InstructionsPanel } from "./InstructionsPanel";
 import { CODE_COMMENTS_LABELS, CODE_LINES_LABELS, THEME_LABELS } from "./labels";
+import { MenuPreview } from "./MenuPreview";
+import { RowSpacingField } from "./RowSpacingField";
 import { ShareButton } from "./ShareButton";
 import { UpdateHistoryPanel } from "./UpdateHistoryPanel";
 import {
@@ -339,6 +340,7 @@ function GroupFields({ group }: { group: FontGroupId }) {
                         dispatch(inherit ? fieldInherited({ group, field }) : fieldCustomised({ group, field }))
                     }
                 >
+                    {group === "menu" && <RowSpacingField />}
                     {group === "content" && (
                         <div className="field">
                             <FontSizeField
@@ -1020,16 +1022,6 @@ function FontPreview({ scope, values }: { scope: FontScopeId; values: FontGroupS
                         <p>The quick brown fox jumps over the lazy dog. 0123456789</p>
                     </div>
                 )}
-                {scope === "menu" && (
-                    <div style={{ ...previewStyle, fontSize: `calc(15px * ${size})` }}>
-                        <div className="font-preview-row" style={strong}>
-                            <LevelLabel id="13" /> Methods and classes
-                        </div>
-                        <div className="font-preview-row font-preview-indent">
-                            <LevelLabel id="13.1" /> Variables and types
-                        </div>
-                    </div>
-                )}
                 {scope === "code" && (
                     <pre className="code-island" style={{ ...previewStyle, fontSize: `calc(15px * ${size})` }}>
                         <code>
@@ -1102,7 +1094,7 @@ function FontFields({ scope, values, own, fontNote, onFont, onScale, onWeight, o
                     )}
                 </div>
 
-                {scope !== "content" && <FontPreview scope={scope} values={values} />}
+                {scope === "menu" ? <MenuPreview /> : scope !== "content" && <FontPreview scope={scope} values={values} />}
 
                 {children}
 

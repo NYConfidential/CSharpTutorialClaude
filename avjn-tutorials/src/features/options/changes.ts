@@ -3,6 +3,7 @@ import { findFont, WEIGHT_NAMES } from "../settings/fonts";
 import {
     CONTENT_LEVELS,
     effectiveHeaderSize,
+    effectiveRowSpacing,
     effectiveScale,
     effectiveSpeechRate,
     effectiveWidth,
@@ -66,6 +67,7 @@ export function settingChanges(before: FontLayers, after: FontLayers, voiceName:
     add("Voice", (l) => voiceName(l.speechVoice));
     add("Theme", (l) => THEME_LABELS[l.theme]);
     FONT_GROUP_IDS.forEach(addFont);
+    add("Menu row spacing", (l) => `${effectiveRowSpacing(l)}%`);
     add("Long lines", (l) => CODE_LINES_LABELS[l.codeLines].label);
     add("Format code for", (l) => `${l.codeWidth} ch`);
     add("Output comments", (l) => CODE_COMMENTS_LABELS[l.codeComments].label);

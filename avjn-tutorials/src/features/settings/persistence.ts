@@ -19,6 +19,7 @@ import {
     normaliseHeaderWeight,
     normaliseOverrides,
     normaliseRevision,
+    normaliseRowSpacing,
     normaliseShow,
     normaliseSpeechRate,
     normaliseSpeechVoice,
@@ -45,6 +46,7 @@ type StoredLayers = Partial<Record<"app" | FontGroupId, Partial<FontGroupSetting
     fitScreen?: unknown;
     headerSizes?: unknown;
     headerWeight?: unknown;
+    rowSpacing?: unknown;
     codeLines?: unknown;
     codeFullScreen?: unknown;
     showExamples?: unknown;
@@ -94,6 +96,7 @@ function parseBase(raw: StoredLayers | undefined): FontChoices {
         base.headerSizes[level] = normaliseUnit(headers[level], 100);
     }
     base.speechRate = normaliseUnit(raw?.speechRate, 1);
+    base.rowSpacing = normaliseUnit(raw?.rowSpacing, 100);
     return base;
 }
 
@@ -126,6 +129,7 @@ function parseChoices(raw: StoredLayers | undefined): FontChoices {
         // Sizes saved under the older names were measured differently, so they are left behind.
         headerSizes: normaliseHeaderSizes(raw?.headerSizes),
         headerWeight: normaliseHeaderWeight(raw?.headerWeight),
+        rowSpacing: normaliseRowSpacing(raw?.rowSpacing),
         codeLines: normaliseCodeLines(raw?.codeLines),
         codeFullScreen: normaliseCodeFullScreen(raw?.codeFullScreen),
         showExamples: normaliseShow(raw?.showExamples),

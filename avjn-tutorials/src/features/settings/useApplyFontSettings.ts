@@ -5,6 +5,7 @@ import {
     CONTENT_LEVELS,
     effectiveGroups,
     effectiveHeaderSize,
+    effectiveRowSpacing,
     effectiveSpeechRate,
     effectiveWidth,
     type FontGroupSettings,
@@ -73,6 +74,8 @@ export function useApplyFontSettings() {
         // App.css narrows the margins round the lesson by this attribute.
         document.documentElement.toggleAttribute("data-fit-screen", fitScreen);
         // --head-1 is the module headers' size, down to --head-5 for subsections; App.css picks one for each header.
+        // Added above and below each row of the contents menu; each 10% is a pixel.
+        style.setProperty("--row-space", `${(effectiveRowSpacing(layers) - 100) / 10}px`);
         setWeight(style, "header", contentFont, layers.headerWeight);
         CONTENT_LEVELS.forEach((level, index) =>
             style.setProperty(`--head-${index + 1}`, String(effectiveHeaderSize(layers, level) / 100)),

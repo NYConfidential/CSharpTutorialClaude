@@ -3,12 +3,14 @@ import {
     baseSaved,
     changesApplied,
     contentWidthChanged,
+    effectiveRowSpacing,
     effectiveScale,
     effectiveWidth,
     factoryFontLayers,
     type FontSettingsState,
     headerWeightChanged,
     initialFontSettings,
+    rowSpacingChanged,
     sameLayers,
     scaleChanged,
     systemRestored,
@@ -20,6 +22,13 @@ import { describe, expect, it } from "vitest";
 const run = (...actions: UnknownAction[]): FontSettingsState => actions.reduce(fontSettingsReducer, initialFontSettings);
 
 describe("Set as default", () => {
+    it("shows the menu's row spacing as 100% once saved", () => {
+        const state = run(rowSpacingChanged(150), baseSaved("menu"));
+
+        expect(state.current.rowSpacing).toBe(100);
+        expect(effectiveRowSpacing(state.defaults)).toBe(150);
+    });
+
     it("keeps the header weight, which starts at bold", () => {
         expect(initialFontSettings.current.headerWeight).toBe(700);
 
