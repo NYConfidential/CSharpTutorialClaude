@@ -47,7 +47,7 @@ describe("Set as default", () => {
         expect(effectiveBadgeSize(state.defaults)).toBe(70);
     });
 
-    it("saves the header sizes from the Menu tab too", () => {
+    it("saves the header sizes with the Menu tab", () => {
         const state = run(headerScaleChanged({ level: "module", value: 130 }), baseSaved("menu"));
 
         expect(state.current.headerSizes.module).toBe(100);
@@ -57,7 +57,7 @@ describe("Set as default", () => {
     it("keeps the header weight, which starts at bold", () => {
         expect(initialFontSettings.current.headerWeight).toBe(700);
 
-        const state = run(headerWeightChanged(500), baseSaved("content"), headerWeightChanged(800), baseRestored());
+        const state = run(headerWeightChanged(500), baseSaved("menu"), headerWeightChanged(800), baseRestored());
 
         expect(state.current.headerWeight).toBe(500);
     });

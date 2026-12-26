@@ -103,7 +103,11 @@ const SCOPE_LABELS: Record<FontScopeId, { tab: string; heading: string; hint: st
         heading: "Application",
         hint: "The base font, font size and weight for the whole app. Menu, Code and Contents follow these unless you give them their own. The header and this Options window use them too.",
     },
-    menu: { tab: "Menu", heading: "Contents menu", hint: "The tree of modules and lessons on the left." },
+    menu: {
+        tab: "Menu",
+        heading: "Contents menu",
+        hint: "The tree of modules and lessons on the left, and the sizes of the headers.",
+    },
     code: {
         tab: "Code",
         heading: "Code boxes",
@@ -112,7 +116,7 @@ const SCOPE_LABELS: Record<FontScopeId, { tab: string; heading: string; hint: st
     content: {
         tab: "Contents",
         heading: "Lesson content",
-        hint: "Lesson text, the headers' sizes, and the width of the lesson column with everything in it.",
+        hint: "Lesson text, and the width of the lesson column with everything in it.",
     },
 };
 
@@ -369,7 +373,7 @@ function GroupFields({ group }: { group: FontGroupId }) {
                         </div>
                     )}
                 </FontFields>
-                {(group === "menu" || group === "content") && <HeaderSizeFields />}
+                {group === "menu" && <HeaderSizeFields />}
                 {group === "content" && <ContentWidthField />}
                 {group === "code" && <CodeLinesField />}
                 {group === "code" && <CodeWidthField />}

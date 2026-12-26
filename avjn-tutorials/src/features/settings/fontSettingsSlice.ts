@@ -140,13 +140,13 @@ export interface FontChoices {
     contentWidth: number;
     /** Whether the lesson fills the screen, with only a small margin at the edges. The width is then 100%. */
     fitScreen: boolean;
-    /** The size of the lesson headings on top of the text size, on the Contents tab alone, like the width. */
+    /** The size of the lesson headings on top of the text size, on the Menu tab alone. */
     headerSizes: HeaderSizes;
     /** The space between the rows of the contents menu, on the Menu tab alone. */
     rowSpacing: number;
     /** The size of the contents menu's badges, as a percentage of the usual, on the Menu tab alone. */
     badgeSize: number;
-    /** The weight of the lesson headers, one for all five levels, on the Contents tab alone. */
+    /** The weight of the lesson headers, one for all five levels, on the Menu tab alone. */
     headerWeight: number;
     /** Long code lines, on the Code tab alone, like the width on the Contents tab. */
     codeLines: CodeLines;
@@ -493,7 +493,7 @@ const TAB_KEYS: Record<FontScopeId, readonly (keyof FontChoices)[]> = {
     app: ["theme", "app", "followSystemSize", "showExamples", "showExercises", "speechRate", "speechVoice"],
     menu: ["menu", "rowSpacing", "badgeSize", "headerSizes", "headerWeight"],
     code: ["code", "codeLines", "codeWidth", "codeComments", "codeFullScreen"],
-    content: ["content", "contentWidth", "fitScreen", "headerSizes", "headerWeight"],
+    content: ["content", "contentWidth", "fitScreen"],
 };
 
 function copyKeys(from: FontChoices, to: FontChoices, keys: readonly (keyof FontChoices)[]) {
@@ -676,15 +676,12 @@ const fontSettingsSlice = createSlice({
             if (tab === "menu") {
                 next.rowSpacing = effectiveRowSpacing(current);
                 next.badgeSize = effectiveBadgeSize(current);
-            }
-            if (tab === "content") {
-                next.contentWidth = effectiveWidth(current);
-            }
-            // Both tabs show the header sizes.
-            if (tab === "menu" || tab === "content") {
                 for (const level of CONTENT_LEVELS) {
                     next.headerSizes[level] = effectiveHeaderSize(current, level);
                 }
+            }
+            if (tab === "content") {
+                next.contentWidth = effectiveWidth(current);
             }
             copyKeys(next, current.base, TAB_KEYS[tab]);
             copyKeys(fromBase(current.base), current, TAB_KEYS[tab]);
