@@ -4,7 +4,6 @@ import { Tag } from "../../components/Tag";
 import { nodeSelected } from "../curriculum/curriculumSlice";
 import { LevelLabel } from "../curriculum/LevelLabel";
 import { listPages, type Page } from "../curriculum/pages";
-import { leaveMenuStep } from "../navigation/history";
 
 // Loaded apart from the first screen's styles, which are at their limit.
 void import("./pageNav.css");
@@ -44,7 +43,6 @@ export function PageNav({ current, onPick }: Props) {
                         className="lesson-nav-button lesson-nav-next"
                         onClick={() => {
                             // The same steps as picking the page in the menu, so Back behaves the same way.
-                            leaveMenuStep(id);
                             dispatch(nodeSelected(id));
                             onPick();
                         }}

@@ -3,7 +3,6 @@ import { Tag } from "../../components/Tag";
 import { useHasTopicPractice } from "../assessments/hasTopicPractice";
 import { menuRevealRequested, nodeSelected } from "../curriculum/curriculumSlice";
 import { levelLabel } from "../curriculum/levelLabels";
-import { leaveMenuStep } from "../navigation/history";
 
 /**
  * At the end of a subsection, one for each level above and its own: back up to that heading. A lesson's heading is on
@@ -31,7 +30,6 @@ export function BackToTop({ id, onPick }: { id: string; onPick: () => void }) {
 
                     if (id.split(".").length === 2) {
                         // The same steps as picking the lesson in the menu, so Back behaves the same way.
-                        leaveMenuStep(id);
                         dispatch(nodeSelected(id));
                         onPick();
                         return;

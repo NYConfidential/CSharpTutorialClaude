@@ -11,7 +11,6 @@ import { nodeSelected, selectSelectedPage } from "../curriculum/curriculumSlice"
 import { LevelLabel } from "../curriculum/LevelLabel";
 import { levelPath } from "../curriculum/levelLabels";
 import { anchorElementId, showDeepLinkTarget } from "../discuss/deepLinks";
-import { leaveMenuStep } from "../navigation/history";
 import { restoreScroll } from "../navigation/scrollPosition";
 import { LessonOverview, ModuleOverview } from "./LessonOverview";
 import { fetchModuleContent, findNode, selectModuleEntry } from "./lessonsSlice";
@@ -121,9 +120,8 @@ export function LessonPage({ onPick }: { onPick: () => void }) {
 
     const { id, module, lesson, topic } = selected;
 
-    // The same steps as a pick in the menu, so Back behaves the same way.
+    // A link on the page, so Back returns here rather than to the menu.
     function open(pageId: string) {
-        leaveMenuStep(pageId);
         dispatch(nodeSelected(pageId));
         onPick();
     }

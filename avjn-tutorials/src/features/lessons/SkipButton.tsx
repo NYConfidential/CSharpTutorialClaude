@@ -3,7 +3,6 @@ import { Tag } from "../../components/Tag";
 import { nodeSelected } from "../curriculum/curriculumSlice";
 import { levelLabel } from "../curriculum/levelLabels";
 import { listPages, pageIdOf } from "../curriculum/pages";
-import { leaveMenuStep } from "../navigation/history";
 import { findNode, selectModuleEntry } from "./lessonsSlice";
 
 interface Target {
@@ -65,7 +64,6 @@ export function SkipButton({ id, onPick }: { id: string; onPick: () => void }) {
                     aria-label={`Skip if you know this: go to ${target.label}, ${target.title}`}
                     onClick={() => {
                         // The same steps as picking the place in the menu, so Back returns here.
-                        leaveMenuStep(target.id);
                         dispatch(nodeSelected(target.id));
                         onPick();
                     }}
