@@ -11,7 +11,7 @@ test("Options fills a narrow screen and keeps its tabs in view", async ({ page }
 
     const tabs = dialog.getByRole("tab");
     const rows = new Set(await tabs.evaluateAll((all) => all.map((tab) => Math.round(tab.getBoundingClientRect().top))));
-    expect(rows.size).toBeLessThanOrEqual(2);
+    expect(rows.size).toBe(1);
 
     const before = await tabs.first().boundingBox();
     await dialog.locator(".dialog-body").evaluate((body) => body.scrollTo({ top: 600 }));
@@ -47,3 +47,17 @@ test("The Menu example stays pinned above the sliders and follows them", async (
     const tabs = (await dialog.getByRole("tablist").boundingBox())!;
     expect(Math.abs((await preview.boundingBox())!.y - (tabs.y + tabs.height))).toBeLessThan(2);
 });
+
+for (const name of ["Instructions", "Update history"]) {
+    test(`${name} opens in its own window and leaves Options open`, async ({ page }) => {
+        await page.goto("/");
+        await page.getByRole("button", { name: "Options" }).first().click();
+        const dialog = page.getByRole("dialog", { name: "Options" });
+        await dialog.getByRole("button", { name }).click();
+
+        const viewer = page.getByRole("dialog", { name });
+        await viewer.locator(".dialog-footer").getByRole("button", { name: "Close" }).click();
+        await expect(viewer).toBeHidden();
+        await expect(dialog).toBeVisible();
+    });
+}

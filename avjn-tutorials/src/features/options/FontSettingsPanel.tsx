@@ -1,7 +1,6 @@
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import { tutorialUrl } from "../../app/tutorials";
 import { Tag } from "../../components/Tag";
-import { FreezeLogSection } from "../freezeLog/FreezeLogSection";
 import {
     canSpeak,
     getVoiceList,
@@ -81,12 +80,11 @@ import { THEMES } from "../settings/theme";
 import { useShowUsage } from "../usage/owner";
 import { UsagePanel } from "../usage/UsagePanel";
 import { HeaderSizeFields } from "./HeaderSizeFields";
-import { InstructionsPanel } from "./InstructionsPanel";
 import { CODE_COMMENTS_LABELS, CODE_LINES_LABELS, THEME_LABELS } from "./labels";
 import { MenuPreview } from "./MenuPreview";
 import { BadgeSizeField, RowSpacingField } from "./MenuSliderFields";
 import { ShareButton } from "./ShareButton";
-import { UpdateHistoryPanel } from "./UpdateHistoryPanel";
+import { type Viewer, VIEWER_TITLES } from "./viewers";
 import {
     type CSSProperties,
     type KeyboardEvent,
@@ -117,15 +115,14 @@ const SCOPE_LABELS: Record<FontScopeId, { tab: string; heading: string; hint: st
     },
 };
 
-/** The tabs of the Options window: one for each part of the app with its own fonts, then the project's instructions, the update history and, for the owner, Azure usage. */
-export type OptionsTab = FontScopeId | "instructions" | "history" | "usage";
+/** The tabs of the Options window: one for each part of the app with its own fonts, and, for the owner, Azure usage. */
+export type OptionsTab = FontScopeId | "usage";
 
-const OPTIONS_TABS: readonly OptionsTab[] = [...FONT_SCOPE_IDS, "instructions", "history"];
+const OPTIONS_TABS: readonly OptionsTab[] = FONT_SCOPE_IDS;
 
 function tabLabel(tab: OptionsTab): string {
     if (tab === "usage") return "Usage";
-    if (tab === "history") return "Update history";
-    return tab === "instructions" ? "Instructions" : SCOPE_LABELS[tab].tab;
+    return SCOPE_LABELS[tab].tab;
 }
 
 const FIELD_NAMES: Record<FontField, string> = { font: "font", scale: "font size", weight: "weight" };
@@ -143,9 +140,10 @@ function ownFields(own: FontOverrides): FontField[] {
 interface FontSettingsPanelProps {
     active: OptionsTab;
     onActiveChange: (tab: OptionsTab) => void;
+    onOpenViewer: (viewer: Viewer) => void;
 }
 
-export function FontSettingsPanel({ active, onActiveChange }: FontSettingsPanelProps) {
+export function FontSettingsPanel({ active, onActiveChange, onOpenViewer }: FontSettingsPanelProps) {
     const tabRefs = useRef<Partial<Record<OptionsTab, HTMLButtonElement | null>>>({});
     const id = useId();
     const showUsage = useShowUsage();
@@ -208,7 +206,7 @@ export function FontSettingsPanel({ active, onActiveChange }: FontSettingsPanelP
                             hidden={active !== tab}
                             className="font-group"
                         >
-                            {active === tab && <TabContent tab={tab} />}
+                            {active === tab && <TabContent tab={tab} onOpenViewer={onOpenViewer} />}
                         </div>
                     </Tag>
                 ))}
@@ -219,14 +217,10 @@ export function FontSettingsPanel({ active, onActiveChange }: FontSettingsPanelP
     );
 }
 
-function TabContent({ tab }: { tab: OptionsTab }) {
+function TabContent({ tab, onOpenViewer }: { tab: OptionsTab; onOpenViewer: (viewer: Viewer) => void }) {
     switch (tab) {
         case "app":
-            return <AppFields />;
-        case "instructions":
-            return <InstructionsPanel />;
-        case "history":
-            return <UpdateHistoryPanel />;
+            return <AppFields onOpenViewer={onOpenViewer} />;
         case "usage":
             return <UsagePanel />;
         default:
@@ -251,7 +245,7 @@ function ScopeNote() {
     );
 }
 
-function AppFields() {
+function AppFields({ onOpenViewer }: { onOpenViewer: (viewer: Viewer) => void }) {
     const dispatch = useAppDispatch();
     const layers = useAppSelector((state) => state.fontSettings.current);
 
@@ -292,9 +286,23 @@ function AppFields() {
                 <ShowFields />
                 {canSpeak && <SpeechRateField />}
                 {canSpeak && <SpeechVoiceField />}
+                <Tag name="ViewerButtons">
+                    <div className="field viewer-buttons">
+                        {(Object.keys(VIEWER_TITLES) as Viewer[]).map((viewer) => (
+                            <button
+                                key={viewer}
+                                type="button"
+                                className="reset-button"
+                                aria-haspopup="dialog"
+                                onClick={() => onOpenViewer(viewer)}
+                            >
+                                {VIEWER_TITLES[viewer]}
+                            </button>
+                        ))}
+                    </div>
+                </Tag>
                 <ShareAppField />
                 <ThemeField />
-                <FreezeLogSection />
                 {/* Here, not under the panel as on the other tabs, so that the reset stays the very last thing. */}
                 <ScopeNote />
                 <SystemDefaultField />
