@@ -2,7 +2,8 @@ import "./options.css";
 import { Dialog } from "../../components/Dialog";
 import { Tag } from "../../components/Tag";
 import { SAMPLE_ID, stopIfSpeaking } from "../narration/speech";
-import { ApplyConfirmDialog } from "./ApplyConfirmDialog";
+import type { FontScopeId } from "../settings/fontSettingsSlice";
+import { ApplyConfirmDialog, SetDefaultConfirmDialog } from "./ApplyConfirmDialog";
 import { FontDefaultsButtons, FontSettingsPanel, type OptionsTab } from "./FontSettingsPanel";
 import { useEffect, useState } from "react";
 
@@ -16,6 +17,7 @@ interface OptionsDialogProps {
 export function OptionsDialog({ open, initialTab, onClose }: OptionsDialogProps) {
     const [active, setActive] = useState<OptionsTab>(initialTab);
     const [confirming, setConfirming] = useState(false);
+    const [defaulting, setDefaulting] = useState<FontScopeId | null>(null);
 
     // A voice sample doesn't outlast the window.
     useEffect(() => {
@@ -33,11 +35,19 @@ export function OptionsDialog({ open, initialTab, onClose }: OptionsDialogProps)
                     onClose={onClose}
                     floating
                     className="options"
-                    footer={<FontDefaultsButtons tab={active} onApply={() => setConfirming(true)} onClose={onClose} />}
+                    footer={
+                        <FontDefaultsButtons
+                            tab={active}
+                            onSetDefault={setDefaulting}
+                            onApply={() => setConfirming(true)}
+                            onClose={onClose}
+                        />
+                    }
                 >
                     <FontSettingsPanel active={active} onActiveChange={setActive} />
                 </Dialog>
                 <ApplyConfirmDialog open={open && confirming} onClose={() => setConfirming(false)} />
+                <SetDefaultConfirmDialog tab={open ? defaulting : null} onClose={() => setDefaulting(null)} />
             </>
         </Tag>
     );

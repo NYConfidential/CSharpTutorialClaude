@@ -30,7 +30,7 @@ const BASE_WIDTH = 80;
 /** The widths Options > Code offers; keep in step with CODE_WIDTH_MIN, _MAX and _STEP in fontSettingsSlice.ts. */
 const MIN_WIDTH = 20;
 const MAX_WIDTH = 140;
-const WIDTH_STEP = 10;
+const WIDTH_STEP = 5;
 
 const OTHER_WIDTHS = Array.from(
     { length: (MAX_WIDTH - MIN_WIDTH) / WIDTH_STEP + 1 },

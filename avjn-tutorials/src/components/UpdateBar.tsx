@@ -4,16 +4,18 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 
 /**
  * The bar at the top that says a newer version is deployed, with a button that loads it and opens the update history. Its height is kept in
- * --update-bar-height, so that other sticky headings stop below it.
+ * --update-bar-height, so that other sticky headings and every window stop below it. A modal window covers the page and
+ * makes it untouchable, so each one shows its own copy of the bar.
  */
-export function UpdateBar() {
+export function UpdateBar({ inDialog = false }: { inDialog?: boolean }) {
     const pending = useSyncExternalStore(subscribeToUpdate, updatePending);
     const ref = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
         const bar = ref.current;
 
-        if (!bar) {
+        // A window's copy only shows the bar; the page's one measures it.
+        if (!bar || inDialog) {
             return;
         }
 
@@ -25,7 +27,7 @@ export function UpdateBar() {
             observer.disconnect();
             root.style.removeProperty("--update-bar-height");
         };
-    }, [pending]);
+    }, [pending, inDialog]);
 
     if (!pending) {
         return null;

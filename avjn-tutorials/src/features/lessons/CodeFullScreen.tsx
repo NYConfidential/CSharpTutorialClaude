@@ -1,5 +1,6 @@
 import { useAppSelector } from "../../app/hooks";
 import { Tag } from "../../components/Tag";
+import { UpdateBar } from "../../components/UpdateBar";
 import { DiscussWithClaude } from "../discuss/DiscussWithClaude";
 import { type BuiltPrompt, CODE_MODES, type CodeDiscussMode, SUBSECTION_MODES } from "../discuss/prompts";
 import { type CodeLines } from "../settings/fontSettingsSlice";
@@ -69,6 +70,7 @@ export function CodeFullScreen({ label, title, discuss, kind = "example", opener
                     }
                 }}
             >
+                <UpdateBar inDialog />
                 <div className="code-fullscreen-header">
                     <span className="code-label">{label}</span>
                     {title && <span className="code-title">{title}</span>}

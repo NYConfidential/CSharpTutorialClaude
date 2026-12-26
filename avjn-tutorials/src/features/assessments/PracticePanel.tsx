@@ -1,5 +1,6 @@
 import { BackBadge } from "../../components/BackBadge";
 import { Tag } from "../../components/Tag";
+import { UpdateBar } from "../../components/UpdateBar";
 import { type ReactNode, useEffect, useId, useRef } from "react";
 
 interface Props {
@@ -55,6 +56,7 @@ export function PracticePanel({ open, title, onClose, children, backTo, fromTop 
                     }
                 }}
             >
+                <UpdateBar inDialog />
                 <div className="practice-panel-inner">
                     <Tag name="Header">
                         <header className="practice-panel-header">

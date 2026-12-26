@@ -22,11 +22,11 @@ import { describe, expect, it } from "vitest";
 const run = (...actions: UnknownAction[]): FontSettingsState => actions.reduce(fontSettingsReducer, initialFontSettings);
 
 describe("Set as default", () => {
-    it("sizes the lesson text in steps of 5 and the rest in steps of 10", () => {
-        const state = run(scaleChanged({ scope: "content", value: 85 }), scaleChanged({ scope: "menu", value: 85 }));
+    it("moves font sizes in steps of 5", () => {
+        const state = run(scaleChanged({ scope: "content", value: 85 }), scaleChanged({ scope: "menu", value: 87 }));
 
         expect(state.current.content.scale).toBe(85);
-        expect(state.current.menu.scale).toBe(90);
+        expect(state.current.menu.scale).toBe(85);
     });
 
     it("shows the menu's row spacing as 100% once saved", () => {

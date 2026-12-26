@@ -2,7 +2,7 @@ import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import { Dialog } from "../../components/Dialog";
 import { Tag } from "../../components/Tag";
 import { getVoiceList } from "../narration/speech";
-import { changesApplied } from "../settings/fontSettingsSlice";
+import { baseSaved, changesApplied, type FontScopeId } from "../settings/fontSettingsSlice";
 import { settingChanges } from "./changes";
 
 interface ApplyConfirmDialogProps {
@@ -58,6 +58,52 @@ export function ApplyConfirmDialog({ open, onClose }: ApplyConfirmDialogProps) {
                         </li>
                     ))}
                 </ul>
+            </Dialog>
+        </Tag>
+    );
+}
+
+const TAB_NAMES: Record<FontScopeId, string> = { app: "Application", menu: "Menu", code: "Code", content: "Contents" };
+
+/** Asks before "Set as default" saves the tab's settings as the starting point. */
+export function SetDefaultConfirmDialog({ tab, onClose }: { tab: FontScopeId | null; onClose: () => void }) {
+    const dispatch = useAppDispatch();
+    const name = tab ? TAB_NAMES[tab] : "";
+
+    return (
+        <Tag name="SetDefaultConfirmDialog">
+            <Dialog
+                open={tab !== null}
+                title="Set as default?"
+                className="confirm"
+                onClose={onClose}
+                footer={
+                    <>
+                        <button
+                            type="button"
+                            className="reset-button primary footer-push"
+                            onClick={() => {
+                                if (tab) {
+                                    dispatch(baseSaved(tab));
+                                }
+                                onClose();
+                            }}
+                        >
+                            OK
+                        </button>
+                        <button type="button" className="reset-button" onClick={onClose}>
+                            Cancel
+                        </button>
+                    </>
+                }
+            >
+                <p>
+                    The {name} tab&rsquo;s settings become your starting point, shown as 100%. This is saved right away and
+                    replaces the earlier default.
+                </p>
+                {tab === "app" && (
+                    <p>Menu, Code and Contents follow Application again: their own font, font size and weight are dropped.</p>
+                )}
             </Dialog>
         </Tag>
     );

@@ -1,4 +1,5 @@
 import { Tag } from "./Tag";
+import { UpdateBar } from "./UpdateBar";
 import { type PointerEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 interface DialogProps {
@@ -134,6 +135,7 @@ export function Dialog({ open, title, onClose, children, footer, floating = fals
                     }
                 }}
             >
+                {open && !modeless && <UpdateBar inDialog />}
                 <div className="dialog-inner">
                     <Tag name="Header">
                         <header

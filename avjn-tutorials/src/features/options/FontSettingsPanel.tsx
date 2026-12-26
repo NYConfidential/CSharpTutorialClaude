@@ -25,7 +25,6 @@ import {
 import { findFont, resolveWeight, strongWeight, WEIGHT_NAMES, WEIGHT_STEPS } from "../settings/fonts";
 import {
     baseRestored,
-    baseSaved,
     CODE_COMMENTS,
     CODE_FALLBACK_FONT,
     CODE_LINES,
@@ -52,13 +51,13 @@ import {
     FONT_GROUP_IDS,
     FONT_SCALE_MAX,
     FONT_SCALE_MIN,
+    FONT_SCALE_STEP,
     FONT_SCOPE_IDS,
     fontChanged,
     type FontField,
     type FontGroupId,
     type FontGroupSettings,
     type FontOverrides,
-    fontScaleStep,
     type FontScopeId,
     fontsFor,
     resolveGroup,
@@ -883,13 +882,20 @@ function ScopeHeading({ scope }: { scope: FontScopeId }) {
     );
 }
 
+interface FontDefaultsButtonsProps {
+    tab: OptionsTab;
+    onSetDefault: (tab: FontScopeId) => void;
+    onApply: () => void;
+    onClose: () => void;
+}
+
 /**
  * The bottom row of the Options window: Set as default on the settings tabs, then Apply and Close. Set as default saves
  * what the tab shows as the user's own default, so its sliders read 100%. Apply keeps the settings on screen, for this
  * visit and every later one, and Close closes the window, the same as the × button. The Application tab also has Reset
  * to defaults, which takes every tab back to the saved defaults; like any change it waits for Apply.
  */
-export function FontDefaultsButtons({ tab, onApply, onClose }: { tab: OptionsTab; onApply: () => void; onClose: () => void }) {
+export function FontDefaultsButtons({ tab, onSetDefault, onApply, onClose }: FontDefaultsButtonsProps) {
     const dispatch = useAppDispatch();
     const { current, applied } = useAppSelector((state) => state.fontSettings);
     const pending = !sameLayers(current, applied);
@@ -919,7 +925,7 @@ export function FontDefaultsButtons({ tab, onApply, onClose }: { tab: OptionsTab
                                 ? "Saves these as the default for the whole app; the other tabs follow them"
                                 : "Saves this tab’s settings as your default, shown as 100%"
                         }
-                        onClick={() => dispatch(baseSaved(scope))}
+                        onClick={() => onSetDefault(scope)}
                     >
                         Set as default
                     </button>
@@ -959,7 +965,6 @@ interface FontSizeFieldProps {
 function FontSizeField({ scope, values, source, sample, onScale }: FontSizeFieldProps) {
     const labels = SCOPE_LABELS[scope];
     const label = scope === "content" ? "Content font size" : "Font size";
-    const step = fontScaleStep(scope);
     const id = useId();
 
     return (
@@ -975,7 +980,7 @@ function FontSizeField({ scope, values, source, sample, onScale }: FontSizeField
                         type="button"
                         aria-label={`Smaller ${labels.tab.toLowerCase()} text`}
                         disabled={values.scale <= FONT_SCALE_MIN}
-                        onClick={() => onScale(values.scale - step)}
+                        onClick={() => onScale(values.scale - FONT_SCALE_STEP)}
                     >
                         A−
                     </button>
@@ -984,7 +989,7 @@ function FontSizeField({ scope, values, source, sample, onScale }: FontSizeField
                         type="range"
                         min={FONT_SCALE_MIN}
                         max={FONT_SCALE_MAX}
-                        step={step}
+                        step={FONT_SCALE_STEP}
                         value={values.scale}
                         aria-valuetext={`${values.scale}%`}
                         onChange={(e) => onScale(Number(e.target.value))}
@@ -993,7 +998,7 @@ function FontSizeField({ scope, values, source, sample, onScale }: FontSizeField
                         type="button"
                         aria-label={`Larger ${labels.tab.toLowerCase()} text`}
                         disabled={values.scale >= FONT_SCALE_MAX}
-                        onClick={() => onScale(values.scale + step)}
+                        onClick={() => onScale(values.scale + FONT_SCALE_STEP)}
                     >
                         A+
                     </button>
