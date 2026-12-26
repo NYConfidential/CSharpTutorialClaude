@@ -6,7 +6,7 @@ The rest of this guide describes the C# tutorial. The Claude tutorial follows it
 
 Every topic of every module, in all three tutorials, has its own quiz and interview questions (see "Per-topic quizzes and interview questions").
 
-The working rules are in the repository's `docs/rules.json` (every project) and in `tutorial-rules.json` here (tutorials only). Options > Instructions shows both.
+The working rules are in the repository's `docs/rules.json` (every project) and in `tutorial-rules.json` here (tutorials only). Options > Application > Instructions shows both.
 
 ## Basic subsections
 

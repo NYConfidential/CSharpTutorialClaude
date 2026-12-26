@@ -1,5 +1,6 @@
 import { Tag } from "../../components/Tag";
 import { LevelLabel } from "../curriculum/LevelLabel";
+import { useEffect, useRef } from "react";
 
 interface Row {
     id: string;
@@ -63,11 +64,32 @@ function SampleRow({ row }: { row: Row }) {
     );
 }
 
-/** A small copy of the contents menu, with its font, weight, badges, lines and row spacing. It is only to look at. */
+/**
+ * A small copy of the contents menu, with its font, weight, badges, lines and row spacing. It is only to look at. It
+ * stays under the Options tabs while the settings below it scroll, so each change shows as it is made.
+ */
 export function MenuPreview() {
+    const box = useRef<HTMLDivElement>(null);
+
+    // The tabs take one row or two, so where the sample sticks is measured.
+    useEffect(() => {
+        const sample = box.current!;
+        const tabs = sample.closest(".font-settings")?.querySelector<HTMLElement>(".font-tabs");
+        if (!tabs || typeof ResizeObserver === "undefined") {
+            return;
+        }
+
+        const observer = new ResizeObserver(() => {
+            sample.style.top = `${tabs.offsetHeight}px`;
+        });
+
+        observer.observe(tabs);
+        return () => observer.disconnect();
+    }, []);
+
     return (
         <Tag name="MenuPreview">
-            <div className="font-preview menu-preview" role="img" aria-label="Menu preview">
+            <div ref={box} className="font-preview menu-preview" role="group" aria-label="Menu preview" tabIndex={0}>
                 <div className="curriculum-tree" inert>
                     <ul>
                         <SampleRow row={SAMPLE} />

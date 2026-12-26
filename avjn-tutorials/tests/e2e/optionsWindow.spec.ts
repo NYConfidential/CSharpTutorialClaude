@@ -11,26 +11,53 @@ test("Options fills a narrow screen and keeps its tabs in view", async ({ page }
 
     const tabs = dialog.getByRole("tab");
     const rows = new Set(await tabs.evaluateAll((all) => all.map((tab) => Math.round(tab.getBoundingClientRect().top))));
-    expect(rows.size).toBeLessThanOrEqual(2);
+    expect(rows.size).toBe(1);
 
     const before = await tabs.first().boundingBox();
     await dialog.locator(".dialog-body").evaluate((body) => body.scrollTo({ top: 600 }));
     expect(await tabs.first().boundingBox()).toEqual(before);
 });
 
-test("Row spacing sits above the Menu example, which follows it", async ({ page }) => {
+test("The Menu example stays pinned above the sliders and follows them", async ({ page }) => {
     await page.goto("/");
     await page.getByRole("button", { name: "Options" }).first().click();
     const dialog = page.getByRole("dialog", { name: "Options" });
     await dialog.getByRole("tab", { name: "Menu" }).click();
 
     const slider = dialog.getByLabel("Row spacing");
-    const preview = dialog.getByRole("img", { name: "Menu preview" });
-    expect((await slider.boundingBox())!.y).toBeLessThan((await preview.boundingBox())!.y);
+    const preview = dialog.getByRole("group", { name: "Menu preview" });
+    expect((await preview.boundingBox())!.y).toBeLessThan((await slider.boundingBox())!.y);
 
-    const before = (await preview.boundingBox())!.height;
+    const badge = preview.locator(".level-label").first();
+    const size = (await badge.boundingBox())!.height;
+    for (let i = 0; i < 6; i++) {
+        await dialog.getByRole("button", { name: "Smaller menu badges" }).click();
+    }
+    expect((await badge.boundingBox())!.height).toBeLessThan(size);
+
+    const rows = () => preview.evaluate((box) => box.scrollHeight);
+    const before = await rows();
     for (let i = 0; i < 5; i++) {
         await dialog.getByRole("button", { name: "More space between menu rows" }).click();
     }
-    expect((await preview.boundingBox())!.height).toBeGreaterThan(before);
+    expect(await rows()).toBeGreaterThan(before);
+
+    // Scrolled down to the sliders, the example is still just under the tabs.
+    await dialog.locator(".dialog-body").evaluate((body) => body.scrollTo({ top: 250 }));
+    const tabs = (await dialog.getByRole("tablist").boundingBox())!;
+    expect(Math.abs((await preview.boundingBox())!.y - (tabs.y + tabs.height))).toBeLessThan(2);
 });
+
+for (const name of ["Instructions", "Update history"]) {
+    test(`${name} opens in its own window and leaves Options open`, async ({ page }) => {
+        await page.goto("/");
+        await page.getByRole("button", { name: "Options" }).first().click();
+        const dialog = page.getByRole("dialog", { name: "Options" });
+        await dialog.getByRole("button", { name }).click();
+
+        const viewer = page.getByRole("dialog", { name });
+        await viewer.locator(".dialog-footer").getByRole("button", { name: "Close" }).click();
+        await expect(viewer).toBeHidden();
+        await expect(dialog).toBeVisible();
+    });
+}

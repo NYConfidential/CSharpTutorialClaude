@@ -1,4 +1,4 @@
-// Writes public/history.json, the list behind the Options window's "Update history" tab, from the git log.
+// Writes public/history.json, the list behind the Options window's "Update history" window, from the git log.
 //
 // Every commit that changes what a reader sees becomes an entry, newest first. Its plain-language title and detail come
 // from scripts/update-history.json, else from "History-Title:" and "History-Detail:" lines in the commit message, else
@@ -39,7 +39,7 @@ function tutorialsOf(file) {
     const content = file.match(new RegExp(`^${APP}/public/content/(csharp|react|claude)/`));
     if (content) return [content[1]];
 
-    // The last two are the files the Instructions tab shows.
+    // The last two are the files the Instructions window shows.
     const shared = [
         `${APP}/src/`,
         `${APP}/public/`,

@@ -1,8 +1,10 @@
 import {
+    badgeSizeChanged,
     baseRestored,
     baseSaved,
     changesApplied,
     contentWidthChanged,
+    effectiveBadgeSize,
     effectiveRowSpacing,
     effectiveScale,
     effectiveWidth,
@@ -34,6 +36,13 @@ describe("Set as default", () => {
 
         expect(state.current.rowSpacing).toBe(100);
         expect(effectiveRowSpacing(state.defaults)).toBe(150);
+    });
+
+    it("shows the menu's badge size as 100% once saved", () => {
+        const state = run(badgeSizeChanged(70), baseSaved("menu"));
+
+        expect(state.current.badgeSize).toBe(100);
+        expect(effectiveBadgeSize(state.defaults)).toBe(70);
     });
 
     it("keeps the header weight, which starts at bold", () => {

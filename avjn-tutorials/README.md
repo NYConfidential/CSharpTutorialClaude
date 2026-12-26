@@ -93,7 +93,7 @@ frozen time; measure those with Lighthouse's mobile run.
 
 ## Update history
 
-The Options window's "Update history" tab is built from the git log: every commit that changes what a reader sees gets
+The Options window's "Update history" window is built from the git log: every commit that changes what a reader sees gets
 an entry, on each deploy. Give a commit a plain-language entry with these lines at the end of its message:
 
 ```

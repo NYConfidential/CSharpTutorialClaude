@@ -24,7 +24,7 @@ test("the update bar stays above the Options window", async ({ page }) => {
     await page.getByRole("button", { name: "Options" }).first().click();
     await expect(page.getByRole("dialog", { name: "Options" })).toBeVisible();
     await deploy(page);
-    await expectBarAbove(page, "dialog.options");
+    await expectBarAbove(page, "dialog.options[open]");
 });
 
 test("the update bar stays above the Quiz window", async ({ page }) => {
@@ -52,4 +52,15 @@ test("Set as default asks first", async ({ page }) => {
     await options.getByRole("button", { name: "Set as default" }).click();
     await question.getByRole("button", { name: "OK" }).click();
     await expect(size).toHaveValue("100");
+});
+
+test("Refresh opens the update history, which closes back to the page", async ({ page }) => {
+    await openPlace(page, "2.1.1");
+    await deploy(page);
+    await page.getByRole("button", { name: "Refresh" }).first().click();
+
+    const viewer = page.getByRole("dialog", { name: "Update history" });
+    await viewer.locator(".dialog-footer").getByRole("button", { name: "Close" }).click();
+    await expect(viewer).toBeHidden();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
 });

@@ -4,6 +4,7 @@ import { setSpeechRate, setSpeechVoice } from "../narration/speech";
 import { findFont, type FontOption, resolveWeight, strongWeight } from "./fonts";
 import {
     CONTENT_LEVELS,
+    effectiveBadgeSize,
     effectiveGroups,
     effectiveHeaderSize,
     effectiveRowSpacing,
@@ -84,6 +85,7 @@ export function useApplyFontSettings() {
         // --head-1 is the module headers' size, down to --head-5 for subsections; App.css picks one for each header.
         // Added above and below each row of the contents menu; each 10% is a pixel.
         style.setProperty("--row-space", `${(effectiveRowSpacing(layers) - 100) / 10}px`);
+        style.setProperty("--badge-scale", String(effectiveBadgeSize(layers) / 100));
         setWeight(style, "header", contentFont, layers.headerWeight);
         CONTENT_LEVELS.forEach((level, index) =>
             style.setProperty(`--head-${index + 1}`, String(effectiveHeaderSize(layers, level) / 100)),

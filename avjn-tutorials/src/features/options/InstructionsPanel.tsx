@@ -65,7 +65,6 @@ export function InstructionsPanel() {
     return (
         <Tag name="InstructionsPanel">
             <div className="instructions">
-                <h4 className="font-group-heading">Instructions</h4>
                 <div className="instructions-actions">
                     {(["text", "json"] as const).map((option) => (
                         <Tag key={option} name="ViewButton">
