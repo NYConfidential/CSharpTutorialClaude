@@ -43,6 +43,7 @@ import {
     differsFromBase,
     effectiveScale,
     effectiveWidth,
+    FACTORY_CODE_WIDTH,
     FACTORY_SPEECH_RATE,
     fieldCustomised,
     fieldInherited,
@@ -443,7 +444,7 @@ function ContentWidthField() {
 }
 
 /**
- * The width the C# examples are formatted for, from 20 to 140 characters. Only the Code tab has it, so it has no "Same
+ * The width the C# examples are formatted for, from 40 to 120 characters, shown as 50% to 150% of the factory 80. Only the Code tab has it, so it has no "Same
  * as Application" switch; Reset to defaults on the Application tab sets it back to 80.
  */
 function CodeWidthField() {
@@ -452,6 +453,7 @@ function CodeWidthField() {
     const baseWidth = useAppSelector((state) => state.fontSettings.current.base.codeWidth);
     const id = useId();
     const set = (value: number) => dispatch(codeWidthChanged(value));
+    const percent = Math.round((width * 100) / FACTORY_CODE_WIDTH);
 
     return (
         <Tag name="CodeWidthField">
@@ -476,7 +478,7 @@ function CodeWidthField() {
                         max={CODE_WIDTH_MAX}
                         step={CODE_WIDTH_STEP}
                         value={width}
-                        aria-valuetext={`${width} characters a line`}
+                        aria-valuetext={`${percent}%, ${width} characters a line`}
                         onChange={(e) => set(Number(e.target.value))}
                     />
                     <button
@@ -487,12 +489,12 @@ function CodeWidthField() {
                     >
                         <span aria-hidden="true">+</span>
                     </button>
-                    <output htmlFor={`${id}-code-width`}>{width} ch</output>
+                    <output htmlFor={`${id}-code-width`}>{percent}%</output>
                 </div>
                 <p className="field-note">
-                    Lays out the C# examples, as CSharpier would, for lines of at most this many characters: a smaller width
-                    breaks long statements over more lines, a larger one keeps more on each line. The code boxes always take the
-                    whole width of the lesson; Long lines above says what happens to a line that is still too long for its box.
+                    Lays out the C# examples, as CSharpier would, for lines of at most {width} characters: a smaller width breaks
+                    long statements over more lines, a larger one keeps more on each line. The code boxes always take the whole
+                    width of the lesson; Long lines above says what happens to a line that is still too long for its box.
                 </p>
             </div>
         </Tag>
@@ -743,7 +745,7 @@ function SpeechRateField() {
     const rate = useAppSelector((state) => state.fontSettings.current.speechRate);
     const id = useId();
     const set = (value: number) => dispatch(speechRateChanged(value));
-    const shown = `${rate.toFixed(2)}\u00d7`;
+    const shown = `${Math.round(rate * 100)}%`;
 
     return (
         <Tag name="SpeechRateField">

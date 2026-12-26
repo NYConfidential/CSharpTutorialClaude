@@ -7,6 +7,7 @@ import {
     effectiveScale,
     effectiveSpeechRate,
     effectiveWidth,
+    FACTORY_CODE_WIDTH,
     FONT_GROUP_IDS,
     type FontField,
     type FontGroupId,
@@ -63,13 +64,13 @@ export function settingChanges(before: FontLayers, after: FontLayers, voiceName:
     add("Font size follows system", (l) => onOff(l.followSystemSize));
     add("Show examples", (l) => onOff(l.showExamples));
     add("Show exercises", (l) => onOff(l.showExercises));
-    add("Narration speed", (l) => `${effectiveSpeechRate(l).toFixed(2)}\u00d7`);
+    add("Narration speed", (l) => `${Math.round(effectiveSpeechRate(l) * 100)}%`);
     add("Voice", (l) => voiceName(l.speechVoice));
     add("Theme", (l) => THEME_LABELS[l.theme]);
     FONT_GROUP_IDS.forEach(addFont);
     add("Menu row spacing", (l) => `${effectiveRowSpacing(l)}%`);
     add("Long lines", (l) => CODE_LINES_LABELS[l.codeLines].label);
-    add("Format code for", (l) => `${l.codeWidth} ch`);
+    add("Format code for", (l) => `${Math.round((l.codeWidth * 100) / FACTORY_CODE_WIDTH)}%`);
     add("Output comments", (l) => CODE_COMMENTS_LABELS[l.codeComments].label);
     add("Full screen button", (l) => onOff(l.codeFullScreen));
     add("Lesson width", (l) => `${effectiveWidth(l)}%`);
