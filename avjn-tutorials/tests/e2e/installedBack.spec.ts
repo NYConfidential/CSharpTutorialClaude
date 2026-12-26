@@ -1,4 +1,4 @@
-import { expect, openPlace, test } from "./fixtures";
+import { expect, openMenu, openPlace, test } from "./fixtures";
 import type { Page } from "@playwright/test";
 
 /** Makes the page believe it runs as the installed app. */
@@ -93,3 +93,41 @@ test("installed app: the Back badge after a cross-reference returns to the link'
     await page.locator(".ref-back").click();
     await expect(page).toHaveURL(/#\/7\.1\.1$/);
 });
+
+for (const installed of [false, true]) {
+    const where = installed ? "installed app" : "browser tab";
+
+    test(`${where}: Back goes from a topic to its lesson, then the module`, async ({ page }) => {
+        if (installed) {
+            await asInstalled(page);
+        }
+
+        await openPlace(page, "7");
+        await page.locator(".topic-open").first().click();
+        await page.locator(".topic-open").first().click();
+        await expect(page).toHaveURL(/#\/7\.1\.1$/);
+
+        expect(await back(page)).toContain("#/7.1 | L1");
+        await expect(page.locator(".app-main .topic-open").first()).toBeVisible();
+        expect(await back(page)).toContain("#/7 | M7");
+        await expect(page.locator(".app-main .topic-open").first()).toBeVisible();
+    });
+
+    test(`${where}: after a pick in the menu, pages retrace and then Back finds the menu`, async ({ page }) => {
+        if (installed) {
+            await asInstalled(page);
+        }
+
+        await openPlace(page, "7");
+        await openMenu(page);
+        await page.locator('[role=treeitem][data-id="2"] > .tree-row .tree-title').click();
+        await page.locator(".app-main .topic-open").first().click();
+        await page.locator(".app-main .topic-open").first().click();
+        await expect(page).toHaveURL(/#\/2\.1\.1$/);
+
+        expect(await back(page)).toContain("#/2.1 | L1");
+        expect(await back(page)).toContain("#/2 | M2");
+        // The pick from the menu: phones and tablets held upright show the menu again here.
+        expect(await back(page)).toContain("| true");
+    });
+}

@@ -4,7 +4,6 @@ import { Tag } from "../../components/Tag";
 import type { CurriculumLesson, CurriculumModule } from "../../types/curriculum";
 import { nodeSelected } from "../curriculum/curriculumSlice";
 import { LevelLabel } from "../curriculum/LevelLabel";
-import { leaveMenuStep } from "../navigation/history";
 import { RefText } from "../refs/RefText";
 
 // Loaded apart from the first screen's styles, which are at their limit.
@@ -22,7 +21,6 @@ function Cards({ items, onPick }: CardsProps) {
     const dispatch = useAppDispatch();
 
     function open(id: string) {
-        leaveMenuStep(id);
         dispatch(nodeSelected(id));
         onPick();
     }
