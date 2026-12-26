@@ -2,6 +2,12 @@ import { expect, type Page, test as base } from "@playwright/test";
 
 /** Every test also fails on an error thrown in the page. */
 export const test = base.extend<{ pageErrors: string[] }>({
+    // The page asks GitHub how the last deploy's tests went. Tests answer "no runs", or a real failure would add the
+    // bar to every page under test.
+    context: async ({ context }, provide) => {
+        await context.route("https://api.github.com/**", (route) => route.fulfill({ json: { workflow_runs: [] } }));
+        await provide(context);
+    },
     pageErrors: [
         async ({ page }, use) => {
             const errors: string[] = [];

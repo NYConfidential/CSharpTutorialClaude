@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 /** How long a connection must have lasted for a drop to be answered by reconnecting straight away. */
 const SETTLED_MS = 60 * 1000;
 
@@ -31,6 +33,18 @@ function takeRefreshed(): boolean {
 /** Whether this page was loaded by the update bar's Refresh button. */
 export const openedByRefresh = takeRefreshed();
 
+/** A further row for the update bar, such as the failed tests' one. */
+let notice: ReactNode = null;
+
+export function showNotice(row: ReactNode): void {
+    notice = row;
+    listeners.forEach((listener) => listener());
+}
+
+export function shownNotice(): ReactNode {
+    return notice;
+}
+
 /** For useSyncExternalStore: tells the listener when an update starts waiting. */
 export function subscribeToUpdate(listener: () => void): () => void {
     listeners.add(listener);
@@ -57,6 +71,14 @@ export async function newerVersionDeployed(): Promise<boolean> {
     }
 }
 
+function readMessage(data: string): { type?: string; passed?: boolean; run?: number } {
+    try {
+        return (JSON.parse(data) as object | null) ?? {};
+    } catch {
+        return {};
+    }
+}
+
 /**
  * Notes when the site has been deployed again since this page loaded, so that the update bar can offer a refresh. It
  * never reloads the page itself.
@@ -65,6 +87,7 @@ export async function newerVersionDeployed(): Promise<boolean> {
  * allows 20 at once; a hidden one closes it and looks for a new version when it's shown again. Nothing runs on a timer.
  */
 export function watchForUpdate(): void {
+    const tests = () => import("../features/testStatus/testStatus");
     let connecting = false;
     let socket: WebSocket | undefined;
 
@@ -82,12 +105,11 @@ export function watchForUpdate(): void {
         if (!pending && newer) {
             pending = true;
             listeners.forEach((listener) => listener());
-            disconnect();
         }
     };
 
     const connect = async () => {
-        if (pending || connecting || socket || document.hidden) return;
+        if (connecting || socket || document.hidden) return;
         connecting = true;
 
         try {
@@ -95,8 +117,8 @@ export function watchForUpdate(): void {
             if (!response.ok) return;
 
             const { url } = (await response.json()) as { url: string };
-            // The page may have been hidden, or the update found, while the address was on its way.
-            if (pending || document.hidden) return;
+            // The page may have been hidden while the address was on its way.
+            if (document.hidden) return;
 
             const opened = new WebSocket(url);
             let openedAt = 0;
@@ -106,8 +128,17 @@ export function watchForUpdate(): void {
                 // A deploy may have gone out while there was no connection.
                 void check();
             });
-            // The message only says to look: version.json decides.
-            opened.addEventListener("message", () => void check());
+            opened.addEventListener("message", (event: MessageEvent<string>) => {
+                const message = readMessage(event.data);
+
+                if (message.type === "tests" && message.run) {
+                    const { run, passed } = message;
+                    void tests().then((status) => status.noteTestRun(run, !passed));
+                } else {
+                    // A deploy's message only says to look: version.json decides.
+                    void check();
+                }
+            });
             opened.addEventListener("close", () => {
                 // Not for a connection this page closed itself.
                 if (socket !== opened) return;
@@ -131,10 +162,12 @@ export function watchForUpdate(): void {
 
         void check();
         void connect();
+        void tests().then((status) => status.checkTestRuns());
     };
 
     void check();
     void connect();
+    void tests().then((status) => status.checkTestRuns());
     window.addEventListener("focus", look);
     window.addEventListener("online", look);
     document.addEventListener("visibilitychange", look);
