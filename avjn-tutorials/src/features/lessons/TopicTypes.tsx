@@ -6,11 +6,12 @@ import { levelLabel } from "../curriculum/levelLabels";
 import { buildDeclarationPrompt } from "../discuss/prompts";
 import { usePromptContext } from "../discuss/usePromptContext";
 import { CodePanel } from "./CodePanel";
-import { scrollToPart, scrollToType, stickyLine } from "./stickyType";
+import { scrollPage, scrollToPart, scrollToType, stickyLine, stuckHeight } from "./stickyType";
 import { comeBack, forgetVisit, onTypeVisit, topicTypes, typeAnchorId, typeLabel, type TypeVisit } from "./topicTypes";
 import { TypeDescription } from "./TypeDescription";
 import { useHeaderHeight } from "./useHeaderHeight";
 import { useEffect, useMemo, useState } from "react";
+import { flushSync } from "react-dom";
 
 function without(set: ReadonlySet<string>, id: string): ReadonlySet<string> {
     return new Set([...set].filter((other) => other !== id));
@@ -19,7 +20,7 @@ function without(set: ReadonlySet<string>, id: string): ReadonlySet<string> {
 /**
  * The types a topic is about to use, listed at the top of its page. The area and each type in it start closed, and a
  * type's link in a subsection opens both. An open type shows its Description and its definition; the Description's own
- * bar stays under the type's header and closes or opens it.
+ * bar stays under the type's header and closes or opens it, and it closes by itself once scrolled past.
  */
 export function TopicTypes({ topic }: { topic: ContentNode }) {
     const promptContext = usePromptContext(topic.id);
@@ -53,6 +54,29 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
 
     // A type's header and its Description's bar stick one under the other while the type is read.
     useEffect(() => {
+        /** Closes a Description whose text has all gone up under its bar, without moving what is being read. */
+        function closeWhenPassed(type: HTMLElement, line: number) {
+            const text = type.querySelector<HTMLElement>(".type-description-text");
+            const code = type.querySelector("pre.code-island");
+
+            if (!text || !code || text.hidden || type.hasAttribute("data-reopening")) {
+                return;
+            }
+
+            if (text.getBoundingClientRect().bottom > line + stuckHeight(type)) {
+                return;
+            }
+
+            const before = code.getBoundingClientRect().top;
+            flushSync(() => setClosedAbouts((closed) => new Set(closed).add(type.id)));
+            // Most browsers hold the place themselves; this covers one that does not.
+            const moved = code.getBoundingClientRect().top - before;
+
+            if (Math.abs(moved) > 1) {
+                scrollPage(type, moved);
+            }
+        }
+
         function place() {
             for (const type of sectionRef.current?.querySelectorAll<HTMLElement>(".topic-type") ?? []) {
                 const caption = type.querySelector("figcaption");
@@ -61,6 +85,10 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
                 const line = stickyLine(type);
                 const stuck = areaOpen && openTypes.has(type.id) && box.top < line - 1 && box.bottom > line;
                 type.toggleAttribute("data-stuck", stuck);
+
+                if (areaOpen && openTypes.has(type.id)) {
+                    closeWhenPassed(type, line);
+                }
             }
         }
 
@@ -86,11 +114,21 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
     function tapDescription(anchorId: string) {
         const type = document.getElementById(anchorId);
         const hiding = !closedAbouts.has(anchorId);
+        const scrolledInto = type?.hasAttribute("data-stuck");
+
+        // Shown again from down in the code, its text is still above the screen until the scroll below.
+        if (!hiding && scrolledInto) {
+            type?.setAttribute("data-reopening", "");
+        }
+
         setClosedAbouts(hiding ? new Set(closedAbouts).add(anchorId) : without(closedAbouts, anchorId));
 
-        if (type && (hiding || type.hasAttribute("data-stuck"))) {
+        if (type && (hiding || scrolledInto)) {
             const part = hiding ? "pre.code-island" : ".type-description-text";
-            window.requestAnimationFrame(() => scrollToPart(type, part));
+            window.requestAnimationFrame(() => {
+                scrollToPart(type, part);
+                type.removeAttribute("data-reopening");
+            });
         }
     }
 

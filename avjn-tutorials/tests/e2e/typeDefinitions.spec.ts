@@ -56,25 +56,35 @@ test("the Description bar stays under the type's header and hides or shows the d
     await expect(text).toBeVisible();
     await expect(page.locator(".topic-type-bar-row")).toHaveCount(0);
 
-    // Far down in the code the bar is still there.
-    await page.mouse.move(page.viewportSize()!.width - 60, page.viewportSize()!.height / 2);
+    // A tap while the text shows hides it, and the next one brings it back.
+    await bar.click();
+    await expect(text).toBeHidden();
+    await bar.click();
+    await expect(text).toBeVisible();
+
+    // Scrolled past, the description closes by itself and the code moves only as far as it was scrolled.
+    const code = type.locator("pre.code-island").first();
+    const codeTop = () => code.evaluate((element) => element.getBoundingClientRect().top);
+    const before = await codeTop();
     await type.evaluate((element) => {
         const main = element.closest("main")!;
         const scroller = getComputedStyle(main).overflowY === "visible" ? window : main;
         scroller.scrollBy({ top: 1500 });
     });
+    await expect(bar).toHaveAttribute("aria-expanded", "false");
+    await expect(text).toBeHidden();
+    await page.waitForTimeout(300);
+    const hidden = before - (await codeTop());
+    expect(Math.abs(hidden - 1500)).toBeLessThan(3);
     await expect.poll(below).toBeLessThan(8);
     await expect(bar).toBeInViewport();
 
+    // The next tap opens it again and brings its start under the bar, where it stays open.
     await bar.click();
-    await expect(text).toBeHidden();
-    await expect(bar).toBeInViewport();
-    await expect.poll(below).toBeLessThan(12);
-    await expect(type.locator("pre.code-island").first()).toBeInViewport();
-
-    await bar.click();
-    await expect(text).toBeVisible();
-    await expect(bar).toBeInViewport();
+    await expect(text).toBeInViewport();
+    await page.waitForTimeout(300);
+    await expect(bar).toHaveAttribute("aria-expanded", "true");
+    await expect.poll(below).toBeLessThan(8);
 });
 
 test("a tapped type opens at the top, closes there, and closes the one before it", async ({ page }) => {
