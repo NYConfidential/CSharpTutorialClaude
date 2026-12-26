@@ -6,7 +6,7 @@ import { levelLabel } from "../curriculum/levelLabels";
 import { buildDeclarationPrompt } from "../discuss/prompts";
 import { usePromptContext } from "../discuss/usePromptContext";
 import { CodePanel } from "./CodePanel";
-import { scrollPage, scrollToPart, scrollToType, stickyLine, stuckHeight } from "./stickyType";
+import { headerStuck, scrollPage, scrollToPart, scrollToType, stickyLine, stuckHeight } from "./stickyType";
 import { comeBack, forgetVisit, onTypeVisit, topicTypes, typeAnchorId, typeLabel, type TypeVisit } from "./topicTypes";
 import { TypeDescription } from "./TypeDescription";
 import { useHeaderHeight } from "./useHeaderHeight";
@@ -81,9 +81,8 @@ export function TopicTypes({ topic }: { topic: ContentNode }) {
             for (const type of sectionRef.current?.querySelectorAll<HTMLElement>(".topic-type") ?? []) {
                 const caption = type.querySelector("figcaption");
                 type.style.setProperty("--caption-height", `${caption?.offsetHeight ?? 0}px`);
-                const box = type.getBoundingClientRect();
                 const line = stickyLine(type);
-                const stuck = areaOpen && openTypes.has(type.id) && box.top < line - 1 && box.bottom > line;
+                const stuck = areaOpen && openTypes.has(type.id) && headerStuck(type, line);
                 type.toggleAttribute("data-stuck", stuck);
 
                 if (areaOpen && openTypes.has(type.id)) {

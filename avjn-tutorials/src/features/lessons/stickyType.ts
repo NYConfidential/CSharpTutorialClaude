@@ -28,18 +28,30 @@ export function scrollPage(type: Element, top: number) {
     }
 }
 
-/** How much of the screen a type's header and its Description's bar take once both are stuck. */
+/** The space a stuck type keeps under the area's header, in the page's pixels: the space between the cards. */
+function cardGap(type: Element): number {
+    return parseFloat(getComputedStyle(type).marginTop) || 0;
+}
+
+/** Whether a type's card starts high enough for its header to be stuck. */
+export function headerStuck(type: Element, line: number): boolean {
+    const box = type.getBoundingClientRect();
+    return box.top < line + cardGap(type) * uiZoom() - 1 && box.bottom > line;
+}
+
+/** How much of the screen a type's header and its Description's bar take once both are stuck, with the gaps above. */
 export function stuckHeight(type: Element): number {
     const parts = type.querySelectorAll<HTMLElement>("figcaption, .type-description > .disclosure");
     const bar = type.querySelector(".type-description > .disclosure");
     // The Description's bar stands a small gap below the header: its top margin.
     const gap = bar ? parseFloat(getComputedStyle(bar).marginTop) : 0;
-    return [...parts].reduce((height, part) => height + part.offsetHeight, gap) * uiZoom();
+    return [...parts].reduce((height, part) => height + part.offsetHeight, gap + cardGap(type)) * uiZoom();
 }
 
-/** Brings a type to the top: an open one far enough that its header is stuck, a closed one just under the area's. */
+/** Brings a type to the top, a gap under the area's header: an open one just far enough that its header is stuck. */
 export function scrollToType(type: Element, open: boolean) {
-    scrollPage(type, type.getBoundingClientRect().top - stickyLine(type) + (open ? 2 : 0));
+    const line = stickyLine(type) + cardGap(type) * uiZoom();
+    scrollPage(type, type.getBoundingClientRect().top - line + (open ? 2 : 0));
 }
 
 /** Scrolls a part of an open type to just under its stuck header and Description bar. */
