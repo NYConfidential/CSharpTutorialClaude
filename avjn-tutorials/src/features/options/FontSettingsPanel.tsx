@@ -79,6 +79,7 @@ import { systemScale } from "../settings/systemSize";
 import { THEMES } from "../settings/theme";
 import { useShowUsage } from "../usage/owner";
 import { UsagePanel } from "../usage/UsagePanel";
+import { Description } from "./Description";
 import { HeaderSizeFields } from "./HeaderSizeFields";
 import { CODE_COMMENTS_LABELS, CODE_LINES_LABELS, THEME_LABELS } from "./labels";
 import { MenuPreview } from "./MenuPreview";
@@ -235,12 +236,19 @@ function ScopeNote() {
 
     return (
         <Tag name="ScopeNote">
-            <p className={`font-defaults-note${pending ? " pending" : ""}`} role="status">
-                {pending ? "You have changes that aren\u2019t applied yet. " : ""}
-                Every change shows right away. Apply keeps it, also the next time you open the app. Set as default makes this
-                tab&rsquo;s settings your own starting point, shown as 100%; on the Application tab it also makes the other tabs
-                follow Application again. Reset to defaults, there too, takes every tab back to your starting point.
-            </p>
+            <div className="scope-note">
+                <p className={`font-defaults-note${pending ? " pending" : ""}`} role="status">
+                    {pending ? "You have changes that aren\u2019t applied yet." : ""}
+                </p>
+                <Description name="About Apply and defaults">
+                    <p className="field-note">
+                        Every change shows right away. Apply keeps it, also the next time you open the app. Set as default makes
+                        this tab&rsquo;s settings your own starting point, shown as 100%; on the Application tab it also makes the
+                        other tabs follow Application again. Reset to defaults, there too, takes every tab back to your starting
+                        point.
+                    </p>
+                </Description>
+            </div>
         </Tag>
     );
 }
@@ -261,27 +269,28 @@ function AppFields({ onOpenViewer }: { onOpenViewer: (viewer: Viewer) => void })
                     onWeight={(value) => dispatch(weightChanged({ scope: "app", value }))}
                 />
                 <div className="app-followers" role="group" aria-label="Which parts follow these settings">
-                    <h5>How the other tabs use these settings</h5>
-                    <ul>
-                        {FONT_GROUP_IDS.map((group) => {
-                            const own = ownFields(layers[group]);
-                            return (
-                                <li key={group}>
-                                    <span className="app-follower-name">{SCOPE_LABELS[group].tab}</span>{" "}
-                                    {own.length === 0 ? (
-                                        <span className="field-source">follows all settings</span>
-                                    ) : own.length === FONT_FIELDS.length ? (
-                                        <span className="field-source custom">own font, font size and weight</span>
-                                    ) : (
-                                        <span className="field-source custom">
-                                            follows {listFields(FONT_FIELDS.filter((field) => !own.includes(field)))}, own{" "}
-                                            {listFields(own)}
-                                        </span>
-                                    )}
-                                </li>
-                            );
-                        })}
-                    </ul>
+                    <Description name="About the other tabs">
+                        <ul>
+                            {FONT_GROUP_IDS.map((group) => {
+                                const own = ownFields(layers[group]);
+                                return (
+                                    <li key={group}>
+                                        <span className="app-follower-name">{SCOPE_LABELS[group].tab}</span>{" "}
+                                        {own.length === 0 ? (
+                                            <span className="field-source">follows all settings</span>
+                                        ) : own.length === FONT_FIELDS.length ? (
+                                            <span className="field-source custom">own font, font size and weight</span>
+                                        ) : (
+                                            <span className="field-source custom">
+                                                follows {listFields(FONT_FIELDS.filter((field) => !own.includes(field)))}, own{" "}
+                                                {listFields(own)}
+                                            </span>
+                                        )}
+                                    </li>
+                                );
+                            })}
+                        </ul>
+                    </Description>
                 </div>
                 <ShowFields />
                 {canSpeak && <SpeechRateField />}
@@ -318,13 +327,13 @@ function GroupFields({ group }: { group: FontGroupId }) {
                 {/* First, so that the whole sample is in view as soon as the tab opens. */}
                 {group === "menu" && <MenuPreview />}
                 <ScopeHeading scope={group} />
-                <div className="inherit-bar">
-                    <span>
+                <Description name="About following Application">
+                    <p className="field-note">
                         {custom.length === 0
                             ? "Follows the Application settings."
                             : `${custom.length === FONT_FIELDS.length ? "Uses its own font, font size and weight." : `Own ${listFields(custom)}; the rest follows Application.`} Turn on Same as Application to follow it again.`}
-                    </span>
-                </div>
+                    </p>
+                </Description>
                 <FontFields
                     scope={group}
                     values={values}
@@ -431,10 +440,12 @@ function ContentWidthField() {
                         Variables hold values your program works with. Each one has a type, a name and a value.
                     </p>
                 </div>
-                <p className="field-note">
-                    How much of the room for the lesson its text, code boxes and quizzes take. Above 100% the page scrolls
-                    sideways. Fit to screen fills the screen, with only a small margin at the edges.
-                </p>
+                <Description name="About lesson width">
+                    <p className="field-note">
+                        How much of the room for the lesson its text, code boxes and quizzes take. Above 100% the page scrolls
+                        sideways. Fit to screen fills the screen, with only a small margin at the edges.
+                    </p>
+                </Description>
             </div>
         </Tag>
     );
@@ -488,11 +499,14 @@ function CodeWidthField() {
                     </button>
                     <output htmlFor={`${id}-code-width`}>{percent}%</output>
                 </div>
-                <p className="field-note">
-                    Lays out the C# examples, as CSharpier would, for lines of at most {width} characters: a smaller width breaks
-                    long statements over more lines, a larger one keeps more on each line. The code boxes always take the whole
-                    width of the lesson; Long lines above says what happens to a line that is still too long for its box.
-                </p>
+                <Description name="About code width">
+                    <p className="field-note">
+                        Lays out the C# examples, as CSharpier would, for lines of at most {width} characters: a smaller width
+                        breaks long statements over more lines, a larger one keeps more on each line. The code boxes always take
+                        the whole width of the lesson; Long lines above says what happens to a line that is still too long for its
+                        box.
+                    </p>
+                </Description>
             </div>
         </Tag>
     );
@@ -527,16 +541,22 @@ function CodeCommentsField() {
                             checked={codeComments === value}
                             onChange={() => dispatch(codeCommentsChanged(value))}
                         />
-                        <span className="code-lines-text">
-                            <span className="code-lines-label">{CODE_COMMENTS_LABELS[value].label}</span>
-                            <span className="code-lines-hint">{CODE_COMMENTS_LABELS[value].hint}</span>
-                        </span>
+                        <span>{CODE_COMMENTS_LABELS[value].label}</span>
                     </label>
                 ))}
-                <p className="field-note">
-                    For the comment that shows what a line prints, such as <code>// Output 1: Hello</code>. A comment that
-                    explains the code is always on its own line above it, whatever is chosen here.
-                </p>
+                <Description name="About output comments">
+                    <ul>
+                        {CODE_COMMENTS.map((value) => (
+                            <li key={value}>
+                                <strong>{CODE_COMMENTS_LABELS[value].label}:</strong> {CODE_COMMENTS_LABELS[value].hint}
+                            </li>
+                        ))}
+                    </ul>
+                    <p className="field-note">
+                        For the comment that shows what a line prints, such as <code>// Output 1: Hello</code>. A comment that
+                        explains the code is always on its own line above it, whatever is chosen here.
+                    </p>
+                </Description>
             </fieldset>
         </Tag>
     );
@@ -570,12 +590,18 @@ function CodeLinesField() {
                             checked={codeLines === value}
                             onChange={() => dispatch(codeLinesChanged(value))}
                         />
-                        <span className="code-lines-text">
-                            <span className="code-lines-label">{CODE_LINES_LABELS[value].label}</span>
-                            <span className="code-lines-hint">{CODE_LINES_LABELS[value].hint}</span>
-                        </span>
+                        <span>{CODE_LINES_LABELS[value].label}</span>
                     </label>
                 ))}
+                <Description name="About long lines">
+                    <ul>
+                        {CODE_LINES.map((value) => (
+                            <li key={value}>
+                                <strong>{CODE_LINES_LABELS[value].label}:</strong> {CODE_LINES_LABELS[value].hint}
+                            </li>
+                        ))}
+                    </ul>
+                </Description>
             </fieldset>
         </Tag>
     );
@@ -604,10 +630,12 @@ function CodeFullScreenField() {
                     </label>
                     {codeFullScreen !== baseFullScreen && <span className="field-source custom">Custom</span>}
                 </div>
-                <p className="field-note">
-                    Opens the example and its output, or the exercise, over the whole screen, which suits a phone held sideways.
-                    Back, Escape or the × button close it.
-                </p>
+                <Description name="About the Full screen button">
+                    <p className="field-note">
+                        Opens the example and its output, or the exercise, over the whole screen, which suits a phone held
+                        sideways. Back, Escape or the × button close it.
+                    </p>
+                </Description>
             </div>
         </Tag>
     );
@@ -677,10 +705,12 @@ function SystemDefaultField() {
                         <button type="button" className="reset-button" onClick={() => setAsking(true)}>
                             Reset to system default
                         </button>
-                        <p className="field-note">
-                            Puts every setting on every tab back to follow this device. Set as default, below, then saves your own
-                            starting point for the whole app.
-                        </p>
+                        <Description name="About system default">
+                            <p className="field-note">
+                                Puts every setting on every tab back to follow this device. Set as default, below, then saves your
+                                own starting point for the whole app.
+                            </p>
+                        </Description>
                     </>
                 )}
             </div>
@@ -710,9 +740,11 @@ function ShowFields() {
                         {checked !== usual && <span className="field-source custom">Custom</span>}
                     </div>
                 ))}
-                <p className="field-note">
-                    Shows or hides every example or exercise in all tutorials. Each one still opens and hides on its own.
-                </p>
+                <Description name="About examples and exercises">
+                    <p className="field-note">
+                        Shows or hides every example or exercise in all tutorials. Each one still opens and hides on its own.
+                    </p>
+                </Description>
             </div>
         </Tag>
     );
@@ -788,7 +820,9 @@ function SpeechRateField() {
                     </button>
                     <output htmlFor={`${id}-rate`}>{shown}</output>
                 </div>
-                <p className="field-note">The speed of the voice behind the Play button, from the next sentence it reads.</p>
+                <Description name="About narration speed">
+                    <p className="field-note">The speed of the voice behind the Play button, from the next sentence it reads.</p>
+                </Description>
             </div>
         </Tag>
     );
@@ -870,10 +904,12 @@ function SpeechVoiceField() {
                         {playing ? "Stop sample" : "Play sample"}
                     </button>
                 </div>
-                <p className="field-note">
-                    A voice on this device, used from the next sentence read. The tutorials are in English, so a voice for another
-                    language may sound odd.
-                </p>
+                <Description name="About voices">
+                    <p className="field-note">
+                        A voice on this device, used from the next sentence read. The tutorials are in English, so a voice for
+                        another language may sound odd.
+                    </p>
+                </Description>
             </div>
         </Tag>
     );
@@ -884,7 +920,9 @@ function ScopeHeading({ scope }: { scope: FontScopeId }) {
     return (
         <>
             <h4 className="font-group-heading">{labels.heading}</h4>
-            <p className="font-group-hint">{labels.hint}</p>
+            <Description name={`About ${labels.heading.toLowerCase()}`}>
+                <p className="field-note">{labels.hint}</p>
+            </Description>
         </>
     );
 }
@@ -1098,7 +1136,11 @@ function FontFields({ scope, values, own, fontNote, onFont, onScale, onWeight, o
                                 </option>
                             ))}
                         </select>
-                        {fontNote && <p className="field-note">{fontNote}</p>}
+                        {fontNote && (
+                            <Description name="About the code font">
+                                <p className="field-note">{fontNote}</p>
+                            </Description>
+                        )}
                     </div>
 
                     {scope !== "content" && (
@@ -1142,9 +1184,12 @@ function FontFields({ scope, values, own, fontNote, onFont, onScale, onWeight, o
                         );
                     })}
                     {anySimulated && (
-                        <p className="weight-note">
-                            {font.label} doesn&rsquo;t have the weights marked simulated, so they are drawn with a thin outline.
-                        </p>
+                        <Description name="About simulated weights">
+                            <p className="weight-note">
+                                {font.label} doesn&rsquo;t have the weights marked simulated, so they are drawn with a thin
+                                outline.
+                            </p>
+                        </Description>
                     )}
                 </fieldset>
             </>

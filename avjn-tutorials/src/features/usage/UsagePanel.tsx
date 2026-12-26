@@ -1,4 +1,5 @@
 import { Tag } from "../../components/Tag";
+import { Description } from "../options/Description";
 import { SIGN_IN_URL, SIGN_OUT_URL, signedInName } from "./owner";
 import { type ReactNode, useEffect, useState } from "react";
 
@@ -176,11 +177,13 @@ function Numbers({ usage }: { usage: Usage }) {
                     )}
                 </Section>
 
-                <p className="field-note">
-                    Resource group {usage.resourceGroup}. Read from Azure{" "}
-                    {new Date(usage.fetchedAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}; Azure's
-                    cost figures can be a day behind. The limits are those of the free plans, and the day is counted in UTC.
-                </p>
+                <Description name="About these numbers">
+                    <p className="field-note">
+                        Resource group {usage.resourceGroup}. Read from Azure{" "}
+                        {new Date(usage.fetchedAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}; Azure's
+                        cost figures can be a day behind. The limits are those of the free plans, and the day is counted in UTC.
+                    </p>
+                </Description>
             </>
         </Tag>
     );

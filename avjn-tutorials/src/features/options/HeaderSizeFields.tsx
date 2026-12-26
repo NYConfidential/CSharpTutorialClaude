@@ -16,6 +16,7 @@ import {
     HEADING_SCALE_STEP,
     resolveGroup,
 } from "../settings/fontSettingsSlice";
+import { Description } from "./Description";
 import { type CSSProperties, useId } from "react";
 
 /**
@@ -37,10 +38,12 @@ export function HeaderSizeFields() {
                     <HeaderSizeRow key={level} level={level} depth={index + 1} />
                 ))}
                 <HeaderWeightField />
-                <p className="field-note">
-                    The headers on the lesson pages, without changing the text. They keep the same font, and grow and shrink with
-                    the Application font size, not the content&rsquo;s.
-                </p>
+                <Description name="About header sizes">
+                    <p className="field-note">
+                        The headers on the lesson pages, without changing the text. They keep the same font, and grow and shrink
+                        with the Application font size, not the content&rsquo;s.
+                    </p>
+                </Description>
             </div>
         </Tag>
     );
