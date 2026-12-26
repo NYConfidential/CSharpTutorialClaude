@@ -40,7 +40,17 @@ function NodeView({ node, types, onPick }: NodeProps) {
             <section className={`node node-${node.level}`} id={node.id}>
                 <Tag name="Heading">
                     <h3 className="level-head">
-                        <LevelLabel id={node.id} reveal /> <span>{breakable(node.title)}</span>
+                        <LevelLabel id={node.id} reveal />{" "}
+                        <Tag name="TitleButton">
+                            <button
+                                type="button"
+                                className="head-title"
+                                title="Scroll this section to the top"
+                                onClick={(event) => event.currentTarget.closest("section")?.scrollIntoView({ block: "start" })}
+                            >
+                                {breakable(node.title)}
+                            </button>
+                        </Tag>
                     </h3>
                 </Tag>
                 {node.children.map((child) => (
