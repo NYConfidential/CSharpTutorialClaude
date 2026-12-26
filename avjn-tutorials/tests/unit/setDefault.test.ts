@@ -7,6 +7,7 @@ import {
     effectiveWidth,
     factoryFontLayers,
     type FontSettingsState,
+    headerWeightChanged,
     initialFontSettings,
     sameLayers,
     scaleChanged,
@@ -19,6 +20,14 @@ import { describe, expect, it } from "vitest";
 const run = (...actions: UnknownAction[]): FontSettingsState => actions.reduce(fontSettingsReducer, initialFontSettings);
 
 describe("Set as default", () => {
+    it("keeps the header weight, which starts at bold", () => {
+        expect(initialFontSettings.current.headerWeight).toBe(700);
+
+        const state = run(headerWeightChanged(500), baseSaved("content"), headerWeightChanged(800), baseRestored());
+
+        expect(state.current.headerWeight).toBe(500);
+    });
+
     it("shows the saved size as 100% and keeps the look", () => {
         const state = run(scaleChanged({ scope: "app", value: 90 }), baseSaved("app"));
 

@@ -18,6 +18,8 @@ export const HEADING_SCALE_MIN = 50;
 export const HEADING_SCALE_MAX = 150;
 export const HEADING_SCALE_STEP = 5;
 export const FACTORY_HEADING_SCALE = 100;
+/** The lesson headers are bold until chosen otherwise. */
+export const FACTORY_HEADER_WEIGHT = 700;
 
 /**
  * What a code line too long for its box does. "auto" wraps it on narrow screens (phones, small tablets and a phone held
@@ -65,6 +67,12 @@ export function normaliseHeadingScale(raw: unknown): number {
     }
     const stepped = Math.round(value / HEADING_SCALE_STEP) * HEADING_SCALE_STEP;
     return Math.min(HEADING_SCALE_MAX, Math.max(HEADING_SCALE_MIN, stepped));
+}
+
+/** A stored header weight made valid; a missing or unusable one is bold, as the headers always were. */
+export function normaliseHeaderWeight(raw: unknown): number {
+    const value = Number(raw);
+    return Number.isFinite(value) && value > 0 ? nearestWeight(value) : FACTORY_HEADER_WEIGHT;
 }
 
 export const CONTENT_LEVELS: readonly ContentLevel[] = ["module", "lesson", "topic", "section", "subsection"];
@@ -123,6 +131,8 @@ export interface FontChoices {
     fitScreen: boolean;
     /** The size of the lesson headings on top of the text size, on the Contents tab alone, like the width. */
     headerSizes: HeaderSizes;
+    /** The weight of the lesson headers, one for all five levels, on the Contents tab alone. */
+    headerWeight: number;
     /** Long code lines, on the Code tab alone, like the width on the Contents tab. */
     codeLines: CodeLines;
     /** The Full screen button on code examples, on the Code tab alone. */
@@ -195,6 +205,7 @@ const factoryChoices: FontChoices = {
     contentWidth: FACTORY_CONTENT_WIDTH,
     fitScreen: false,
     headerSizes: normaliseHeaderSizes(undefined),
+    headerWeight: FACTORY_HEADER_WEIGHT,
     codeLines: FACTORY_CODE_LINES,
     codeFullScreen: FACTORY_CODE_FULL_SCREEN,
     showExamples: false,
@@ -384,6 +395,7 @@ function sameChoices(a: FontChoices, b: FontChoices): boolean {
         a.contentWidth === b.contentWidth &&
         a.fitScreen === b.fitScreen &&
         CONTENT_LEVELS.every((level) => a.headerSizes[level] === b.headerSizes[level]) &&
+        a.headerWeight === b.headerWeight &&
         a.codeLines === b.codeLines &&
         a.codeFullScreen === b.codeFullScreen &&
         a.showExamples === b.showExamples &&
@@ -412,6 +424,7 @@ function copyChoices(layers: FontChoices): FontChoices {
         contentWidth: layers.contentWidth,
         fitScreen: layers.fitScreen,
         headerSizes: { ...layers.headerSizes },
+        headerWeight: layers.headerWeight,
         codeLines: layers.codeLines,
         codeFullScreen: layers.codeFullScreen,
         showExamples: layers.showExamples,
@@ -449,7 +462,7 @@ const TAB_KEYS: Record<FontScopeId, readonly (keyof FontChoices)[]> = {
     app: ["theme", "app", "followSystemSize", "showExamples", "showExercises", "speechRate", "speechVoice"],
     menu: ["menu"],
     code: ["code", "codeLines", "codeWidth", "codeComments", "codeFullScreen"],
-    content: ["content", "contentWidth", "fitScreen", "headerSizes"],
+    content: ["content", "contentWidth", "fitScreen", "headerSizes", "headerWeight"],
 };
 
 function copyKeys(from: FontChoices, to: FontChoices, keys: readonly (keyof FontChoices)[]) {
@@ -546,6 +559,9 @@ const fontSettingsSlice = createSlice({
         headerScaleChanged(state, action: PayloadAction<{ level: ContentLevel; value: number }>) {
             state.current.headerSizes[action.payload.level] = normaliseHeadingScale(action.payload.value);
         },
+        headerWeightChanged(state, action: PayloadAction<number>) {
+            state.current.headerWeight = normaliseHeaderWeight(action.payload);
+        },
         codeLinesChanged(state, action: PayloadAction<CodeLines>) {
             state.current.codeLines = normaliseCodeLines(action.payload);
         },
@@ -641,6 +657,7 @@ export const {
     contentWidthChanged,
     fitScreenChanged,
     headerScaleChanged,
+    headerWeightChanged,
     codeLinesChanged,
     codeFullScreenChanged,
     showExamplesChanged,

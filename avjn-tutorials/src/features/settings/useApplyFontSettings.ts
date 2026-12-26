@@ -73,6 +73,7 @@ export function useApplyFontSettings() {
         // App.css narrows the margins round the lesson by this attribute.
         document.documentElement.toggleAttribute("data-fit-screen", fitScreen);
         // --head-1 is the module headers' size, down to --head-5 for subsections; App.css picks one for each header.
+        setWeight(style, "header", contentFont, layers.headerWeight);
         CONTENT_LEVELS.forEach((level, index) =>
             style.setProperty(`--head-${index + 1}`, String(effectiveHeaderSize(layers, level) / 100)),
         );

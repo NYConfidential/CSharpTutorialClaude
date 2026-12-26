@@ -2,7 +2,7 @@ import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import { Tag } from "../../components/Tag";
 import type { ContentLevel } from "../../types/lesson";
 import { LEVEL_NAMES, LEVEL_PREFIXES } from "../curriculum/levelLabels";
-import { findFont } from "../settings/fonts";
+import { findFont, resolveWeight, WEIGHT_NAMES, WEIGHT_STEPS } from "../settings/fonts";
 import {
     CONTENT_LEVELS,
     effectiveHeaderSize,
@@ -10,6 +10,7 @@ import {
     FACTORY_HEADING_SCALE,
     fontsFor,
     headerScaleChanged,
+    headerWeightChanged,
     HEADING_SCALE_MAX,
     HEADING_SCALE_MIN,
     HEADING_SCALE_STEP,
@@ -18,7 +19,7 @@ import {
 import { type CSSProperties, useId } from "react";
 
 /**
- * The size of the headers on the lesson pages, one for each level, apart from the text size; they keep the text's font.
+ * The headers on the lesson pages: a size for each level and one weight for all, apart from the text size; they keep the text's font.
  * Only the Contents tab has them; Reset to defaults on the Application tab sets them back to 100%.
  */
 export function HeaderSizeFields() {
@@ -35,10 +36,37 @@ export function HeaderSizeFields() {
                 {CONTENT_LEVELS.map((level, index) => (
                     <HeaderSizeRow key={level} level={level} depth={index + 1} />
                 ))}
+                <HeaderWeightField />
                 <p className="field-note">
                     The headers on the lesson pages, without changing the text. They keep the same font, and grow and shrink with
                     the Application font size, not the content&rsquo;s.
                 </p>
+            </div>
+        </Tag>
+    );
+}
+
+/** One weight for the headers of all five levels; the samples above show it. */
+function HeaderWeightField() {
+    const dispatch = useAppDispatch();
+    const weight = useAppSelector((state) => state.fontSettings.current.headerWeight);
+    const usual = useAppSelector((state) => state.fontSettings.current.base.headerWeight);
+    const id = useId();
+
+    return (
+        <Tag name="HeaderWeightField">
+            <div>
+                <div className="field-label-row">
+                    <label htmlFor={id}>Header weight</label>
+                    {weight !== usual && <span className="field-source custom">Custom</span>}
+                </div>
+                <select id={id} value={weight} onChange={(e) => dispatch(headerWeightChanged(Number(e.target.value)))}>
+                    {WEIGHT_STEPS.map((step) => (
+                        <option key={step} value={step}>
+                            {WEIGHT_NAMES[step]}
+                        </option>
+                    ))}
+                </select>
             </div>
         </Tag>
     );
@@ -54,11 +82,12 @@ function HeaderSizeRow({ level, depth }: { level: ContentLevel; depth: number })
     const name = LEVEL_NAMES[level].toLowerCase();
     const set = (value: number) => dispatch(headerScaleChanged({ level, value }));
 
+    const weight = resolveWeight(font, layers.headerWeight);
+
     const sample: CSSProperties = {
         fontFamily: font.stack,
-        // The weight every page header has.
-        fontWeight: 700,
-        WebkitTextStrokeWidth: 0,
+        fontWeight: weight.weight,
+        WebkitTextStrokeWidth: weight.stroke,
         fontSize: `calc(18px * ${effectiveScale(layers, "app") / 100} * ${effectiveHeaderSize(layers, level) / 100})`,
     };
 

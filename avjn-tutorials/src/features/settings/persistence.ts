@@ -16,6 +16,7 @@ import {
     normaliseCodeWidth,
     normaliseContentWidth,
     normaliseHeaderSizes,
+    normaliseHeaderWeight,
     normaliseOverrides,
     normaliseRevision,
     normaliseShow,
@@ -43,6 +44,7 @@ type StoredLayers = Partial<Record<"app" | FontGroupId, Partial<FontGroupSetting
     contentWidth?: unknown;
     fitScreen?: unknown;
     headerSizes?: unknown;
+    headerWeight?: unknown;
     codeLines?: unknown;
     codeFullScreen?: unknown;
     showExamples?: unknown;
@@ -123,6 +125,7 @@ function parseChoices(raw: StoredLayers | undefined): FontChoices {
         fitScreen: raw?.fitScreen === true,
         // Sizes saved under the older names were measured differently, so they are left behind.
         headerSizes: normaliseHeaderSizes(raw?.headerSizes),
+        headerWeight: normaliseHeaderWeight(raw?.headerWeight),
         codeLines: normaliseCodeLines(raw?.codeLines),
         codeFullScreen: normaliseCodeFullScreen(raw?.codeFullScreen),
         showExamples: normaliseShow(raw?.showExamples),
