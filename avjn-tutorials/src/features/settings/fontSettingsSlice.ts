@@ -4,12 +4,12 @@ import { FACTORY_THEME, type Theme } from "./theme";
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
 
 export const FONT_SCALE_MIN = 50;
-export const FONT_SCALE_MAX = 160;
+export const FONT_SCALE_MAX = 150;
 export const FONT_SCALE_STEP = 5;
 
 /** The lesson column's width as a percentage of the room beside the menu; over 100% it scrolls sideways. */
-export const CONTENT_WIDTH_MIN = 20;
-export const CONTENT_WIDTH_MAX = 200;
+export const CONTENT_WIDTH_MIN = 50;
+export const CONTENT_WIDTH_MAX = 150;
 export const CONTENT_WIDTH_STEP = 5;
 export const FACTORY_CONTENT_WIDTH = 100;
 
@@ -21,7 +21,7 @@ export const FACTORY_HEADING_SCALE = 100;
 
 /** The space between the contents menu's rows, as a percentage of the usual. */
 export const ROW_SPACING_MIN = 50;
-export const ROW_SPACING_MAX = 200;
+export const ROW_SPACING_MAX = 150;
 export const ROW_SPACING_STEP = 5;
 /** The lesson headers are bold until chosen otherwise. */
 export const FACTORY_HEADER_WEIGHT = 700;
@@ -39,9 +39,10 @@ export const FACTORY_CODE_LINES: CodeLines = "auto";
  * the app shows them as CSharpier prints them at that width (see scripts/format-csharp.mjs). It changes only how the
  * code is laid out, not the size of the code boxes, which always take the whole width of the lesson column.
  */
-export const CODE_WIDTH_MIN = 20;
-export const CODE_WIDTH_MAX = 140;
-export const CODE_WIDTH_STEP = 5;
+/** The slider shows these as percentages of the factory width, so 40 to 120 characters read 50% to 150% in steps of 5%. */
+export const CODE_WIDTH_MIN = 40;
+export const CODE_WIDTH_MAX = 120;
+export const CODE_WIDTH_STEP = 4;
 export const FACTORY_CODE_WIDTH = 80;
 
 /**
@@ -169,7 +170,7 @@ export interface FontChoices {
 
 /**
  * The choices in use, together with the user's own defaults. Every slider (font sizes, header sizes, lesson width,
- * narration speed) is relative to the value in `base`, so it reads 100% (1.00×) at the default. The one exception is a
+ * narration speed) is relative to the value in `base`, so it reads 100% at the default. The one exception is a
  * part's own font size while `base` has none for that part: it is then the size itself.
  */
 export interface FontLayers extends FontChoices {
