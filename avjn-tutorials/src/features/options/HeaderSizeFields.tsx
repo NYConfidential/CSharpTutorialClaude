@@ -27,7 +27,7 @@ export function HeaderSizeFields() {
 
     return (
         <Tag name="HeaderSizeFields">
-            <div className="field" role="group" aria-label="Header font size">
+            <div className="field header-size-group" role="group" aria-label="Header font size">
                 <div className="field-label-row">
                     <span>Header font size</span>
                     {custom && <span className="field-source custom">Custom</span>}
@@ -36,8 +36,8 @@ export function HeaderSizeFields() {
                     <HeaderSizeRow key={level} level={level} depth={index + 1} />
                 ))}
                 <p className="field-note">
-                    The headers on the lesson pages, without changing the text. They keep the same font, and still grow and shrink
-                    with Font size above.
+                    The headers on the lesson pages, without changing the text. They keep the same font, and grow and shrink with
+                    the Application font size, not the content&rsquo;s.
                 </p>
             </div>
         </Tag>
@@ -59,7 +59,7 @@ function HeaderSizeRow({ level, depth }: { level: ContentLevel; depth: number })
         // The weight every page header has.
         fontWeight: 700,
         WebkitTextStrokeWidth: 0,
-        fontSize: `calc(18px * ${effectiveScale(layers, "content") / 100} * ${effectiveHeaderSize(layers, level) / 100})`,
+        fontSize: `calc(18px * ${effectiveScale(layers, "app") / 100} * ${effectiveHeaderSize(layers, level) / 100})`,
     };
 
     return (

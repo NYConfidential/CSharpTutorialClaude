@@ -54,7 +54,7 @@ export function settingChanges(before: FontLayers, after: FontLayers, voiceName:
             scope === "app" ? word : `${GROUP_NAMES[scope]} ${word.charAt(0).toLowerCase()}${word.slice(1)}`;
 
         add(named("Font"), (l) => fieldValue(l, scope, "font"));
-        add(named("Font size"), (l) => fieldValue(l, scope, "scale"));
+        add(scope === "content" ? "Content font size" : named("Font size"), (l) => fieldValue(l, scope, "scale"));
         add(named("Weight"), (l) => fieldValue(l, scope, "weight"));
     };
 

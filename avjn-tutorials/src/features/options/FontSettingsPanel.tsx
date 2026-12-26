@@ -86,7 +86,16 @@ import { InstructionsPanel } from "./InstructionsPanel";
 import { CODE_COMMENTS_LABELS, CODE_LINES_LABELS, THEME_LABELS } from "./labels";
 import { ShareButton } from "./ShareButton";
 import { UpdateHistoryPanel } from "./UpdateHistoryPanel";
-import { type CSSProperties, type KeyboardEvent, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import {
+    type CSSProperties,
+    type KeyboardEvent,
+    type ReactNode,
+    useEffect,
+    useId,
+    useRef,
+    useState,
+    useSyncExternalStore,
+} from "react";
 
 const SCOPE_LABELS: Record<FontScopeId, { tab: string; heading: string; hint: string }> = {
     app: {
@@ -103,7 +112,7 @@ const SCOPE_LABELS: Record<FontScopeId, { tab: string; heading: string; hint: st
     content: {
         tab: "Contents",
         heading: "Lesson content",
-        hint: "Lesson text and headings, and the width of the lesson column with everything in it.",
+        hint: "Lesson text, the headers' sizes, and the width of the lesson column with everything in it.",
     },
 };
 
@@ -323,9 +332,32 @@ function GroupFields({ group }: { group: FontGroupId }) {
                     onInheritChange={(field, inherit) =>
                         dispatch(inherit ? fieldInherited({ group, field }) : fieldCustomised({ group, field }))
                     }
-                />
-                {group === "content" && <ContentWidthField />}
+                >
+                    {group === "content" && (
+                        <div className="field">
+                            <FontSizeField
+                                scope="content"
+                                values={values}
+                                sample={<FontPreview scope="content" values={values} />}
+                                source={
+                                    <InheritToggle
+                                        inherited={own.scale === undefined}
+                                        onChange={(inherit) =>
+                                            dispatch(
+                                                inherit
+                                                    ? fieldInherited({ group, field: "scale" })
+                                                    : fieldCustomised({ group, field: "scale" }),
+                                            )
+                                        }
+                                    />
+                                }
+                                onScale={(value) => dispatch(scaleChanged({ scope: group, value }))}
+                            />
+                        </div>
+                    )}
+                </FontFields>
                 {group === "content" && <HeaderSizeFields />}
+                {group === "content" && <ContentWidthField />}
                 {group === "code" && <CodeLinesField />}
                 {group === "code" && <CodeWidthField />}
                 {group === "code" && <CodeCommentsField />}
@@ -881,6 +913,110 @@ function weightStyle(weight: { weight: number; stroke: string }): CSSProperties 
     return { fontWeight: weight.weight, WebkitTextStrokeWidth: weight.stroke };
 }
 
+interface FontSizeFieldProps {
+    scope: FontScopeId;
+    values: FontGroupSettings;
+    source: ReactNode;
+    /** Shown above the slider. */
+    sample?: ReactNode;
+    onScale: (value: number) => void;
+}
+
+/** The size slider. On the Contents tab it sizes the text alone, as the headers have sizes of their own. */
+function FontSizeField({ scope, values, source, sample, onScale }: FontSizeFieldProps) {
+    const labels = SCOPE_LABELS[scope];
+    const label = scope === "content" ? "Content font size" : "Font size";
+    const id = useId();
+
+    return (
+        <Tag name="FontSizeField">
+            <div className="field">
+                <div className="field-label-row">
+                    <label htmlFor={`${id}-size`}>{label}</label>
+                    {source}
+                </div>
+                {sample}
+                <div className="size-control">
+                    <button
+                        type="button"
+                        aria-label={`Smaller ${labels.tab.toLowerCase()} text`}
+                        disabled={values.scale <= FONT_SCALE_MIN}
+                        onClick={() => onScale(values.scale - FONT_SCALE_STEP)}
+                    >
+                        A−
+                    </button>
+                    <input
+                        id={`${id}-size`}
+                        type="range"
+                        min={FONT_SCALE_MIN}
+                        max={FONT_SCALE_MAX}
+                        step={FONT_SCALE_STEP}
+                        value={values.scale}
+                        aria-valuetext={`${values.scale}%`}
+                        onChange={(e) => onScale(Number(e.target.value))}
+                    />
+                    <button
+                        type="button"
+                        aria-label={`Larger ${labels.tab.toLowerCase()} text`}
+                        disabled={values.scale >= FONT_SCALE_MAX}
+                        onClick={() => onScale(values.scale + FONT_SCALE_STEP)}
+                    >
+                        A+
+                    </button>
+                    <output htmlFor={`${id}-size`}>{values.scale}%</output>
+                </div>
+            </div>
+        </Tag>
+    );
+}
+
+/** A sample of a part's text in its font, weight and real size. */
+function FontPreview({ scope, values }: { scope: FontScopeId; values: FontGroupSettings }) {
+    const font = findFont(fontsFor(scope), values.font);
+    const size = useAppSelector((state) => effectiveScale(state.fontSettings.current, scope)) / 100;
+    const previewStyle: CSSProperties = { fontFamily: font.stack, ...weightStyle(resolveWeight(font, values.weight)) };
+    const strong = weightStyle(resolveWeight(font, strongWeight(values.weight)));
+
+    return (
+        <Tag name="FontPreview">
+            <div className={`font-preview font-preview-${scope}`} aria-label="Preview" role="group">
+                {scope === "app" && (
+                    <div style={{ ...previewStyle, fontSize: `calc(16px * ${size})` }}>
+                        <div className="font-preview-heading" style={strong}>
+                            Example
+                        </div>
+                        <p>The quick brown fox jumps over the lazy dog. 0123456789</p>
+                    </div>
+                )}
+                {scope === "menu" && (
+                    <div style={{ ...previewStyle, fontSize: `calc(15px * ${size})` }}>
+                        <div className="font-preview-row" style={strong}>
+                            <LevelLabel id="13" /> Methods and classes
+                        </div>
+                        <div className="font-preview-row font-preview-indent">
+                            <LevelLabel id="13.1" /> Variables and types
+                        </div>
+                    </div>
+                )}
+                {scope === "code" && (
+                    <pre className="code-island" style={{ ...previewStyle, fontSize: `calc(15px * ${size})` }}>
+                        <code>
+                            {
+                                'var greeting = "Hello, C#!";\nConsole.WriteLine($"{greeting} This line is long, to show how long lines wrap or scroll.");'
+                            }
+                        </code>
+                    </pre>
+                )}
+                {scope === "content" && (
+                    <div style={{ ...previewStyle, fontSize: `calc(16px * ${size})` }}>
+                        <p>Variables hold values your program works with. 0123456789</p>
+                    </div>
+                )}
+            </div>
+        </Tag>
+    );
+}
+
 interface FontFieldsProps {
     scope: FontScopeId;
     /** The values in use, resolved from the Application settings where the part follows them. */
@@ -892,17 +1028,15 @@ interface FontFieldsProps {
     onScale: (value: number) => void;
     onWeight: (value: number) => void;
     onInheritChange?: (field: FontField, inherit: boolean) => void;
+    /** What goes between the font and the weight. */
+    children?: ReactNode;
 }
 
-function FontFields({ scope, values, own, fontNote, onFont, onScale, onWeight, onInheritChange }: FontFieldsProps) {
+function FontFields({ scope, values, own, fontNote, onFont, onScale, onWeight, onInheritChange, children }: FontFieldsProps) {
     const fonts = fontsFor(scope);
     const font = findFont(fonts, values.font);
-    const labels = SCOPE_LABELS[scope];
     const id = useId();
-    const size = useAppSelector((state) => effectiveScale(state.fontSettings.current, scope)) / 100;
 
-    const previewStyle: CSSProperties = { fontFamily: font.stack, ...weightStyle(resolveWeight(font, values.weight)) };
-    const strong = weightStyle(resolveWeight(font, strongWeight(values.weight)));
     const anySimulated = WEIGHT_STEPS.some((weight) => resolveWeight(font, weight).simulated);
 
     function source(field: FontField) {
@@ -931,80 +1065,14 @@ function FontFields({ scope, values, own, fontNote, onFont, onScale, onWeight, o
                         {fontNote && <p className="field-note">{fontNote}</p>}
                     </div>
 
-                    <div className="field">
-                        <div className="field-label-row">
-                            <label htmlFor={`${id}-size`}>Font size</label>
-                            {source("scale")}
-                        </div>
-                        <div className="size-control">
-                            <button
-                                type="button"
-                                aria-label={`Smaller ${labels.tab.toLowerCase()} text`}
-                                disabled={values.scale <= FONT_SCALE_MIN}
-                                onClick={() => onScale(values.scale - FONT_SCALE_STEP)}
-                            >
-                                A−
-                            </button>
-                            <input
-                                id={`${id}-size`}
-                                type="range"
-                                min={FONT_SCALE_MIN}
-                                max={FONT_SCALE_MAX}
-                                step={FONT_SCALE_STEP}
-                                value={values.scale}
-                                aria-valuetext={`${values.scale}%`}
-                                onChange={(e) => onScale(Number(e.target.value))}
-                            />
-                            <button
-                                type="button"
-                                aria-label={`Larger ${labels.tab.toLowerCase()} text`}
-                                disabled={values.scale >= FONT_SCALE_MAX}
-                                onClick={() => onScale(values.scale + FONT_SCALE_STEP)}
-                            >
-                                A+
-                            </button>
-                            <output htmlFor={`${id}-size`}>{values.scale}%</output>
-                        </div>
-                    </div>
+                    {scope !== "content" && (
+                        <FontSizeField scope={scope} values={values} source={source("scale")} onScale={onScale} />
+                    )}
                 </div>
 
-                <div className={`font-preview font-preview-${scope}`} aria-label="Preview" role="group">
-                    {scope === "app" && (
-                        <div style={{ ...previewStyle, fontSize: `calc(16px * ${size})` }}>
-                            <div className="font-preview-heading" style={strong}>
-                                Example
-                            </div>
-                            <p>The quick brown fox jumps over the lazy dog. 0123456789</p>
-                        </div>
-                    )}
-                    {scope === "menu" && (
-                        <div style={{ ...previewStyle, fontSize: `calc(15px * ${size})` }}>
-                            <div className="font-preview-row" style={strong}>
-                                <LevelLabel id="13" /> Methods and classes
-                            </div>
-                            <div className="font-preview-row font-preview-indent">
-                                <LevelLabel id="13.1" /> Variables and types
-                            </div>
-                        </div>
-                    )}
-                    {scope === "code" && (
-                        <pre className="code-island" style={{ ...previewStyle, fontSize: `calc(15px * ${size})` }}>
-                            <code>
-                                {
-                                    'var greeting = "Hello, C#!";\nConsole.WriteLine($"{greeting} This line is long, to show how long lines wrap or scroll.");'
-                                }
-                            </code>
-                        </pre>
-                    )}
-                    {scope === "content" && (
-                        <div style={{ ...previewStyle, fontSize: `calc(16px * ${size})` }}>
-                            <div className="font-preview-heading" style={strong}>
-                                Example
-                            </div>
-                            <p>Variables hold values your program works with. 0123456789</p>
-                        </div>
-                    )}
-                </div>
+                {scope !== "content" && <FontPreview scope={scope} values={values} />}
+
+                {children}
 
                 <fieldset className="field weight-options">
                     <legend>Weight</legend>
