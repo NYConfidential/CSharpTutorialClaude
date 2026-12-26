@@ -32,6 +32,7 @@ export function OptionsDialog({ open, initialTab, onClose }: OptionsDialogProps)
                     title="Options"
                     onClose={onClose}
                     floating
+                    className="options"
                     footer={<FontDefaultsButtons tab={active} onApply={() => setConfirming(true)} onClose={onClose} />}
                 >
                     <FontSettingsPanel active={active} onActiveChange={setActive} />

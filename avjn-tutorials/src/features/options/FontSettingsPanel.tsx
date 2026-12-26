@@ -150,6 +150,12 @@ export function FontSettingsPanel({ active, onActiveChange }: FontSettingsPanelP
     const showUsage = useShowUsage();
     const tabs: readonly OptionsTab[] = showUsage ? [...OPTIONS_TABS, "usage"] : OPTIONS_TABS;
 
+    // The tabs stay in view while the settings scroll, so a tab picked from further down starts at its top.
+    const section = useRef<HTMLElement>(null);
+    useEffect(() => {
+        section.current?.closest(".dialog-body")?.scrollTo?.({ top: 0 });
+    }, [active]);
+
     // Arrow keys, Home and End move between the tabs, as in the ARIA tabs pattern.
     function onTabKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
         const index = tabs.indexOf(active);
@@ -166,7 +172,7 @@ export function FontSettingsPanel({ active, onActiveChange }: FontSettingsPanelP
 
     return (
         <Tag name="FontSettingsPanel">
-            <section className="font-settings">
+            <section ref={section} className="font-settings">
                 <Tag name="Tabs">
                     <div className="font-tabs" role="tablist" aria-label="Options">
                         {tabs.map((tab) => (
