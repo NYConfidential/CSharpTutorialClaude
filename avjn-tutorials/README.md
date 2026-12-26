@@ -83,7 +83,23 @@ export default defineConfig([
 - `npm run test:e2e:install`: once on each computer, downloads the browser for the end-to-end tests.
 - `npm run typecheck:tests`: type check of the tests.
 
-The deploy runs none of these.
+### After each dev deploy
+
+The deploy workflow's **Test the live site** job runs the unit tests and every end-to-end test against the live dev
+site, after the site is already deployed. Nothing waits for it. A failure turns the run red on GitHub (and GitHub emails
+whoever pushed, if their notifications are on); the site stays deployed. A newer push cancels the tests of an older one.
+
+To check a run: **GitHub > Actions > Azure Static Web Apps CI/CD**, or from a terminal:
+
+```
+gh run list --branch dev --workflow deploy.yml --limit 5
+gh run watch <run-id> --exit-status
+gh run view <run-id> --log-failed
+gh run download <run-id> -n failed-tests
+```
+
+The last command fetches the screenshots and traces of failed tests (kept 7 days). To run the same tests against a
+deployed site from your computer, set `E2E_BASE_URL` to its address, then `npm run test:e2e`.
 
 ## Phone speed budget
 

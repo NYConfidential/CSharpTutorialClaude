@@ -26,6 +26,8 @@ jobs:
     if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.action != 'closed')
     runs-on: ubuntu-latest
     name: Build and Deploy Job
+    outputs:
+      url: ${{ steps.builddeploy.outputs.static_web_app_url }}
     env:
       WEB_PUBSUB_CONNECTION_STRING: ${{ secrets.WEB_PUBSUB_CONNECTION_STRING }}
     steps:
@@ -74,6 +76,50 @@ jobs:
           sudo chown -R "$(id -u):$(id -g)" .
           npm ci --omit=dev
           node notify.js
+
+  # Runs after the deploy, against the live dev site. A failure turns the run red; the site stays deployed.
+  test_live_site_job:
+    needs: build_and_deploy_job
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    name: Test the live site
+    timeout-minutes: 15
+    # A newer push replaces the tests still running for an older one.
+    concurrency:
+      group: test-live-site
+      cancel-in-progress: true
+    defaults:
+      run:
+        working-directory: avjn-tutorials
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: avjn-tutorials/package-lock.json
+      - run: npm ci
+      - name: Unit tests
+        run: npm test
+      - name: Install the test browser
+        if: success() || failure()
+        run: npx playwright install --with-deps chromium
+      - name: End-to-end tests on the live site
+        if: success() || failure()
+        env:
+          E2E_BASE_URL: ${{ needs.build_and_deploy_job.outputs.url }}
+        run: |
+          test -n "$E2E_BASE_URL" || { echo "::error::The deploy step gave no site address."; exit 1; }
+          echo "Testing $E2E_BASE_URL"
+          npx playwright test
+      # Screenshots and traces of the failed tests, for whoever fixes them.
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: failed-tests
+          path: avjn-tutorials/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
 
   close_pull_request_job:
     if: github.event_name == 'pull_request' && github.event.action == 'closed'
