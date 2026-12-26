@@ -89,6 +89,10 @@ The deploy workflow's **Test the live site** job runs the unit tests and every e
 site, after the site is already deployed. Nothing waits for it. A failure turns the run red on GitHub (and GitHub emails
 whoever pushed, if their notifications are on); the site stays deployed. A newer push cancels the tests of an older one.
 
+A failure also shows **Bug found, approve fix?** at the top of the site. **OK** copies "Approve fix" and opens the
+project chat to paste it in; **Cancel** closes the bar. A later passing run clears it. An open page is told by the
+workflow's message; a page opened later asks GitHub's API, which needs the repository to stay public.
+
 To check a run: **GitHub > Actions > Azure Static Web Apps CI/CD**, or from a terminal:
 
 ```

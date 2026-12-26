@@ -3,7 +3,7 @@
 Tells open tutorial pages that a new version has been deployed, so they show an "Update pending" bar with a Refresh button.
 
 - `src/functions/negotiate.js` hands a page the address of its WebSocket connection.
-- `notify.js` runs in the deploy workflow and messages every connected page.
+- `notify.js` runs in the deploy workflow and messages every connected page: after a deploy, and after its tests.
 
 ## Azure setup
 

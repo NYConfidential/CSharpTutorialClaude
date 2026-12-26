@@ -1,14 +1,17 @@
-import { refreshForUpdate, subscribeToUpdate, updatePending } from "../app/updateCheck";
+import { refreshForUpdate, shownNotice, subscribeToUpdate, updatePending } from "../app/updateCheck";
 import { Tag } from "./Tag";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 
 /**
- * The bar at the top that says a newer version is deployed, with a button that loads it and opens the update history. Its height is kept in
+ * The bar at the top that says a newer version is deployed, with a button that loads it and opens the update history,
+ * and holds any further row, such as the failed tests' one. Its height is kept in
  * --update-bar-height, so that other sticky headings and every window stop below it. A modal window covers the page and
  * makes it untouchable, so each one shows its own copy of the bar.
  */
 export function UpdateBar({ inDialog = false }: { inDialog?: boolean }) {
     const pending = useSyncExternalStore(subscribeToUpdate, updatePending);
+    const notice = useSyncExternalStore(subscribeToUpdate, shownNotice);
+    const shown = pending || notice !== null;
     const ref = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
@@ -27,21 +30,26 @@ export function UpdateBar({ inDialog = false }: { inDialog?: boolean }) {
             observer.disconnect();
             root.style.removeProperty("--update-bar-height");
         };
-    }, [pending, inDialog]);
+    }, [shown, inDialog]);
 
-    if (!pending) {
+    if (!shown) {
         return null;
     }
 
     return (
         <Tag name="UpdateBar">
             <div className="update-bar" role="status" ref={ref}>
-                <span>Update pending</span>
-                <Tag name="RefreshButton">
-                    <button type="button" className="button primary" onClick={refreshForUpdate}>
-                        Refresh
-                    </button>
-                </Tag>
+                {notice}
+                {pending && (
+                    <>
+                        <span>Update pending</span>
+                        <Tag name="RefreshButton">
+                            <button type="button" className="button primary" onClick={refreshForUpdate}>
+                                Refresh
+                            </button>
+                        </Tag>
+                    </>
+                )}
             </div>
         </Tag>
     );
