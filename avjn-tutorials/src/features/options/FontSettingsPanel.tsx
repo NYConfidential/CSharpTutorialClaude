@@ -73,7 +73,7 @@ import {
     SPEECH_RATE_STEP,
     speechRateChanged,
     speechVoiceChanged,
-    systemFollowed,
+    systemRestored,
     themeChanged,
     weightChanged,
 } from "../settings/fontSettingsSlice";
@@ -237,8 +237,8 @@ function ScopeNote() {
             <p className={`font-defaults-note${pending ? " pending" : ""}`} role="status">
                 {pending ? "You have changes that aren\u2019t applied yet. " : ""}
                 Every change shows right away. Apply keeps it, also the next time you open the app. Set as default makes this
-                tab&rsquo;s settings your own starting point, shown as 100%. Reset to defaults, on the Application tab, takes
-                every tab back to it.
+                tab&rsquo;s settings your own starting point, shown as 100%; on the Application tab it also makes the other tabs
+                follow Application again. Reset to defaults, there too, takes every tab back to your starting point.
             </p>
         </Tag>
     );
@@ -287,7 +287,7 @@ function AppFields() {
                 {canSpeak && <SpeechVoiceField />}
                 <ShareAppField />
                 <ThemeField />
-                <FollowSystemField />
+                <SystemDefaultField />
                 <FreezeLogSection />
             </>
         </Tag>
@@ -641,21 +641,43 @@ function ThemeField() {
     );
 }
 
-/** Only the Application tab has it: it takes the device's own theme and font size as the Application defaults. */
-function FollowSystemField() {
+/** Only the Application tab has it: the way back to the device's own settings, on every tab. It asks first. */
+function SystemDefaultField() {
     const dispatch = useAppDispatch();
-    const following = useAppSelector((state) => state.fontSettings.current.followSystemSize);
+    const [asking, setAsking] = useState(false);
+
+    function reset() {
+        dispatch(systemRestored(systemScale()));
+        setAsking(false);
+    }
 
     return (
-        <Tag name="FollowSystemField">
-            <div className="field follow-system-field">
-                <button type="button" className="reset-button" onClick={() => dispatch(systemFollowed(systemScale()))}>
-                    Follow system
-                </button>
-                <p className="field-note">
-                    {following ? "Following the device now. " : ""}
-                    Takes the device&rsquo;s light or dark theme and font size as your defaults. Apply keeps it.
-                </p>
+        <Tag name="SystemDefaultField">
+            <div className="field">
+                {asking ? (
+                    <div className="system-reset-confirm" role="alertdialog" aria-label="Reset to system default?">
+                        <p>
+                            <strong>Reset everything?</strong> Every setting on every tab follows this device again, and your
+                            saved defaults are erased. This can&rsquo;t be undone.
+                        </p>
+                        <button type="button" className="reset-button primary" onClick={reset}>
+                            OK
+                        </button>
+                        <button type="button" className="reset-button" autoFocus onClick={() => setAsking(false)}>
+                            Cancel
+                        </button>
+                    </div>
+                ) : (
+                    <>
+                        <button type="button" className="reset-button" onClick={() => setAsking(true)}>
+                            Reset to system default
+                        </button>
+                        <p className="field-note">
+                            Puts every setting on every tab back to follow this device. Set as default, below, then saves your own
+                            starting point for the whole app.
+                        </p>
+                    </>
+                )}
             </div>
         </Tag>
     );
@@ -885,7 +907,11 @@ export function FontDefaultsButtons({ tab, onApply, onClose }: { tab: OptionsTab
                         type="button"
                         className="reset-button"
                         disabled={!differsFromBase(current, scope)}
-                        title="Saves this tab’s settings as your default, shown as 100%"
+                        title={
+                            scope === "app"
+                                ? "Saves these as the default for the whole app; the other tabs follow them"
+                                : "Saves this tab’s settings as your default, shown as 100%"
+                        }
                         onClick={() => dispatch(baseSaved(scope))}
                     >
                         Set as default

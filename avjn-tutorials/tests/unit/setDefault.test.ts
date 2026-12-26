@@ -11,7 +11,7 @@ import {
     initialFontSettings,
     sameLayers,
     scaleChanged,
-    systemFollowed,
+    systemRestored,
 } from "../../src/features/settings/fontSettingsSlice";
 import fontSettingsReducer from "../../src/features/settings/fontSettingsSlice";
 import type { UnknownAction } from "@reduxjs/toolkit";
@@ -50,6 +50,35 @@ describe("Set as default", () => {
         expect(effectiveWidth(state.current)).toBe(80);
     });
 
+    it("makes every tab follow Application again, when used there", () => {
+        const state = run(
+            scaleChanged({ scope: "menu", value: 130 }),
+            baseSaved("menu"),
+            scaleChanged({ scope: "app", value: 90 }),
+            baseSaved("app"),
+        );
+
+        for (const layers of [state.current, state.applied, state.defaults]) {
+            expect(layers.menu).toEqual({});
+            expect(effectiveScale(layers, "menu")).toBe(90);
+        }
+    });
+
+    it("resets every tab to the device with Reset to system default", () => {
+        const state = run(
+            scaleChanged({ scope: "menu", value: 130 }),
+            contentWidthChanged(80),
+            baseSaved("content"),
+            systemRestored(125),
+        );
+
+        expect(state.current.menu).toEqual({});
+        expect(effectiveScale(state.current, "menu")).toBe(125);
+        expect(effectiveWidth(state.current)).toBe(100);
+        expect(state.defaults.base.contentWidth).toBe(100);
+        expect(state.defaults.menu).toEqual({});
+    });
+
     it("saves only the tab it is used on", () => {
         const state = run(contentWidthChanged(80), scaleChanged({ scope: "menu", value: 130 }), baseSaved("menu"));
 
@@ -58,11 +87,11 @@ describe("Set as default", () => {
         expect(state.defaults.contentWidth).toBe(factoryFontLayers.contentWidth);
     });
 
-    it("takes the device's size as the default with Follow system, waiting for Apply", () => {
-        const state = run(systemFollowed(125));
+    it("takes the device's size with Reset to system default, saved at once", () => {
+        const state = run(systemRestored(125));
 
         expect(effectiveScale(state.current, "app")).toBe(125);
         expect(state.current.app.scale).toBe(100);
-        expect(sameLayers(state.current, state.applied)).toBe(false);
+        expect(sameLayers(state.current, state.applied)).toBe(true);
     });
 });

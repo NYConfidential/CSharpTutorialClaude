@@ -50,6 +50,7 @@ export function ApplyConfirmDialog({ open, onClose }: ApplyConfirmDialogProps) {
             >
                 <p>Clicking Apply applies these settings application-wide: on every page and in every tutorial.</p>
                 <h3 className="confirm-heading">What will change:</h3>
+                {changes.length === 0 && <p>Only your saved defaults; nothing on screen changes.</p>}
                 <ul className="confirm-changes">
                     {changes.map(({ name, from, to }) => (
                         <li key={name}>

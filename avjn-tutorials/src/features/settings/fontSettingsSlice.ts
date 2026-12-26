@@ -514,6 +514,15 @@ function setShow(state: FontSettingsState, kind: keyof typeof SHOW_KINDS, show: 
     }
 }
 
+/** Shows `base` on every tab, and makes it the defaults on screen. */
+function restore(state: FontSettingsState, base: FontChoices) {
+    const { showExamples, examplesRevision, showExercises, exercisesRevision } = state.current;
+    state.current = { ...fromBase(base), base: copyChoices(base) };
+    Object.assign(state.current, { showExamples, examplesRevision, showExercises, exercisesRevision });
+    setShow(state, "example", base.showExamples);
+    setShow(state, "exercise", base.showExercises);
+}
+
 const fontSettingsSlice = createSlice({
     name: "fontSettings",
     initialState: initialFontSettings,
@@ -529,16 +538,17 @@ const fontSettingsSlice = createSlice({
             setField(state, action.payload.scope, "scale", action.payload.value);
         },
         /**
-         * Takes the device's own theme and font size as the Application defaults, and the standard system font with
-         * them. The size is read again on every visit. Like any change, it waits for Apply.
+         * Puts every setting on every tab back to following the device, and forgets the user's defaults. It is saved at
+         * once, so the screen asks first.
          */
-        systemFollowed(state, action: PayloadAction<number>) {
-            const { current } = state;
-            current.theme = current.base.theme = "system";
-            current.app.font = current.base.app.font = factoryAppSettings.font;
-            current.followSystemSize = current.base.followSystemSize = true;
-            current.base.app.scale = action.payload;
-            current.app.scale = 100;
+        systemRestored(state, action: PayloadAction<number>) {
+            const system = copyChoices(factoryFontLayers);
+            system.followSystemSize = true;
+            // Read again on every visit.
+            system.app.scale = action.payload;
+            restore(state, system);
+            state.applied = copyLayers(state.current);
+            state.defaults = copyLayers(state.current);
         },
         weightChanged(state, action: PayloadAction<ScopePayload<number>>) {
             setField(state, action.payload.scope, "weight", action.payload.value);
@@ -608,8 +618,8 @@ const fontSettingsSlice = createSlice({
             state.defaults = copyLayers(state.current);
         },
         /**
-         * "Set as default": what the tab shows becomes its default, and its sliders read 100% from now on. The page
-         * looks the same. It is saved at once, for this tab only.
+         * "Set as default": what the tab shows becomes its default, and its sliders read 100% from now on. It is saved at
+         * once. A part's tab saves only itself; the Application tab also makes every part follow it again.
          */
         baseSaved(state, action: PayloadAction<FontScopeId>) {
             const tab = action.payload;
@@ -618,9 +628,11 @@ const fontSettingsSlice = createSlice({
             if (tab === "app") {
                 next.app.scale = effectiveScale(current, "app");
                 next.speechRate = effectiveSpeechRate(current);
-                // The size is now the user's own, not the device's.
-                next.followSystemSize = false;
-                current.followSystemSize = false;
+                // A size changed by hand is the user's own from now on, not the device's.
+                if (current.app.scale !== 100) {
+                    next.followSystemSize = false;
+                    current.followSystemSize = false;
+                }
             } else if (next[tab].scale !== undefined) {
                 next[tab].scale = effectiveScale(current, tab);
             }
@@ -636,14 +648,19 @@ const fontSettingsSlice = createSlice({
                 copyKeys(current, saved, TAB_KEYS[tab]);
                 copyKeys(current.base, saved.base, TAB_KEYS[tab]);
             }
+            // The other tabs follow the new Application defaults, without the adjustments made on top of the old ones.
+            if (tab === "app") {
+                for (const layers of [current, state.applied, state.defaults]) {
+                    for (const group of FONT_GROUP_IDS) {
+                        layers[group] = {};
+                        layers.base[group] = {};
+                    }
+                }
+            }
         },
         /** Shows the user's defaults on every tab. Like any change, it waits for Apply. */
         baseRestored(state) {
-            const { base, showExamples, examplesRevision, showExercises, exercisesRevision } = state.current;
-            state.current = { ...fromBase(base), base: copyChoices(base) };
-            Object.assign(state.current, { showExamples, examplesRevision, showExercises, exercisesRevision });
-            setShow(state, "example", base.showExamples);
-            setShow(state, "exercise", base.showExercises);
+            restore(state, state.current.base);
         },
     },
 });
@@ -652,7 +669,7 @@ export const {
     themeChanged,
     fontChanged,
     scaleChanged,
-    systemFollowed,
+    systemRestored,
     weightChanged,
     contentWidthChanged,
     fitScreenChanged,
