@@ -322,6 +322,8 @@ function GroupFields({ group }: { group: FontGroupId }) {
     return (
         <Tag name="GroupFields">
             <>
+                {/* First, so that the whole sample is in view as soon as the tab opens. */}
+                {group === "menu" && <MenuPreview />}
                 <ScopeHeading scope={group} />
                 <div className="inherit-bar">
                     <span>
@@ -330,7 +332,6 @@ function GroupFields({ group }: { group: FontGroupId }) {
                             : `${custom.length === FONT_FIELDS.length ? "Uses its own font, font size and weight." : `Own ${listFields(custom)}; the rest follows Application.`} Turn on Same as Application to follow it again.`}
                     </span>
                 </div>
-                {group === "menu" && <MenuPreview />}
                 <FontFields
                     scope={group}
                     values={values}
