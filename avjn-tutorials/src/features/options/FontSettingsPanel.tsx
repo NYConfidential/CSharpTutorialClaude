@@ -286,25 +286,10 @@ function AppFields({ onOpenViewer }: { onOpenViewer: (viewer: Viewer) => void })
                 <ShowFields />
                 {canSpeak && <SpeechRateField />}
                 {canSpeak && <SpeechVoiceField />}
-                <Tag name="ViewerButtons">
-                    <div className="field viewer-buttons">
-                        {(Object.keys(VIEWER_TITLES) as Viewer[]).map((viewer) => (
-                            <button
-                                key={viewer}
-                                type="button"
-                                className="reset-button"
-                                aria-haspopup="dialog"
-                                onClick={() => onOpenViewer(viewer)}
-                            >
-                                {VIEWER_TITLES[viewer]}
-                            </button>
-                        ))}
-                    </div>
-                </Tag>
-                <ShareAppField />
                 <ThemeField />
                 {/* Here, not under the panel as on the other tabs, so that the reset stays the very last thing. */}
                 <ScopeNote />
+                <AppActions onOpenViewer={onOpenViewer} />
                 <SystemDefaultField />
             </>
         </Tag>
@@ -733,19 +718,27 @@ function ShowFields() {
     );
 }
 
-/** Sends the app's address through the device's share sheet, or copies it where there is none. */
-function ShareAppField() {
+/** The Application tab's buttons that open or send something, boxed together right above Reset to system default. */
+function AppActions({ onOpenViewer }: { onOpenViewer: (viewer: Viewer) => void }) {
     return (
-        <Tag name="ShareAppField">
-            <div className="field share-app-field">
+        <Tag name="AppActions">
+            <div className="field app-actions">
+                {(Object.keys(VIEWER_TITLES) as Viewer[]).map((viewer) => (
+                    <button
+                        key={viewer}
+                        type="button"
+                        className="reset-button"
+                        aria-haspopup="dialog"
+                        onClick={() => onOpenViewer(viewer)}
+                    >
+                        {VIEWER_TITLES[viewer]}
+                    </button>
+                ))}
                 <ShareButton
                     label="Share app"
                     title="AVJN Tutorials"
                     url={new URL(tutorialUrl(null), window.location.href).href}
                 />
-                <p className="field-note">
-                    Sends the link to the tutorials to another app or person, or copies it where this browser can&rsquo;t share.
-                </p>
             </div>
         </Tag>
     );
