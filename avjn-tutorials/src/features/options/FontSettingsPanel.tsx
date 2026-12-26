@@ -369,7 +369,7 @@ function GroupFields({ group }: { group: FontGroupId }) {
                         </div>
                     )}
                 </FontFields>
-                {group === "content" && <HeaderSizeFields />}
+                {(group === "menu" || group === "content") && <HeaderSizeFields />}
                 {group === "content" && <ContentWidthField />}
                 {group === "code" && <CodeLinesField />}
                 {group === "code" && <CodeWidthField />}

@@ -21,7 +21,7 @@ import { type CSSProperties, useId } from "react";
 
 /**
  * The headers on the lesson pages: a size for each level and one weight for all, apart from the text size; they keep the text's font.
- * Only the Contents tab has them; Reset to defaults on the Application tab sets them back to 100%.
+ * Each level's size also sizes that level's badges in the contents menu. The Menu and Contents tabs both have them; Reset to defaults on the Application tab sets them back to 100%.
  */
 export function HeaderSizeFields() {
     const scales = useAppSelector((state) => state.fontSettings.current.headerSizes);
@@ -40,8 +40,9 @@ export function HeaderSizeFields() {
                 <HeaderWeightField />
                 <Description name="About header sizes">
                     <p className="field-note">
-                        The headers on the lesson pages, without changing the text. They keep the same font, and grow and shrink
-                        with the Application font size, not the content&rsquo;s.
+                        The headers on the lesson pages, and the contents menu&rsquo;s badges at the same level, without changing
+                        the text. The headers keep the same font, and grow and shrink with the Application font size, not the
+                        content&rsquo;s.
                     </p>
                 </Description>
             </div>

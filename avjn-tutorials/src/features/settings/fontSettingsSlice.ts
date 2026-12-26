@@ -491,7 +491,7 @@ function fromBase(base: FontChoices): FontChoices {
 /** The settings each tab holds. */
 const TAB_KEYS: Record<FontScopeId, readonly (keyof FontChoices)[]> = {
     app: ["theme", "app", "followSystemSize", "showExamples", "showExercises", "speechRate", "speechVoice"],
-    menu: ["menu", "rowSpacing", "badgeSize"],
+    menu: ["menu", "rowSpacing", "badgeSize", "headerSizes", "headerWeight"],
     code: ["code", "codeLines", "codeWidth", "codeComments", "codeFullScreen"],
     content: ["content", "contentWidth", "fitScreen", "headerSizes", "headerWeight"],
 };
@@ -679,6 +679,9 @@ const fontSettingsSlice = createSlice({
             }
             if (tab === "content") {
                 next.contentWidth = effectiveWidth(current);
+            }
+            // Both tabs show the header sizes.
+            if (tab === "menu" || tab === "content") {
                 for (const level of CONTENT_LEVELS) {
                     next.headerSizes[level] = effectiveHeaderSize(current, level);
                 }

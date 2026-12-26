@@ -5,11 +5,13 @@ import {
     changesApplied,
     contentWidthChanged,
     effectiveBadgeSize,
+    effectiveHeaderSize,
     effectiveRowSpacing,
     effectiveScale,
     effectiveWidth,
     factoryFontLayers,
     type FontSettingsState,
+    headerScaleChanged,
     headerWeightChanged,
     initialFontSettings,
     rowSpacingChanged,
@@ -43,6 +45,13 @@ describe("Set as default", () => {
 
         expect(state.current.badgeSize).toBe(100);
         expect(effectiveBadgeSize(state.defaults)).toBe(70);
+    });
+
+    it("saves the header sizes from the Menu tab too", () => {
+        const state = run(headerScaleChanged({ level: "module", value: 130 }), baseSaved("menu"));
+
+        expect(state.current.headerSizes.module).toBe(100);
+        expect(effectiveHeaderSize(state.defaults, "module")).toBe(130);
     });
 
     it("keeps the header weight, which starts at bold", () => {

@@ -48,6 +48,39 @@ test("The Menu example stays pinned above the sliders and follows them", async (
     expect(Math.abs((await preview.boundingBox())!.y - (tabs.y + tabs.height))).toBeLessThan(2);
 });
 
+test("The Menu example is resized by its bar, and the header sizes size its badges", async ({ page }) => {
+    await page.goto("/");
+    await page.getByRole("button", { name: "Options" }).first().click();
+    const dialog = page.getByRole("dialog", { name: "Options" });
+    await dialog.getByRole("tab", { name: "Menu" }).click();
+
+    const preview = dialog.getByRole("group", { name: "Menu preview" });
+    const handle = dialog.getByRole("separator", { name: "Resize menu preview" });
+    const height = async () => (await preview.boundingBox())!.height;
+    const before = await height();
+
+    const grip = (await handle.boundingBox())!;
+    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2 - 60);
+    await page.mouse.up();
+    expect(Math.abs((await height()) - (before - 60))).toBeLessThan(3);
+
+    await page.reload();
+    await page.getByRole("button", { name: "Options" }).first().click();
+    await dialog.getByRole("tab", { name: "Menu" }).click();
+    expect(Math.abs((await height()) - (before - 60))).toBeLessThan(3);
+
+    const [module, lesson] = [preview.locator('.level-label[data-level="1"]'), preview.locator('.level-label[data-level="2"]')];
+    const size = (badge: typeof module) => badge.first().evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
+    const sizes = [await size(module), await size(lesson)];
+    for (let i = 0; i < 4; i++) {
+        await dialog.getByRole("button", { name: "Larger module headers" }).click();
+    }
+    expect(await size(module)).toBeCloseTo(sizes[0] * 1.2, 1);
+    expect(await size(lesson)).toBe(sizes[1]);
+});
+
 for (const name of ["Instructions", "Update history"]) {
     test(`${name} opens in its own window and leaves Options open`, async ({ page }) => {
         await page.goto("/");
