@@ -144,6 +144,8 @@ export interface FontChoices {
     headerSizes: HeaderSizes;
     /** The space between the rows of the contents menu, on the Menu tab alone. */
     rowSpacing: number;
+    /** The size of the contents menu's badges, as a percentage of the usual, on the Menu tab alone. */
+    badgeSize: number;
     /** The weight of the lesson headers, one for all five levels, on the Contents tab alone. */
     headerWeight: number;
     /** Long code lines, on the Code tab alone, like the width on the Contents tab. */
@@ -219,6 +221,7 @@ const factoryChoices: FontChoices = {
     fitScreen: false,
     headerSizes: normaliseHeaderSizes(undefined),
     rowSpacing: 100,
+    badgeSize: 100,
     headerWeight: FACTORY_HEADER_WEIGHT,
     codeLines: FACTORY_CODE_LINES,
     codeFullScreen: FACTORY_CODE_FULL_SCREEN,
@@ -386,6 +389,10 @@ export function effectiveRowSpacing(layers: FontLayers): number {
     return scaled(layers.base.rowSpacing, layers.rowSpacing);
 }
 
+export function effectiveBadgeSize(layers: FontLayers): number {
+    return scaled(layers.base.badgeSize, layers.badgeSize);
+}
+
 export function effectiveSpeechRate(layers: FontLayers): number {
     const rate = Math.round(layers.base.speechRate * layers.speechRate * 100) / 100;
     return Math.min(SPEECH_RATE_MAX, Math.max(SPEECH_RATE_MIN, rate));
@@ -415,6 +422,7 @@ function sameChoices(a: FontChoices, b: FontChoices): boolean {
         CONTENT_LEVELS.every((level) => a.headerSizes[level] === b.headerSizes[level]) &&
         a.headerWeight === b.headerWeight &&
         a.rowSpacing === b.rowSpacing &&
+        a.badgeSize === b.badgeSize &&
         a.codeLines === b.codeLines &&
         a.codeFullScreen === b.codeFullScreen &&
         a.showExamples === b.showExamples &&
@@ -444,6 +452,7 @@ function copyChoices(layers: FontChoices): FontChoices {
         fitScreen: layers.fitScreen,
         headerSizes: { ...layers.headerSizes },
         rowSpacing: layers.rowSpacing,
+        badgeSize: layers.badgeSize,
         headerWeight: layers.headerWeight,
         codeLines: layers.codeLines,
         codeFullScreen: layers.codeFullScreen,
@@ -475,13 +484,14 @@ function fromBase(base: FontChoices): FontChoices {
     choices.headerSizes = normaliseHeaderSizes(undefined);
     choices.speechRate = FACTORY_SPEECH_RATE;
     choices.rowSpacing = 100;
+    choices.badgeSize = 100;
     return choices;
 }
 
 /** The settings each tab holds. */
 const TAB_KEYS: Record<FontScopeId, readonly (keyof FontChoices)[]> = {
     app: ["theme", "app", "followSystemSize", "showExamples", "showExercises", "speechRate", "speechVoice"],
-    menu: ["menu", "rowSpacing"],
+    menu: ["menu", "rowSpacing", "badgeSize"],
     code: ["code", "codeLines", "codeWidth", "codeComments", "codeFullScreen"],
     content: ["content", "contentWidth", "fitScreen", "headerSizes", "headerWeight"],
 };
@@ -593,6 +603,9 @@ const fontSettingsSlice = createSlice({
         rowSpacingChanged(state, action: PayloadAction<number>) {
             state.current.rowSpacing = normaliseRowSpacing(action.payload);
         },
+        badgeSizeChanged(state, action: PayloadAction<number>) {
+            state.current.badgeSize = normaliseRowSpacing(action.payload);
+        },
         headerWeightChanged(state, action: PayloadAction<number>) {
             state.current.headerWeight = normaliseHeaderWeight(action.payload);
         },
@@ -662,6 +675,7 @@ const fontSettingsSlice = createSlice({
             }
             if (tab === "menu") {
                 next.rowSpacing = effectiveRowSpacing(current);
+                next.badgeSize = effectiveBadgeSize(current);
             }
             if (tab === "content") {
                 next.contentWidth = effectiveWidth(current);
@@ -703,6 +717,7 @@ export const {
     headerScaleChanged,
     headerWeightChanged,
     rowSpacingChanged,
+    badgeSizeChanged,
     codeLinesChanged,
     codeFullScreenChanged,
     showExamplesChanged,

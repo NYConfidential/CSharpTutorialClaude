@@ -2,6 +2,7 @@ import { LEVEL_NAMES } from "../curriculum/levelLabels";
 import { findFont, WEIGHT_NAMES } from "../settings/fonts";
 import {
     CONTENT_LEVELS,
+    effectiveBadgeSize,
     effectiveHeaderSize,
     effectiveRowSpacing,
     effectiveScale,
@@ -69,6 +70,7 @@ export function settingChanges(before: FontLayers, after: FontLayers, voiceName:
     add("Theme", (l) => THEME_LABELS[l.theme]);
     FONT_GROUP_IDS.forEach(addFont);
     add("Menu row spacing", (l) => `${effectiveRowSpacing(l)}%`);
+    add("Menu badge font size", (l) => `${effectiveBadgeSize(l)}%`);
     add("Long lines", (l) => CODE_LINES_LABELS[l.codeLines].label);
     add("Format code for", (l) => `${Math.round((l.codeWidth * 100) / FACTORY_CODE_WIDTH)}%`);
     add("Output comments", (l) => CODE_COMMENTS_LABELS[l.codeComments].label);

@@ -8,7 +8,6 @@ import { UpdateBar } from "./components/UpdateBar";
 import { AssessmentPage } from "./features/assessments/AssessmentPage";
 import { CurriculumTree } from "./features/curriculum/CurriculumTree";
 import { useCurriculum } from "./features/curriculum/useCurriculum";
-import { Splitter } from "./features/layout/Splitter";
 import { STACKED_QUERY, useSidebarOpen, useSidebarWidth } from "./features/layout/useSidebarWidth";
 import { LessonPage } from "./features/lessons/LessonPage";
 import { menuClosed, menuOpening } from "./features/navigation/history";
@@ -19,8 +18,11 @@ import { SEARCH_INPUT_ID } from "./features/search/SearchPanel";
 import { searchClosed, searchOpened } from "./features/search/searchSlice";
 import { useApplyFontSettings } from "./features/settings/useApplyFontSettings";
 import type { CSSProperties } from "react";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { flushSync } from "react-dom";
+
+// Loaded apart from the first screen's script, which is at its limit.
+const Splitter = lazy(async () => ({ default: (await import("./features/layout/Splitter")).Splitter }));
 
 function App() {
     const dispatch = useAppDispatch();
@@ -199,7 +201,11 @@ function App() {
                             {data && <CurriculumTree modules={data.modules} onPick={onPick} />}
                         </aside>
                     </Tag>
-                    {sidebarOpen && <Splitter width={sidebarWidth} onResize={setSidebarWidth} controls="app-sidebar" />}
+                    {sidebarOpen && (
+                        <Suspense>
+                            <Splitter width={sidebarWidth} onResize={setSidebarWidth} controls="app-sidebar" />
+                        </Suspense>
+                    )}
                     <Tag name="Main">
                         <main className="app-main">
                             {showingAssessment ? <AssessmentPage /> : <LessonPage onPick={onPick} />}

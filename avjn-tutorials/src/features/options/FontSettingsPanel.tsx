@@ -84,7 +84,7 @@ import { HeaderSizeFields } from "./HeaderSizeFields";
 import { InstructionsPanel } from "./InstructionsPanel";
 import { CODE_COMMENTS_LABELS, CODE_LINES_LABELS, THEME_LABELS } from "./labels";
 import { MenuPreview } from "./MenuPreview";
-import { RowSpacingField } from "./RowSpacingField";
+import { BadgeSizeField, RowSpacingField } from "./MenuSliderFields";
 import { ShareButton } from "./ShareButton";
 import { UpdateHistoryPanel } from "./UpdateHistoryPanel";
 import {
@@ -213,7 +213,7 @@ export function FontSettingsPanel({ active, onActiveChange }: FontSettingsPanelP
                     </Tag>
                 ))}
 
-                {active !== "instructions" && active !== "history" && active !== "usage" && <ScopeNote />}
+                {FONT_GROUP_IDS.some((group) => group === active) && <ScopeNote />}
             </section>
         </Tag>
     );
@@ -294,8 +294,10 @@ function AppFields() {
                 {canSpeak && <SpeechVoiceField />}
                 <ShareAppField />
                 <ThemeField />
-                <SystemDefaultField />
                 <FreezeLogSection />
+                {/* Here, not under the panel as on the other tabs, so that the reset stays the very last thing. */}
+                <ScopeNote />
+                <SystemDefaultField />
             </>
         </Tag>
     );
@@ -328,6 +330,7 @@ function GroupFields({ group }: { group: FontGroupId }) {
                             : `${custom.length === FONT_FIELDS.length ? "Uses its own font, font size and weight." : `Own ${listFields(custom)}; the rest follows Application.`} Turn on Same as Application to follow it again.`}
                     </span>
                 </div>
+                {group === "menu" && <MenuPreview />}
                 <FontFields
                     scope={group}
                     values={values}
@@ -1103,8 +1106,8 @@ function FontFields({ scope, values, own, fontNote, onFont, onScale, onWeight, o
 
                 {scope === "menu" ? (
                     <>
+                        <BadgeSizeField />
                         <RowSpacingField />
-                        <MenuPreview />
                     </>
                 ) : (
                     scope !== "content" && <FontPreview scope={scope} values={values} />

@@ -47,6 +47,7 @@ type StoredLayers = Partial<Record<"app" | FontGroupId, Partial<FontGroupSetting
     headerSizes?: unknown;
     headerWeight?: unknown;
     rowSpacing?: unknown;
+    badgeSize?: unknown;
     codeLines?: unknown;
     codeFullScreen?: unknown;
     showExamples?: unknown;
@@ -97,6 +98,7 @@ function parseBase(raw: StoredLayers | undefined): FontChoices {
     }
     base.speechRate = normaliseUnit(raw?.speechRate, 1);
     base.rowSpacing = normaliseUnit(raw?.rowSpacing, 100);
+    base.badgeSize = normaliseUnit(raw?.badgeSize, 100);
     return base;
 }
 
@@ -130,6 +132,7 @@ function parseChoices(raw: StoredLayers | undefined): FontChoices {
         headerSizes: normaliseHeaderSizes(raw?.headerSizes),
         headerWeight: normaliseHeaderWeight(raw?.headerWeight),
         rowSpacing: normaliseRowSpacing(raw?.rowSpacing),
+        badgeSize: normaliseRowSpacing(raw?.badgeSize),
         codeLines: normaliseCodeLines(raw?.codeLines),
         codeFullScreen: normaliseCodeFullScreen(raw?.codeFullScreen),
         showExamples: normaliseShow(raw?.showExamples),
