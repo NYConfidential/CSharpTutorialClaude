@@ -29,7 +29,10 @@ export function scrollPage(type: Element, top: number) {
 /** How much of the screen a type's header and its Description's bar take once both are stuck. */
 export function stuckHeight(type: Element): number {
     const parts = type.querySelectorAll<HTMLElement>("figcaption, .type-description > .disclosure");
-    return [...parts].reduce((height, part) => height + part.offsetHeight, 0);
+    const bar = type.querySelector(".type-description > .disclosure");
+    // The Description's bar stands a small gap below the header: its top margin.
+    const gap = bar ? parseFloat(getComputedStyle(bar).marginTop) : 0;
+    return [...parts].reduce((height, part) => height + part.offsetHeight, gap);
 }
 
 /** Brings a type to the top: an open one far enough that its header is stuck, a closed one just under the area's. */
