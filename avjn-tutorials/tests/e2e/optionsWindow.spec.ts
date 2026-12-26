@@ -61,3 +61,27 @@ for (const name of ["Instructions", "Update history"]) {
         await expect(dialog).toBeVisible();
     });
 }
+
+test("The Options window's own text grows with the Application font size", async ({ page }) => {
+    await page.goto("/");
+    await page.getByRole("button", { name: "Options" }).first().click();
+    const dialog = page.getByRole("dialog", { name: "Options" });
+
+    const texts = [
+        dialog.getByRole("heading", { name: "Application", exact: true }),
+        dialog.getByRole("tab", { name: "Menu" }),
+        dialog.getByText("About application"),
+        dialog.getByRole("button", { name: "Reset to defaults" }),
+    ];
+
+    const size = () => Promise.all(texts.map((text) => text.evaluate((e) => parseFloat(getComputedStyle(e).fontSize))));
+    const before = await size();
+
+    for (let i = 0; i < 10; i++) {
+        await dialog.getByRole("button", { name: "Larger application text" }).click();
+    }
+
+    (await size()).forEach((now, i) => expect(now).toBeGreaterThan(before[i]));
+    const body = dialog.locator(".dialog-body");
+    expect(await body.evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0);
+});

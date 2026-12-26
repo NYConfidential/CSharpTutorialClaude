@@ -67,6 +67,8 @@ export function useApplyFontSettings() {
         const zoom = window.matchMedia?.(PHONE_QUERY).matches ? Math.min(app.scale, 100) : app.scale;
         style.zoom = String(zoom / 100);
         style.setProperty("--ui-zoom", style.zoom);
+        // The whole Application size, for the Options window, which cancels the zoom. On a phone over 100% it isn't in it.
+        style.setProperty("--app-text", String(app.scale / 100));
 
         style.setProperty("--sans", contentFont.stack);
         style.setProperty("--heading", contentFont.stack);
