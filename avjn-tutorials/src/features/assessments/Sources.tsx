@@ -13,7 +13,12 @@ export function Sources({ sources }: { sources: Source[] }) {
     return (
         <Tag name="Sources">
             <details className="sources">
-                <summary>Sources</summary>
+                <summary>
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M12 6c-2-1.5-5-2-9-1v14c4-1 7-.5 9 1 2-1.5 5-2 9-1V5c-4-1-7-.5-9 1zm0 0v14" />
+                    </svg>
+                    Sources
+                </summary>
                 <ul>
                     {sources.map((source) => (
                         <li key={source.url}>
