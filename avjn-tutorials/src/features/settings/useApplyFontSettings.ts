@@ -1,4 +1,5 @@
 import { useAppSelector } from "../../app/hooks";
+import { PHONE_QUERY } from "../layout/useSidebarWidth";
 import { setSpeechRate, setSpeechVoice } from "../narration/speech";
 import { findFont, type FontOption, resolveWeight, strongWeight } from "./fonts";
 import {
@@ -21,9 +22,9 @@ function setWeight(style: CSSStyleDeclaration, name: string, font: FontOption, w
     style.setProperty(`--stroke-${name}`, resolved.stroke);
 }
 
-function apply(style: CSSStyleDeclaration, prefix: string, font: FontOption, group: FontGroupSettings) {
+function apply(style: CSSStyleDeclaration, prefix: string, font: FontOption, group: FontGroupSettings, zoomed: number) {
     style.setProperty(`--${prefix}-font`, font.stack);
-    style.setProperty(`--${prefix}-scale`, String(group.scale / 100));
+    style.setProperty(`--${prefix}-scale`, String(group.scale / zoomed));
     setWeight(style, `${prefix}-body`, font, group.weight);
     setWeight(style, `${prefix}-strong`, font, strongWeight(group.weight));
 }
@@ -59,17 +60,24 @@ export function useApplyFontSettings() {
         const contentFont = findFont(fontsFor("content"), content.font);
         const codeFont = findFont(fontsFor("code"), code.font);
 
+        // The Application size zooms the whole page (bars, badges, buttons and spacing with the text), so each part's
+        // own size is set relative to it and its text ends up the size its slider says. A phone has no width to spare,
+        // so there the page only ever shrinks; above 100% the text alone grows.
+        const zoom = window.matchMedia?.(PHONE_QUERY).matches ? Math.min(app.scale, 100) : app.scale;
+        style.zoom = String(zoom / 100);
+        style.setProperty("--ui-zoom", style.zoom);
+
         style.setProperty("--sans", contentFont.stack);
         style.setProperty("--heading", contentFont.stack);
-        style.setProperty("--font-scale", String(content.scale / 100));
+        style.setProperty("--font-scale", String(content.scale / zoom));
         setWeight(style, "body", contentFont, content.weight);
         setWeight(style, "strong", contentFont, strongWeight(content.weight));
 
         style.setProperty("--mono", codeFont.stack);
-        style.setProperty("--code-scale", String(code.scale / 100));
+        style.setProperty("--code-scale", String(code.scale / zoom));
         setWeight(style, "code", codeFont, code.weight);
 
-        apply(style, "menu", findFont(fontsFor("menu"), menu.font), menu);
+        apply(style, "menu", findFont(fontsFor("menu"), menu.font), menu, zoom);
         style.setProperty("--content-width", String(contentWidth / 100));
         // App.css narrows the margins round the lesson by this attribute.
         document.documentElement.toggleAttribute("data-fit-screen", fitScreen);
@@ -80,7 +88,7 @@ export function useApplyFontSettings() {
         CONTENT_LEVELS.forEach((level, index) =>
             style.setProperty(`--head-${index + 1}`, String(effectiveHeaderSize(layers, level) / 100)),
         );
-        apply(style, "app", findFont(fontsFor("app"), app.font), app);
+        apply(style, "app", findFont(fontsFor("app"), app.font), app, zoom);
         // App.css wraps or scrolls long code lines by this attribute.
         document.documentElement.dataset.codeLines = codeLines;
         // App.css shows end-of-line comments beside the code or on the line below by this one.

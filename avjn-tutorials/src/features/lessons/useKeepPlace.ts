@@ -1,3 +1,4 @@
+import { uiZoom } from "../settings/uiZoom";
 import { type RefObject, useEffect } from "react";
 
 /** The pieces of a lesson that can hold the reader's place, from headings down to paragraphs and code boxes. */
@@ -65,7 +66,7 @@ export function useKeepPlace(pageRef: RefObject<HTMLElement | null>) {
 
                 if (Math.abs(shift) > 1) {
                     if (pane) {
-                        pane.scrollTop += shift;
+                        pane.scrollTop += shift / uiZoom();
                     } else {
                         window.scrollBy(0, shift);
                     }

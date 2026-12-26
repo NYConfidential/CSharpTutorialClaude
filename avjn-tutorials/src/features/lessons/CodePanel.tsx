@@ -4,16 +4,18 @@ import type { CodeExample } from "../../types/lesson";
 import { DiscussWithClaude } from "../discuss/DiscussWithClaude";
 import { type BuiltPrompt, CODE_MODES, type CodeDiscussMode, SUBSECTION_MODES } from "../discuss/prompts";
 import { RefText } from "../refs/RefText";
-import { CodeFullScreen } from "./CodeFullScreen";
 import { FullScreenButton } from "./FullScreenButton";
 import { useCommentsFit } from "./useCommentsFit";
 import { useFullScreen } from "./useFullScreen";
 import { type ShowBox, useShowBox } from "./useShowBox";
 import { useShownCode } from "./useShownCode";
-import { type CSSProperties, type ReactNode, useId, useRef } from "react";
+import { type CSSProperties, lazy, type ReactNode, Suspense, useId, useRef } from "react";
 
 // Compact styles that load apart from the first screen's, which are at their limit.
 void import("./compact.css");
+
+// Loaded when first opened, to keep the first screen small.
+const CodeFullScreen = lazy(async () => ({ default: (await import("./CodeFullScreen")).CodeFullScreen }));
 
 interface Props {
     example: CodeExample;
@@ -132,16 +134,18 @@ export function CodePanel({
                     </div>
                 )}
                 {open && (
-                    <CodeFullScreen
-                        label={label}
-                        title={example.title}
-                        discuss={discuss}
-                        kind={kind}
-                        opener={opener}
-                        onDismiss={dismiss}
-                    >
-                        {body}
-                    </CodeFullScreen>
+                    <Suspense>
+                        <CodeFullScreen
+                            label={label}
+                            title={example.title}
+                            discuss={discuss}
+                            kind={kind}
+                            opener={opener}
+                            onDismiss={dismiss}
+                        >
+                            {body}
+                        </CodeFullScreen>
+                    </Suspense>
                 )}
             </figure>
         </Tag>

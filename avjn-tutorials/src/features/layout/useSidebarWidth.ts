@@ -1,4 +1,5 @@
 import { parseDeepLink } from "../discuss/deepLinks";
+import { uiZoom } from "../settings/uiZoom";
 import { useCallback, useState } from "react";
 
 export const SIDEBAR_MIN = 220;
@@ -15,7 +16,7 @@ export const PHONE_QUERY = "(max-width: 600px)";
 
 /** The widest the menu may be right now: never more than half the window, so the lesson keeps room. */
 export function sidebarMax(): number {
-    return Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, Math.floor(window.innerWidth / 2)));
+    return Math.max(SIDEBAR_MIN, Math.min(SIDEBAR_MAX, Math.floor(window.innerWidth / 2 / uiZoom())));
 }
 
 function clamp(width: number, max = SIDEBAR_MAX): number {

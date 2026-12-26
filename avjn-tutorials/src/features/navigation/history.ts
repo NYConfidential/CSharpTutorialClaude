@@ -32,6 +32,7 @@ import {
 } from "../curriculum/curriculumSlice";
 import { parseDeepLink } from "../discuss/deepLinks";
 import { PHONE_QUERY, STACKED_QUERY } from "../layout/useSidebarWidth";
+import { uiZoom } from "../settings/uiZoom";
 import { readScroll, restoreScroll, type SavedScroll } from "./scrollPosition";
 import { steps } from "./steps";
 import type { Middleware } from "@reduxjs/toolkit";
@@ -280,7 +281,7 @@ export function returnToSpot(): (() => void) | undefined {
         const box = scrollerOf(link);
 
         if (box) {
-            box.scrollBy({ top: moved });
+            box.scrollBy({ top: moved / uiZoom() });
         } else {
             window.scrollBy({ top: moved });
         }

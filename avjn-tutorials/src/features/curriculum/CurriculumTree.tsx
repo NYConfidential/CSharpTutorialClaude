@@ -9,6 +9,7 @@ import { leaveMenuStep } from "../navigation/history";
 import { Highlighted } from "../search/Highlighted";
 import { SearchPanel } from "../search/SearchPanel";
 import { useMenuSearch } from "../search/useMenuSearch";
+import { uiZoom } from "../settings/uiZoom";
 import { anchorSelected, assessmentAnchorSelected, assessmentSelected, nodeSelected, practiceFromSet } from "./curriculumSlice";
 import { LevelLabel } from "./LevelLabel";
 import { buildMenuTree, flattenVisible, type MenuItem, parentId } from "./menuTree";
@@ -291,7 +292,10 @@ export function CurriculumTree({ modules, onPick }: Props) {
 
         if (delta !== 0) {
             const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-            sidebar.scrollTo({ top: sidebar.scrollTop + delta, behavior: pending.picked || reduce ? "auto" : "smooth" });
+            sidebar.scrollTo({
+                top: sidebar.scrollTop + delta / uiZoom(),
+                behavior: pending.picked || reduce ? "auto" : "smooth",
+            });
         }
     });
 
