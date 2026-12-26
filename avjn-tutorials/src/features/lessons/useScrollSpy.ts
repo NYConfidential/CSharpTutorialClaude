@@ -1,5 +1,6 @@
 import { useAppDispatch, useAppSelector } from "../../app/hooks";
 import { nodeInView } from "../curriculum/curriculumSlice";
+import { uiZoom } from "../settings/uiZoom";
 import { type RefObject, useEffect } from "react";
 
 /** A heading counts as current once its top passes this far down the lesson pane. */
@@ -49,7 +50,7 @@ export function useScrollSpy(
             }
 
             const top = root ? root.getBoundingClientRect().top : 0;
-            const height = root ? root.clientHeight : window.innerHeight;
+            const height = root ? root.clientHeight * uiZoom() : window.innerHeight;
             const scrolled = root ? root.scrollTop > 0 : window.scrollY > 0;
             const line = atBottom && scrolled ? top + height : top + height * LINE_RATIO;
             let current = pageId!;

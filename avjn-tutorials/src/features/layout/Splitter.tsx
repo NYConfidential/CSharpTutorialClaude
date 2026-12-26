@@ -1,4 +1,5 @@
 import { Tag } from "../../components/Tag";
+import { uiZoom } from "../settings/uiZoom";
 import { SIDEBAR_MIN, sidebarMax } from "./useSidebarWidth";
 import type { KeyboardEvent, PointerEvent } from "react";
 
@@ -26,7 +27,7 @@ export function Splitter({ width, onResize, controls }: Props) {
         document.body.classList.add("resizing");
 
         function move(ev: globalThis.PointerEvent) {
-            onResize(startWidth + ev.clientX - startX);
+            onResize((startWidth + ev.clientX - startX) / uiZoom());
         }
 
         function end() {

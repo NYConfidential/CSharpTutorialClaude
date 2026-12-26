@@ -1,5 +1,6 @@
 import "./discuss.css";
 import { Tag } from "../../components/Tag";
+import { uiZoom } from "../settings/uiZoom";
 import { type BuiltPrompt, type CodeDiscussMode, DISCUSS_MODES, type DiscussMode, type DiscussModeOption } from "./prompts";
 import { type KeyboardEvent, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
@@ -64,7 +65,7 @@ export function DiscussWithClaude<M extends CodeDiscussMode = DiscussMode>({
         const over = MENU_EDGE_PX - menu.getBoundingClientRect().left;
 
         if (over > 0) {
-            menu.style.right = `${-over}px`;
+            menu.style.right = `${-over / uiZoom()}px`;
         }
     }, [open]);
 

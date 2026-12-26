@@ -1,4 +1,5 @@
 import { useAppSelector } from "../../app/hooks";
+import { uiZoom } from "../settings/uiZoom";
 import { type RefObject, useLayoutEffect } from "react";
 
 /**
@@ -29,7 +30,7 @@ export function useCommentsFit(box: RefObject<HTMLPreElement | null>, html: stri
             probe.style.visibility = "hidden";
             probe.style.whiteSpace = "pre";
             target.appendChild(probe);
-            const charWidth = probe.getBoundingClientRect().width / 100;
+            const charWidth = probe.getBoundingClientRect().width / 100 / uiZoom();
             probe.remove();
             if (!charWidth) {
                 return;

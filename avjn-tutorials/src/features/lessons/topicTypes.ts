@@ -5,6 +5,7 @@
 
 import type { ContentNode, TypeDeclaration } from "../../types/lesson";
 import { openOverlay } from "../navigation/history";
+import { uiZoom } from "../settings/uiZoom";
 import { clearMember, showMember } from "./memberTargets";
 
 const OTHER_MEMBERS = "// … other members";
@@ -188,7 +189,7 @@ function returnToLink({ link, offset }: TypeVisit) {
         const main = link.closest("main");
 
         if (main && getComputedStyle(main).overflowY !== "visible") {
-            main.scrollBy({ top: moved });
+            main.scrollBy({ top: moved / uiZoom() });
         } else {
             window.scrollBy({ top: moved });
         }

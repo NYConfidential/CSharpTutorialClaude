@@ -1,3 +1,4 @@
+import { uiZoom } from "../settings/uiZoom";
 import { type RefObject, useEffect, useRef } from "react";
 
 /**
@@ -23,7 +24,7 @@ export function useStuckTitle(headerRef: RefObject<HTMLElement | null>) {
             // At rest the header is this far down its subsection; stuck, it is further down.
             const style = getComputedStyle(part!);
             const rest = parseFloat(style.borderTopWidth) + parseFloat(style.paddingTop);
-            const stuck = header!.getBoundingClientRect().top - part!.getBoundingClientRect().top > rest + 1;
+            const stuck = header!.getBoundingClientRect().top - part!.getBoundingClientRect().top > rest * uiZoom() + 1;
             const state = `${stuck} ${title!.clientWidth} ${title!.scrollHeight}`;
 
             if (state === measured) {
